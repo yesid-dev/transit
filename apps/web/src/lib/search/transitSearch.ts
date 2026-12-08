@@ -22,6 +22,7 @@ import {
 	setNearTargetSearchParams,
 } from '#lib/search/mapNear.ts';
 import { mapLayerFor } from '#lib/site/mapFrame.ts';
+import { setFrameMode } from '#lib/site/frameState.ts';
 
 export const SEARCH_KINDS = ['route', 'stop', 'vehicle', 'page'] as const;
 export type SearchKind = (typeof SEARCH_KINDS)[number];
@@ -313,7 +314,7 @@ export function searchHitHref(hit: SearchTarget, from: SearchOrigin): string {
 		const isRecordMap = mapLayerFor(from.params) !== 'live';
 		if (hit.kind === 'vehicle') {
 			const params = new URLSearchParams(from.params);
-			params.set('frameMode', 'live');
+			setFrameMode(params, 'live');
 			params.delete('mapLayer');
 			clearMapFocusSearchParams(params);
 			setLiveMapChoice(params, { kind: 'vehicle', id: hit.id });
@@ -332,7 +333,7 @@ export function searchHitHref(hit: SearchTarget, from: SearchOrigin): string {
 				params.set('route', hit.id);
 				return `/map?${params}`;
 			}
-			params.set('frameMode', 'live');
+			setFrameMode(params, 'live');
 			params.delete('mapLayer');
 			setLiveMapChoice(params, { kind: 'line', id: hit.id });
 			return `/map?${params}`;

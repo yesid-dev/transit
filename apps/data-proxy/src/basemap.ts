@@ -1,10 +1,15 @@
 import { cleanStorage, type CleanStorage } from "./clean-download-store.ts";
 import type { ProxyContext } from "./context.ts";
 import { formatContentRange, isForwardableByteRange, parseContentRange } from "./http-range.ts";
+import { CITY_ID_SEGMENT } from "./question-catalogue.ts";
 
 // Map tiles load from the proxy that answered the catalog: data.yesid.dev for production,
 // data1.yesid.dev for staging, so a staging map never reads through the production proxy.
 const DATA_ORIGIN = /^https:\/\/data1?\.yesid\.dev$/;
+
+const LEGACY_BASEMAP = new RegExp(
+  String.raw`^/data/v1/(${CITY_ID_SEGMENT})/static/basemap/([a-zA-Z0-9_-]+\.pmtiles)$`,
+);
 
 export function publicBasemapUrl(
   city: string,
@@ -12,7 +17,7 @@ export function publicBasemapUrl(
   origin = "https://data.yesid.dev",
 ): string | null {
   if (typeof legacyUrl !== "string") return null;
-  const match = /^\/data\/v1\/([a-z0-9][a-z0-9_-]{0,63})\/static\/basemap\/([a-zA-Z0-9_-]+\.pmtiles)$/.exec(legacyUrl);
+  const match = LEGACY_BASEMAP.exec(legacyUrl);
   const base = DATA_ORIGIN.test(origin) ? origin : "https://data.yesid.dev";
   return match?.[1] === city ? `${base}/v2/${city}/basemap/${match[2]}` : null;
 }

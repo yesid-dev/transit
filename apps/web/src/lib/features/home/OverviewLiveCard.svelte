@@ -321,7 +321,7 @@
 		.live-readings {
 			min-block-size: 38.5rem;
 		}
-		/* Allow one more line for the explanation of Ottawa's published notice sources. */
+		/* Allow one more line to explain where the published notices come from. */
 		.no-agency-alerts {
 			min-block-size: 42rem;
 		}

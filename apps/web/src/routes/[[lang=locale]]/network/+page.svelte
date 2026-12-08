@@ -9,6 +9,7 @@
 		carryFrameState,
 		parseFrameRouteType,
 		resolveCityRouteType,
+		setFrameMode,
 	} from '#lib/site/frameState.ts';
 	import { liveModeUnavailableNotice } from '#lib/site/providerCapabilities.ts';
 	import NetworkRecord from '#lib/features/network/NetworkRecord.svelte';
@@ -49,7 +50,7 @@
 			return;
 		const destination = new SvelteURL(to.url);
 		destination.pathname = destination.pathname.replace(/\/network$/, '/status');
-		destination.searchParams.set('frameMode', 'record');
+		setFrameMode(destination.searchParams, 'record');
 		void goto(destination, { replaceState: true });
 	});
 </script>

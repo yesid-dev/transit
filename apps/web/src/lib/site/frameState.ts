@@ -55,6 +55,21 @@ const HOUR_BAND_ALIASES: Record<string, FrameTimeBand> = {
 	'00-06': 'overnight',
 };
 
+/** Name the view an address opens, leaving the rest of its query as it is. */
+export function setFrameMode(params: URLSearchParams, mode: FrameMode): void {
+	params.set('frameMode', mode);
+}
+
+/** True only when the address asks for Live now. Screens decide what any other address shows. */
+export function asksForLive(params: Pick<URLSearchParams, 'get'>): boolean {
+	return params.get('frameMode') === 'live';
+}
+
+/** True when the address names a view at all, even one Transit does not know. */
+export function namesFrameMode(params: Pick<URLSearchParams, 'has'>): boolean {
+	return params.has('frameMode');
+}
+
 export function parseFrameDayType(value: string | null): FrameDayType | undefined {
 	return FRAME_DAY_TYPES.find((option) => option === value);
 }

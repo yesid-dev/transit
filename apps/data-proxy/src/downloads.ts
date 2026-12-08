@@ -21,6 +21,7 @@ import {
   renderDownloadLicence,
 } from "./download-licences.ts";
 import { formatContentRange, formatUnsatisfiableRange, parseByteRange } from "./http-range.ts";
+import { CITY_ID_SEGMENT } from "./question-catalogue.ts";
 import { serviceDate } from "./question-params.ts";
 import { admit, cleaningVersion, fetchEngine, loadPublicCities, serviceToday } from "./questions.ts";
 import { isRecord, parsePublicCityCatalog } from "./validate.ts";
@@ -78,6 +79,10 @@ function parseRawDownloadDay(value: unknown): RawDownloadDay | null {
     files,
   };
 }
+
+const DOWNLOAD_PATH = new RegExp(
+  String.raw`^/v2/(${CITY_ID_SEGMENT})/download(?:/([\d-]+)/([\w.]+))?$`,
+);
 
 export function isDownloadPath(path: string): boolean {
   return /^\/v2\/[^/]+\/download(?:\/|$)/.test(path);
@@ -284,7 +289,7 @@ export async function serveDownload(
   visitorIp: string | null = request.headers.get("cf-connecting-ip"),
 ): Promise<Response> {
   const url = new URL(request.url);
-  const match = /^\/v2\/([a-z0-9][a-z0-9_-]{0,63})\/download(?:\/([\d-]+)\/([\w.]+))?$/.exec(url.pathname);
+  const match = DOWNLOAD_PATH.exec(url.pathname);
   const city = match?.[1];
   if (!match || !city) return message(404, "not found");
   const pathDate = match[2];

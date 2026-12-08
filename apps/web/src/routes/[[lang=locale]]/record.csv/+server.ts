@@ -3,6 +3,7 @@ import type { RecordQuery } from '#lib/server/engine.ts';
 import { overviewRankingParameters } from '#lib/server/engineQuestion.ts';
 import { overviewTrendQuery } from '#lib/server/screenQuestions.ts';
 import { previousPeriod } from '#lib/features/home/periodComparison.ts';
+import { asksForLive } from '#lib/site/frameState.ts';
 import type { RequestHandler } from './$types';
 
 const sections = {
@@ -21,7 +22,7 @@ export const GET: RequestHandler = recordCsvHandler(({ url, section }) =>
 				filename: `overview-${section}.csv`,
 				options: {
 					selectPeriod: section === 'previous' ? previousPeriod : undefined,
-					cuts: url.searchParams.get('frameMode') === 'live' ? undefined : 'all',
+					cuts: asksForLive(url.searchParams) ? undefined : 'all',
 				},
 			}
 		: null,

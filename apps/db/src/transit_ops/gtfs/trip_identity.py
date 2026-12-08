@@ -25,8 +25,8 @@ def reported_service_date(value: str) -> date | None:
 def feed_start_seconds(instance: TripInstance, timezone: ZoneInfo | None) -> frozenset[int]:
     """The start_time values a feed may give for this instance's first departure.
 
-    GTFS counts service time from local noon minus twelve hours. Some feeds (OC Transpo)
-    count trip start_time from local midnight instead. The two agree except on the two
+    GTFS counts service time from local noon minus twelve hours. Some feeds count trip
+    start_time from local midnight instead. The two agree except on the two
     clock-change days, when they differ by the hour gained or lost, so on those days
     the midnight-based value is accepted too.
     """

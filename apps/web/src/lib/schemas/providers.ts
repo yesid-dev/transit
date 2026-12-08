@@ -9,12 +9,13 @@ import type {
 	PublicCityDownloadLicence,
 	PublicProvider,
 } from '../../../../../contracts/v2.ts';
+import { CITY_ID } from '../engine/cityId.ts';
 import { cityIdSchema, lineIdSchema, payloadEnvelopeFields } from './types';
 
 export type { CityCatalog, CityId, LineId, NameSeparators, PublicCity, PublicProvider };
 
 const bilingual = z.object({ en: z.string(), fr: z.string() }) satisfies z.ZodType<LocalizedText>;
-const providerId = cityIdSchema(z.string().regex(/^[a-z0-9][a-z0-9_-]*$/));
+const providerId = cityIdSchema(z.string().regex(CITY_ID));
 const label = z.object({
 	city: z.string().min(1),
 	operator: z.string().min(1),

@@ -143,6 +143,23 @@ describe('warm-default-views 12-city scalability', () => {
 		},
 	];
 
+	it('refuses a city catalogue whose id is missing or not in the catalogue form', async () => {
+		const stateDir = await makeTempDir('warm-state-');
+		for (const id of ['a'.repeat(65), '-alpha', 'Alpha', undefined]) {
+			const listed = [{ ...providers[0]!, id: id as string }];
+			await expect(
+				runWarm([], {
+					env: { STATE_DIRECTORY: stateDir },
+					nowDate: fixedNow,
+					wait: async () => {},
+					log: () => {},
+					fetcher: makeFakeFetcher(listed),
+				}),
+				String(id),
+			).rejects.toThrow('Invalid public city catalog');
+		}
+	});
+
 	it('saves per-city generation state, skips unchanged cities, and re-warms on change or --force', async () => {
 		const cleanRoot = await makeTempDir('warm-clean-');
 		const stateDir = await makeTempDir('warm-state-');

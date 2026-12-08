@@ -56,7 +56,7 @@ from transit_ops.settings import Settings
 
 LOGGER = logging.getLogger(__name__)
 STATIC = {FeedKind.STATIC_SCHEDULE, FeedKind.GIS_STATIC}
-# OC Transpo's schedule export reached 69 MB; the live schedule reader accepts 128 MB.
+# One declared schedule export reached 69 MB; the live schedule reader accepts 128 MB.
 MAX_STATIC_BYTES = 128 * 1024 * 1024
 MAX_REALTIME_BYTES = 8 * 1024 * 1024
 # A daemon keeps every download short so realtime polls are not held up; a
