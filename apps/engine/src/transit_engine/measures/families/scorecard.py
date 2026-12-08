@@ -132,7 +132,8 @@ _VEHICLE_SCORECARD_LIMITS = Text(
     "La durée de signalement est estimée à partir des positions reçues plutôt que d’un suivi "
     "continu. Chaque état se prolonge jusqu’au relevé suivant du véhicule, au plus trois "
     "intervalles de signalement après son dernier relevé (ou un intervalle pour le dernier), selon "
-    "l’écart médian entre les publications du flux ce jour-là; le filtre horaire ne retient que la "
+    "l’écart médian entre les publications du flux ce jour-là\u00a0; le filtre horaire ne retient "
+    "que la "
     "durée comprise dans cette heure locale.",
 )
 
@@ -910,7 +911,7 @@ SCORECARD_FAMILY = Family(
                 "interruption excludes that day from the rate. Hour uses scheduled trip start, and "
                 "stop filters keep trips serving that stop.",
                 "Il suffit qu’une ligne apparaisse une fois aux dates choisies pour entrer "
-                "dans le groupe suivi en direct; un trajet absent peut refléter un manque du "
+                "dans le groupe suivi en direct\u00a0; un trajet absent peut refléter un manque du "
                 "flux plutôt qu’une annulation. Les jours vérifiés peuvent confirmer la "
                 "présence d’une ligne même lorsqu’une interruption exclut ce jour du taux. "
                 "L’heure suit le départ prévu du trajet et le filtre d’arrêt retient les "
@@ -984,7 +985,7 @@ SCORECARD_FAMILY = Family(
                 "une minute inclut ses bornes. Tout le bilan a été recalculé avec cette méthode "
                 "le 22 novembre 2026. Chaque horizon retient la prévision la plus récente "
                 "entre son délai minimal et l’horizon "
-                "suivant, exclu; l’horizon de 30 minutes exclut les prévisions faites "
+                "suivant, exclu\u00a0; l’horizon de 30 minutes exclut les prévisions faites "
                 "40 minutes ou plus à l’avance. La réception des mises à jour des trajets doit "
                 "être continue pendant cette période, et l’heure suit l’heure locale observée.",
             ),

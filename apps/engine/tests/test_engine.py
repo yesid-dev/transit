@@ -1318,7 +1318,8 @@ def test_long_range_matches_baseline(tmp_path: Path, monkeypatch: pytest.MonkeyP
         "line": "c88180a29bcfba67eecd2bdf76c0c9fce9952302192ef90e9781f81a877fae88",
         # The grid includes the service weekday CSV header, hours_covered, and revised method text.
         "grid": "b71b776cf77e2a35ad9293d36285aade45ceb7086692b562712b8e7e07e1909c",
-        "delivery": "b5e2122b7216f8b58b6a2bacd812a3d1de841c13d8f13ac93075819a82c42ad5",
+        # Delivery method text holds each French semicolon to its word.
+        "delivery": "1f875027b0914d5f5a9c52bf7bcf633738cf67e4e706ce5cf1bb34db9ac0f8d8",
         "line_rank": "f0a557bbbd89a83531bb513789e6c04314c5918f837dd8273922f7c5e244c407",
         "stop_rank": "b56f0bee175e63a9433edc1fe66a6c8dab538e5b9d0268adf20e7de2af876620",
         "departure_rank": "7be5e7bc0247676f85b5eec5a47a87f8cc761fdef4706d594bcc6f363f6b5b18",

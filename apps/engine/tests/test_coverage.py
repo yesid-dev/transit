@@ -243,5 +243,14 @@ def test_weekly_grouping_and_http_missing_data_endpoint_and_csv(tmp_path: Path) 
     assert day_csv[0][0] == "Service date"
     assert len(day_csv) == 1 + (next_monday - THURSDAY).days + 1
 
+    # Both files head the three columns about vehicles that sent nothing with "Vehicle".
+    week_csv = list(csv.reader(io.StringIO(missing_data_csv(payload, "en", group="week"))))
+    for header in (day_csv[0], week_csv[0]):
+        assert [name for name in header if "silent" in name] == [
+            "Vehicle silent stop arrivals",
+            "Vehicle silent stop share",
+            "Vehicle silent trips",
+        ]
+
     # Registered in /how-we-measure diagnostic catalog.
     assert any(entry["id"] == "missing_data" for entry in methods())

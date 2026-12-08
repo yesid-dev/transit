@@ -21,7 +21,7 @@ download_licence:
     fr: "Creative Commons Attribution 4.0 (CC BY 4.0)"
   attribution:
     en: "Source: Société de transport de Montréal (STM), CC BY 4.0."
-    fr: "Source : Société de transport de Montréal (STM), CC BY 4.0."
+    fr: "Source\u00a0: Société de transport de Montréal (STM), CC BY 4.0."
   url:
     en: "https://creativecommons.org/licenses/by/4.0/"
     fr: "https://creativecommons.org/licenses/by/4.0/deed.fr"
@@ -29,8 +29,8 @@ download_licence:
     en: "The data is provided as is, without warranty, and may contain errors. Scheduled metro times are indicative only."
     fr: "Les données sont fournies telles quelles, sans garantie, et peuvent contenir des erreurs. Les horaires du métro sont donnés à titre indicatif seulement."
   non_endorsement:
-    en: "Transit is independent of STM, the City of Ottawa and OC Transpo. None of these organisations sponsors or endorses Transit."
-    fr: "Transit est indépendant de la STM, de la Ville d’Ottawa et d’OC Transpo. Aucun de ces organismes ne commandite ni n’approuve Transit."
+    en: "Transit is independent of the STM. The STM does not sponsor or endorse Transit."
+    fr: "Transit est indépendant de la STM. La STM ne commandite ni n’approuve Transit."
   source: {en: "STM", fr: "de la STM"}
 attribution:
   en: Contains STM data made available under CC BY 4.0.
@@ -82,11 +82,8 @@ lines_without_live_data:
           indicators cover the bus network; métro interruptions appear in
           service alerts.
       fr:
-        short: 'Métro : temps réel non disponible'
-        long: >-
-          La STM ne publie pas de données temps réel pour le métro. Les
-          indicateurs en direct couvrent le réseau de bus; les interruptions
-          de métro apparaissent dans les alertes de service.
+        short: "Métro\u00a0: temps réel non disponible"
+        long: "La STM ne publie pas de données temps réel pour le métro. Les indicateurs en direct couvrent le réseau de bus\u00a0; les interruptions de métro apparaissent dans les alertes de service."
 
 map:
   basemap_url: /data/v1/stm/static/basemap/montreal.pmtiles

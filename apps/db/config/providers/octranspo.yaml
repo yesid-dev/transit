@@ -38,8 +38,8 @@ download_licence:
     en: "The data is provided as is, without warranty, and may contain errors. The City reports that vehicle positions are unknown about 5% of the time."
     fr: "Les données sont fournies telles quelles, sans garantie, et peuvent contenir des erreurs. Selon la Ville, les positions des véhicules sont inconnues environ 5 % du temps."
   non_endorsement:
-    en: "Transit is independent of STM, the City of Ottawa and OC Transpo. None of these organisations sponsors or endorses Transit."
-    fr: "Transit est indépendant de la STM, de la Ville d’Ottawa et d’OC Transpo. Aucun de ces organismes ne commandite ni n’approuve Transit."
+    en: "Transit is independent of the City of Ottawa and OC Transpo. Neither sponsors nor endorses Transit."
+    fr: "Transit est indépendant de la Ville d’Ottawa et d’OC Transpo. Aucun de ces organismes ne commandite ni n’approuve Transit."
   source: {en: "OC Transpo", fr: "d’OC Transpo"}
 attribution:
   en: Contains information licensed under the Open Government Licence – City of Ottawa.
@@ -84,7 +84,7 @@ lines_without_live_data:
           OC Transpo does not publish vehicle positions for the O-Train.
           Live indicators cover surface routes only.
       fr:
-        short: "O-Train : temps réel non disponible"
+        short: "O-Train\u00a0: temps réel non disponible"
         long: >-
           OC Transpo ne publie pas la position des véhicules pour l'O-Train.
           Les indicateurs en direct couvrent uniquement les lignes de surface.

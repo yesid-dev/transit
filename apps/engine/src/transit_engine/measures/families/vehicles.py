@@ -1109,7 +1109,7 @@ VEHICLES = Family(
         "the fleet.",
         "Suit les véhicules dotés d’un identifiant stable au fil de la journée à partir de "
         "leurs relevés liés à un trajet. À l’échelle du réseau, les jours comptent les dates "
-        "où au moins un véhicule suivi est en service; les heures s’additionnent entre "
+        "où au moins un véhicule suivi est en service\u00a0; les heures s’additionnent entre "
         "véhicules, tandis que les lignes et les trajets datés sont comptés une seule fois.",
     ),
     exclusions=Text(

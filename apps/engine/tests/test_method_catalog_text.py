@@ -158,3 +158,31 @@ def test_catalog_includes_operational_diagnostics() -> None:
         assert entry["csv_columns"]["en"]
         assert entry["csv_columns"]["fr"]
         assert len(entry["csv_columns"]["en"]) == len(entry["csv_columns"]["fr"])
+
+
+def _every_string(value: object) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [text for item in value.values() for text in _every_string(item)]
+    if isinstance(value, (list, tuple)):
+        return [text for item in value for text in _every_string(item)]
+    return []
+
+
+def test_catalog_column_names_and_prose_say_vehicle_in_plain_words() -> None:
+    banned = re.compile(r"\bbus(?:es)?\b|\bcanonical\b|\bcanonique\b|\bcaptur", re.IGNORECASE)
+    for entry in measures.methods():
+        columns = entry.get("csv_columns", {})
+        prose = [entry["text"], entry["family_text"], columns]
+        for text in _every_string(prose):
+            assert not banned.search(text), f"{entry['id']}: {text}"
+
+
+def test_catalog_french_keeps_a_semicolon_on_its_line() -> None:
+    loose = re.compile(r"(?<![\u00a0\u202f]);(?=\s|$)")
+    for entry in measures.methods():
+        columns = entry.get("csv_columns", {})
+        french = [entry["text"]["fr"], entry["family_text"]["fr"], columns.get("fr", [])]
+        for text in _every_string(french):
+            assert not loose.search(text), f"{entry['id']}: {text}"

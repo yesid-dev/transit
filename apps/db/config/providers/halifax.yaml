@@ -81,7 +81,7 @@ lines_without_live_data:
         short: "Ferry: real-time not available"
         long: "Halifax Transit does not publish vehicle positions or trip updates for harbour ferries. Live indicators cover bus routes only."
       fr:
-        short: "Traversier : temps réel non disponible"
+        short: "Traversier\u00a0: temps réel non disponible"
         long: "Halifax Transit ne publie pas la position des véhicules ni les prévisions de passage pour les traversiers. Les indicateurs en direct couvrent uniquement les lignes d'autobus."
 
 map:

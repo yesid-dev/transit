@@ -504,7 +504,7 @@ def _probe_day_tables(
 def missing_data(
     store: Store, city: str, start: date, end: date
 ) -> dict[str, Any]:
-    """Compute daily and weekly missing-data split (bus silent vs. feed down) and hours covered."""
+    """Daily and weekly missing-data split (vehicle silent vs. feed down) and hours covered."""
     started = perf_counter()
     if not CITY.fullmatch(city):
         raise ValueError("invalid city")
@@ -805,14 +805,14 @@ _DAY_CSV_COLUMNS: dict[str, Text] = {
     "hours_coverage_share": Text("Hours coverage share", "Part d’heures couvertes"),
     "scheduled_stops": Text("Scheduled stop arrivals", "Passages prévus"),
     "observed_stops": Text("Observed stop arrivals", "Passages observés"),
-    "bus_silent_stops": Text("Bus silent stop arrivals", "Passages sans signal de véhicule"),
+    "bus_silent_stops": Text("Vehicle silent stop arrivals", "Passages sans signal de véhicule"),
     "feed_down_stops": Text("Feed down stop arrivals", "Passages sans flux utilisable"),
     "missing_stop_share": Text("Missing stop share", "Part de passages manquants"),
-    "bus_silent_stop_share": Text("Bus silent stop share", "Part sans signal de véhicule"),
+    "bus_silent_stop_share": Text("Vehicle silent stop share", "Part sans signal de véhicule"),
     "feed_down_stop_share": Text("Feed down stop share", "Part sans flux utilisable"),
     "scheduled_trips": Text("Scheduled trips", "Trajets prévus"),
     "ran_trips": Text("Ran trips", "Trajets effectués"),
-    "bus_silent_trips": Text("Bus silent trips", "Trajets sans signal de véhicule"),
+    "bus_silent_trips": Text("Vehicle silent trips", "Trajets sans signal de véhicule"),
     "feed_down_trips": Text("Feed down trips", "Trajets sans flux utilisable"),
 }
 
@@ -827,14 +827,14 @@ _WEEK_CSV_COLUMNS: dict[str, Text] = {
     "hours_coverage_share": Text("Hours coverage share", "Part d’heures couvertes"),
     "scheduled_stops": Text("Scheduled stop arrivals", "Passages prévus"),
     "observed_stops": Text("Observed stop arrivals", "Passages observés"),
-    "bus_silent_stops": Text("Bus silent stop arrivals", "Passages sans signal de véhicule"),
+    "bus_silent_stops": Text("Vehicle silent stop arrivals", "Passages sans signal de véhicule"),
     "feed_down_stops": Text("Feed down stop arrivals", "Passages sans flux utilisable"),
     "missing_stop_share": Text("Missing stop share", "Part de passages manquants"),
-    "bus_silent_stop_share": Text("Bus silent stop share", "Part sans signal de véhicule"),
+    "bus_silent_stop_share": Text("Vehicle silent stop share", "Part sans signal de véhicule"),
     "feed_down_stop_share": Text("Feed down stop share", "Part sans flux utilisable"),
     "scheduled_trips": Text("Scheduled trips", "Trajets prévus"),
     "ran_trips": Text("Ran trips", "Trajets effectués"),
-    "bus_silent_trips": Text("Bus silent trips", "Trajets sans signal de véhicule"),
+    "bus_silent_trips": Text("Vehicle silent trips", "Trajets sans signal de véhicule"),
     "feed_down_trips": Text("Feed down trips", "Trajets sans flux utilisable"),
 }
 
