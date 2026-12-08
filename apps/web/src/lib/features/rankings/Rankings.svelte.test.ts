@@ -245,3 +245,79 @@ describe('Rankings when no line has frequent periods', () => {
 		},
 	);
 });
+
+describe('Rankings when exclusions have mixed reasons on measured days', () => {
+	const mixedAnswer: RankingsRecord = {
+		form: 'ranking',
+		kind: 'line',
+		measure: 'on_time',
+		class: 'all',
+		available_classes: [],
+		ranked_count: 0,
+		rows: [],
+		excluded: [
+			{
+				id: '10',
+				classes: ['3:regular'],
+				sample: 5,
+				counts: {},
+				reason: 'too_few_to_judge',
+				reason_text: { en: 'Too few to judge', fr: 'Trop peu de données pour conclure' },
+			},
+			{
+				id: '1',
+				classes: ['1:regular'],
+				sample: 0,
+				counts: {},
+				reason: 'no_live_data',
+				reason_text: { en: 'No live data', fr: 'Aucune donnée en direct' },
+			},
+		],
+		range_notes: {},
+		coverage_note: null,
+		evidence: {
+			start_date: '2026-11-12',
+			end_date: '2026-11-18',
+			days_included: ['2026-11-12'],
+			days_measured: ['2026-11-12'],
+			days_not_measured: [],
+			method_version: '4',
+			cleaning_versions: [12],
+			query_ms: 12,
+		},
+		info: [],
+	};
+
+	it.each([
+		['en', 'No entries can be ranked on these dates.'],
+		['fr', 'Aucun élément ne peut être classé à ces dates.'],
+	] as const)(
+		'gives a plain %s reason with Not measured instead of falling back to Unknown',
+		async (locale, sentence) => {
+			const view = render(Rankings, {
+				props: {
+					locale,
+					url,
+					record: {
+						selection: { kind: 'line', measure: 'on_time', serviceClass: null },
+						period: { preset: '7-days', from: '2026-11-12', to: '2026-11-18' },
+						city: CITY,
+						notTracked: false,
+						answer: Promise.resolve({
+							kind: 'answer' as const,
+							answer: mixedAnswer,
+							identities: { stops: {}, headsigns: {} },
+						}),
+						reference: null,
+					},
+				},
+			});
+			await waitFor(() => {
+				expect(view.container.querySelector('#ranking')).toHaveTextContent(sentence);
+			});
+			expect(view.container.querySelector('[data-record-state="unknown"]')).toBeNull();
+			expect(view.container.querySelector('[data-record-state="not_measured"]')).not.toBeNull();
+			expect(view.container.textContent).not.toMatch(/\b(?:Unknown|Inconnu)\b/);
+		},
+	);
+});

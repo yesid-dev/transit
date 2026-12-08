@@ -485,23 +485,23 @@
 				: periodDays
 					? recordRatio(row.days, tally(periodDays, locale), locale)
 					: tally(row.days, locale)}
-			state={row.state}
+			state={row.state ?? 'not_measured'}
 		/>{/if}
 {/snippet}
 {#snippet hoursCell(row: RecordRow)}{#if row.state !== 'not_reporting'}<RecordTableValue
 			{locale}
 			text={row.hours == null ? null : hoursReading(row.hours, locale)}
-			state={row.state}
+			state={row.state ?? 'not_measured'}
 		/>{/if}{/snippet}
 {#snippet linesCell(row: RecordRow)}{#if row.state !== 'not_reporting'}<RecordTableValue
 			{locale}
 			text={row.lines == null ? null : tally(row.lines, locale)}
-			state={row.state}
+			state={row.state ?? 'not_measured'}
 		/>{/if}{/snippet}
 {#snippet tripsCell(row: RecordRow)}{#if row.state !== 'not_reporting'}<RecordTableValue
 			{locale}
 			text={row.trips == null ? null : tally(row.trips, locale)}
-			state={row.state}
+			state={row.state ?? 'not_measured'}
 		/>{/if}{/snippet}
 {#snippet lineCell({ vehicle }: LiveRow)}
 	{#if vehicle.route}
@@ -557,7 +557,7 @@
 {#snippet phoneDays(row: RecordRow)}<RecordTableValue
 		{locale}
 		text={row.days == null ? null : daysInService(row.days, periodDays, locale)}
-		state={row.state}
+		state={row.state ?? 'not_measured'}
 	/>{/snippet}
 {#snippet phonePlate({ vehicle }: LiveRow)}{#if vehicle.route}<span
 			class="inline-block whitespace-nowrap"

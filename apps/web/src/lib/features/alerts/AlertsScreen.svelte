@@ -353,7 +353,7 @@
 {/snippet}
 
 {#snippet cutValue(row: AlertCut)}
-	{#if row.value == null}<StateMark state={recordStateFor(row.state)} {locale} />
+	{#if row.value == null}<StateMark state={recordStateFor(row.state ?? 'not_measured')} {locale} />
 	{:else}{tally(row.value, locale)}{/if}
 {/snippet}
 
@@ -368,7 +368,7 @@
 	{:else if result.kind === 'answer' && result.answer.state === 'not_tracked'}
 		<p>{alertsNotTrackedOnDates(operator, locale)}</p>
 	{:else if result.kind === 'answer'}
-		<StateMark state={recordStateFor(result.answer.state)} {locale} />
+		<StateMark state={recordStateFor(result.answer.state ?? 'not_measured')} {locale} />
 	{:else}
 		<StateNotice presentation="frameless" title={recordMessage(result, locale) ?? unavailable} />
 	{/if}

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
-import { listStops, stopReading } from './stopListing.ts';
+import { listStops, stopReading, stopRowState } from './stopListing.ts';
 
 const schedule: ScheduleEdition = {
 	date: '2026-11-10',
@@ -118,4 +118,96 @@ it('filters listed stops and line options by route_type when set', () => {
 	const ignored = listStops(singleMode, new URLSearchParams('route_type=1'), 'en');
 	expect(ignored.count).toBe(1);
 	expect(ignored.rows.map((row) => row.id)).toEqual(['bus-1']);
+});
+
+it.each([
+	['en', 'No recorded stop arrival on these dates.'],
+	['fr', 'Aucun passage enregistré à ces dates.'],
+] as const)(
+	'marks a stop absent from a measured answer as Not measured with its %s reason',
+	(locale, reason) => {
+		expect(
+			stopRowState(stopReading(undefined), {
+				scheduleOnly: false,
+				outcomeKind: 'measured',
+				locale,
+			}),
+		).toEqual({ state: 'not_measured', reason });
+	},
+);
+
+it.each(['en', 'fr'] as const)(
+	'marks a stop whose lines are declared without live data as No live data in %s',
+	(locale) => {
+		expect(
+			stopRowState(stopReading(undefined), {
+				scheduleOnly: true,
+				outcomeKind: 'measured',
+				locale,
+			}),
+		).toEqual({ state: 'no_live_data', reason: null });
+	},
+);
+
+it('keeps explicit answer gaps and cell states instead of falling back to Unknown', () => {
+	expect(
+		stopRowState(stopReading(undefined), {
+			scheduleOnly: false,
+			outcomeKind: 'no_record_yet',
+			locale: 'en',
+		}),
+	).toEqual({ state: 'not_measured', reason: null });
+	expect(
+		stopRowState(stopReading(undefined), {
+			scheduleOnly: false,
+			outcomeKind: 'not_published',
+			locale: 'en',
+		}),
+	).toEqual({ state: 'not_published', reason: null });
+	expect(
+		stopRowState(
+			stopReading({
+				state: 'too_few_to_judge',
+				key: { stop: '1' },
+				value: { on_time: null },
+				evidence: { counts: { classified: 3 }, coverage_reason: 'insufficient_coverage' },
+				state_text: { en: 'Too few to judge', fr: 'Trop peu de données pour conclure' },
+			}),
+			{
+				scheduleOnly: false,
+				outcomeKind: 'measured',
+				locale: 'en',
+				cell: {
+					state: 'too_few_to_judge',
+					key: { stop: '1' },
+					value: { on_time: null },
+					evidence: { counts: { classified: 3 }, coverage_reason: 'insufficient_coverage' },
+					state_text: { en: 'Too few to judge', fr: 'Trop peu de données pour conclure' },
+				},
+			},
+		),
+	).toEqual({ state: 'too_few_to_judge', reason: null });
+	expect(
+		stopRowState(
+			stopReading({
+				state: 'not_measured',
+				key: { stop: '1' },
+				value: { on_time: null },
+				evidence: { counts: { classified: 0 }, coverage_reason: 'insufficient_coverage' },
+				state_text: { en: 'Not measured', fr: 'Non mesuré' },
+			}),
+			{
+				scheduleOnly: false,
+				outcomeKind: 'measured',
+				locale: 'fr',
+				cell: {
+					state: 'not_measured',
+					key: { stop: '1' },
+					value: { on_time: null },
+					evidence: { counts: { classified: 0 }, coverage_reason: 'insufficient_coverage' },
+					state_text: { en: 'Not measured', fr: 'Non mesuré' },
+				},
+			},
+		),
+	).toEqual({ state: 'not_measured', reason: 'Trop peu observé.' });
 });
