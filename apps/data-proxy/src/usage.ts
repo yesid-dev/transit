@@ -537,10 +537,10 @@ async function assertDatasetNotCreated(
   const response = await postUsageSql(ctx, access, "SHOW TABLES FORMAT JSON");
   if (!response.ok) throw new Error(`${failure}; SHOW TABLES failed with HTTP ${response.status})`);
   const payload: unknown = await response.json();
-  if (!isRecord(payload) || !Array.isArray(payload.data)) {
+  if (!isRecord(payload) || !Array.isArray(payload.data) || !payload.data.every(isRecord)) {
     throw new Error(`${failure}; SHOW TABLES response is invalid)`);
   }
-  if (payload.data.some((row) => isRecord(row) && Object.values(row).includes(dataset))) {
+  if (payload.data.some((row) => Object.values(row).includes(dataset))) {
     throw new Error(`${failure}; SHOW TABLES lists it)`);
   }
 }
@@ -595,7 +595,8 @@ async function queryUsageRange(
     const detail = await response.text().catch(() => "");
     if (
       allowMissingDataset &&
-      (response.status === 404 || /unknown table|does not exist/i.test(detail))
+      response.status >= 400 &&
+      (response.status === 404 || /unknown table|does(?:n't| not) exist/i.test(detail))
     ) {
       await assertDatasetNotCreated(ctx, { accountId, token }, dataset, response.status);
       console.warn(
@@ -651,10 +652,7 @@ export async function rollupProxyUsage(
   { now = new Date() }: { now?: Date } = {},
 ): Promise<RollupOutcome> {
   const token = ctx.env.TRANSIT1_ANALYTICS_READ_TOKEN?.trim();
-  if (!token) {
-    console.info("Skipping proxy usage rollup: TRANSIT1_ANALYTICS_READ_TOKEN is not configured");
-    return { status: "skipped-no-token" };
-  }
+  if (!token) return { status: "skipped-no-token" };
 
   const bucket = ctx.env.QUESTION_ANSWERS;
   if (!bucket) throw new Error("QUESTION_ANSWERS bucket is not configured");
