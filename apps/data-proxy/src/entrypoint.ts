@@ -24,7 +24,8 @@ export default {
   },
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     const runtime = createWorkerContext(env, ctx, assets);
-    await rollupProxyUsage(runtime, { now: new Date(controller.scheduledTime) });
+    const outcome = await rollupProxyUsage(runtime, { now: new Date(controller.scheduledTime) });
+    console.info({ message: "Proxy usage rollup finished", ...outcome });
   },
 };
 
