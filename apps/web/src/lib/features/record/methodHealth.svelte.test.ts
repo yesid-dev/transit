@@ -687,7 +687,10 @@ it('renders operational diagnostics without broken /measure CSV links', async ()
 		method_version: 'blocks-v1',
 		since: '2026-12-04',
 		minimum_sample: 0,
-		csv_columns: { en: ['Block', 'Vehicle'], fr: ['Bloc', 'Véhicule'] },
+		csv_columns: {
+			en: ['Block', 'Vehicle ID', 'Vehicle number'],
+			fr: ['Bloc', 'Identifiant du véhicule', 'Numéro de véhicule'],
+		},
 		text: {
 			en: {
 				definition: 'Traces the consecutive scheduled trips in one published service block.',

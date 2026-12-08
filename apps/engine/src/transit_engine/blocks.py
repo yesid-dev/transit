@@ -17,7 +17,15 @@ from transit_engine.clean_manifest import (
     STOP_EVENTS,
     TRIP_DAYS,
 )
-from transit_engine.measures.model import STATES, Language, Text, format_gtfs_time, render_csv
+from transit_engine.measures.diagnostics import BLOCK_SHIFT_CSV_COLUMNS
+from transit_engine.measures.model import (
+    STATES,
+    VEHICLE_NUMBER_COLUMN,
+    Language,
+    Text,
+    format_gtfs_time,
+    render_csv,
+)
 from transit_engine.series import DAY_TYPES
 from transit_engine.store import CITY, ProbeSession, Store
 from transit_engine.vehicle_labels import load_vehicle_labels
@@ -62,24 +70,10 @@ _REASON_LABELS: dict[str, Text] = {
     ),
 }
 
-_SHIFT_CSV_COLUMNS = {
-    "block_id": Text("Block", "Bloc"),
-    "vehicle_id": Text("Vehicle", "Véhicule"),
-    "route_id": Text("Line", "Ligne"),
-    "direction_id": Text("Direction", "Direction"),
-    "trip_id": Text("Trip", "Trajet"),
-    "scheduled_start": Text("Scheduled start", "Départ prévu"),
-    "scheduled_end": Text("Scheduled end", "Fin prévue"),
-    "state": Text("State", "État"),
-    "first_delay_seconds": Text("Start delay (s)", "Retard au départ (s)"),
-    "last_delay_seconds": Text("End delay (s)", "Retard à la fin (s)"),
-    "scheduled_layover_seconds": Text("Scheduled layover (s)", "Battement prévu (s)"),
-    "vehicle_swap": Text("Vehicle swap", "Changement de véhicule"),
-}
-
 _CANDIDATE_CSV_COLUMNS = {
     "kind": Text("Kind", "Type"),
     "id": Text("Block or vehicle", "Bloc ou véhicule"),
+    **VEHICLE_NUMBER_COLUMN,
     "trip_count": Text("Trips", "Trajets"),
     "ran_count": Text("Ran", "Effectués"),
     "cancelled_count": Text("Cancelled", "Annulés"),
@@ -807,6 +801,7 @@ def block_shifts_csv(answer: dict[str, Any], language: Language) -> str:
             [
                 {
                     **row,
+                    "vehicle_label": row.get("label"),
                     "kind": getattr(kind_labels[row["kind"]], language),
                     "routes": ", ".join(row["routes"]),
                 }
@@ -816,7 +811,7 @@ def block_shifts_csv(answer: dict[str, Any], language: Language) -> str:
         )
     yes_no = {True: Text("Yes", "Oui"), False: Text("No", "Non")}
     return render_csv(
-        _SHIFT_CSV_COLUMNS,
+        BLOCK_SHIFT_CSV_COLUMNS,
         [
             {
                 **row,

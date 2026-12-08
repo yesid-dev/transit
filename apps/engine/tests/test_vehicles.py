@@ -466,7 +466,7 @@ def test_fleet_days_and_vehicle_trips_by_line(
         lang="fr",
     )
     assert status == 200
-    assert payload.decode().startswith("Numéro de véhicule,")
+    assert payload.decode().startswith("Identifiant du véhicule,Numéro de véhicule,")
 
 
 def test_daily_vehicle_reading_can_include_the_overall_answer(

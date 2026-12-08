@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import csv
 import hashlib
+import io
 import json
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -23,12 +25,19 @@ from transit_engine.answer_contract import (
     SeriesAnswer,
     violations,
 )
-from transit_engine.blocks import block_shifts
+from transit_engine.blocks import block_shifts, block_shifts_csv
 from transit_engine.capture import provider_directory
 from transit_engine.clean_manifest import STOP_EVENTS, TRIP_DAYS, VEHICLE_POSITIONS
 from transit_engine.gps_integrity import gps_integrity
-from transit_engine.measures import VEHICLE_RANKING_DEFAULT, Question, ask
-from transit_engine.ranking import Ranking, rank
+from transit_engine.measures import (
+    VEHICLE_RANKING_DEFAULT,
+    Language,
+    Question,
+    answer_csv,
+    ask,
+    methods,
+)
+from transit_engine.ranking import Ranking, rank, ranking_csv
 from transit_engine.search import search_index
 from transit_engine.server import Engine
 from transit_engine.store import DEFAULT_CLEANING_VERSION, Store
@@ -241,6 +250,10 @@ def test_sync_clean_mirrors_vehicle_labels_and_tolerates_missing_prefix(
     assert label_key in remote.downloaded
 
 
+def _csv_rows(text: str) -> list[dict[str, str]]:
+    return list(csv.DictReader(io.StringIO(text)))
+
+
 def _prepare_vehicle_store(
     root: Path,
     city: str,
@@ -447,8 +460,89 @@ def test_engine_vehicle_answers_attach_labels_only_for_labelled_cities(
             assert gps["examples"][0]["vehicle_id"] == "uuid-1"
             assert "vehicle_label" not in gps["examples"][0]
 
-        # 6. HTTP /search-index smoke
+        # 6. Every CSV naming a vehicle keeps its feed ID and adds the fleet number,
+        # empty where Transit has none.
+        expected_numbers = {"uuid-1": "2204", "uuid-2": "2602"} if city == "demo" else {}
+        blocks_entry = next(entry for entry in methods() if entry["id"] == "blocks")
+        headings: tuple[tuple[Language, str, str], ...] = (
+            ("en", "Vehicle ID", "Vehicle number"),
+            ("fr", "Identifiant du véhicule", "Numéro de véhicule"),
+        )
+        for language, vehicle_id, vehicle_number in headings:
+            fleet_csv = _csv_rows(answer_csv(m_fleet, language))
+            assert list(fleet_csv[0])[:2] == [vehicle_id, vehicle_number]
+            assert {row[vehicle_id]: row[vehicle_number] for row in fleet_csv} == {
+                vid: expected_numbers.get(vid, "") for vid in ("uuid-1", "uuid-2")
+            }
+            assert m_fleet["info"][0]["csv_columns"][language][:2] == [
+                vehicle_id,
+                vehicle_number,
+            ]
+
+            shifts_text = block_shifts_csv(b_ans, language)
+            shifts_csv = _csv_rows(shifts_text)
+            # The method catalogue lists exactly the columns the download writes.
+            assert next(csv.reader(io.StringIO(shifts_text))) == blocks_entry["csv_columns"][
+                language
+            ]
+            assert {row[vehicle_id]: row[vehicle_number] for row in shifts_csv} == {
+                vid: expected_numbers.get(vid, "") for vid in ("uuid-1", "uuid-2")
+            }
+
+            # A line with published blocks lists blocks: no vehicle, so no number.
+            block_candidates = _csv_rows(block_shifts_csv(line_ans, language))
+            kind_column = "Kind" if language == "en" else "Type"
+            assert {row[kind_column] for row in block_candidates} == {
+                "Block" if language == "en" else "Bloc"
+            }
+            assert {row[vehicle_number] for row in block_candidates} == {""}
+
+            ranked_csv = _csv_rows(ranking_csv(r_ans, language))
+            id_column = "ID" if language == "en" else "Identifiant"
+            assert list(ranked_csv[0])[2:4] == [id_column, vehicle_number]
+            assert {row[id_column]: row[vehicle_number] for row in ranked_csv} == {
+                vid: expected_numbers.get(vid, "") for vid in ("uuid-1", "uuid-2")
+            }
+
+        # A line without published blocks lists its vehicles, each with its number.
+        unblocked_root = tmp_path / f"{city}-unblocked"
+        unblocked = _prepare_vehicle_store(unblocked_root, city, day, include_blocks=False)
+        _write_label_side_file(
+            unblocked_root,
+            city,
+            day,
+            {"uuid-1": "2204", "uuid-2": "2602"},
+            version=unblocked.cleaning_version,
+        )
+        vehicle_line = block_shifts(unblocked, city, day, line="L1")
+        assert {c["kind"] for c in vehicle_line["candidates"]} == {"vehicle"}
+        candidates_csv = _csv_rows(block_shifts_csv(vehicle_line, "fr"))
+        assert {row["Bloc ou véhicule"]: row["Numéro de véhicule"] for row in candidates_csv} == {
+            vid: expected_numbers.get(vid, "") for vid in ("uuid-1", "uuid-2")
+        }
+
+        # 7. HTTP /search-index smoke
         app = Engine(store, concurrency=1, queue_size=0, queue_wait_ms=10)
         status, _, body = asyncio.run(http(app, "/search-index", f"city={city}"))
         assert status == 200
         assert json.loads(body)["vehicles"] == idx["vehicles"]
+
+
+def test_fleet_number_with_a_comma_and_quotes_stays_one_cell(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _setup_declarations(tmp_path, monkeypatch)
+    day = datetime.now(UTC).astimezone(ZoneInfo("America/Toronto")).date() - timedelta(days=1)
+    store = _prepare_vehicle_store(tmp_path, "demo", day)
+    _write_label_side_file(
+        tmp_path, "demo", day, {"uuid-1": '12,"B"'}, version=store.cleaning_version
+    )
+    question = Question(
+        city="demo", start=day, end=day, measure="vehicle_days_in_service", group="vehicle"
+    )
+    fleet = ask(store, question)
+    rows = _csv_rows(answer_csv(fleet, "en"))
+    assert {row["Vehicle ID"]: row["Vehicle number"] for row in rows} == {
+        "uuid-1": '12,"B"',
+        "uuid-2": "",
+    }

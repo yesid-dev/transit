@@ -28,6 +28,13 @@ export function vehicleEngine(url) {
 			return {
 				csv: `${fr ? 'Mesure,État' : 'Measure,State'}\n${measure},${fr ? 'Non suivi' : 'Not tracked'}\n`,
 			};
+		// The Engine's fleet file: the feed's vehicle ID, then the fleet number where there is one.
+		if (group === 'vehicle' && vehicle == null)
+			return {
+				csv:
+					`${fr ? 'Identifiant du véhicule,Numéro de véhicule,Mesure,Valeur' : 'Vehicle ID,Vehicle number,Measure,Value'}\n` +
+					`02155a60-ef99-420b-a797-6217f8c979cf,2204,${measure},5\n40062,,${measure},3\n`,
+			};
 		return { csv: `${fr ? 'Mesure,Valeur' : 'Measure,Value'}\n${measure},12\n` };
 	}
 

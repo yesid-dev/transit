@@ -36,7 +36,6 @@ from transit_engine.measures.model import (
     DELAY_TAIL_START,
     DEPARTURE_STOP_COLUMN,
     EARLY_LIMIT_SECONDS,
-    GROUP_LABELS,
     LATE_LIMIT_SECONDS,
     PUNCTUALITY_ID,
     SCORECARD,
@@ -56,6 +55,7 @@ from transit_engine.measures.model import (
     departure_stop_order,
     evaluate,
     format_gtfs_time,
+    group_headings,
     info,
     render_csv,
 )
@@ -584,7 +584,7 @@ def series_answer(
             }
         )
     headings = {
-        **{key: GROUP_LABELS[key] for key in columns},
+        **group_headings(group),
         **csv_columns(family),
     }
     if departure_stop_order(question):
@@ -643,7 +643,7 @@ def answer_csv(answer: dict[str, Any], language: Language) -> str:
     if answer["measure"] == DELAY_DISTRIBUTION_ID:
         columns.update(DELAY_DISTRIBUTION_COLUMNS)
     elif group:
-        columns = {**{key: GROUP_LABELS[key] for key in GROUP_COLUMNS[group]}, **columns}
+        columns = {**group_headings(group), **columns}
     cut = answer["evidence"]
     if "alert_messages" in cut:
         columns.update(ALERT_MESSAGE_COLUMN)
@@ -679,6 +679,7 @@ def answer_csv(answer: dict[str, Any], language: Language) -> str:
             **evidence["counts"],
             **evidence["excluded"],
             **cell.get("key", {}),
+            "vehicle_label": cell.get("label"),
             "coverage_note": (answer["coverage_note"] or {}).get(language),
             "state": state,
             "measure": key,
