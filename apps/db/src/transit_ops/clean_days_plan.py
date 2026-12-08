@@ -13,6 +13,7 @@ import os
 import signal
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -142,7 +143,53 @@ def _signal_process_group(pid: int, signum: int) -> None:
         pass
 
 
-def _terminate_process(proc: subprocess.Popen[bytes], *, grace_seconds: float) -> None:
+def _peak_memory_mib(rusage: object) -> int | None:
+    maxrss = getattr(rusage, "ru_maxrss", None)
+    if not isinstance(maxrss, int) or isinstance(maxrss, bool) or maxrss <= 0:
+        return None
+    divisor = 1024 * 1024 if sys.platform == "darwin" else 1024
+    return round(maxrss / divisor)
+
+
+def _wait_for_child(
+    proc: subprocess.Popen[bytes],
+    *,
+    timeout: float | None,
+) -> tuple[int, int | None]:
+    """Wait for one child process, returning (returncode, peak_memory_mib).
+
+    Uses os.wait4 when present so each provider reports its own ru_maxrss instead of the
+    process-wide running maximum from resource.getrusage(RUSAGE_CHILDREN). Falls back to
+    Popen.wait without a memory figure on platforms without wait4.
+    """
+    if proc.returncode is not None:
+        return proc.returncode, None
+    wait4 = getattr(os, "wait4", None)
+    wnohang = getattr(os, "WNOHANG", None)
+    to_exitcode = getattr(os, "waitstatus_to_exitcode", None)
+    if wait4 is None or wnohang is None or to_exitcode is None:
+        return proc.wait(timeout=timeout), None
+    if timeout is None:
+        _, status, rusage = wait4(proc.pid, 0)
+        returncode = int(to_exitcode(status))
+        proc.returncode = returncode
+        return returncode, _peak_memory_mib(rusage)
+    deadline = time.monotonic() + timeout
+    delay = 0.0005
+    while True:
+        pid, status, rusage = wait4(proc.pid, wnohang)
+        if pid != 0:
+            returncode = int(to_exitcode(status))
+            proc.returncode = returncode
+            return returncode, _peak_memory_mib(rusage)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise subprocess.TimeoutExpired(proc.args, timeout)
+        delay = min(delay * 2, remaining, 0.05)
+        time.sleep(delay)
+
+
+def _terminate_process(proc: subprocess.Popen[bytes], *, grace_seconds: float) -> int | None:
     if os.name == "posix":
         _signal_process_group(proc.pid, int(signal.SIGTERM))
     else:
@@ -151,8 +198,8 @@ def _terminate_process(proc: subprocess.Popen[bytes], *, grace_seconds: float) -
         except OSError:
             pass
     try:
-        proc.wait(timeout=grace_seconds)
-        return
+        _, peak_mib = _wait_for_child(proc, timeout=grace_seconds)
+        return peak_mib
     except subprocess.TimeoutExpired:
         pass
     if os.name == "posix":
@@ -162,7 +209,8 @@ def _terminate_process(proc: subprocess.Popen[bytes], *, grace_seconds: float) -
             proc.kill()
         except OSError:
             pass
-    proc.wait()
+    _, peak_mib = _wait_for_child(proc, timeout=None)
+    return peak_mib
 
 
 def _format_exit_failure(returncode: int) -> str:
@@ -200,9 +248,11 @@ def _run_provider_child(
         except OSError as error:
             return ProviderFailure(provider=provider, reason=f"failed to start: {error}")
         try:
-            returncode = proc.wait(timeout=deadline_seconds)
+            returncode, peak_mib = _wait_for_child(proc, timeout=deadline_seconds)
         except subprocess.TimeoutExpired:
-            _terminate_process(proc, grace_seconds=grace_seconds)
+            peak_mib = _terminate_process(proc, grace_seconds=grace_seconds)
+            if peak_mib is not None:
+                typer.echo(f"Peak memory for {provider}: {peak_mib} MiB")
             return ProviderFailure(
                 provider=provider,
                 reason=f"timed out after {deadline_seconds:g}s",
@@ -211,6 +261,8 @@ def _run_provider_child(
         except BaseException:
             _terminate_process(proc, grace_seconds=grace_seconds)
             raise
+        if peak_mib is not None:
+            typer.echo(f"Peak memory for {provider}: {peak_mib} MiB")
         if returncode != 0:
             return ProviderFailure(
                 provider=provider,

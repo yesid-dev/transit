@@ -1,9 +1,11 @@
 import json
 import os
+import re
 import sys
 import time
 from datetime import UTC, date, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -309,3 +311,176 @@ def test_manual_backfill_rejects_bad_requests(
 ) -> None:
     with pytest.raises(ValueError, match=message):
         plan_entries(registry, requested=requested, manual=True, first=first, last=last)
+
+
+def test_logs_each_childs_own_peak_memory_from_wait4_including_lower_later_city(
+    registry: ProviderRegistry,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    next_pid = 4100
+    pid_to_provider: dict[int, str] = {}
+    polls_left: dict[int, int] = {}
+    rss_kib = {"alpha": 8123 * 1024, "beta": 512 * 1024}
+
+    class FakePopen:
+        def __init__(self, command: list[str], **_kwargs: Any) -> None:
+            nonlocal next_pid
+            next_pid += 1
+            self.pid = next_pid
+            self.args = command
+            self.returncode: int | None = None
+            provider = command[-1]
+            pid_to_provider[self.pid] = provider
+            polls_left[self.pid] = 1
+
+    def fake_wait4(pid: int, options: int) -> tuple[int, int, SimpleNamespace]:
+        if options != 0 and polls_left[pid] > 0:
+            polls_left[pid] -= 1
+            return 0, 0, SimpleNamespace(ru_maxrss=0)
+        provider = pid_to_provider[pid]
+        return pid, 0, SimpleNamespace(ru_maxrss=rss_kib[provider])
+
+    monkeypatch.setattr(clean_days_plan.subprocess, "Popen", FakePopen)
+    monkeypatch.setattr(clean_days_plan.sys, "platform", "linux")
+    monkeypatch.setattr(os, "wait4", fake_wait4, raising=False)
+    monkeypatch.setattr(os, "WNOHANG", 1, raising=False)
+    monkeypatch.setattr(os, "waitstatus_to_exitcode", lambda status: status, raising=False)
+
+    result = run_scheduled(
+        registry=registry,
+        deadline_seconds=5.0,
+        provider_command=lambda provider, _scheduled_at, _stretch: ["fake", provider],
+    )
+
+    assert result.exit_code == 0
+    assert result.succeeded == ("alpha", "beta")
+    lines = capsys.readouterr().out.splitlines()
+    assert lines == [
+        "Cleaning alpha",
+        "Peak memory for alpha: 8123 MiB",
+        "Cleaning beta",
+        "Peak memory for beta: 512 MiB",
+    ]
+
+
+def test_logs_peak_memory_when_child_fails_or_times_out_under_wait4(
+    registry: ProviderRegistry,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    next_pid = 5100
+    procs: dict[int, Any] = {}
+    rss_kib = {"alpha": 9216 * 1024, "beta": 2048 * 1024}
+
+    class FakePopen:
+        def __init__(self, command: list[str], **_kwargs: Any) -> None:
+            nonlocal next_pid
+            next_pid += 1
+            self.pid = next_pid
+            self.args = command
+            self.provider = command[-1]
+            self.returncode: int | None = None
+            self.terminated = False
+            procs[self.pid] = self
+
+        def terminate(self) -> None:
+            self.terminated = True
+
+        def kill(self) -> None:
+            self.terminated = True
+
+    def fake_killpg(pid: int, _signum: int) -> None:
+        procs[pid].terminated = True
+
+    def fake_wait4(pid: int, options: int) -> tuple[int, int, SimpleNamespace]:
+        proc = procs[pid]
+        if proc.provider == "alpha":
+            return pid, -9, SimpleNamespace(ru_maxrss=rss_kib["alpha"])
+        if not proc.terminated and options != 0:
+            return 0, 0, SimpleNamespace(ru_maxrss=0)
+        return pid, -15, SimpleNamespace(ru_maxrss=rss_kib["beta"])
+
+    monkeypatch.setattr(clean_days_plan.subprocess, "Popen", FakePopen)
+    monkeypatch.setattr(clean_days_plan.sys, "platform", "linux")
+    monkeypatch.setattr(os, "killpg", fake_killpg, raising=False)
+    monkeypatch.setattr(os, "wait4", fake_wait4, raising=False)
+    monkeypatch.setattr(os, "WNOHANG", 1, raising=False)
+    monkeypatch.setattr(os, "waitstatus_to_exitcode", lambda status: status, raising=False)
+
+    result = run_scheduled(
+        registry=registry,
+        deadline_seconds=0.05,
+        provider_command=lambda provider, _scheduled_at, _stretch: ["fake", provider],
+    )
+
+    assert result.exit_code == 1
+    assert [failure.provider for failure in result.failed] == ["alpha", "beta"]
+    assert result.failed[0].returncode == -9
+    assert "timed out" in result.failed[1].reason
+    lines = capsys.readouterr().out.splitlines()
+    assert lines == [
+        "Cleaning alpha",
+        "Peak memory for alpha: 9216 MiB",
+        "Cleaning beta",
+        "Peak memory for beta: 2048 MiB",
+    ]
+
+
+def test_skips_peak_memory_line_when_wait4_is_absent(
+    registry: ProviderRegistry,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    log_path = tmp_path / "children.jsonl"
+    script = _fake_child_script(log_path)
+    monkeypatch.setattr(os, "wait4", None, raising=False)
+
+    result = run_scheduled(
+        registry=registry,
+        deadline_seconds=10.0,
+        provider_command=lambda provider, scheduled_at, stretch: [
+            sys.executable,
+            "-c",
+            script,
+            provider,
+            scheduled_at.isoformat(),
+            "1" if stretch else "0",
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert result.succeeded == ("alpha", "beta")
+    out = capsys.readouterr().out
+    assert "Peak memory for" not in out
+
+
+@pytest.mark.skipif(not hasattr(os, "wait4"), reason="os.wait4 is POSIX-only")
+def test_real_wait4_logs_per_city_peak_memory_when_available(
+    registry: ProviderRegistry,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    log_path = tmp_path / "children.jsonl"
+    script = _fake_child_script(log_path)
+
+    result = run_scheduled(
+        registry=registry,
+        deadline_seconds=10.0,
+        provider_command=lambda provider, scheduled_at, stretch: [
+            sys.executable,
+            "-c",
+            script,
+            provider,
+            scheduled_at.isoformat(),
+            "1" if stretch else "0",
+        ],
+    )
+
+    assert result.exit_code == 0
+    out = capsys.readouterr().out
+    for provider in ("alpha", "beta"):
+        match = re.search(rf"^Peak memory for {provider}: (\d+) MiB$", out, re.MULTILINE)
+        assert match, out
+        assert int(match.group(1)) > 0

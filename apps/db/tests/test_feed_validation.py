@@ -1356,6 +1356,7 @@ def test_feed_validation_systemd_unit_stops_cleanly_without_throttling():
         "OnSuccess=transit-engine-sync.service",
         "TimeoutStartSec=2h30min",
         "OOMPolicy=continue",
+        "OOMScoreAdjust=500",
         "MemoryAccounting=yes",
         "MemoryMax=8G",
         "NoNewPrivileges=yes",
