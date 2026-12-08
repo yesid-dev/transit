@@ -83,7 +83,7 @@ lines_without_live_data:
           The TTC does not publish vehicle positions for subway lines 1, 2 and 4
           or LRT lines 5 and 6. Live indicators cover bus and streetcar routes.
       fr:
-        short: "Métro et SLR : temps réel non disponible"
+        short: "Métro et SLR\u00a0: temps réel non disponible"
         long: >-
           La TTC ne publie pas la position des véhicules pour les lignes de métro 1, 2 et 4
           ni pour les lignes de SLR 5 et 6. Les indicateurs en direct couvrent les lignes

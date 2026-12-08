@@ -78,7 +78,7 @@ lines_without_live_data:
           ETS does not publish vehicle positions for the LRT.
           Live indicators cover bus routes only.
       fr:
-        short: "SLR : temps réel non disponible"
+        short: "SLR\u00a0: temps réel non disponible"
         long: >-
           ETS ne publie pas la position des véhicules pour le SLR.
           Les indicateurs en direct couvrent uniquement les lignes d'autobus.

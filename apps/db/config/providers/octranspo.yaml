@@ -84,7 +84,7 @@ lines_without_live_data:
           OC Transpo does not publish vehicle positions for the O-Train.
           Live indicators cover surface routes only.
       fr:
-        short: "O-Train : temps réel non disponible"
+        short: "O-Train\u00a0: temps réel non disponible"
         long: >-
           OC Transpo ne publie pas la position des véhicules pour l'O-Train.
           Les indicateurs en direct couvrent uniquement les lignes de surface.

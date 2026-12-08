@@ -21,7 +21,7 @@ download_licence:
     fr: "Creative Commons Attribution 4.0 (CC BY 4.0)"
   attribution:
     en: "Source: Société de transport de Montréal (STM), CC BY 4.0."
-    fr: "Source : Société de transport de Montréal (STM), CC BY 4.0."
+    fr: "Source\u00a0: Société de transport de Montréal (STM), CC BY 4.0."
   url:
     en: "https://creativecommons.org/licenses/by/4.0/"
     fr: "https://creativecommons.org/licenses/by/4.0/deed.fr"
@@ -82,11 +82,8 @@ lines_without_live_data:
           indicators cover the bus network; métro interruptions appear in
           service alerts.
       fr:
-        short: 'Métro : temps réel non disponible'
-        long: >-
-          La STM ne publie pas de données temps réel pour le métro. Les
-          indicateurs en direct couvrent le réseau de bus; les interruptions
-          de métro apparaissent dans les alertes de service.
+        short: "Métro\u00a0: temps réel non disponible"
+        long: "La STM ne publie pas de données temps réel pour le métro. Les indicateurs en direct couvrent le réseau de bus\u00a0; les interruptions de métro apparaissent dans les alertes de service."
 
 map:
   basemap_url: /data/v1/stm/static/basemap/montreal.pmtiles

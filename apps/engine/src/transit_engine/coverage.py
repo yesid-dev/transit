@@ -504,7 +504,7 @@ def _probe_day_tables(
 def missing_data(
     store: Store, city: str, start: date, end: date
 ) -> dict[str, Any]:
-    """Compute daily and weekly missing-data split (bus silent vs. feed down) and hours covered."""
+    """Daily and weekly missing-data split (vehicle silent vs. feed down) and hours covered."""
     started = perf_counter()
     if not CITY.fullmatch(city):
         raise ValueError("invalid city")

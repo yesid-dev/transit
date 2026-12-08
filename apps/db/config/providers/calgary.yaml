@@ -80,7 +80,7 @@ lines_without_live_data:
           Calgary Transit does not publish vehicle positions for the CTrain.
           Live indicators cover bus routes only.
       fr:
-        short: "CTrain : temps réel non disponible"
+        short: "CTrain\u00a0: temps réel non disponible"
         long: >-
           Calgary Transit ne publie pas la position des véhicules pour le CTrain.
           Les indicateurs en direct couvrent uniquement les lignes d'autobus.

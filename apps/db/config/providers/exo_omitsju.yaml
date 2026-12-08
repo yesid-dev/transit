@@ -29,7 +29,7 @@ download_licence:
     fr: "Creative Commons Attribution 4.0 (CC BY 4.0)"
   attribution:
     en: "Source: exo (Réseau de transport métropolitain) - Sainte-Julie, CC BY 4.0."
-    fr: "Source : exo (Réseau de transport métropolitain) - Sainte-Julie, CC BY 4.0."
+    fr: "Source\u00a0: exo (Réseau de transport métropolitain) - Sainte-Julie, CC BY 4.0."
   url:
     en: "https://creativecommons.org/licenses/by/4.0/"
     fr: "https://creativecommons.org/licenses/by/4.0/deed.fr"
@@ -87,7 +87,7 @@ lines_without_live_data:
         short: "Taxibus: real-time not available"
         long: "exo does not publish vehicle positions or trip updates for communal taxi (taxibus) routes. Live indicators cover bus routes only."
       fr:
-        short: "Taxibus : temps réel non disponible"
+        short: "Taxibus\u00a0: temps réel non disponible"
         long: "exo ne publie pas la position des véhicules ni les prévisions de passage pour les circuits de taxi collectif (taxibus). Les indicateurs en direct couvrent uniquement les lignes d'autobus."
 
 map:

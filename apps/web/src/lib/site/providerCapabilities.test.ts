@@ -27,7 +27,7 @@ const stm = {
 			route_ids: [],
 			labels: {
 				en: { short: 'Métro: real-time not available', long: 'The STM does not publish it.' },
-				fr: { short: 'Métro : temps réel non disponible', long: 'La STM ne le publie pas.' },
+				fr: { short: 'Métro\u00a0: temps réel non disponible', long: 'La STM ne le publie pas.' },
 			},
 		},
 	],
@@ -63,7 +63,9 @@ it('words the no real-time notice in the agency’s declared terms, in each lang
 		short: 'Métro: real-time not available',
 		long: 'The STM does not publish it.',
 	});
-	expect(liveModeUnavailableNotice(stm, 1, 'fr')?.short).toBe('Métro : temps réel non disponible');
+	expect(liveModeUnavailableNotice(stm, 1, 'fr')?.short).toBe(
+		'Métro\u00a0: temps réel non disponible',
+	);
 	expect(liveModeUnavailableNotice(stm, 3, 'en')).toBeUndefined();
 	expect(liveModeUnavailableNotice(stm, undefined, 'en')).toBeUndefined();
 });
