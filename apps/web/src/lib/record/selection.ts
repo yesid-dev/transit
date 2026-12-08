@@ -1,8 +1,17 @@
+import {
+	validBlockId,
+	validLineId,
+	validVehicleId,
+	type BlockId,
+	type LineId,
+	type VehicleId,
+} from '../../../../../contracts/v2.ts';
 import type { FleetSupplyStep } from '#lib/engine/questionCatalogue.ts';
 import type { Locale } from '#lib/i18n/config.ts';
 import { localizeHref } from '#lib/i18n/routing.ts';
 import type { PublicCity } from '#lib/schemas/providers.ts';
 import { foldSearchText } from '#lib/search/normalize.ts';
+import type { BlocksSelector } from '#lib/server/engineQuestion.ts';
 import { recordStart } from '#lib/site/frameState.ts';
 
 const INVALID_SCHEDULE_ID_CHARS = /[^\S ]|\p{C}/u;
@@ -108,10 +117,19 @@ export type BlockLookupMode = 'line' | 'vehicle' | 'block';
 export interface BlocksSelection {
 	date: string | null;
 	mode: BlockLookupMode;
-	block: string | null;
-	vehicle: string | null;
-	line: string | null;
+	block: BlockId | null;
+	vehicle: VehicleId | null;
+	line: LineId | null;
 	invalidSelector: boolean;
+}
+
+export function blocksSelector(
+	selection: Pick<BlocksSelection, 'block' | 'vehicle' | 'line'>,
+): BlocksSelector | null {
+	if (selection.block) return { block: selection.block };
+	if (selection.vehicle) return { vehicle: selection.vehicle };
+	if (selection.line) return { line: selection.line };
+	return null;
 }
 
 export function readBlocksSelection(
@@ -124,7 +142,7 @@ export function readBlocksSelection(
 	const rawLine = searchParams.get('line')?.trim() || null;
 
 	if (rawBlock) {
-		const valid = isValidScheduleId(rawBlock);
+		const valid = validBlockId(rawBlock);
 		return {
 			date,
 			mode: 'block',
@@ -135,7 +153,7 @@ export function readBlocksSelection(
 		};
 	}
 	if (rawVehicle) {
-		const valid = isValidScheduleId(rawVehicle);
+		const valid = validVehicleId(rawVehicle);
 		return {
 			date,
 			mode: 'vehicle',
@@ -146,7 +164,7 @@ export function readBlocksSelection(
 		};
 	}
 	if (rawLine) {
-		const valid = isValidScheduleId(rawLine);
+		const valid = validLineId(rawLine);
 		return {
 			date,
 			mode: 'line',
@@ -178,7 +196,7 @@ export function blocksHref(
 export interface ScheduleDiffSelection {
 	before: string | null;
 	after: string | null;
-	line: string | null;
+	line: LineId | null;
 	direction: '0' | '1' | null;
 }
 
@@ -210,9 +228,10 @@ export function readScheduleDiffSelection(
 	const before = strictIsoDate(rawBefore) ? rawBefore : (defaults?.before ?? null);
 	const after = strictIsoDate(rawAfter) ? rawAfter : (defaults?.after ?? null);
 	const rawLine = searchParams.get('line')?.trim() || null;
+	const line = validLineId(rawLine) ? rawLine : null;
 	const rawDirection = searchParams.get('direction');
-	const direction = rawLine && (rawDirection === '0' || rawDirection === '1') ? rawDirection : null;
-	return { before, after, line: rawLine, direction };
+	const direction = line && (rawDirection === '0' || rawDirection === '1') ? rawDirection : null;
+	return { before, after, line, direction };
 }
 
 export function scheduleDiffHref(

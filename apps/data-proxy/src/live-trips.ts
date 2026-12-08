@@ -1,6 +1,7 @@
 import type {
   CaptureFeed,
   CaptureTripReport,
+  CityId,
   LiveStopUpdate as ContractStopUpdate,
   LiveTripUpdate as ContractTripUpdate,
 } from "../../../contracts/v2.ts";
@@ -318,7 +319,7 @@ async function readRange(
 
 export async function readLiveTrips(
   store: LiveStore,
-  city: string,
+  city: CityId,
   scope: LiveTripScope,
   { edgeCache = null, origin = null, waitUntil = null, source = "r2", onPublished }: LiveTripReadOptions = {},
 ): Promise<LiveTripsResult | null> {

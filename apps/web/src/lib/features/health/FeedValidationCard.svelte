@@ -19,7 +19,6 @@
 		feedFamilyName,
 		realtimeAuditNotices,
 		scheduleAuditNotices,
-		validatorVersion,
 		type AuditNotice,
 	} from './feedValidation.ts';
 
@@ -125,16 +124,13 @@
 {/snippet}
 
 {#snippet validatorLine(validator: FeedValidationReport['schedule']['validator'])}
-	{@const version = validatorVersion(validator.version)}
 	<p class="text-small text-muted-foreground" data-slot="feed-audit-validator">
 		{t('Checked with', 'Vérifié avec')}
 		{#if validator.source_url}{@render externalLink(
 				validator.source_url,
 				validator.name,
 				false,
-			)}{:else}{validator.name}{/if}{#if version}, version <span class="tabular-nums"
-				>{version}</span
-			>{/if}.
+			)}{:else}{validator.name}{/if}.
 	</p>
 {/snippet}
 

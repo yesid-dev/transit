@@ -1,3 +1,4 @@
+import type { CityId, LineId } from '../../../../../contracts/v2.ts';
 import {
 	rankingKinds,
 	rankingMeasures,
@@ -46,7 +47,7 @@ import {
 } from './screenQuestions.ts';
 
 export type WarmCity = {
-	id: string;
+	id: CityId;
 	timezone: string;
 	inputs: Record<string, boolean>;
 	record_from?: string | null;
@@ -56,7 +57,7 @@ export type WarmCity = {
 	>['lines_without_live_data'];
 };
 
-export type WarmLine = { id: string; type?: number | null };
+export type WarmLine = { id: LineId; type?: number | null };
 
 export function defaultPeriod(clock: FrameClock) {
 	return parseFrameState(new URLSearchParams(), clock).period;

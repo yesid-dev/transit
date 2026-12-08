@@ -1,6 +1,6 @@
 import { strictIsoDate } from '#lib/record/selection.ts';
 import { getCityCatalog, getScheduleDiffCsv } from '#lib/server/engine.ts';
-import { validCityId } from '#lib/server/entityIdentity.ts';
+import { validCityId, validLineId } from '#lib/server/entityIdentity.ts';
 import { csvFilename, downloadError, invalidRecordCsv } from '#lib/server/recordCsv.ts';
 import { spreadsheetCsv } from '#lib/server/spreadsheetCsv.ts';
 import { citationSource, citationSourceText } from '#lib/site/presenter.ts';
@@ -17,6 +17,7 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 		line && (rawDirection === '0' || rawDirection === '1') ? rawDirection : undefined;
 
 	if (!city || !validCityId(city)) return invalidRecordCsv(lang, 'city');
+	if (line !== undefined && !validLineId(line)) return downloadError(lang, 400);
 	if (!strictIsoDate(before) || !strictIsoDate(after) || before >= after)
 		return invalidRecordCsv(lang, 'dates');
 

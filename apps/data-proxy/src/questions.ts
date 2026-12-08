@@ -39,6 +39,7 @@ import type {
 } from "./types.ts";
 import {
   isCorridorReason,
+  type CityId,
   type LiveTripsRefreshing,
   type ProxyHealthAnswer,
   type ProxyHealthState,
@@ -355,17 +356,21 @@ export async function probeEngine(
   return noStoreJson(health, { status: engine === "ok" ? 200 : 503, cors: false });
 }
 
+function isPublicCity(publicCities: ReadonlySet<string>, city: string | null): city is CityId {
+  return city !== null && publicCities.has(city);
+}
+
 async function serveLive(
   ctx: ProxyContext,
   origin: string,
   question: ParsedQuestion,
+  city: CityId,
   authorize: Authorize,
 ): Promise<Response> {
   if (ctx.env.TRANSIT1_LIVE_ENABLED === "0") return message(503, "live publication unavailable");
   const r2 = r2LiveSource(ctx);
   const tunnel = tunnelLiveSource(ctx);
-  if ((!r2 && !tunnel) || !question.city) return message(503, "live publication unavailable");
-  const city = question.city;
+  if (!r2 && !tunnel) return message(503, "live publication unavailable");
   const key = new Request(`${origin}/__transit_question_cache/v2/live${question.key}`);
   const cached = await cacheMatch(ctx.cache, key);
   if (cached) return publicAnswer(cached.body, "application/json", { cached: true, source: "edge" });
@@ -485,8 +490,8 @@ async function answerQuestion(
   const dated = Boolean(question.start || question.before);
   const deadline = warm && dated ? Date.now() + MAX_RECORD_BUDGET_MS : boundDeadline;
   if (LIVE_ROUTES.has(question.route)) {
-    if (!question.city || !ctx.publicCities.has(question.city)) return message(404, "not found");
-    return serveLive(ctx, url.origin, question, authorize);
+    if (!isPublicCity(ctx.publicCities, question.city)) return message(404, "not found");
+    return serveLive(ctx, url.origin, question, question.city, authorize);
   }
   if (question.cacheOnly) {
     if (!question.city || !ctx.publicCities.has(question.city)) return message(404, "not found");

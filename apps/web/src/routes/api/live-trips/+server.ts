@@ -1,15 +1,24 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
-import { CAPTURE_SCOPE_KINDS } from '#lib/live/captureSnapshot.ts';
+import {
+	CAPTURE_SCOPE_KINDS,
+	parseCaptureScope,
+	type CaptureScope,
+} from '#lib/live/captureSnapshot.ts';
 import { getCaptureResponse } from '#lib/server/engine.ts';
-import { validCityId, validEntityId } from '#lib/server/entityIdentity.ts';
+import { validCityId } from '#lib/server/entityIdentity.ts';
 
 const noStore = { 'cache-control': 'no-store' };
 
+function parseScope(params: URLSearchParams): CaptureScope | null {
+	const kind = CAPTURE_SCOPE_KINDS.find((key) => params.has(key));
+	if (!kind) return null;
+	return parseCaptureScope(kind, params.get(kind));
+}
+
 export const GET: RequestHandler = async ({ url, request }) => {
 	const city = url.searchParams.get('city');
-	const kind = CAPTURE_SCOPE_KINDS.find((key) => url.searchParams.has(key));
-	const id = kind ? url.searchParams.get(kind) : null;
-	if (url.searchParams.size !== 2 || !validCityId(city) || !kind || !validEntityId(id)) {
+	const scope = parseScope(url.searchParams);
+	if (url.searchParams.size !== 2 || !validCityId(city) || !scope) {
 		return json({ state: 'invalid_scope' }, { status: 400, headers: noStore });
 	}
 	try {
@@ -17,7 +26,7 @@ export const GET: RequestHandler = async ({ url, request }) => {
 			city,
 			request.signal,
 			request.headers.get('cf-connecting-ip'),
-			{ kind, id },
+			scope,
 		);
 		if (response?.ok || response?.status === 404 || response?.status === 503) {
 			const headers = new Headers({ ...noStore, 'content-type': 'application/json' });

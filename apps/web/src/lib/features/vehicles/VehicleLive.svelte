@@ -26,6 +26,7 @@
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import type { Awaitable } from '#lib/site/ready.ts';
+	import type { CityId, VehicleId } from '#lib/live/captureSnapshot.ts';
 	import type { VehicleLastSeen } from '#lib/server/vehicleRecord.ts';
 	import { choose, recordConnection } from '#lib/features/record/recordText.ts';
 	import { tripDirection } from '#lib/features/trips/tripDirection.ts';
@@ -74,10 +75,10 @@
 	}: {
 		manifest: Manifest;
 		timeZone: string;
-		id?: string;
+		id?: VehicleId;
 		locale: Locale;
 		url: URL;
-		city: string;
+		city: CityId;
 		operator?: string;
 		agency?: AgencyName | null;
 		recordHref?: string;

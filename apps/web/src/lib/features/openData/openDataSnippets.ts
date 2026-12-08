@@ -174,8 +174,15 @@ curl "${origin}/v2/${safeCity}/missing-data?from=${from}&to=${to}"
 curl "${origin}/v2/${safeCity}/gps-integrity?from=${from}&to=${to}"`;
 }
 
+export type ListedDownloadDay = Pick<
+	DownloadListing,
+	'service_date' | 'cleaning_version' | 'status' | 'files'
+> & {
+	city: string;
+};
+
 export function buildOpenDataTableUrls(
-	listings: readonly DownloadListing[],
+	listings: readonly ListedDownloadDay[],
 	origin = OPEN_DATA_ORIGIN,
 ): Record<string, string[]> {
 	const byTable: Record<string, string[]> = {};

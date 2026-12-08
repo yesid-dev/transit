@@ -11,7 +11,11 @@ vi.mock('#lib/live/captureSnapshot.ts', () => ({
 }));
 vi.mock('./refresh.svelte', () => ({ dataRefresh: { bumpEpoch: mocks.bumpEpoch } }));
 
+import { parseCityId } from '#lib/engine/cityId.ts';
 import { dataPulse } from './dataPulse.svelte';
+
+const STM = parseCityId('stm');
+const OCTRANSPO = parseCityId('octranspo');
 
 const discoveryInterval = 5 * 60 * 1_000;
 const first = '2026-11-23T12:00:00Z';
@@ -38,20 +42,17 @@ it('waits for a city and the discovery interval before reading the capture', asy
 	dataPulse.subscribeCapture(null);
 	await vi.advanceTimersByTimeAsync(discoveryInterval);
 	expect(mocks.fetchCaptureSnapshot).not.toHaveBeenCalled();
-	dataPulse.subscribeCapture('stm');
+	dataPulse.subscribeCapture(STM);
 	await vi.advanceTimersByTimeAsync(discoveryInterval - 1);
 	expect(mocks.fetchCaptureSnapshot).not.toHaveBeenCalled();
 	await vi.advanceTimersByTimeAsync(1);
-	expect(mocks.fetchCaptureSnapshot).toHaveBeenCalledExactlyOnceWith(
-		'stm',
-		expect.any(AbortSignal),
-	);
+	expect(mocks.fetchCaptureSnapshot).toHaveBeenCalledExactlyOnceWith(STM, expect.any(AbortSignal));
 	expect(dataPulse.lastSeenMs).toBe(Date.parse(first));
 	expect(mocks.bumpEpoch).not.toHaveBeenCalled();
 });
 
 it('advances only when the published capture time increases', async () => {
-	dataPulse.subscribeCapture('stm');
+	dataPulse.subscribeCapture(STM);
 	await vi.advanceTimersByTimeAsync(discoveryInterval);
 	mocks.fetchCaptureSnapshot.mockResolvedValueOnce({ published_at: older });
 	await vi.advanceTimersByTimeAsync(discoveryInterval * 2);
@@ -63,7 +64,7 @@ it('advances only when the published capture time increases', async () => {
 });
 
 it('pauses when hidden and resumes at the remaining discovery interval', async () => {
-	dataPulse.subscribeCapture('stm');
+	dataPulse.subscribeCapture(STM);
 	await vi.advanceTimersByTimeAsync(30_000);
 	visibility = 'hidden';
 	document.dispatchEvent(new Event('visibilitychange'));
@@ -79,23 +80,23 @@ it('pauses when hidden and resumes at the remaining discovery interval', async (
 it('ignores a capture that finishes after switching cities', async () => {
 	const { promise, resolve } = Promise.withResolvers<{ published_at: string }>();
 	mocks.fetchCaptureSnapshot.mockReturnValueOnce(promise);
-	const dispose = dataPulse.subscribeCapture('stm');
+	const dispose = dataPulse.subscribeCapture(STM);
 	await vi.advanceTimersByTimeAsync(discoveryInterval);
 	dispose();
-	dataPulse.subscribeCapture('octranspo');
+	dataPulse.subscribeCapture(OCTRANSPO);
 	resolve({ published_at: next });
 	await vi.advanceTimersByTimeAsync(0);
 	expect(dataPulse.lastSeenMs).toBeNull();
 	await vi.advanceTimersByTimeAsync(discoveryInterval);
-	expect(mocks.fetchCaptureSnapshot).toHaveBeenLastCalledWith('octranspo', expect.any(AbortSignal));
+	expect(mocks.fetchCaptureSnapshot).toHaveBeenLastCalledWith(OCTRANSPO, expect.any(AbortSignal));
 	expect(dataPulse.lastSeenMs).toBe(Date.parse(first));
 	expect(mocks.bumpEpoch).not.toHaveBeenCalled();
 });
 
 it('recovers from an unavailable capture and stops when the last reader leaves', async () => {
 	mocks.fetchCaptureSnapshot.mockRejectedValueOnce(new Error('offline'));
-	const firstReader = dataPulse.subscribeCapture('stm');
-	const lastReader = dataPulse.subscribeCapture('stm');
+	const firstReader = dataPulse.subscribeCapture(STM);
+	const lastReader = dataPulse.subscribeCapture(STM);
 	firstReader();
 	await vi.advanceTimersByTimeAsync(discoveryInterval * 2);
 	expect(dataPulse.lastSeenMs).toBe(Date.parse(first));

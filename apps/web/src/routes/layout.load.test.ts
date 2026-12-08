@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('cloudflare:workers', () => ({ waitUntil: vi.fn() }));
+vi.mock('cloudflare:workers', () => ({ env: {}, waitUntil: vi.fn() }));
 
 const harness = vi.hoisted(() => ({
 	bootProvider: vi.fn(),

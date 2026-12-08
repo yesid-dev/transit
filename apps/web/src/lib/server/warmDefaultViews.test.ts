@@ -2,6 +2,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { lineIdSchema } from '#lib/schemas/types.ts';
 import {
 	capRoutesForCity,
 	parseWarmArgs,
@@ -346,9 +347,10 @@ describe('warm-default-views 12-city scalability', () => {
 		const batchOrder: Array<string> = [];
 		const seenLineIds = new Set<string>();
 
-		expect(capRoutesForCity([{ id: '1' }, { id: '2' }, { id: '1' }, { id: '3' }], 2)).toEqual([
-			{ id: '1' },
-			{ id: '2' },
+		const line = (id: string) => ({ id: lineIdSchema().parse(id) });
+		expect(capRoutesForCity([line('1'), line('2'), line('1'), line('3')], 2)).toEqual([
+			line('1'),
+			line('2'),
 		]);
 
 		const result = await runWarm(['--extended', '--max-lines-per-city', '2'], {

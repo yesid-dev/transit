@@ -6,6 +6,7 @@
 	import RecordBandBar from '../record/charts/RecordBandBar.svelte';
 	import type { DataTableColumn } from '@yesid/ui/table';
 	import type { Locale } from '#lib/i18n/index.ts';
+	import type { CityId } from '#lib/schemas/types.ts';
 	import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 	import { captureNetwork, routeTypeMap } from '#lib/live/captureProjection.ts';
 	import LiveModeNotice from '#lib/components/shared/LiveModeNotice.svelte';
@@ -58,7 +59,7 @@
 		operator: string;
 		healthLink: string;
 		locale: Locale;
-		city: string | null;
+		city: CityId | null;
 		schedule: ScheduleEdition | null;
 		url: URL;
 		/** The rail's Mode: only this vehicle type's vehicles and trips. */

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { parseCityId } from '#lib/engine/cityId.ts';
 import {
 	captureDisplayState,
 	type CaptureFeed,
@@ -6,6 +7,7 @@ import {
 } from '#lib/live/captureSnapshot.ts';
 import { readDataHealthFeeds } from './dataHealthLive.ts';
 
+const DEMO = parseCityId('demo');
 const NOW = Date.parse('2026-06-21T12:00:00Z');
 const ago = (seconds: number) => new Date(NOW - seconds * 1000).toISOString();
 
@@ -25,7 +27,7 @@ function feed(family: CaptureFeed['family'], overrides: Partial<CaptureFeed> = {
 function snapshot(feeds: CaptureFeed[]): CaptureSnapshot {
 	return {
 		version: 2,
-		city: 'demo',
+		city: DEMO,
 		published_at: ago(5),
 		stable_vehicle_ids: true,
 		feeds: Object.fromEntries(feeds.map((entry, index) => [`f${index}`, entry])),

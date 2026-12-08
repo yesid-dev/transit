@@ -1,14 +1,17 @@
 import { render } from '@testing-library/svelte';
 import { afterEach, expect, it, vi } from 'vitest';
+import { parseCityId } from '#lib/engine/cityId.ts';
 import type { CaptureSnapshot } from './captureSnapshot.ts';
 import LiveCaptureHarness from './LiveCaptureHarness.svelte';
 import { livePause } from './livePause.ts';
 import { configureV1Runtime } from './runtime.ts';
 
+const CITY = parseCityId('fixture-city');
+
 function snapshotAt(publishedAt: string): CaptureSnapshot {
 	return {
 		version: 2,
-		city: 'fixture-city',
+		city: CITY,
 		published_at: publishedAt,
 		stable_vehicle_ids: true,
 		feeds: {
@@ -44,7 +47,7 @@ it('stops the 20 s refresh while live updates are paused and refreshes at once o
 	vi.useFakeTimers();
 	const fetcher = vi.fn(async () => new Response(null, { status: 503 }));
 	vi.stubGlobal('fetch', fetcher);
-	render(LiveCaptureHarness, { city: 'fixture-city', capture: Promise.resolve(null) });
+	render(LiveCaptureHarness, { city: CITY, capture: Promise.resolve(null) });
 	await vi.advanceTimersByTimeAsync(20_000);
 	expect(fetcher).toHaveBeenCalledTimes(1);
 
@@ -70,7 +73,7 @@ it('retains the last snapshot on transient failure and backs off on 503 Retry-Af
 	vi.stubGlobal('fetch', fetcher);
 
 	const { getByTestId } = render(LiveCaptureHarness, {
-		city: 'fixture-city',
+		city: CITY,
 		capture: Promise.resolve(initial),
 	});
 	await vi.advanceTimersByTimeAsync(0);
@@ -92,7 +95,7 @@ it('pauses while hidden and refreshes immediately when visible again', async () 
 	vi.useFakeTimers();
 	const fetcher = vi.fn(async () => Response.json(snapshotAt('2026-06-21T12:01:00Z')));
 	vi.stubGlobal('fetch', fetcher);
-	render(LiveCaptureHarness, { city: 'fixture-city', capture: Promise.resolve(null) });
+	render(LiveCaptureHarness, { city: CITY, capture: Promise.resolve(null) });
 	await vi.advanceTimersByTimeAsync(0);
 
 	Object.defineProperty(document, 'visibilityState', {
@@ -125,7 +128,7 @@ it('reacts to runtime.refresh.epoch even while paused', async () => {
 	const fetcher = vi.fn(async () => Response.json(snapshotAt('2026-06-21T12:02:00Z')));
 	vi.stubGlobal('fetch', fetcher);
 	livePause.set(true);
-	render(LiveCaptureHarness, { city: 'fixture-city', capture: Promise.resolve(null) });
+	render(LiveCaptureHarness, { city: CITY, capture: Promise.resolve(null) });
 	await vi.advanceTimersByTimeAsync(0);
 	expect(fetcher).toHaveBeenCalledTimes(0);
 
@@ -147,7 +150,7 @@ it('clears to unavailable when a poll returns 503 without Retry-After', async ()
 	vi.stubGlobal('fetch', fetcher);
 
 	const { getByTestId } = render(LiveCaptureHarness, {
-		city: 'fixture-city',
+		city: CITY,
 		capture: Promise.resolve(initial),
 	});
 	await vi.advanceTimersByTimeAsync(0);

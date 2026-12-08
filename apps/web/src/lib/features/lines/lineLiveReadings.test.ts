@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { captureDisplayState, feedState, type CaptureFeed } from '#lib/live/captureSnapshot.ts';
 import { captureFeedHealth } from '#lib/live/feedHealth.ts';
+import { lineIdSchema } from '#lib/schemas/types.ts';
 import { lineVehicleSentence } from '#lib/site/presenter.ts';
 import {
 	captureFixture,
@@ -17,6 +18,7 @@ import {
 } from './lineLiveReadings.ts';
 import { defined } from '../../../tests/defined.ts';
 
+const LINE_51 = lineIdSchema().parse('51');
 const now = Date.parse('2026-11-25T13:12:00Z');
 
 describe('Line Live readings', () => {
@@ -56,7 +58,7 @@ describe('Line Live readings', () => {
 	it('requires a current positions capture for an empty roster and both feeds for silent trips', () => {
 		const snapshot = captureFixture(now, {
 			vehicle_positions: [],
-			non_responding_by_route: [{ route_id: '51', count: 2 }],
+			non_responding_by_route: [{ route_id: LINE_51, count: 2 }],
 		});
 		expect(lineVehicleRows(snapshot, '51', now)).toEqual([]);
 		expect(lineSilentCount(snapshot, '51', now)).toBe(2);
@@ -227,7 +229,7 @@ describe('Line Live capture readers match the earlier live gating on every captu
 			const snapshot = captureFixture(now, {
 				city: 'demo',
 				vehicle_positions: [captureVehicle(now - 10_000, { route_id: '51', delay: 180 })],
-				non_responding_by_route: [{ route_id: '51', count: 3 }],
+				non_responding_by_route: [{ route_id: LINE_51, count: 3 }],
 			});
 			if (overrides === undefined) delete snapshot.feeds.vehicle_positions;
 			else
@@ -249,7 +251,7 @@ describe('Line Live capture readers match the earlier live gating on every captu
 			const snapshot = captureFixture(now, {
 				city: 'demo',
 				vehicle_positions: [captureVehicle(now - 10_000, { route_id: '51', delay: 180 })],
-				non_responding_by_route: [{ route_id: '51', count: 3 }],
+				non_responding_by_route: [{ route_id: LINE_51, count: 3 }],
 			});
 			if (overrides === undefined) {
 				delete snapshot.feeds.trip_updates;

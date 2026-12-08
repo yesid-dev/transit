@@ -1,6 +1,7 @@
 import { csvText } from '../../tests/csv.ts';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { recordMessage } from '#lib/features/record/recordText.ts';
+import { parseCityId } from '#lib/engine/cityId.ts';
 import { loadRankingsRecord, rankingHeadsigns, rankingsCsv } from './rankingsRecord.ts';
 import type { RankingPath } from '#lib/features/rankings/rankingSelection.ts';
 
@@ -16,6 +17,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
+const AGENCY = parseCityId('agency');
 const dates = 'recordFrom=2026-10-15&recordTo=2026-11-21';
 
 it('keeps published destinations only when a direction has a single destination', () => {
@@ -48,7 +50,7 @@ it.each([
 	const record = await loadRankingsRecord(path, {
 		url,
 		request: new Request(url, { headers: { 'cf-connecting-ip': '192.0.2.24' } }),
-		parent: async () => ({ providerId: 'agency' }),
+		parent: async () => ({ providerId: AGENCY }),
 	});
 	expect(record.answer).toBeInstanceOf(Promise);
 	expect(record.reference).toBeInstanceOf(Promise);
@@ -118,7 +120,7 @@ it.each([
 		const record = await loadRankingsRecord(path, {
 			url,
 			request: new Request(url),
-			parent: async () => ({ providerId: 'agency' }),
+			parent: async () => ({ providerId: AGENCY }),
 		});
 		expect(fetcher).toHaveBeenCalledTimes(1);
 		expect(new URL(fetcher.mock.calls[0]![0].url).searchParams.get('kind')).toBe(kind);
@@ -160,7 +162,7 @@ it('keeps vehicle tracking unavailable by provider capability', async () => {
 		url,
 		request: new Request(url),
 		parent: async () => ({
-			providerId: 'agency',
+			providerId: AGENCY,
 			provider: { timezone: 'America/Toronto', inputs: { stable_vehicle_ids: false } },
 		}),
 	});
@@ -169,7 +171,7 @@ it('keeps vehicle tracking unavailable by provider capability', async () => {
 });
 
 const city = {
-	id: 'agency',
+	id: AGENCY,
 	timezone: 'America/Los_Angeles',
 	labels: {
 		en: { city: 'Agency', operator: 'Agency' },
@@ -274,7 +276,7 @@ it('reads an excess-wait ranking that leaves out lines with no frequent periods'
 	const record = await loadRankingsRecord('/rankings', {
 		url,
 		request: new Request(url),
-		parent: async () => ({ providerId: 'agency' }),
+		parent: async () => ({ providerId: AGENCY }),
 	});
 	const result = await record.answer;
 	expect(result).toMatchObject({
@@ -342,7 +344,7 @@ it('reads a ranking where every candidate is excluded for low coverage', async (
 	const record = await loadRankingsRecord('/rankings', {
 		url,
 		request: new Request(url),
-		parent: async () => ({ providerId: 'agency' }),
+		parent: async () => ({ providerId: AGENCY }),
 	});
 	const result = await record.answer;
 	expect(result).toMatchObject({

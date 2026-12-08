@@ -1,6 +1,11 @@
-import { isValidScheduleId, strictIsoDate } from '#lib/record/selection.ts';
-import { getBlockShiftsCsv, getCityCatalog } from '#lib/server/engine.ts';
-import { validCityId } from '#lib/server/entityIdentity.ts';
+import { strictIsoDate } from '#lib/record/selection.ts';
+import { getBlockShiftsCsv, getCityCatalog, type BlocksSelector } from '#lib/server/engine.ts';
+import {
+	validBlockId,
+	validCityId,
+	validLineId,
+	validVehicleId,
+} from '#lib/server/entityIdentity.ts';
 import { csvFilename, downloadError, invalidRecordCsv } from '#lib/server/recordCsv.ts';
 import { spreadsheetCsv } from '#lib/server/spreadsheetCsv.ts';
 import { citationSource, citationSourceText } from '#lib/site/presenter.ts';
@@ -18,8 +23,14 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 	if (!strictIsoDate(date)) return invalidRecordCsv(lang, 'dates');
 	const count = [block, vehicle, line].filter(Boolean).length;
 	if (count !== 1) return downloadError(lang, 400);
-	const selector = block ?? vehicle ?? line ?? '';
-	if (!isValidScheduleId(selector)) return downloadError(lang, 400);
+	const selector: BlocksSelector | null = validBlockId(block)
+		? { block }
+		: validVehicleId(vehicle)
+			? { vehicle }
+			: validLineId(line)
+				? { line }
+				: null;
+	if (!selector) return downloadError(lang, 400);
 
 	const visitorIp = request.headers.get('cf-connecting-ip');
 	const catalog = await getCityCatalog(visitorIp).catch(() => null);
@@ -31,7 +42,7 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 		city,
 		date,
 		lang,
-		{ block, vehicle, line, visitorIp },
+		{ ...selector, visitorIp },
 		request.signal,
 	).catch(() => null);
 

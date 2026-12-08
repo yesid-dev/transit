@@ -1,18 +1,20 @@
 import { z } from 'zod';
 import type {
 	CityCatalog,
+	CityId,
+	LineId,
 	LocalizedText,
 	NameSeparators,
 	PublicCity,
 	PublicCityDownloadLicence,
 	PublicProvider,
 } from '../../../../../contracts/v2.ts';
-import { payloadEnvelopeFields } from './types';
+import { cityIdSchema, lineIdSchema, payloadEnvelopeFields } from './types';
 
-export type { CityCatalog, NameSeparators, PublicCity, PublicProvider };
+export type { CityCatalog, CityId, LineId, NameSeparators, PublicCity, PublicProvider };
 
 const bilingual = z.object({ en: z.string(), fr: z.string() }) satisfies z.ZodType<LocalizedText>;
-const providerId = z.string().regex(/^[a-z0-9][a-z0-9_-]*$/);
+const providerId = cityIdSchema(z.string().regex(/^[a-z0-9][a-z0-9_-]*$/));
 const label = z.object({
 	city: z.string().min(1),
 	operator: z.string().min(1),
@@ -80,7 +82,7 @@ export const PublicCitySchema = PublicProviderSchema.extend({
 	lines_without_live_data: z.array(
 		z.object({
 			route_types: z.array(z.int()),
-			route_ids: z.array(z.string()),
+			route_ids: z.array(lineIdSchema()),
 			// The agency's own words for the gap; older catalogs omit them.
 			labels: z
 				.object({

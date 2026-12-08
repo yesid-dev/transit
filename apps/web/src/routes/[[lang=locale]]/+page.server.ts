@@ -1,4 +1,5 @@
 import { getScheduleEdition } from '#lib/server/engine.ts';
+import { questionProxyOrigin } from '#lib/server/engineTransport.ts';
 import { captureContext } from '#lib/live/captureContext.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 import type { Complete } from '#lib/server/readingFilter.ts';
@@ -28,7 +29,7 @@ export const load: PageServerLoad = async ({ url, parent, request, locals }) => 
 			record: null,
 			live: provider
 				? {
-						manifest: captureContext(provider, lang, schedule).manifest,
+						manifest: captureContext(provider, lang, schedule, questionProxyOrigin()).manifest,
 						totals: readScheduleTotals(edition(), route_type),
 					}
 				: null,
@@ -50,7 +51,9 @@ export const load: PageServerLoad = async ({ url, parent, request, locals }) => 
 		record: {
 			period,
 			...readings,
-			manifest: provider ? captureContext(provider, lang, schedule).manifest : null,
+			manifest: provider
+				? captureContext(provider, lang, schedule, questionProxyOrigin()).manifest
+				: null,
 		},
 	});
 };

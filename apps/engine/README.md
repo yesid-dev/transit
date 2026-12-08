@@ -30,8 +30,29 @@ in Notion (see the repository root `AGENTS.md`). Dependency pins live in
 | `GET /cities` | Configured providers, record receipts, and stretch receipts |
 | `GET /search-index` | Latest schedule search index and recent tracked vehicle IDs |
 | `GET /schedule-index` | Latest schedule map index |
+| `GET /schedule-map` | Route shapes and stops for the schedule map, optionally cut to named lines |
 | `GET /corridor-map` | Latest corridor map index |
 | `GET /healthz` | Liveness check |
+
+## How questions are declared
+
+- `question_catalogue.py` lists every public question once: parameters and their
+  rules, lane, cache and warm-up policy. The server routes and parses from it, and
+  the cities answer carries a capability statement built from it, which the data
+  proxy reads before asking an older Engine.
+- `answer_contract.py` declares the shape of each Record answer the web reads.
+  Tests check real answers against it.
+- `store.py` is the one interface for reading clean tables and side files, in each
+  storage mode: local mirror, mirror with a cold fallback to object storage, or
+  object storage alone.
+
+After changing a question or an answer shape, rewrite the generated copies used by
+the data proxy and the web app, then commit them. Tests fail while a copy is stale.
+
+```bash
+uv run --locked python -m transit_engine.question_catalogue
+uv run --locked python -m transit_engine.answer_contract
+```
 
 ## Local development
 
@@ -52,6 +73,7 @@ uv run --locked --managed-python pytest
 uv run --locked --managed-python ruff check src tests
 uv run --locked --managed-python mypy
 node --test test/*.test.ts
+bun run check
 ```
 
 ## Operational scripts
@@ -64,3 +86,14 @@ node --test test/*.test.ts
 - `ops/linux/` holds the Linux systemd units, environment template, and update
   script; `worker.ts` and `upstream.ts` implement the Cloudflare Worker edge
   gateway and Container fallback.
+
+## Releasing
+
+Merging does not release the Engine. The staging and production websites share one
+Engine, so a release reaches visitors at once: check old and new code against the
+same requests in each storage mode first, and release the VM and the backup
+Container from the same commit. `update-engine.sh` installs the code but not the
+systemd unit files; copy a changed unit to the VM by hand.
+
+`ENGINE_WARM_PREEMPT=1` lets a visitor question stop a running warm-up query. It is
+off by default.

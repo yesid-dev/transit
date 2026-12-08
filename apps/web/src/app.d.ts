@@ -22,7 +22,7 @@ declare global {
 		/** What every page receives: the root layout's city selection, plus a page's own title. */
 		interface PageData {
 			provider: import('#lib/schemas/providers.ts').PublicCity | null;
-			providerId: string;
+			providerId: import('../../contracts/v2.ts').CityId;
 			routeTypes: number[];
 			schedule: import('#lib/search/searchIndex.ts').ScheduleEdition | null;
 			/** Pages that name themselves (a line, a stop, a vehicle) set it in their load. */

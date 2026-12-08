@@ -1,10 +1,9 @@
 import { expect } from '@playwright/test';
 import { test } from './layout-test';
 import { localizeHref } from '../src/lib/i18n/routing';
-import type { CaptureSnapshot } from '../src/lib/live/captureSnapshot';
-import { captureFixture, captureUrl, installStopCapture } from './capture-fixture';
+import { captureAlert, captureFixture, captureUrl, installStopCapture } from './capture-fixture';
 
-const notice: NonNullable<CaptureSnapshot['alerts']>[number] = {
+const notice = captureAlert({
 	id: 'layout-stop-notice',
 	severity: 'WARNING',
 	routes: ['80'],
@@ -18,7 +17,7 @@ const notice: NonNullable<CaptureSnapshot['alerts']>[number] = {
 	cause: null,
 	effect: null,
 	periods: [['2026-11-23T15:00:00Z', null]],
-};
+});
 const time = Date.parse('2026-11-23T16:00:00Z');
 
 for (const locale of ['en', 'fr'] as const)

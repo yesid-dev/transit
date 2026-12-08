@@ -1,5 +1,6 @@
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
+import { parseCityId } from '#lib/engine/cityId.ts';
 import type { PublicCity } from '#lib/schemas/providers.ts';
 import { dayOneRecordContext } from '#lib/site/dayOneRecordContext.ts';
 import StopsIndex from './StopsIndex.svelte';
@@ -106,7 +107,7 @@ describe('StopsIndex while the Engine is busy', () => {
 		provider: recordedCity,
 		record: {
 			period: { from: '2026-12-04', to: '2026-12-04', preset: null },
-			city: 'newcity',
+			city: parseCityId('newcity'),
 			punctuality: { kind: 'busy' as const },
 		},
 	};

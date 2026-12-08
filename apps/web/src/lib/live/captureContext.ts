@@ -4,11 +4,45 @@ import type { V1Context } from '#lib/live/boot.ts';
 import { OCCUPANCY_LABELS, SEVERITY_LABELS, STATUS_LABELS } from '#lib/providers/enumLabels.ts';
 import { ManifestSchema } from '#lib/schemas/manifest.ts';
 import type { PublicCity } from '#lib/schemas/providers.ts';
+import { QUESTION_ORIGIN } from '#lib/server/engineQuestion.ts';
+
+const BASEMAP_PATH = /^\/v2\/([^/]+)\/basemap\/[a-zA-Z0-9_-]+\.pmtiles$/;
+
+function trustedBasemapUrl(
+	raw: string | null | undefined,
+	cityId: string,
+	allowedOrigin: string,
+): string | null {
+	if (!raw) return null;
+	// A local preview gateway serves the tile path from the page's own origin.
+	if (raw.startsWith('/') && !raw.startsWith('//')) {
+		const match = BASEMAP_PATH.exec(raw);
+		return match?.[1] === cityId ? match[0] : null;
+	}
+	try {
+		const expected = new URL(allowedOrigin);
+		if (expected.protocol !== 'https:' || expected.username || expected.password) return null;
+		const parsed = new URL(raw);
+		if (
+			parsed.origin !== expected.origin ||
+			parsed.username ||
+			parsed.password ||
+			parsed.search ||
+			parsed.hash
+		)
+			return null;
+		const match = BASEMAP_PATH.exec(parsed.pathname);
+		return match?.[1] === cityId ? `${expected.origin}${match[0]}` : null;
+	} catch {
+		return null;
+	}
+}
 
 export function captureContext(
 	provider: PublicCity,
 	lang: Locale,
 	schedule: ScheduleEdition | null,
+	dataOrigin = QUESTION_ORIGIN,
 ): V1Context {
 	const entries = (prefix: string, values: Record<string, string>) =>
 		Object.entries(values).map(([key, value]) => [`${prefix}.${key}`, value]);
@@ -17,13 +51,9 @@ export function captureContext(
 		...entries('severity', SEVERITY_LABELS[lang]),
 		...entries('occupancy', OCCUPANCY_LABELS[lang]),
 	]);
-	// The public proxy names its own origin; a local preview gateway serves the same
-	// path from the page's origin.
-	const publishedTile =
-		/^(?:https:\/\/data\.yesid\.dev)?\/v2\/([^/]+)\/basemap\/[a-zA-Z0-9_-]+\.pmtiles$/.exec(
-			provider.basemap_v2_url ?? '',
-		);
-	const basemap = publishedTile?.[1] === provider.id ? publishedTile[0] : null;
+	// The public proxy names its own origin (production or staging); a local preview gateway
+	// serves the same path from the page's origin.
+	const basemap = trustedBasemapUrl(provider.basemap_v2_url, provider.id, dataOrigin);
 	const position = provider.inputs.vehicle_positions === true;
 	return {
 		lang,

@@ -5,12 +5,12 @@
 	import { StateNotice } from '@yesid/ui/feedback';
 	import { DataTable, type DataTableColumn } from '@yesid/ui/table';
 	import type { Locale } from '#lib/i18n/index.ts';
-	import type { DownloadListing } from '#lib/server/downloads.ts';
 	import {
 		BROWSER_STARTER_QUERIES,
 		buildOpenDataTableUrls,
 		explorerCopy,
 		serializeResultsCsv,
+		type ListedDownloadDay,
 	} from './openDataSnippets.ts';
 	import type { SqlQueryResult } from './duckdbBrowser.ts';
 
@@ -20,7 +20,7 @@
 		city,
 	}: {
 		locale: Locale;
-		listings: readonly DownloadListing[];
+		listings: readonly ListedDownloadDay[];
 		city: string;
 	} = $props();
 

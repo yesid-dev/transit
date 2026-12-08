@@ -6,6 +6,7 @@ import { DEFAULT_LOCALE, type Locale } from '#lib/i18n/index.ts';
 import { bootProvider } from '#lib/live/boot.ts';
 import { captureContext } from '#lib/live/captureContext.ts';
 import { getRecordDataHealth } from '#lib/server/engine.ts';
+import { questionProxyOrigin } from '#lib/server/engineTransport.ts';
 import {
 	distinctRouteTypes,
 	frameClock,
@@ -198,7 +199,9 @@ export const load: LayoutServerLoad = async (event) => {
 	if (route === localRoute + '/rankings') locals.rankingsSchedule = schedule;
 	if (route === localRoute + '/stops') locals.stopsSchedule = schedule;
 	const v1 =
-		loadSnapshots && selection.provider ? captureContext(selection.provider, lang, schedule) : null;
+		loadSnapshots && selection.provider
+			? captureContext(selection.provider, lang, schedule, questionProxyOrigin())
+			: null;
 	const provider = withFeedLanguages(selection.provider);
 	const lines = schedule ? patternLines(route, params, event.url, schedule) : null;
 	const patterns = schedule && lines ? linePatterns(schedule, lines) : undefined;

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { downloadLicence, renderDownloadLicence, type DownloadLicence } from "../src/download-licences.ts";
 import type { FetchFn, LocalizedText, ProxyBindings, PublicCityProvider } from "../src/types.ts";
+import { parsePublicCityCatalog } from "../src/validate.ts";
 import worker from "../src/worker.ts";
 import { createMemoryCache, createTestContext, type MemoryEdgeCache } from "./helpers/proxy-context.ts";
 
@@ -54,12 +55,14 @@ test("published download licences match the approved JSON byte for byte", () => 
     const expected = golden.licences[city];
     assert.ok(expected);
     const { checked_on, non_endorsement, name, attribution, url, limits } = expected;
-    const input: PublicCityProvider = {
-      id: city,
-      timezone: "America/Toronto",
-      labels: { en: { operator: source.en }, fr: { operator: source.en } },
-      download_licence: { checked_on, name, attribution, url, limits, non_endorsement, source },
-    };
+    const input = parsePublicCityCatalog(JSON.stringify({
+      providers: [{
+        id: city,
+        timezone: "America/Toronto",
+        labels: { en: { operator: source.en }, fr: { operator: source.en } },
+        download_licence: { checked_on, name, attribution, url, limits, non_endorsement, source },
+      }],
+    }))!.providers[0]!;
     const terms = downloadLicence(input, golden.date);
     assert.ok(terms);
     assert.equal(JSON.stringify(renderDownloadLicence(terms, undefined, golden.date)),
@@ -69,21 +72,23 @@ test("published download licences match the approved JSON byte for byte", () => 
 
 function provider(id: string, operator: string, alerts = true, licensed = true): PublicCityProvider {
   const bilingual = (value: string): LocalizedText => ({ en: value, fr: value });
-  return {
-    id,
-    timezone: "America/Toronto",
-    labels: { en: { operator }, fr: { operator } },
-    inputs: { i3_alerts: alerts, service_alerts: false },
-    download_licence: licensed ? {
-      checked_on: "2026-11-22",
-      name: bilingual("Fixture licence"),
-      attribution: bilingual(`Contains information licensed under ${operator}'s terms.`),
-      url: bilingual("https://licence.example.org/terms"),
-      limits: bilingual("Provided as is."),
-      non_endorsement: bilingual("Transit is independent."),
-      source: { en: operator, fr: `de l’organisme ${operator}` },
-    } : null,
-  };
+  return parsePublicCityCatalog(JSON.stringify({
+    providers: [{
+      id,
+      timezone: "America/Toronto",
+      labels: { en: { operator }, fr: { operator } },
+      inputs: { i3_alerts: alerts, service_alerts: false },
+      download_licence: licensed ? {
+        checked_on: "2026-11-22",
+        name: bilingual("Fixture licence"),
+        attribution: bilingual(`Contains information licensed under ${operator}'s terms.`),
+        url: bilingual("https://licence.example.org/terms"),
+        limits: bilingual("Provided as is."),
+        non_endorsement: bilingual("Transit is independent."),
+        source: { en: operator, fr: `de l’organisme ${operator}` },
+      } : null,
+    }],
+  }))!.providers[0]!;
 }
 
 interface FixtureOptions {

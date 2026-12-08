@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { parseCityId } from '#lib/engine/cityId.ts';
 import { captureTripScopeSchema, type CaptureTripReport } from '#lib/live/captureSnapshot.ts';
+import { lineIdSchema, stopIdSchema, tripIdSchema } from '#lib/schemas/types.ts';
 import { createLineDirectory } from '#lib/site/lineDirectory.ts';
 import { directionName, stopNextVehicleSentence } from '#lib/site/presenter.ts';
 import { riderToward, stopLiveReadings } from './stopLiveReadings.ts';
@@ -13,8 +15,8 @@ function trip(
 	changes: Partial<CaptureTripReport['trip_updates'][number]> = {},
 ): CaptureTripReport['trip_updates'][number] {
 	return {
-		trip_id: id,
-		route_id: '51',
+		trip_id: tripIdSchema().parse(id),
+		route_id: lineIdSchema().parse('51'),
 		direction_id: 1,
 		start_date: '20261125',
 		start_time: '08:00:00',
@@ -22,7 +24,7 @@ function trip(
 		delay: null,
 		stops: [
 			{
-				stop_id: '52847',
+				stop_id: stopIdSchema().parse('52847'),
 				sequence: 15,
 				arrival: null,
 				departure: now / 1000 + minutes * 60,
@@ -37,7 +39,7 @@ function trip(
 function report(...trips: CaptureTripReport['trip_updates']): CaptureTripReport {
 	return {
 		version: 2,
-		city: 'stm',
+		city: parseCityId('stm'),
 		feed: {
 			family: 'trip_updates',
 			captured_at: captured,
@@ -58,7 +60,7 @@ describe('Stop trip predictions', () => {
 		const skipped = trip('skip', 3);
 		defined(skipped.stops[0]).relationship = 1;
 		const otherStop = trip('other', 3);
-		defined(otherStop.stops[0]).stop_id = 'other';
+		defined(otherStop.stops[0]).stop_id = stopIdSchema().parse('other');
 		const readings = stopLiveReadings(
 			report(
 				trip('later', 17),
@@ -86,7 +88,10 @@ describe('Stop trip predictions', () => {
 			scheduled_arrival: now / 1000 + 155,
 			scheduled_departure: now / 1000 + 180,
 		});
-		const arrival = trip('arrival', 6, { route_id: '165', trip_headsign: null });
+		const arrival = trip('arrival', 6, {
+			route_id: lineIdSchema().parse('165'),
+			trip_headsign: null,
+		});
 		Object.assign(defined(arrival.stops[0]), {
 			departure: null,
 			arrival: now / 1000 + 360,

@@ -30,7 +30,7 @@ export function withFeedLanguages<T extends { id: string }>(
 }
 
 export function providerDisplayNames(
-	provider: Pick<PublicProvider, 'id' | 'labels'> | null | undefined,
+	provider: { id: string; labels: PublicProvider['labels'] } | null | undefined,
 	locale: Locale,
 	fallback: string,
 ) {

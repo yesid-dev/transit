@@ -1,3 +1,4 @@
+import type { LineId, StopId, VehicleId } from '../../../../../contracts/v2.ts';
 import type { RecoveryScreen } from '#lib/features/record/recordReadings.ts';
 import { rankingPath } from '#lib/features/rankings/rankingSelection.ts';
 import { fleetView, projectFleetAnswer } from '#lib/features/vehicles/vehicleFleet.ts';
@@ -28,11 +29,15 @@ import { projectStops } from './stopListing.ts';
 import { loadStopRecord } from './stopRecord.ts';
 import { readVehicleSections } from './vehicleRecord.ts';
 
-export type ScreenAgain = {
-	screen: RecoveryScreen;
+export type ScreenTarget =
+	| { screen: 'line'; id: LineId }
+	| { screen: 'stop'; id: StopId }
+	| { screen: 'vehicle'; id: VehicleId }
+	| { screen: Exclude<RecoveryScreen, 'line' | 'stop' | 'vehicle'>; id: string };
+
+export type ScreenAgain = ScreenTarget & {
 	/** The period, city and visitor of the page that asked first. */
 	scope: EnginePeriod & { visitorIp: string | null };
-	id: string;
 	/** The page's own address parameters: its direction, list view or ranking. */
 	page: URLSearchParams;
 	lang: Locale;
@@ -66,7 +71,7 @@ const samePeriod = (period: { from: string; to: string } | null, scope: EnginePe
  * in its page data. Readings that come with another (the Overview's three stop names) come too.
  */
 export async function readScreenAgain(again: ScreenAgain, only: ReadonlySet<string>) {
-	const { screen, scope, id, page, lang, request } = again;
+	const { scope, page, lang, request } = again;
 	const { city, visitorIp } = scope;
 	const rawCuts = parseFrameCuts(page);
 	const baseCuts = {
@@ -102,7 +107,7 @@ export async function readScreenAgain(again: ScreenAgain, only: ReadonlySet<stri
 		...scope,
 		...(baseCuts.day_type ? { day_type: baseCuts.day_type } : {}),
 	};
-	switch (screen) {
+	switch (again.screen) {
 		case 'overview':
 			return readOverviewRecord(
 				page.get('frameMode') === 'live' ? scope : await cutScope(),
@@ -115,7 +120,7 @@ export async function readScreenAgain(again: ScreenAgain, only: ReadonlySet<stri
 			return loadLineRecord(
 				{ from: scope.from, to: scope.to },
 				city,
-				id,
+				again.id,
 				lineDirection(page),
 				visitorIp,
 				false,
@@ -123,11 +128,11 @@ export async function readScreenAgain(again: ScreenAgain, only: ReadonlySet<stri
 				baseCuts,
 			);
 		case 'stop':
-			return loadStopRecord({ ...scope, ...baseCuts }, id, only);
+			return loadStopRecord({ ...scope, ...baseCuts }, again.id, only);
 		case 'vehicle':
-			return readVehicleSections(vehicleScope, id, only);
+			return readVehicleSections(vehicleScope, again.id, only);
 		case 'departure': {
-			const identity = departureFromKey(id);
+			const identity = departureFromKey(again.id);
 			return {
 				sections: identity
 					? loadDepartureRecord(scope, identity, departureDay(page, scope), only)

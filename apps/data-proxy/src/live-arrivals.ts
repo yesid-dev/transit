@@ -1,3 +1,4 @@
+import type { CityId, LineId, StopId } from "../../../contracts/v2.ts";
 import type { LiveStore } from "./live-source.ts";
 import { readLiveTrips, type LiveTripFeed, type LiveTripReadOptions } from "./live-trips.ts";
 
@@ -84,8 +85,8 @@ function normalizeStatus(tripRel: unknown, stopRel: unknown): ArrivalStatus {
 
 export async function readLiveArrivals(
   store: LiveStore,
-  city: string,
-  { stops, lines = null, limit = DEFAULT_LIMIT }: { stops: string[]; lines?: string[] | null; limit?: number },
+  city: CityId,
+  { stops, lines = null, limit = DEFAULT_LIMIT }: { stops: StopId[]; lines?: LineId[] | null; limit?: number },
   { nowMs = Date.now(), ...reading }: LiveTripReadOptions & { nowMs?: number } = {},
 ): Promise<LiveArrivalsBoard | null> {
   const results = await Promise.all(
@@ -105,7 +106,7 @@ export async function readLiveArrivals(
     if (!stopId || !result) continue;
     if (!feed && result.feed) feed = result.feed;
     for (const update of result.trip_updates ?? []) {
-      if (lineFilter && !lineFilter.has(String(update.route_id ?? ""))) continue;
+      if (lineFilter && (!update.route_id || !lineFilter.has(update.route_id))) continue;
       for (const stop of update.stops ?? []) {
         const key = `${stopId}|${update.trip_id ?? ""}|${stop.sequence ?? ""}`;
         if (seen.has(key)) continue;

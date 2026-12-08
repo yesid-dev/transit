@@ -7,6 +7,7 @@
 	import { DataTable, type DataTableColumn } from '@yesid/ui/table';
 	import { localizeHref } from '#lib/i18n/routing.ts';
 	import type { Locale } from '#lib/i18n/index.ts';
+	import type { CityId } from '#lib/schemas/types.ts';
 	import type {
 		RecordAnswer as EngineAnswer,
 		EngineResult,
@@ -94,7 +95,7 @@
 			downloadPeriod: DateWindow | null;
 			tracked: boolean;
 			officialAlertsUrl?: string;
-			city: string;
+			city: CityId;
 			timeZone?: string;
 			cityName: string;
 			operator?: string;

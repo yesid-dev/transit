@@ -1,6 +1,7 @@
 import { render, waitFor } from '@testing-library/svelte';
 import { expect, it, vi } from 'vitest';
 import health from '../../../../e2e/clean-table-health.json';
+import { parseCityId } from '#lib/engine/cityId.ts';
 import type { RankingsRecord } from '#lib/server/engine.ts';
 import Rankings from '../rankings/Rankings.svelte';
 import RecordDataHealth from './RecordDataHealth.svelte';
@@ -26,7 +27,7 @@ it('says on the French data health record that the agency writes in English only
 		operator: 'Exemple',
 		subject: 'Exemple',
 		record: {
-			city: 'newcity',
+			city: parseCityId('newcity'),
 			period,
 			coverage: waiting(),
 			accessibility: waiting(),
@@ -82,7 +83,7 @@ it('says it under the French rankings too', async () => {
 		record: {
 			selection: { kind: 'line', measure: 'excess_wait_time', serviceClass: null },
 			period,
-			city: 'newcity',
+			city: parseCityId('newcity'),
 			notTracked: false,
 			answer: Promise.resolve({
 				kind: 'answer' as const,

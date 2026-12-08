@@ -133,7 +133,10 @@ export function recordNoticeCards(answer: RecordMeasure) {
 	return noticeTotal(answer.value) === 0 ? [] : null;
 }
 
-type LiveAlert = NonNullable<CaptureSnapshot['alerts']>[number];
+type LiveAlert = Omit<NonNullable<CaptureSnapshot['alerts']>[number], 'routes' | 'stops'> & {
+	routes: readonly string[];
+	stops: readonly string[];
+};
 
 /**
  * The notices in effect at `now`, each counted once: a bilingual reissue or a later version is
@@ -143,10 +146,7 @@ export function liveNoticeCount(alerts: readonly LiveAlert[], now: number) {
 	return groupAlertCards(liveAlertCards(alerts, now)).length;
 }
 
-export function liveAlertCards(
-	alerts: Readonly<NonNullable<CaptureSnapshot['alerts']>>,
-	now: number,
-): AlertCard[] {
+export function liveAlertCards(alerts: readonly LiveAlert[], now: number): AlertCard[] {
 	return alerts.flatMap((alert) => {
 		const published = alert.periods.length ? alert.periods : [[null, null] as const];
 		const periods = published

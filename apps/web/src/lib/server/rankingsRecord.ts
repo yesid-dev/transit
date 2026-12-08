@@ -1,3 +1,4 @@
+import type { CityId } from '../../../../../contracts/v2.ts';
 import { directionHeadsigns } from '#lib/features/lines/directions.ts';
 import type { PublicCity } from '#lib/schemas/providers.ts';
 import type { RouteFile } from '#lib/schemas/index.ts';
@@ -85,7 +86,7 @@ export async function loadRankingsRecord(
 		request: Request;
 		locals?: Pick<App.Locals, 'rankingsSchedule'>;
 		parent: () => Promise<{
-			providerId: string;
+			providerId: CityId;
 			routeTypes?: readonly number[];
 			provider?:
 				| (Pick<PublicCity, 'timezone' | 'record_through'> & Partial<Pick<PublicCity, 'inputs'>>)

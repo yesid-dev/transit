@@ -4,6 +4,7 @@
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
 	import type { DataTableColumn } from '@yesid/ui/table';
 	import type { Locale } from '#lib/i18n/index.ts';
+	import type { CityId } from '#lib/schemas/types.ts';
 	import type { CaptureSnapshot } from '#lib/live/captureSnapshot.ts';
 	import LiveCapture from '#lib/live/LiveCapture.svelte';
 	import {
@@ -46,7 +47,7 @@
 		timeZone,
 		locale,
 	}: {
-		city: string | null;
+		city: CityId | null;
 		capture: Awaitable<CaptureSnapshot | null>;
 		subject: string;
 		operator: string;

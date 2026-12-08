@@ -1,5 +1,6 @@
 import { render, waitFor } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
+import { parseCityId } from '#lib/engine/cityId.ts';
 import type { RankingsRecord } from '#lib/server/engine.ts';
 import { dayOneRecordContext } from '#lib/site/dayOneRecordContext.ts';
 import Rankings from './Rankings.svelte';
@@ -10,16 +11,17 @@ vi.mock('$app/state', () => ({
 	page: { url: new URL('https://transit.yesid.dev/rankings?provider=newcity'), data: {} },
 }));
 
+const CITY = parseCityId('newcity');
 const url = new URL('https://transit.yesid.dev/rankings?provider=newcity');
 // A city on its first capture day: no Closed day, so no period and no ranking question.
 const record = {
-	selection: { kind: 'line', measure: rankingMeasures.line[0], serviceClass: null },
+	selection: { kind: 'line' as const, measure: rankingMeasures.line[0], serviceClass: null },
 	period: null,
-	city: 'newcity',
+	city: CITY,
 	notTracked: false,
 	answer: null,
 	reference: null,
-} as const;
+};
 const dayOne = {
 	title: 'No full day recorded yet',
 	text: 'Transit started receiving data on 4 December 2026. The first full-day record will appear after that service day closes.',
@@ -119,7 +121,7 @@ describe('Rankings when every line has low coverage', () => {
 					record: {
 						selection: { kind: 'line', measure: 'excess_wait_time', serviceClass: null },
 						period: { preset: '7-days', from: '2026-11-12', to: '2026-11-18' },
-						city: 'newcity',
+						city: CITY,
 						notTracked: false,
 						answer: Promise.resolve({
 							kind: 'answer' as const,
@@ -218,7 +220,7 @@ describe('Rankings when no line has frequent periods', () => {
 					record: {
 						selection: { kind: 'line', measure: 'excess_wait_time', serviceClass: null },
 						period: { preset: '7-days', from: '2026-11-12', to: '2026-11-18' },
-						city: 'newcity',
+						city: CITY,
 						notTracked: false,
 						answer: Promise.resolve({
 							kind: 'answer' as const,

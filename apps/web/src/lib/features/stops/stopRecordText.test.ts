@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { parseCityId } from '#lib/engine/cityId.ts';
 import { measure, stateText } from '#lib/features/home/overviewRecord.fixture.ts';
 import { punctualityBands, recordMessage } from '#lib/features/record/recordText.ts';
 import type { RecordMeasure } from '#lib/server/engine.ts';
@@ -34,7 +35,7 @@ it('opens the archived record when service delivery is its only reading', async 
 	await expect(
 		stopArchiveAvailability({
 			period: { from: '2026-11-08', to: '2026-11-14' },
-			city: 'stm',
+			city: parseCityId('stm'),
 			sections: [{ section: 'punctuality', answer: unavailable }],
 			grid: unavailable,
 			network: unavailable,

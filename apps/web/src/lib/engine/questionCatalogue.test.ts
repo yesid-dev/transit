@@ -16,7 +16,8 @@ import {
 	scheduleDiffQuestion,
 } from '#lib/server/engineQuestion.ts';
 import { frameClock } from '#lib/site/frameState.ts';
-import { CITY_ID, validCityId } from './cityId.ts';
+import { blockIdSchema, lineIdSchema, vehicleIdSchema } from '#lib/schemas/types.ts';
+import { CITY_ID, parseCityId, validCityId } from './cityId.ts';
 import webCopy from './question-catalogue.json' with { type: 'json' };
 import {
 	DEFAULT_FLEET_SUPPLY_STEP,
@@ -85,8 +86,10 @@ function refusals(href: string): string[] {
 	return found;
 }
 
+const LINE_10 = lineIdSchema().parse('10');
+const LINE_11 = lineIdSchema().parse('11');
 const city = {
-	id: 'fixture-north',
+	id: parseCityId('fixture-north'),
 	timezone: 'America/Toronto',
 	record_through: '2026-11-20',
 	inputs: { i3_alerts: true, service_alerts: false, vehicle_positions: true },
@@ -113,7 +116,7 @@ describe('the web copy of the Question catalogue', () => {
 	});
 
 	it('gives every question the web warms a form the proxy accepts', () => {
-		const extended = extendedCityQuestions(city, clock, [{ id: '10', type: 3 }]);
+		const extended = extendedCityQuestions(city, clock, [{ id: LINE_10, type: 3 }]);
 		const hrefs = [
 			...defaultCityQuestions(city, defaultPeriod(clock)!),
 			...extended.screens,
@@ -130,20 +133,23 @@ describe('the web copy of the Question catalogue', () => {
 			cityQuestion(city.id, '/search-index'),
 			cityQuestion(city.id, '/feed-validation'),
 			...FLEET_SUPPLY_STEPS.map((step) => fleetSupplyQuestion(city.id, '2026-11-20', step)),
-			blocksQuestion(city.id, '2026-11-20', { block: 'B 1' }),
-			blocksQuestion(city.id, '2026-11-20', { vehicle: 'V1' }),
-			blocksQuestion(city.id, '2026-11-20', { line: '10' }),
-			scheduleDiffQuestion(city.id, '2026-11-13', '2026-11-20', { line: '10', direction: '1' }),
+			blocksQuestion(city.id, '2026-11-20', { block: blockIdSchema().parse('B 1') }),
+			blocksQuestion(city.id, '2026-11-20', { vehicle: vehicleIdSchema().parse('V1') }),
+			blocksQuestion(city.id, '2026-11-20', { line: LINE_10 }),
+			scheduleDiffQuestion(city.id, '2026-11-13', '2026-11-20', {
+				line: LINE_10,
+				direction: '1',
+			}),
 			scheduleDiffQuestion(city.id, '2026-11-13', '2026-11-20', { format: 'csv', lang: 'fr' }),
 			...(['corridors', 'clear-run', 'speed', 'waits'] as const).map((layer) =>
 				mapRecordQuestion(period, undefined, undefined, layer, {
-					lines: ['10', '11'],
+					lines: [LINE_10, LINE_11],
 					vehicleType: 3,
 					hours: [6, 9],
 					dayType: 'weekday',
 				}),
 			),
-			mapRecordQuestion(period, '10', '0'),
+			mapRecordQuestion(period, LINE_10, '0'),
 		];
 		expect(questions.map((question) => questionUrl(question).href).flatMap(refusals)).toEqual([]);
 	});
@@ -151,12 +157,13 @@ describe('the web copy of the Question catalogue', () => {
 
 describe('the Fleet supply step', () => {
 	it('is the catalogue step, and its default is left out of the question', () => {
+		const x = parseCityId('x');
 		const { rule, default: fallback } = catalogueParam('fleet-supply', 'step');
 		expect(rule?.values).toEqual(FLEET_SUPPLY_STEPS.map(String));
 		expect(String(DEFAULT_FLEET_SUPPLY_STEP)).toBe(fallback);
-		expect(fleetSupplyQuestion('x', '2026-11-20').parameters).toEqual({ date: '2026-11-20' });
-		expect(fleetSupplyQuestion('x', '2026-11-20', 60).parameters).toEqual({ date: '2026-11-20' });
-		expect(fleetSupplyQuestion('x', '2026-11-20', 15).parameters).toEqual({
+		expect(fleetSupplyQuestion(x, '2026-11-20').parameters).toEqual({ date: '2026-11-20' });
+		expect(fleetSupplyQuestion(x, '2026-11-20', 60).parameters).toEqual({ date: '2026-11-20' });
+		expect(fleetSupplyQuestion(x, '2026-11-20', 15).parameters).toEqual({
 			date: '2026-11-20',
 			step: '15',
 		});

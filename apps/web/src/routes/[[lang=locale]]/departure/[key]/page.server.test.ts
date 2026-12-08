@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { captureDisplayState, type CaptureFeed } from '#lib/live/captureSnapshot.ts';
+import { READY_WAIT_MS } from '#lib/server/readyAnswers.ts';
 
 const getRecordAnswer = vi.hoisted(() => vi.fn());
 vi.mock('#lib/server/engine.ts', () => ({ getRecordAnswer }));
@@ -78,6 +79,106 @@ it('falls back to the last selected date and rejects malformed departure identit
 		status: 404,
 	});
 	expect(getRecordAnswer).not.toHaveBeenCalled();
+});
+
+it('streams the latest run day and stop sequence without blocking first byte when observed is slow', async () => {
+	vi.useFakeTimers();
+	let resolveObserved!: (value: unknown) => void;
+	const observedPending = new Promise((resolve) => {
+		resolveObserved = resolve;
+	});
+	getRecordAnswer.mockImplementation(({ parameters }) => {
+		if (parameters.group === 'departure') return Promise.resolve(archive(true));
+		if (parameters.measure === 'late' && parameters.group === 'day') return observedPending;
+		if (parameters.measure === 'punctuality' && parameters.group === 'stop') {
+			return Promise.resolve({
+				kind: 'answer',
+				answer: { form: 'series', cells: [], evidence: { days_included: ['2026-11-18'] } },
+			});
+		}
+		return Promise.resolve({ kind: 'unconfigured' });
+	});
+
+	const loading = load(event('recordFrom=2026-11-16&recordTo=2026-11-19'));
+	await vi.advanceTimersByTimeAsync(READY_WAIT_MS);
+	const result = await loading;
+
+	expect(result?.fallbackDay).toBe('2026-11-19');
+	expect(result?.day).toBeInstanceOf(Promise);
+	expect(getRecordAnswer.mock.calls.some(([query]) => query.parameters.group === 'stop')).toBe(
+		false,
+	);
+
+	resolveObserved({
+		kind: 'answer',
+		answer: {
+			form: 'series',
+			cells: [
+				{
+					key: { day: '2026-11-18' },
+					evidence: { counts: { scheduled: 10, classified: 8 } },
+				},
+				{
+					key: { day: '2026-11-19' },
+					evidence: { counts: { scheduled: 0, classified: 0 } },
+				},
+			],
+			evidence: { days_included: ['2026-11-18', '2026-11-19'] },
+		},
+	});
+
+	await expect(result?.day).resolves.toBe('2026-11-18');
+	const stopsSection = result?.sections.find(
+		({ section }: { section: string }) => section === 'stops',
+	);
+	await expect(stopsSection?.answer).resolves.toMatchObject({ kind: 'answer' });
+	expect(getRecordAnswer).toHaveBeenCalledWith(
+		expect.objectContaining({
+			parameters: expect.objectContaining({ group: 'stop', measure: 'punctuality' }),
+		}),
+		expect.objectContaining({ from: '2026-11-18', to: '2026-11-18' }),
+	);
+});
+
+it('resolves the same latest run day before first byte when observed settles promptly', async () => {
+	getRecordAnswer.mockImplementation(({ parameters }) => {
+		if (parameters.group === 'departure') return Promise.resolve(archive(true));
+		if (parameters.measure === 'late' && parameters.group === 'day') {
+			return Promise.resolve({
+				kind: 'answer',
+				answer: {
+					form: 'series',
+					cells: [
+						{
+							key: { day: '2026-11-18' },
+							evidence: { counts: { scheduled: 10, classified: 8 } },
+						},
+						{
+							key: { day: '2026-11-19' },
+							evidence: { counts: { scheduled: 0, classified: 0 } },
+						},
+					],
+					evidence: { days_included: ['2026-11-18', '2026-11-19'] },
+				},
+			});
+		}
+		if (parameters.measure === 'punctuality' && parameters.group === 'stop') {
+			return Promise.resolve({
+				kind: 'answer',
+				answer: { form: 'series', cells: [], evidence: { days_included: ['2026-11-18'] } },
+			});
+		}
+		return Promise.resolve({ kind: 'unconfigured' });
+	});
+
+	const result = await load(event('recordFrom=2026-11-16&recordTo=2026-11-19'));
+	expect(result?.day).toBe('2026-11-18');
+	expect(getRecordAnswer).toHaveBeenCalledWith(
+		expect.objectContaining({
+			parameters: expect.objectContaining({ group: 'stop', measure: 'punctuality' }),
+		}),
+		expect.objectContaining({ from: '2026-11-18', to: '2026-11-18' }),
+	);
 });
 
 it('keeps Live available without fetching the historical sections', async () => {

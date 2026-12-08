@@ -172,6 +172,91 @@ test('Overview reserves the second card column before its HTML is parsed @layout
 		releaseOverview();
 	}
 });
+
+// Regression for #1675: when the root stylesheet arrives while streamed HTML is still being parsed,
+// Blink can miss :root:has([data-slot='site-header-network'] > *) on first paint, leaving
+// --nav-clearance 52px short so ArticleHeader's negative margin places the section at y=52 instead
+// of y=0. @yesid/ui 0.73.2 also computes the clearance on the app frame and site header, so the
+// first paint no longer depends on that :root:has(...) invalidation.
+for (const [locale, width] of [
+	['fr', 390],
+	['en', 768],
+] as const)
+	test(`How we measure paints at y=0 before its HTML finishes streaming (${locale} ${width}px) @layout`, async ({
+		page,
+	}, info) => {
+		await page.setViewportSize({ width, height: 900 });
+		await observeShifts(page);
+		const paint = () =>
+			page.evaluate(
+				() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+			);
+		const gatePath = '/__metrics-parser-gate';
+		const releaseSection = await holdParser(page, gatePath);
+		let delayedRootStylesheets = 0;
+		await page.route(/\/_app\/immutable\/assets\/0\.[^/]+\.css$/, async (route) => {
+			delayedRootStylesheets += 1;
+			await new Promise((done) => setTimeout(done, 150));
+			await route.continue();
+		});
+		const routePath = `${locale === 'fr' ? '/fr' : ''}/metrics?recordFrom=2026-11-08&recordTo=2026-11-14`;
+		const expectedPathname = locale === 'fr' ? '/fr/metrics' : '/metrics';
+		await page.route(
+			(url) => url.pathname === expectedPathname,
+			async (route) => {
+				const response = await route.fetch();
+				const html = await response.text();
+				const firstSection = /<section class="section-block\b/u;
+				expect(firstSection.test(html), 'the response contains the first method section').toBe(
+					true,
+				);
+				await route.fulfill({
+					response,
+					body: html.replace(firstSection, `<script src="${gatePath}"></script>$&`),
+				});
+			},
+		);
+		try {
+			const response = await page.goto(routePath, { waitUntil: 'commit' });
+			expect(response?.ok()).toBe(true);
+			await expect(page.locator('#method-title')).toBeVisible();
+			await paint();
+			const before = await page.evaluate(() => {
+				const section = document.querySelector('[data-slot="page-section"]');
+				const header = document.querySelector('[data-slot="article-header"]');
+				const chrome = document.querySelector('[data-slot="app-frame-chrome"]');
+				return {
+					sectionY: section ? Math.round(section.getBoundingClientRect().y) : null,
+					chromeHeight: chrome ? Math.round(chrome.getBoundingClientRect().height) : null,
+					headerMarginTop: header ? getComputedStyle(header).marginTop : null,
+				};
+			});
+			releaseSection();
+			await expect(page.locator('html[data-hydrated]')).toBeAttached();
+			await settled(page);
+			const after = await page.evaluate(() => {
+				const section = document.querySelector('[data-slot="page-section"]');
+				return {
+					sectionY: section ? Math.round(section.getBoundingClientRect().y) : null,
+					shifts: (window as ShiftWindow).steadyShifts,
+				};
+			});
+			await info.attach('how-we-measure-streamed-clearance', {
+				body: JSON.stringify({ before, after }),
+				contentType: 'application/json',
+			});
+			// A renamed root chunk would skip the delay and leave this test proving nothing.
+			expect(delayedRootStylesheets, 'the root stylesheet request was delayed').toBeGreaterThan(0);
+			expect(before.sectionY).toBe(0);
+			expect(after.sectionY).toBe(0);
+			expect(
+				after.shifts.reduce((sum, { value }) => sum + value, 0),
+				JSON.stringify(after.shifts),
+			).toBe(0);
+		} finally {
+			releaseSection();
+		}
+	});
 const widths = [390, 768, 1024, 1440];
 const targets = new Set<Screen>([
 	'overview',

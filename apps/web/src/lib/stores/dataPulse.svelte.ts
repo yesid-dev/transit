@@ -1,5 +1,5 @@
 import { browser } from '$app/env';
-import { fetchCaptureSnapshot } from '#lib/live/captureSnapshot.ts';
+import { fetchCaptureSnapshot, type CityId } from '#lib/live/captureSnapshot.ts';
 import { dataRefresh } from './refresh.svelte';
 
 const INTERVAL_MS = 5 * 60 * 1000;
@@ -13,7 +13,7 @@ let queuedGeneration: number | null = null;
 let lifecycleGeneration = 0;
 let lastCheckAtMs: number | null = null;
 let lastSeenMs: number | null = null;
-let captureCity: string | null = null;
+let captureCity: CityId | null = null;
 
 async function pollOnce(generation: number): Promise<void> {
 	const city = captureCity;
@@ -127,7 +127,7 @@ export const dataPulse = {
 		return lastSeenMs;
 	},
 
-	subscribeCapture(city: string | null): () => void {
+	subscribeCapture(city: CityId | null): () => void {
 		if (!browser || !city) return () => {};
 		if (city !== captureCity) {
 			invalidateLifecycle();

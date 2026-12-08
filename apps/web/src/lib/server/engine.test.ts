@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { csvText } from '../../tests/csv.ts';
 import { measure, period, ranking, stateText } from '#lib/features/home/overviewRecord.fixture.ts';
+import { parseCityId } from '#lib/engine/cityId.ts';
+import { lineIdSchema, stopIdSchema } from '#lib/schemas/types.ts';
 import {
 	getCaptureResponse,
 	getDelayDistribution,
@@ -27,7 +29,8 @@ const { env } = vi.hoisted(() => ({
 }));
 vi.mock('cloudflare:workers', () => ({ env }));
 
-const dates = { ...period, city: 'stm' };
+const STM = parseCityId('stm');
+const dates = { ...period, city: STM };
 const fetcher = vi.fn<(request: Request) => Promise<Response>>();
 
 beforeEach(() => {
@@ -44,7 +47,7 @@ afterEach(() => {
 it('Vite development reads from the public v2 proxy when a local service binding is present', async () => {
 	vi.stubEnv('MODE', 'development');
 	const direct = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null));
-	await getCaptureResponse('stm', new AbortController().signal);
+	await getCaptureResponse(STM, new AbortController().signal);
 	expect(fetcher).not.toHaveBeenCalled();
 	const request = direct.mock.calls[0]?.[0] as Request;
 	expect(request.url).toBe('https://data.yesid.dev/v2/stm/live');
@@ -229,8 +232,8 @@ describe('questions asked while a page is served', () => {
 	});
 
 	it.each([
-		['Line', () => loadLineRecord(period, 'stm', '51', null)],
-		['Stop', () => loadStopRecord(dates, '51229')],
+		['Line', () => loadLineRecord(period, STM, lineIdSchema().parse('51'), null)],
+		['Stop', () => loadStopRecord(dates, stopIdSchema().parse('51229'))],
 	])('sends the top readings of the %s page to the engine first', async (_screen, load) => {
 		vi.useFakeTimers();
 		try {
@@ -373,7 +376,7 @@ describe('overview engine requests', () => {
 			path: '/measure' as const,
 			parameters: { measure: 'on_time', stop: 'S 1', group: 'line' },
 		};
-		const scope = { ...dates, city: 'other-city', visitorIp: '192.0.2.24' };
+		const scope = { ...dates, city: parseCityId('other-city'), visitorIp: '192.0.2.24' };
 		const result = { cells: [], evidence: measure().evidence, coverage_note: null };
 		fetcher.mockResolvedValueOnce(Response.json(result));
 		expect(await getRecordAnswer(query, scope)).toMatchObject({

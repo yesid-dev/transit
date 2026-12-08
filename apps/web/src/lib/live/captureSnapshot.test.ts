@@ -6,7 +6,9 @@ import {
 	captureTrips,
 	captureVehicles,
 } from './captureProjection';
+import { parseCityId } from '#lib/engine/cityId.ts';
 import { selectLivePulse } from '#lib/features/home/homePulse.ts';
+import { tripIdSchema, vehicleIdSchema } from '#lib/schemas/types.ts';
 import {
 	captureDisplayState,
 	captureSourceStale,
@@ -23,6 +25,8 @@ import { defined } from '../../tests/defined.ts';
 const env = vi.hoisted(() => ({ browser: true }));
 vi.mock('$app/env', () => env);
 
+const DEMO = parseCityId('demo');
+const TRIP_1 = tripIdSchema().parse('trip-1');
 const captured = '2026-11-23T16:30:00Z';
 const now = Date.parse(captured);
 const health = {
@@ -327,8 +331,8 @@ describe('capture-backed Live projection', () => {
 		const vehicle = defined(snapshot.vehicle_positions?.[0], 'a vehicle');
 		const positions = [300, 301, -61, null].map((delay, index) => ({
 			...vehicle,
-			id: String(index),
-			vehicle_id: String(index),
+			id: vehicleIdSchema().parse(String(index)),
+			vehicle_id: vehicleIdSchema().parse(String(index)),
 			delay,
 		}));
 		expect(captureNetwork({ ...snapshot, vehicle_positions: positions }, now)).toMatchObject({
@@ -383,7 +387,7 @@ describe('capture-backed Live projection', () => {
 	});
 
 	it('distinguishes an ETag race from a missing scoped report', async () => {
-		const scope = { kind: 'trip', id: 'trip-1' } as const;
+		const scope = { kind: 'trip', id: TRIP_1 } as const;
 		const refreshing = async () =>
 			Response.json(
 				{ state: 'refreshing' },
@@ -392,14 +396,12 @@ describe('capture-backed Live projection', () => {
 					headers: { 'retry-after': '1' },
 				},
 			);
-		await expect(fetchCaptureTripScope('demo', scope, undefined, refreshing)).rejects.toMatchObject(
-			{
-				constructor: CaptureScopeRefreshing,
-				retryAfterMs: 1000,
-			},
-		);
+		await expect(fetchCaptureTripScope(DEMO, scope, undefined, refreshing)).rejects.toMatchObject({
+			constructor: CaptureScopeRefreshing,
+			retryAfterMs: 1000,
+		});
 		const missing = async () => new Response(null, { status: 404 });
-		await expect(fetchCaptureTripScope('demo', scope, undefined, missing)).rejects.toThrow(
+		await expect(fetchCaptureTripScope(DEMO, scope, undefined, missing)).rejects.toThrow(
 			'unavailable',
 		);
 	});
@@ -419,13 +421,13 @@ describe('capture-backed Live projection', () => {
 		const serverEpochMs = Date.parse(serverDate);
 		try {
 			env.browser = true;
-			await fetchCaptureSnapshot('demo', undefined, async () =>
+			await fetchCaptureSnapshot(DEMO, undefined, async () =>
 				Response.json(snapshot, { headers: { date: serverDate } }),
 			);
 			expect(noteServerEpochMs).toHaveBeenCalledTimes(1);
 			expect(noteServerEpochMs).toHaveBeenLastCalledWith(serverEpochMs);
 
-			await fetchCaptureTripScope('demo', { kind: 'trip', id: 'trip-1' }, undefined, async () =>
+			await fetchCaptureTripScope(DEMO, { kind: 'trip', id: TRIP_1 }, undefined, async () =>
 				Response.json(scoped, { headers: { date: serverDate, age: ' 0 ' } }),
 			);
 			expect(noteServerEpochMs).toHaveBeenCalledTimes(2);
@@ -438,14 +440,14 @@ describe('capture-backed Live projection', () => {
 				{ date: 'not-a-date' },
 				{},
 			] as Record<string, string>[]) {
-				await fetchCaptureSnapshot('demo', undefined, async () =>
+				await fetchCaptureSnapshot(DEMO, undefined, async () =>
 					Response.json(snapshot, { headers }),
 				);
 			}
 			expect(noteServerEpochMs).toHaveBeenCalledTimes(2);
 
 			env.browser = false;
-			await fetchCaptureSnapshot('demo', undefined, async () =>
+			await fetchCaptureSnapshot(DEMO, undefined, async () =>
 				Response.json(snapshot, { headers: { date: serverDate } }),
 			);
 			expect(noteServerEpochMs).toHaveBeenCalledTimes(2);
