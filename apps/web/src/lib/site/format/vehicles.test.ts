@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { shownVehicleName } from './vehicles.ts';
+import { shownVehicleName, vehicleLabelText } from './vehicles.ts';
+
+describe('vehicleLabelText', () => {
+	it('trims published labels and treats blank or missing labels as null', () => {
+		expect(vehicleLabelText('1204')).toBe('1204');
+		expect(vehicleLabelText(' 1204 ')).toBe('1204');
+		expect(vehicleLabelText('')).toBeNull();
+		expect(vehicleLabelText('   ')).toBeNull();
+		expect(vehicleLabelText(null)).toBeNull();
+		expect(vehicleLabelText(undefined)).toBeNull();
+	});
+});
 
 describe('shownVehicleName', () => {
 	const feedCode = '5af54e49-d005-4cbf-90e4-bc42b52593ad';

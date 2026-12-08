@@ -194,4 +194,5 @@ export {
 	reportingGapsReading,
 	shownVehicleName,
 	stopNextVehicleSentence,
+	vehicleLabelText,
 } from './format/vehicles.ts';

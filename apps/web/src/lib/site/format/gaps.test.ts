@@ -300,5 +300,19 @@ describe('a value the agency does not publish', () => {
 		expect(notPublishedByAgency(null, 'fr')).toBe(
 			'Non publié\u00a0: la société de transport ne le publie pas',
 		);
+		for (const empty of [{ name: '' }, { name: '   ' }]) {
+			expect(vehiclePositionsFeedNotPublished(empty, 'en')).toBe(
+				'The agency does not publish a vehicle positions feed for these dates.',
+			);
+			expect(vehiclePositionsFeedNotPublished(empty, 'fr')).toBe(
+				'La société de transport ne publie pas de flux de positions de véhicules pour ces dates.',
+			);
+			expect(notPublishedByAgency(empty, 'en')).toBe(
+				'Not published: the agency does not publish it',
+			);
+			expect(notPublishedByAgency(empty, 'fr')).toBe(
+				'Non publié\u00a0: la société de transport ne le publie pas',
+			);
+		}
 	});
 });

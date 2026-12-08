@@ -15,15 +15,21 @@ function either(locale: Locale, en: string, fr: string) {
 	return locale === 'fr' ? fr : en;
 }
 
+/** The agency's English name, or null when unknown or blank. */
+function englishName(agency: AgencyName | null): string | null {
+	return agency?.name.trim() || null;
+}
+
 /**
  * The agency as the subject of a French sentence, and the words that agree with it: plural for a
- * declared "des …" form. Before the city is known it is "la société de transport".
+ * declared "des …" form. Before the city is known (or with a blank name) it is "la société de
+ * transport".
  */
 function frenchSubject(agency: AgencyName | null) {
 	const french = agency ? frenchAgency(agency) : null;
 	return {
-		start: french?.start ?? 'La société de transport',
-		subject: french?.subject ?? 'la société de transport',
+		start: french?.start.trim() || 'La société de transport',
+		subject: french?.subject.trim() || 'la société de transport',
 		agree: (singular: string, plural: string) => (french?.plural ? plural : singular),
 	};
 }
@@ -249,7 +255,7 @@ export function vehiclePositionsFeedNotPublished(agency: AgencyName | null, loca
 	const who = frenchSubject(agency);
 	return either(
 		locale,
-		`${agency?.name || 'The agency'} does not publish a vehicle positions feed for these dates.`,
+		`${englishName(agency) ?? 'The agency'} does not publish a vehicle positions feed for these dates.`,
 		`${who.start} ${who.agree('ne publie', 'ne publient')} pas de flux de positions de véhicules pour ces dates.`,
 	);
 }
@@ -259,7 +265,7 @@ export function notPublishedByAgency(agency: AgencyName | null, locale: Locale) 
 	const who = frenchSubject(agency);
 	return either(
 		locale,
-		`Not published: ${agency?.name || 'the agency'} does not publish it`,
+		`Not published: ${englishName(agency) ?? 'the agency'} does not publish it`,
 		`Non publié\u00a0: ${who.subject} ${who.agree('ne le publie', 'ne le publient')} pas`,
 	);
 }

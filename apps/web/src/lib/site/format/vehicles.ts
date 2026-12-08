@@ -37,6 +37,15 @@ export function isFeedCode(id: string): boolean {
 }
 
 /**
+ * A vehicle's published label, or null when absent or whitespace-only.
+ * One rule owns "blank means missing" across headings, lists and server loaders.
+ */
+export function vehicleLabelText(label: string | null | undefined): string | null {
+	const trimmed = label?.trim();
+	return trimmed || null;
+}
+
+/**
  * The name shown for a vehicle: its published label when non-empty, otherwise its id unless that
  * id is a feed code. An empty or whitespace-only label counts as missing, so callers fall back to
  * the id (or null for a feed code) instead of showing a blank name.
@@ -45,8 +54,8 @@ export function shownVehicleName(
 	label: string | null | undefined,
 	id: string | null | undefined,
 ): string | null {
-	const trimmedLabel = label?.trim();
-	if (trimmedLabel) return trimmedLabel;
+	const published = vehicleLabelText(label);
+	if (published) return published;
 	const trimmedId = id?.trim();
 	if (!trimmedId || isFeedCode(trimmedId)) return null;
 	return trimmedId;

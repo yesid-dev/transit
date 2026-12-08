@@ -11,7 +11,7 @@
 	} from '#lib/site/providerCapabilities.ts';
 	import { choose } from '#lib/features/record/recordText.ts';
 	import AboutLiveFigures from '#lib/features/record/AboutLiveFigures.svelte';
-	import { cityAgency } from '#lib/site/presenter.ts';
+	import { cityAgency, vehicleLabelText } from '#lib/site/presenter.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import RecordAnswer from '#lib/features/record/RecordAnswer.svelte';
 	import ScreenTitle from '#lib/features/record/ScreenTitle.svelte';
@@ -50,7 +50,7 @@
 	function named(label?: string | null) {
 		return data.id
 			? vehicleHeading(
-					label?.trim() || data.vehicleLabel,
+					vehicleLabelText(label) ?? data.vehicleLabel,
 					data.id,
 					cityAgency(data.provider),
 					locale,

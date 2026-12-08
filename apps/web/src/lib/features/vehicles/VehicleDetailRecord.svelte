@@ -8,6 +8,7 @@
 		recordPercent,
 		reportingGapsReading,
 		shownVehicleName,
+		vehicleLabelText,
 	} from '#lib/site/presenter.ts';
 	import { untrackedVehiclesText } from '#lib/site/providerCapabilities.ts';
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
@@ -123,7 +124,7 @@
 	const term = $derived(overviewCopy[locale]);
 	// A feed code is not a vehicle's name: a sentence then says "this vehicle".
 	function vehicleNamed(label: string | undefined, before: string, otherwise: string) {
-		const shown = shownVehicleName(label?.trim() || data.vehicleLabel, data.id);
+		const shown = shownVehicleName(vehicleLabelText(label) ?? data.vehicleLabel, data.id);
 		return shown ? `${before} ${shown}` : otherwise;
 	}
 	const voice = $derived(cityAgency(page.data.provider));

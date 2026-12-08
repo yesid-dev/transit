@@ -731,33 +731,50 @@ it('renders operational diagnostics without broken /measure CSV links', async ()
 	expect(within(fileList).getByText('Blocks and vehicle shifts', { selector: 'p' })).toBeVisible();
 });
 
-it('opens a sentence about a plural agency with its capital and plural verb', async () => {
-	// Every kept file present, so the days summary speaks of the feed the agency leaves out.
-	const complete = structuredClone(health) as unknown as DataHealthAnswer;
-	for (const day of complete.days)
-		for (const table of Object.values(day.tables)) table.status = 'present';
-	const waiting = agencyWaiting();
-	render(RecordDataHealth, {
-		locale: 'fr',
-		url: new URL('https://transit1.yesid.dev/fr/status'),
-		operator: 'Exemple',
-		operatorOf: 'des Transports Exemple',
-		subject: 'Exemple',
-		alerts: { tracked: false, officialUrl: undefined },
-		record: {
-			...waiting,
-			city: 'octranspo',
-			period,
-			health: Promise.resolve<EngineResult<DataHealthAnswer>>({ kind: 'answer', answer: complete }),
-			methods: Promise.resolve<EngineResult<MethodEntry[]>>({ kind: 'answer', answer: [] }),
-		},
-	});
-	await vi.waitFor(() =>
-		expect(document.body).toHaveTextContent(
-			'de cette période. Les Transports Exemple ne publient pas leurs avis de service en données ouvertes.',
-		),
-	);
-});
+it.each([
+	[
+		'en',
+		'/status',
+		'Example Transit',
+		undefined,
+		'The files Transit keeps are present for every day in this period. Example Transit does not publish its service alerts as open data.',
+	],
+	[
+		'fr',
+		'/fr/status',
+		'Exemple',
+		'des Transports Exemple',
+		'Les fichiers que Transit conserve sont présents pour chaque jour de cette période. Les Transports Exemple ne publient pas leurs avis de service en données ouvertes.',
+	],
+] as const)(
+	'explains unpublished alerts in the %s days summary when kept files are complete',
+	async (locale, path, operator, operatorOf, expected) => {
+		// Every kept file present, so the days summary speaks of the feed the agency leaves out.
+		const complete = structuredClone(health) as unknown as DataHealthAnswer;
+		for (const day of complete.days)
+			for (const table of Object.values(day.tables)) table.status = 'present';
+		const waiting = agencyWaiting();
+		render(RecordDataHealth, {
+			locale,
+			url: new URL(path, 'https://transit1.yesid.dev'),
+			operator,
+			operatorOf,
+			subject: operator,
+			alerts: { tracked: false, officialUrl: undefined },
+			record: {
+				...waiting,
+				city: 'demo',
+				period,
+				health: Promise.resolve<EngineResult<DataHealthAnswer>>({
+					kind: 'answer',
+					answer: complete,
+				}),
+				methods: Promise.resolve<EngineResult<MethodEntry[]>>({ kind: 'answer', answer: [] }),
+			},
+		});
+		await vi.waitFor(() => expect(document.body).toHaveTextContent(expected));
+	},
+);
 
 it('names the missing data card in the app’s words: vehicle, never bus', () => {
 	render(RecordDataHealth, {
