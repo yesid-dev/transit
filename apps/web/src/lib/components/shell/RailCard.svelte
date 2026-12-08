@@ -198,6 +198,8 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		font-size: var(--text-small);
+		/* Keeps a one-line closed header within its 44 px with the roomier card padding. */
+		line-height: 1.4;
 		color: var(--foreground);
 	}
 

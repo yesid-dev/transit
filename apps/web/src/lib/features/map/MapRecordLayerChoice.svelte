@@ -52,10 +52,13 @@
 		display: none;
 	}
 	/*
-	 * Two equal columns while the longest layer word fits in one: "Ralentissements" is 116 px at
-	 * the rail's text, so two columns need 2 x (116 + 4) = 240 px, which is 15em. A Windows desktop
-	 * rail with a classic scrollbar leaves 244 px, so it keeps two columns whether or not the rail
-	 * scrolls. Below that (200% text, a 320 px phone) each choice takes its own row.
+	 * Two columns, each at least as wide as its longest word, sharing the rest equally: labels wrap
+	 * only between words, and a font that sets "Ralentissements" wider widens its column instead of
+	 * breaking the word. The inherited `word-break: break-word` would shrink a word's min-content
+	 * to one letter, so it is reset here. Two columns need about 191 px (116 + 4 for the longest
+	 * word, 66 + 5 for the other column's), well under the 15em (240 px) breakpoint, which a Windows
+	 * desktop rail with a classic scrollbar (244 px) clears. Below 15em (200% text, a 320 px phone)
+	 * each choice takes its own row.
 	 */
 	.record-layer-choice-frame {
 		container-type: inline-size;
@@ -63,11 +66,16 @@
 		min-inline-size: 0;
 	}
 	/* The frame's scoped class outranks the shared grid's own scoped rules. */
+	.record-layer-choice-frame :global(.segmented-choice--joined-grid.record-layer-choice) {
+		grid-template-columns: repeat(2, minmax(min-content, 1fr));
+	}
 	.record-layer-choice-frame
 		:global(
 			.segmented-choice--joined-grid.record-layer-choice .segmented-choice-segment:nth-child(n)
 		) {
 		padding-inline: 0.125rem;
+		overflow-wrap: normal;
+		word-break: normal;
 	}
 	/*
 	 * One column: the second-column edge goes, and every row after the first gets the line above it,
@@ -85,6 +93,8 @@
 				.segmented-choice--joined-grid.record-layer-choice .segmented-choice-segment:nth-child(n)
 			) {
 			border-inline-start: 0;
+			/* One column can be narrower than a word at 200% text: break it rather than clip it. */
+			overflow-wrap: anywhere;
 		}
 		.record-layer-choice-frame
 			:global(

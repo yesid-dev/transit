@@ -27,8 +27,22 @@ export async function closedCardHeaders(root: Locator) {
 					const box = item.getBoundingClientRect();
 					return box.top + box.height / 2;
 				};
+				const labelBox = label.getBoundingClientRect();
+				const summaryBox = summary?.getBoundingClientRect();
 				return {
 					label: label.textContent?.trim() ?? '',
+					height: Math.round(toggleBox.height * 100) / 100,
+					oneLine: (() => {
+						const range = document.createRange();
+						range.selectNodeContents(label);
+						const labelLines = new Set(
+							[...range.getClientRects()].map(({ top }) => Math.round(top)),
+						);
+						return (
+							labelLines.size === 1 &&
+							(!summaryBox || Math.abs(summaryBox.top - labelBox.top) < labelBox.height)
+						);
+					})(),
 					expanded: toggle.getAttribute('aria-expanded'),
 					summaryMiddle: middle(summary),
 					chevronMiddle: middle(chevron),

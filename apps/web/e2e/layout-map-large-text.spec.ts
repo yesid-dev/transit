@@ -12,7 +12,7 @@ function edgeDefects(sheet: Locator) {
 		const name = (node: Element) =>
 			`${node.tagName.toLowerCase()}.${[...node.classList].slice(0, 2).join('.')} "${(node.textContent ?? '').trim().slice(0, 24)}"`;
 		for (const node of root.querySelectorAll<HTMLElement>(
-			'[data-slot="controls-rail"], .rail-card__toggle, .rail-card__toggle > *, .controls-rail__body > *, .segmented-choice, .segmented-choice-segment',
+			'[data-slot="controls-rail"], .rail-card__toggle, .rail-card__toggle > *, .rail-card__tail > *, .controls-rail__body > *, .segmented-choice, .segmented-choice-segment',
 		)) {
 			if (!node.getClientRects().length) continue;
 			const box = node.getBoundingClientRect();
@@ -24,7 +24,7 @@ function edgeDefects(sheet: Locator) {
 				if (!node.matches('.rail-card__summary'))
 					found.push(`${name(node)} clips ${node.scrollWidth - node.clientWidth} px`);
 			}
-			const owner = node.matches('.rail-card__toggle > *')
+			const owner = node.matches('.rail-card__toggle > *, .rail-card__tail > *')
 				? node.closest('.rail-card__toggle')
 				: node.closest('[data-slot="controls-rail"]');
 			if (owner && owner !== node) {

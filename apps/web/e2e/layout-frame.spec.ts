@@ -825,34 +825,45 @@ test('the Record layer choice keeps two columns beside a classic desktop scrollb
 		const rail = page.locator('.app-frame-controls-rail:not(.surface-rail--mobile)');
 		// Headless Chromium hides scrollbars; a classic Windows scrollbar takes 10 px from the rail.
 		await rail.evaluate((node: HTMLElement) => {
+			// Add only what a real scrollbar does not already take.
+			const missing = Math.max(0, 10 - (node.offsetWidth - node.clientWidth));
 			const end = parseFloat(getComputedStyle(node).paddingInlineEnd);
-			node.style.paddingInlineEnd = `${end + 10}px`;
+			node.style.paddingInlineEnd = `${end + missing}px`;
 		});
 		const layers = page.locator('[data-frame-controls="desktop"] .record-layer-choice');
-		const shape = await layers.evaluate((choice) => {
-			const segments = [...choice.querySelectorAll('.segmented-choice-segment')];
-			return {
-				width: choice.getBoundingClientRect().width,
-				columns: new Set(segments.map((node) => Math.round(node.getBoundingClientRect().left)))
-					.size,
-				clipped: choice.scrollWidth > choice.clientWidth + 1,
-				lines: segments.map((node) => {
-					const range = document.createRange();
-					range.selectNodeContents(node);
-					return {
-						text: node.textContent?.trim() ?? '',
-						count: new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size,
-					};
-				}),
-			};
-		});
-		expect(shape.width, prefix).toBeLessThanOrEqual(245);
-		expect(shape.columns, prefix).toBe(2);
-		expect(shape.clipped, prefix).toBe(false);
-		// Each one-word label stays on one line ("Ralentissements" is the longest).
-		const oneWord = shape.lines.filter(({ text }) => !/\s/u.test(text));
-		expect(oneWord.length, prefix).toBeGreaterThan(0);
-		for (const label of oneWord) expect(label.count, `${prefix} ${label.text}`).toBe(1);
+		// The later passes widen the text by about 4% and 10%, as other font rendering would: the
+		// longest word's column must grow instead of breaking the word.
+		for (const spacing of ['normal', '0.02em', '0.05em']) {
+			await layers.evaluate((choice, value) => {
+				for (const node of choice.querySelectorAll<HTMLElement>('.segmented-choice-segment'))
+					node.style.letterSpacing = value;
+			}, spacing);
+			const where = `${prefix || '/en'} letter-spacing ${spacing}`;
+			const shape = await layers.evaluate((choice) => {
+				const segments = [...choice.querySelectorAll('.segmented-choice-segment')];
+				return {
+					width: choice.getBoundingClientRect().width,
+					columns: new Set(segments.map((node) => Math.round(node.getBoundingClientRect().left)))
+						.size,
+					clipped: choice.scrollWidth > choice.clientWidth + 1,
+					lines: segments.map((node) => {
+						const range = document.createRange();
+						range.selectNodeContents(node);
+						return {
+							text: node.textContent?.trim() ?? '',
+							count: new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size,
+						};
+					}),
+				};
+			});
+			expect(shape.width, where).toBeLessThanOrEqual(245);
+			expect(shape.columns, where).toBe(2);
+			expect(shape.clipped, where).toBe(false);
+			// Each one-word label stays on one line ("Ralentissements" is the longest).
+			const oneWord = shape.lines.filter(({ text }) => !/\s/u.test(text));
+			expect(oneWord.length, where).toBeGreaterThan(0);
+			for (const label of oneWord) expect(label.count, `${where} ${label.text}`).toBe(1);
+		}
 	}
 });
 
@@ -869,8 +880,12 @@ test('closed rail cards keep their text clear of the card edge and the focus rin
 		await expect(rail.locator('[data-slot="controls-rail"]').first()).toBeVisible();
 		const headers = await closedCardHeaders(rail);
 		expect(headers.length, href).toBeGreaterThanOrEqual(4);
+		expect(headers.filter((header) => header.oneLine).length, href).toBeGreaterThanOrEqual(3);
 		// "Moment de la journée" closed takes two lines on the rail.
 		for (const header of headers) {
+			expect(header.expanded, `${href} ${header.label}`).toBe('false');
+			// A closed header on one line keeps the 44 px target exactly.
+			if (header.oneLine) expect(header.height, `${href} ${header.label}`).toBe(44);
 			expect(header.textToToggle, `${href} ${header.label}`).toBeGreaterThanOrEqual(4);
 			expect(header.textToCard, `${href} ${header.label}`).toBeGreaterThanOrEqual(8);
 		}
