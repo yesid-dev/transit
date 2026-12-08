@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import http.server
 import json
+import re
 import threading
 from datetime import UTC, date, datetime
 from hashlib import file_digest
@@ -13,6 +14,7 @@ from transit_ops.clean_day import CLEANING_VERSION
 from transit_ops.open_data_catalog import (
     OPEN_DATA_PREFIX,
     OPEN_DATA_TABLES,
+    STARTER_QUERIES,
     publish_open_data_catalog,
 )
 
@@ -136,6 +138,16 @@ class _RangeHandler(http.server.BaseHTTPRequestHandler):
         self.send_header("Accept-Ranges", "bytes")
         self.end_headers()
         self.wfile.write(data)
+
+
+def test_starter_query_prose_says_vehicle() -> None:
+    prose = [
+        starter[field]["en"]
+        for starter in STARTER_QUERIES
+        for field in ("title", "description")
+    ]
+    bus = re.compile(r"\bbus(es)?\b", re.IGNORECASE)
+    assert not [sentence for sentence in prose if bus.search(sentence)]
 
 
 def test_frozen_ducklake_publishes_public_providers_and_attaches_over_http(

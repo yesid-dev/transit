@@ -185,13 +185,13 @@ STARTER_QUERIES: tuple[dict[str, Any], ...] = (
     {
         "id": "daily_on_time_and_missing",
         "title": {
-            "en": "Daily on-time share vs. silent buses and feed gaps",
+            "en": "Daily on-time share vs. silent vehicles and feed gaps",
             "fr": "Part à l'heure quotidienne, véhicules silencieux et pannes de flux",
         },
         "description": {
             "en": (
                 "Compare observed on-time arrivals (-1 to +5 min) against stops where "
-                "the bus reported nothing or the feed was down."
+                "the vehicle reported nothing or the feed was down."
             ),
             "fr": (
                 "Comparer les passages à l'heure (-1 à +5 min) aux arrêts sans signal "
