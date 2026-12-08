@@ -46,7 +46,9 @@ it.each([
 	],
 	[{ kind: 'unreachable', status: 400 }, 400, 'invalid_request'],
 	[{ kind: 'unreachable', status: 409 }, 503, 'unavailable'],
-	[{ kind: 'busy' }, 503, 'unavailable'],
+	[{ kind: 'unreachable' }, 503, 'unavailable'],
+	[{ kind: 'busy' }, 503, 'busy'],
+	[{ kind: 'timeout' }, 503, 'busy'],
 ])(
 	'distinguishes map capability from invalid or busy answers: %j',
 	async (result, status, state) => {
@@ -56,6 +58,18 @@ it.each([
 		expect(await response.json()).toEqual({ state });
 	},
 );
+
+it('says busy with the Record’s own wait so the map asks again on its turn', async () => {
+	query.mockResolvedValueOnce({ kind: 'busy', retryAfterMs: 11_400 });
+	const response = await request(dates);
+	expect(response.status).toBe(503);
+	expect(response.headers.get('retry-after')).toBe('12');
+	expect(response.headers.get('cache-control')).toBe('no-store');
+	expect(await response.json()).toEqual({ state: 'busy' });
+
+	query.mockResolvedValueOnce({ kind: 'busy' });
+	expect((await request(dates)).headers.get('retry-after')).toBeNull();
+});
 
 it('passes the complete selected map scope to the engine', async () => {
 	query.mockResolvedValueOnce({ kind: 'busy' });

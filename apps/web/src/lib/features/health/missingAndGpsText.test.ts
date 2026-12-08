@@ -247,11 +247,22 @@ describe('missingAndGpsText', () => {
 		]);
 		expect(en.examples[0]?.kind).toBe(gpsAnomalyKindLabel('teleport_jump', 'en'));
 		expect(en.examples[0]?.detail).toContain('667 km/h');
-		expect(en.examples[1]?.line).toBe('Unknown');
+		// A reading whose vehicle came with no line names whose feed left it out, never "Unknown".
+		expect(en.examples[1]?.line).toBe('Not in the feed');
+		expect(en.examples[1]?.linePhrase).toBe('No line in the feed');
 
 		const fr = gpsIntegritySummary(gpsFixture, 'fr');
 		expect(fr.examples[0]?.kind).toBe('Saut impossible');
-		expect(fr.examples[1]?.line).toBe('Inconnue');
+		expect(fr.examples[1]?.line).toBe('Absent du flux');
+
+		const agency = { name: 'Example Transit' };
+		const named = gpsIntegritySummary(gpsFixture, 'en', agency);
+		expect(named.examples[1]?.line).toBe('Not in Example Transit’s feed');
+		expect(named.examples[1]?.linePhrase).toBe('No line in Example Transit’s feed');
+		const namedFr = gpsIntegritySummary(gpsFixture, 'fr', agency);
+		expect(namedFr.examples[1]?.line).toBe('Absent du flux d’Example Transit');
+		expect(namedFr.examples[1]?.linePhrase).toBe('Aucune ligne dans le flux d’Example Transit');
+		expect(named.examples[0]?.linePhrase).toMatch(/^Line /);
 	});
 
 	it('displays optional vehicle_label on GPS anomaly examples while keeping id keyed by vehicle_id', () => {

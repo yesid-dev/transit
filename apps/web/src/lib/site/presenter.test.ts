@@ -7,6 +7,7 @@ import {
 	agencyName,
 	alertAnswerSentence,
 	alertPaging,
+	distinctNoticeCount,
 	captureCadence,
 	clockRange,
 	clockTime,
@@ -20,7 +21,9 @@ import {
 	deliveryFacts,
 	dailyAlertsLink,
 	distanceReading,
+	noticeCount,
 	noticeCountEvidence,
+	noticeWordingCount,
 	publishedAlertCount,
 	delayReading,
 	directionLabel,
@@ -93,15 +96,15 @@ it.each([
 it.each([
 	[
 		'en',
-		'notice is in effect now.',
-		'notices were in effect at some point in these dates.',
+		'distinct notice is in effect now.',
+		'distinct notices were in effect at some point in these dates.',
 		'Show 12 more',
 		'Showing 12 of 426',
 	],
 	[
 		'fr',
-		'avis est en vigueur.',
-		'avis étaient en vigueur à un moment donné à ces dates.',
+		'avis distinct est en vigueur.',
+		'avis distincts étaient en vigueur à un moment donné à ces dates.',
 		'Afficher 12 de plus',
 		'12 sur 426',
 	],
@@ -110,8 +113,11 @@ it.each([
 	expect(alertAnswerSentence(426, locale, false)).toBe(plural);
 	expect(alertPaging(locale).more(12)).toBe(more);
 	expect(alertPaging(locale).showing(12, 426)).toBe(showing);
-	expect(alertPaging(locale, true).showing(12, 426)).toBe(
+	expect(alertPaging(locale, noticeCount).showing(12, 426)).toBe(
 		locale === 'fr' ? '12 sur 426 avis' : 'Showing 12 of 426 notices',
+	);
+	expect(alertPaging(locale, noticeWordingCount).showing(12, 426)).toBe(
+		locale === 'fr' ? '12 sur 426 formulations d’avis' : 'Showing 12 of 426 notice wordings',
 	);
 	expect(alertAnswerSentence(426, locale, false, true)).toBe(
 		locale === 'fr' ? 'avis tels que publiés.' : 'notices as published.',
@@ -120,14 +126,18 @@ it.each([
 
 const normalize = (text: string | null) => text?.replaceAll('\u00a0', ' ');
 
-it('explains the grouped and published units only when their counts differ', () => {
-	const agency = { name: 'STM', frenchOf: 'de la STM' };
+it('names distinct notices, notice wordings and publications apart', () => {
+	const agency = { name: 'Example Transit', frenchOf: 'de la Société Exemple' };
 	expect(noticeCountEvidence(213, 1707, agency, 'en')).toBe(
-		'213 notices. STM published them 1,707 times.',
+		'213 distinct notices. Example Transit published them 1,707 times, counting every copy and version.',
 	);
 	expect(normalize(noticeCountEvidence(213, 1707, agency, 'fr'))).toBe(
-		'213 avis. La STM les a publiés 1 707 fois.',
+		'213 avis distincts. La Société Exemple les a publiés 1 707 fois, en comptant chaque copie et chaque version.',
 	);
+	expect(noticeCountEvidence(5, 5, agency, 'en')).toBe('5 distinct notices.');
+	expect(distinctNoticeCount(1, 'fr')).toBe('1 avis distinct');
+	expect(noticeWordingCount(152, 'en')).toBe('152 notice wordings');
+	expect(noticeWordingCount(1, 'en')).toBe('1 notice wording');
 	expect(publishedAlertCount(1707, 'en')).toBe('1,707 notices as published');
 	expect(normalize(publishedAlertCount(1707, 'fr'))).toBe('1 707 avis tels que publiés');
 });
@@ -141,8 +151,8 @@ it.each([
 });
 
 it.each([
-	['en', '3 notices.'],
-	['fr', '3 avis.'],
+	['en', '3 distinct notices.'],
+	['fr', '3 avis distincts.'],
 ] as const)(
 	'omits repeated publication detail when both alert counts match in %s',
 	(locale, expected) => {
@@ -786,14 +796,14 @@ it.each([
 		['0 trips in 7 hours', '1 trip in 1 hour'],
 		'0 stop arrivals',
 		'every minute',
-		'notices are in effect now.',
+		'distinct notices are in effect now.',
 	],
 	[
 		'fr',
 		['0 trajet en 7 heures', '1 trajet en 1 heure'],
 		'aucun passage aux arrêts',
 		'chaque minute',
-		'avis est en vigueur.',
+		'avis distinct est en vigueur.',
 	],
 ] as const)(
 	'counts 0 and 1 as %s does',

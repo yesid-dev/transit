@@ -15,6 +15,7 @@
 	import { vehicleLocationRoute } from './vehicleLocationRoute.ts';
 	import {
 		agencyName,
+		notInFeed,
 		tickingLiveStamp,
 		liveStatusWords,
 		recordDate,
@@ -91,7 +92,8 @@
 	const resolvedAgency = $derived(
 		agency !== undefined ? agency : operator ? agencyName(operator) : null,
 	);
-	const unknown = $derived(t('Unknown', 'Inconnu'));
+	// A detail this vehicle's live report left out: the gap is the agency's feed's.
+	const notGiven = $derived(notInFeed(resolvedAgency, locale));
 	const live = createLiveStore(
 		untrack(() => manifest),
 		liveReader,
@@ -425,7 +427,7 @@
 												>{line.name ?? line.label}</a
 											>
 										</span>
-									{:else}{unknown}{/if}
+									{:else}{notGiven}{/if}
 								</FactRow>
 								<!-- A time and words: the time keeps the figure font, the words the body font. -->
 								<FactRow label={t('Scheduled departure', 'Départ prévu')}>
@@ -467,12 +469,12 @@
 											class="inline-flex min-h-11 items-center text-primary underline"
 											href={href(routeFor({ kind: 'stop', id: running.next_stop }))}>{nextStop}</a
 										>
-									{:else}{unknown}{/if}
+									{:else}{notGiven}{/if}
 								</FactRow>
 								<FactRow label={t('Room on board', 'Places à bord')} font="body"
 									>{running.occupancy
 										? OCCUPANCY_LABELS[locale][running.occupancy]
-										: unknown}</FactRow
+										: notGiven}</FactRow
 								>
 								<FactRow label={t('Last report', 'Dernier signalement')}
 									>{@render reportedAt()}</FactRow
@@ -636,7 +638,7 @@
 			>{relativeReportAge((clock.serverNow - Date.parse(report)) / 1000, locale)}</time
 		>
 	{:else}
-		{unknown}
+		{notGiven}
 	{/if}
 {/snippet}
 

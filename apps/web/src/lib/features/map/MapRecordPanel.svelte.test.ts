@@ -553,7 +553,8 @@ it('shows decoupled Near Me location bar, nearby stops with Record readings, and
 		'Near 5333 Avenue Casgrain',
 	);
 	const nearby = view.container.querySelector('[data-slot="map-nearby-stops"]')!;
-	expect(nearby).toHaveTextContent('31.2%');
+	// The near bar draws at once; the stop's reading follows the Record answer.
+	await waitFor(() => expect(nearby).toHaveTextContent('31.2%'));
 	expect(nearby).toHaveTextContent('120 m');
 	const firstLink = nearby.querySelector('a[data-map-row-name]')!.getAttribute('href');
 	expect(firstLink).toContain('/stop/s1?');
@@ -936,3 +937,100 @@ it('forwards canonical day_type/time_band and legacy/custom hour cuts from the U
 	expect(customParams.get('hour_from')).toBe('22');
 	expect(customParams.get('hour_to')).toBe('6');
 });
+
+it.each([
+	[
+		'en',
+		'Waiting for a turn. The map asks again in a few seconds.',
+		'The record is temporarily unavailable.',
+		'Try again',
+	],
+	[
+		'fr',
+		'En attente de votre tour. La carte redemande dans quelques secondes.',
+		'Le bilan est temporairement indisponible.',
+		'Réessayer',
+	],
+] as const)(
+	'waits for a turn when the Record is busy, tells the map, then loads (%s)',
+	async (locale, waitingText, unavailableText, tryAgain) => {
+		vi.useFakeTimers();
+		try {
+			const answer = {
+				measure: 'late',
+				stop: ['a'],
+				state: [3],
+				sample: [40],
+				value: [300],
+				evidence: { days_not_measured: [] },
+			};
+			const busy = () =>
+				Response.json({ state: 'busy' }, { status: 503, headers: { 'retry-after': '8' } });
+			let busyReplies = 1;
+			const fetch = vi.fn(async (url: string) => {
+				if (url.startsWith('/api/corridor-map')) return new Response(null, { status: 404 });
+				if (busyReplies > 0) {
+					busyReplies -= 1;
+					return busy();
+				}
+				return Response.json(answer);
+			});
+			vi.stubGlobal('fetch', fetch);
+			const onstatus = vi.fn();
+			const ondata = vi.fn();
+			const view = render(MapRecordPanelHarness, {
+				props: {
+					...panelProps,
+					layer: 'stops',
+					locale,
+					stops: [{ id: 'a', name: 'Alpha', lon: -73.6, lat: 45.5 }],
+					onstatus,
+					ondata,
+				} as never,
+			});
+			const record = () =>
+				fetch.mock.calls.filter(([url]) => String(url).startsWith('/api/map-record'));
+
+			await vi.advanceTimersByTimeAsync(0);
+			expect(view.container.querySelector('[data-slot="map-record-waiting"]')).toHaveTextContent(
+				waitingText,
+			);
+			expect(view.container.querySelector('[data-slot="map-record-unavailable"]')).toBeNull();
+			expect(onstatus).toHaveBeenLastCalledWith(waitingText);
+			// The map shows this state at once rather than holding its loading screen.
+			expect(ondata).toHaveBeenLastCalledWith(true);
+			// The Record asked for 8 s: nothing is asked again before its turn.
+			await vi.advanceTimersByTimeAsync(7_000);
+			expect(record()).toHaveLength(1);
+			await vi.advanceTimersByTimeAsync(1_000);
+			expect(record()).toHaveLength(2);
+			expect(view.container.querySelector('[data-slot="map-record-waiting"]')).toBeNull();
+			expect(onstatus).toHaveBeenLastCalledWith(null);
+
+			// Busy on every step: the honest end state, with one way to ask again.
+			busyReplies = 3;
+			await view.rerender({
+				...panelProps,
+				period: { from: '2026-11-22', to: '2026-11-22', preset: null },
+				layer: 'stops',
+				locale,
+				stops: [{ id: 'a', name: 'Alpha', lon: -73.6, lat: 45.5 }],
+				onstatus,
+			} as never);
+			await vi.advanceTimersByTimeAsync(30_000);
+			expect(
+				view.container.querySelector('[data-slot="map-record-unavailable"]'),
+			).toHaveTextContent(unavailableText);
+			expect(onstatus).toHaveBeenLastCalledWith(unavailableText);
+			const button = Array.from(view.container.querySelectorAll('button')).find(
+				(element) => element.textContent?.trim() === tryAgain,
+			);
+			expect(button).toBeDefined();
+			await fireEvent.click(button!);
+			await vi.advanceTimersByTimeAsync(0);
+			expect(view.container.querySelector('[data-slot="map-record-unavailable"]')).toBeNull();
+		} finally {
+			vi.useRealTimers();
+		}
+	},
+);

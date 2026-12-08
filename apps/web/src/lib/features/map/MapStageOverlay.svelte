@@ -33,6 +33,8 @@
 		activeHover: ActiveHover | null;
 		hoverPeekBounds: FloatingRect | null;
 		feedGap: string | null;
+		/** On a phone the results sit in a closed sheet: the map itself says why it is empty. */
+		recordStatus?: string | null;
 		onCloseDetail: () => void;
 		onDismissHover: () => void;
 		onOpenRecordDetail?: () => void;
@@ -49,6 +51,7 @@
 		activeHover,
 		hoverPeekBounds,
 		feedGap,
+		recordStatus = null,
 		onCloseDetail,
 		onDismissHover,
 		onOpenRecordDetail,
@@ -83,6 +86,9 @@
 	{#if !isRecordLayer && wide}
 		<MapFeedStallBanner {presentation} />
 	{/if}
+	{#if isRecordLayer && recordStatus}
+		<p class="map-record-status" role="status" data-slot="map-record-status">{recordStatus}</p>
+	{/if}
 	{#if activeHover}
 		<MapHoverPeek
 			peek={activeHover.peek}
@@ -115,6 +121,25 @@
 		border-radius: var(--radius-md);
 		background: var(--card);
 		color: var(--foreground);
+	}
+	.map-record-status {
+		position: absolute;
+		z-index: var(--z-map-overlay);
+		inset-block-end: var(--map-north-clearance);
+		inset-inline: 0.75rem;
+		margin: 0;
+		padding: 0.5rem 0.875rem;
+		text-align: center;
+		font-size: var(--text-caption);
+		line-height: 1.4;
+		color: var(--foreground);
+		background: color-mix(in srgb, var(--card) 88%, transparent);
+		border: 1px solid var(--border-hairline);
+		border-radius: var(--radius-md);
+		box-shadow: var(--shadow-card);
+		-webkit-backdrop-filter: blur(var(--glass-blur-sm));
+		backdrop-filter: blur(var(--glass-blur-sm));
+		pointer-events: none;
 	}
 	:global(.map-surface .map-peek) {
 		z-index: var(--z-map-detail);

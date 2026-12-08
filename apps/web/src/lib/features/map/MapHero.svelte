@@ -239,6 +239,8 @@
 	let RecordPanel = $state.raw<MapRecordPanelComponent | null>(null);
 	let recordContent = $state.raw<Snippet<[Snippet | undefined]> | undefined>(undefined);
 	let recordHeadline = $state<string | null>(null);
+	/** What the Record says while it has nothing to draw: waiting for a turn, or unavailable. */
+	let recordStatus = $state<string | null>(null);
 	$effect(() => {
 		if (!hero.isRecordLayer) {
 			recordContent = undefined;
@@ -625,6 +627,7 @@
 			activeHover={hero.activeHover}
 			{hoverPeekBounds}
 			feedGap={hero.reportState.nextStopFeedGap}
+			recordStatus={hero.isRecordLayer && !wide ? recordStatus : null}
 			onCloseDetail={closeDetail}
 			onDismissHover={() => (hero.recordHover = null)}
 			onOpenRecordDetail={() => {
@@ -801,6 +804,7 @@
 			pinnedId={hero.recordHover?.pinned ? hero.recordHover.peek.id : null}
 			onhover={(hover) => (hero.recordHover = hover)}
 			onselectionchange={(id) => (hero.recordSelectedId = id)}
+			onstatus={(notice) => (recordStatus = notice)}
 			clearSelectionNonce={hero.recordClearNonce}
 			focusedStopRequest={hero.recordFocusedStop}
 			nearOrigin={hero.nearMeController.origin}

@@ -1,5 +1,5 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
-import { mapRecordAnswer } from '#lib/features/map/recordMapAnswer.ts';
+import { MAP_RECORD_BUSY, mapRecordAnswer } from '#lib/features/map/recordMapAnswer.ts';
 import { recordLayerAnswer } from '#lib/features/map/recordLayerAnswer.ts';
 import { mapRecordQuestion } from '#lib/server/engineQuestion.ts';
 import { getCityCatalog, query } from '#lib/server/engine.ts';
@@ -7,6 +7,7 @@ import { frameClock, periodError } from '#lib/site/frameState.ts';
 import { readMapDayType, readMapHours, readMapVehicleType } from '#lib/filters/mapReadings.ts';
 import { readScheduleLineIds, validCityId, validLineId } from '#lib/server/entityIdentity.ts';
 import { isReadingsLayer } from '#lib/site/mapFrame.ts';
+import { WAITING_KINDS } from '#lib/site/ready.ts';
 
 const FALLBACK_TIMEZONE = 'America/Toronto';
 const MIN_UTC_OFFSET_MS = -12 * 3_600_000;
@@ -99,6 +100,14 @@ export const GET: RequestHandler = async ({ url, request }) => {
 	if (result.kind === 'unreachable') {
 		if (network && result.reason) return json({ state: 'choose_line' }, { status: 409 });
 		if (result.status === 400) return json({ state: 'invalid_request' }, { status: 400 });
+	}
+	// Busy, or cut at its limit: the map waits for a turn and asks again, like Record pages.
+	if (WAITING_KINDS.has(result.kind)) {
+		const headers = new Headers({ 'cache-control': 'no-store' });
+		if (result.kind === 'busy' && result.retryAfterMs !== undefined) {
+			headers.set('retry-after', String(Math.ceil(result.retryAfterMs / 1000)));
+		}
+		return json({ state: MAP_RECORD_BUSY }, { status: 503, headers });
 	}
 	if (
 		result.kind !== 'answer' ||
