@@ -39,10 +39,8 @@ const states = {
 	too_few_to_judge: ['Too few to judge', 'Trop peu de données pour conclure'],
 	no_live_data: ['No live data', 'Aucune donnée en direct'],
 	not_tracked: ['Transit did not track this', 'Transit n’a pas suivi cette donnée'],
-	not_published: [
-		'Field not published by the agency',
-		'Champ non publié par la société de transport',
-	],
+	// It labels a whole feed's row, as the alerts row below does.
+	not_published: ['Not published', 'Non publié'],
 	unknown: ['Unknown', 'Inconnu'],
 } satisfies Record<string, [string, string]>;
 

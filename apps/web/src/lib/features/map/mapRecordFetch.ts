@@ -13,6 +13,7 @@ export type MapRecordReading<T> =
 /** The end of a patient read: never busy; unavailable says when asking again is welcome. */
 export type MapRecordOutcome<T> =
 	| Exclude<MapRecordReading<T>, { kind: 'busy' | 'unavailable' }>
+	/** `retryAt` is on the page's monotonic clock (`performance.now()`), never the wall clock. */
 	| { kind: 'unavailable'; retryAt?: number };
 
 /** Up to this much is added to each wait, so open tabs do not ask again in step. */
@@ -81,7 +82,7 @@ export async function readMapRecordPatiently<T>(
 		if (delay === null) {
 			const window = retryWindowMs(reading.retryAfterMs);
 			return window > 0
-				? { kind: 'unavailable', retryAt: Date.now() + window }
+				? { kind: 'unavailable', retryAt: performance.now() + window }
 				: { kind: 'unavailable' };
 		}
 		onwaiting();

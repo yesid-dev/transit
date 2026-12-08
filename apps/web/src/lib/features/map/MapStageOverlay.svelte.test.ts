@@ -75,3 +75,20 @@ it('measures the words again when the button arrives, so long text can still be 
 	});
 	expect(text()).toHaveAttribute('data-overflowing');
 });
+
+it('lays out a second track only when the button is there, so the waiting notice stays even', async () => {
+	const view = render(MapStageOverlay, {
+		...props,
+		locale: 'en',
+		recordStatus: 'Waiting for a turn. The map asks again in a few seconds.',
+	});
+	const status = () => view.container.querySelector('[data-slot="map-record-status"]')!;
+	expect(status()).not.toHaveAttribute('data-with-retry');
+	await view.rerender({
+		...props,
+		locale: 'en',
+		recordStatus: 'The record is temporarily unavailable.',
+		onRecordRetry: vi.fn(),
+	});
+	expect(status()).toHaveAttribute('data-with-retry');
+});

@@ -69,6 +69,24 @@ it('shows per-feed results, counts and too-few and untracked states', () => {
 	expect(networkRows(data, 'en', false)[2]).toEqual(['Service alerts', 'Not published', '']);
 });
 
+it.each([
+	['en', 'Not published'],
+	['fr', 'Non publié'],
+] as const)('labels a feed the agency does not publish as a whole row (%s)', (locale, label) => {
+	const data: ScorecardAnswer = {
+		...base,
+		value: { poll_success: { trip_updates: 0.8, vehicle_positions: null } },
+		evidence: {
+			...base.evidence,
+			counts: { poll_success: { trip_updates: { successful: 20, attempts: 25 } } },
+			dimension_states: {
+				poll_success: { trip_updates: 'measured', vehicle_positions: 'not_published' },
+			},
+		},
+	};
+	expect(networkRows(data, locale)[1]?.[1]).toBe(label);
+});
+
 it('provides a bilingual rider explanation for each reading', () => {
 	for (const { title, description } of Object.values(networkMeasures)) {
 		expect(title[0]).not.toBe(title[1]);

@@ -91,7 +91,11 @@
 		<MapFeedStallBanner {presentation} />
 	{/if}
 	{#if isRecordLayer && recordStatus}
-		<div class="map-record-status" data-slot="map-record-status">
+		<div
+			class="map-record-status"
+			data-slot="map-record-status"
+			data-with-retry={onRecordRetry ? '' : undefined}
+		>
 			<!-- The words scroll when very large text fills the notice; the button always shows. -->
 			<p
 				role="status"
@@ -158,7 +162,7 @@
 		/* Spacing is capped in pixels, as in the mobile dock, so large text keeps its room. */
 		--record-status-gap: min(0.5rem, 8px);
 		display: grid;
-		grid-template-rows: minmax(0, 1fr) auto;
+		grid-template-rows: minmax(0, 1fr);
 		justify-items: center;
 		gap: var(--record-status-gap);
 		position: absolute;
@@ -206,11 +210,22 @@
 	@media (orientation: landscape) and (max-height: 32rem) {
 		.map-record-status {
 			grid-template-rows: minmax(0, 1fr);
-			grid-template-columns: minmax(0, 1fr) auto;
+			grid-template-columns: minmax(0, 1fr);
 			align-items: center;
 			/* Three buttons, their two gaps and their gutter, which all follow the text size. */
 			inset-inline-end: calc(3 * var(--size-tap-min) + 1.75rem + var(--record-status-gap));
 			text-align: start;
+		}
+	}
+	/* A second track, and its gap, only when the button is there: the waiting notice keeps even
+	   padding on every side. */
+	.map-record-status[data-with-retry] {
+		grid-template-rows: minmax(0, 1fr) auto;
+	}
+	@media (orientation: landscape) and (max-height: 32rem) {
+		.map-record-status[data-with-retry] {
+			grid-template-rows: minmax(0, 1fr);
+			grid-template-columns: minmax(0, 1fr) auto;
 		}
 	}
 	/* Only the button takes taps, so the map stays draggable around the notice; when very large

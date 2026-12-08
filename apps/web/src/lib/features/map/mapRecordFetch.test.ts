@@ -80,7 +80,7 @@ it('does not ask again while the tab is hidden, and asks once it is shown', asyn
 it('ends as unavailable once every step was busy, keeping the last window', async () => {
 	const fetch = vi.fn(async () => busy('40'));
 	vi.stubGlobal('fetch', fetch);
-	const started = Date.now();
+	const started = performance.now();
 	const reading = read();
 	// Asks at 0, 40 and 80 s: each Retry-After is longer than its step.
 	await vi.advanceTimersByTimeAsync(80_000);

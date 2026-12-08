@@ -389,21 +389,21 @@
 		tr('The record is temporarily unavailable.', 'Le bilan est temporairement indisponible.'),
 	);
 	const unavailable = $derived(Boolean(scope && !chooseLine && !pending && !answer));
-	// "Try again" opens once the Record's last busy window has closed.
-	let retryClock = $state(Date.now());
+	// "Try again" opens once the Record's last busy window has closed, measured on the page's
+	// monotonic clock, so a wall clock that steps back or forward never opens or holds it.
+	let retryClock = $state(performance.now());
 	const retryAt = $derived(request?.key === scope ? request.retryAt : undefined);
 	const retryOpen = $derived(retryAt === undefined || retryAt <= retryClock);
 	$effect(() => {
 		const at = retryAt;
 		if (at === undefined) return;
-		const wait = at - Date.now();
+		const wait = at - performance.now();
 		if (wait <= 0) {
-			retryClock = Math.max(Date.now(), at);
+			retryClock = Math.max(performance.now(), at);
 			return;
 		}
-		// The window has closed when the timer fires, even if it fires a little early or the wall
-		// clock stepped back meanwhile.
-		const timer = setTimeout(() => (retryClock = Math.max(Date.now(), at)), wait);
+		// The window has closed when the timer fires, even if it fires a little early.
+		const timer = setTimeout(() => (retryClock = Math.max(performance.now(), at)), wait);
 		return () => clearTimeout(timer);
 	});
 	function tryAgain() {

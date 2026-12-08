@@ -1083,3 +1083,45 @@ it('opens "Try again" once the last window has passed, even if the clock steps b
 		vi.useRealTimers();
 	}
 });
+
+it('holds "Try again" for the whole window on a second busy failure after the clock steps back', async () => {
+	vi.useFakeTimers();
+	const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+	try {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (url: string) =>
+				url.startsWith('/api/corridor-map')
+					? new Response(null, { status: 404 })
+					: Response.json({ state: 'busy' }, { status: 503, headers: { 'retry-after': '8' } }),
+			),
+		);
+		const view = render(MapRecordPanelHarness, {
+			props: {
+				...panelProps,
+				layer: 'stops',
+				locale: 'en',
+				stops: [{ id: 'a', name: 'Alpha', lon: -73.6, lat: 45.5 }],
+			} as never,
+		});
+		const button = () =>
+			Array.from(view.container.querySelectorAll('button')).find(
+				(element) => element.textContent?.trim() === 'Try again',
+			)!;
+		// First failure: asks at 0, 8 and 23 s; "Try again" opens at 31 s.
+		await vi.advanceTimersByTimeAsync(31_000);
+		expect(button()).toBeEnabled();
+		// The wall clock steps back by more than a whole cycle, then the visitor asks again.
+		vi.setSystemTime(Date.now() - 60_000);
+		await fireEvent.click(button());
+		await vi.advanceTimersByTimeAsync(23_000);
+		expect(button()).toBeDisabled();
+		await vi.advanceTimersByTimeAsync(7_000);
+		expect(button()).toBeDisabled();
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect(button()).toBeEnabled();
+	} finally {
+		random.mockRestore();
+		vi.useRealTimers();
+	}
+});
