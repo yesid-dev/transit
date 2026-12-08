@@ -779,8 +779,8 @@
 			{:else if liveMode}
 				<p>
 					{t(
-						'Delay unknown means the last report did not give an offset from the timetable.',
-						'Un retard inconnu signifie que le dernier signalement ne donnait aucun écart à l’horaire.',
+						'Delay unknown means no offset from the timetable is available for the last report.',
+						'Un retard inconnu signifie qu’aucun écart à l’horaire n’est disponible pour le dernier signalement.',
 					)}
 				</p>
 				<RecordDataTable

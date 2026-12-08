@@ -81,7 +81,10 @@
 		}}
 		dot={false}
 	/>
-	{#if shown.note}<p class="mt-1 text-small break-words text-muted-foreground">{shown.note}</p>{/if}
+	<!-- The note ends with the feed code, which a page translator must leave as it is. -->
+	{#if shown.note && data.id}<p class="mt-1 text-small break-words text-muted-foreground">
+			{shown.note.slice(0, -data.id.length)}<span translate="no">{data.id}</span>
+		</p>{/if}
 {/snippet}
 
 {#snippet recordTitle()}

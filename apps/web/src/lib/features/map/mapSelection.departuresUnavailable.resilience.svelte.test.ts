@@ -74,9 +74,21 @@ describe('stop departures resilience', () => {
 });
 
 describe.each([
-	['en', /Next stop:\s*Unknown/, 'No live data', /0 vehicles in view/],
-	['fr', /Prochain arrêt\s*:\s*Inconnu/, 'Aucune donnée en direct', /0 véhicules en vue/],
+	['en', 'Next stop:', 'No live data', /0 vehicles in view/],
+	['fr', 'Prochain arrêt', 'Aucune donnée en direct', /0 véhicules en vue/],
 ] as const)('selected entity states in %s', (locale, nextStop, noLive, noVehicles) => {
+	const why = {
+		en: {
+			null: 'this detail is missing from the live data Transit has',
+			'stop-not-in-schedule': 'not in the schedule',
+		},
+		fr: {
+			null: 'ce détail manque dans les données en direct dont dispose Transit',
+			'stop-not-in-schedule': 'absent de l’horaire',
+		},
+	}[locale];
+	const feedGap = 'The feed gives no next stop.';
+
 	const panelProps = {
 		locale,
 		url: new URL('https://transit.example/map'),
@@ -84,33 +96,44 @@ describe.each([
 		vehiclesInView: null,
 	};
 
-	it.each([null, 'stop-not-in-schedule'])('labels an unknown next stop (%s)', (next_stop) => {
-		const index = buildLiveIndex({
-			vehicles: {
-				generated_utc: utc('2026-06-15T00:00:00Z'),
-				vehicles: [
-					{
-						id: 'vehicle-1',
-						lat: 45.51,
-						lon: -73.57,
-						status: 'unknown',
-						updated_utc: utc('2026-06-15T00:00:00Z'),
-						route: null,
-						trip: null,
-						next_stop,
-						bearing: null,
-						delay_min: null,
-						occupancy: null,
-					},
-				],
-			},
-		});
-		const detail = resolveMapSelection({ kind: 'vehicle', id: 'vehicle-1' }, { index, stops });
-		if (detail?.kind !== 'vehicle') throw new Error('expected vehicle details');
+	// No feed gap is passed here, as for a city whose declaration does not list stops.
+	it.each([null, 'stop-not-in-schedule'] as const)(
+		'says why a next stop is missing, never "Unknown" alone (%s)',
+		async (next_stop) => {
+			const index = buildLiveIndex({
+				vehicles: {
+					generated_utc: utc('2026-06-15T00:00:00Z'),
+					vehicles: [
+						{
+							id: 'vehicle-1',
+							lat: 45.51,
+							lon: -73.57,
+							status: 'unknown',
+							updated_utc: utc('2026-06-15T00:00:00Z'),
+							route: null,
+							trip: null,
+							next_stop,
+							bearing: null,
+							delay_min: null,
+							occupancy: null,
+						},
+					],
+				},
+			});
+			const detail = resolveMapSelection({ kind: 'vehicle', id: 'vehicle-1' }, { index, stops });
+			if (detail?.kind !== 'vehicle') throw new Error('expected vehicle details');
 
-		const view = render(MapSelectionSummary, { ...panelProps, detail });
-		expect(view.getByText(nextStop)).toBeVisible();
-	});
+			const view = render(MapSelectionSummary, { ...panelProps, detail });
+			const absent = view.container.querySelector('[data-slot="next-stop-absent"]');
+			expect(absent).toHaveTextContent(nextStop);
+			expect(absent).toHaveTextContent(why[`${next_stop}`]);
+
+			// A declared gap replaces it with the agency's own sentence.
+			await view.rerender({ nextStopFeedGap: feedGap });
+			expect(view.getByText(feedGap)).toBeVisible();
+			expect(view.container.querySelector('[data-slot="next-stop-absent"]')).toBeNull();
+		},
+	);
 
 	it('distinguishes an unavailable line count from an answered zero', async () => {
 		const route = {

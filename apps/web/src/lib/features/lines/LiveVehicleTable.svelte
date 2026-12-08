@@ -31,12 +31,12 @@
 		locale: Locale;
 		now: number;
 		title: string;
-		/** Said once under the table when the feed gives no direction or next stop. */
+		/** Said once under the table when no row has a direction. */
 		noHeading?: string;
 	} = $props();
 	const t = (en: string, fr: string) => choose(locale, en, fr);
 
-	// A feed that gives no vehicle a next stop loses the column, not each row.
+	// A table where no vehicle has a next stop loses the column, not each row.
 	const stops = $derived(rows.some(({ stop }) => stop !== null));
 	const tableRows = $derived(
 		rows.map((row) => {
@@ -104,8 +104,8 @@
 {#if rows.some(({ delay }) => delay === null)}
 	<p class="mb-3 text-small text-muted-foreground">
 		{t(
-			'Delay unknown means the vehicle reported a position without a usable delay.',
-			'Retard inconnu signifie que le véhicule a transmis sa position sans donnée de retard utilisable.',
+			'Delay unknown means no usable delay is available for the vehicle.',
+			'Retard inconnu signifie qu’aucun retard utilisable n’est disponible pour le véhicule.',
 		)}
 	</p>
 {/if}

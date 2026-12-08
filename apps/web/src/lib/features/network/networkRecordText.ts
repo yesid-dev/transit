@@ -137,10 +137,7 @@ export function networkRows(
 					!Object.hasOwn(values, feed) && !noMeasuredDays
 						? stateText('not_tracked')
 						: noTimestamp
-							? t(
-									'The agency publishes no timestamp',
-									'La société de transport ne publie aucun horodatage',
-								)
+							? t('No timestamp in the feed', 'Aucun horodatage dans le flux')
 							: missing(feed);
 				const measured = dimensions[feed] === 'measured';
 				return [

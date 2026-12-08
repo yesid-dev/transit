@@ -142,7 +142,7 @@ export const copy = defineCopy({
 			earlyToLate: (early: number, late: number) =>
 				`${early}${NB}min early to ${late}${NB}min late, inclusive`,
 			moreLate: (m: number) => `More than ${m}${NB}min late`,
-			unknown: 'The live feed gives no delay',
+			unknown: 'No delay is available',
 			occupancy: {
 				empty: 'Empty',
 				many_seats: 'Many seats available',
@@ -252,7 +252,7 @@ export const copy = defineCopy({
 			earlyToLate: (early: number, late: number) =>
 				`${capitalize(frMinutes(early, 'de'))} d’avance à ${frMinutes(late)} de retard, limites incluses`,
 			moreLate: (m: number) => `Plus ${frMinutes(m, 'de')} de retard`,
-			unknown: 'Le flux en direct n’indique aucun retard',
+			unknown: 'Aucun retard n’est disponible',
 			occupancy: {
 				empty: 'Vide',
 				many_seats: 'Plusieurs places assises libres',

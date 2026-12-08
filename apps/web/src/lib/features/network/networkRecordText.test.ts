@@ -102,8 +102,8 @@ it('keeps histogram overflow and a missing timestamp distinct', () => {
 	expect(rows[0]).toEqual(['Mises à jour des trajets', '0,1 min', 'Plus de 10 min', '30']);
 	expect(rows[2]).toEqual([
 		'Avis de service',
-		'La société de transport ne publie aucun horodatage',
-		'La société de transport ne publie aucun horodatage',
+		'Aucun horodatage dans le flux',
+		'Aucun horodatage dans le flux',
 		'',
 	]);
 });

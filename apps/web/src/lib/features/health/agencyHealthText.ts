@@ -104,7 +104,9 @@ function accessibilityRow(
 		return {
 			id,
 			label,
-			state: 'not_published',
+			// "No information" is a value the timetable carries. Only a timetable with no value at all
+			// is "Not published".
+			state: noColumn === total ? 'not_published' : 'unknown',
 			note: t(
 				`No information for any of ${unit(total)}`,
 				`Aucune information pour les ${unit(total)}`,
@@ -213,7 +215,8 @@ function alertRows(
 				}
 			: {
 					...effect,
-					state: 'not_published',
+					// Notices alone do not say that the agency publishes no effects.
+					state: 'unknown',
 					note: t(
 						`None of ${alertCount(total)} states its effect`,
 						`Aucun des ${alertCount(total)} n’indique son effet`,
@@ -234,11 +237,13 @@ function occupancyRow(result: EngineResult<ScorecardAnswer>, locale: Locale): He
 		values && typeof values === 'object' ? number((values as Record<string, unknown>)[id]) : null;
 	if (state !== 'measured' || value == null)
 		return { id, label, state: recordStateFor(state), note: null };
+	// A measured zero is not a declaration: the Engine says "not_published" itself when the
+	// provider declaration lists the field.
 	if (value === 0)
 		return {
 			id,
 			label,
-			state: 'not_published',
+			state: 'unknown',
 			note: choose(locale, 'In no vehicle report', 'Dans aucun signalement de véhicule'),
 		};
 	return {

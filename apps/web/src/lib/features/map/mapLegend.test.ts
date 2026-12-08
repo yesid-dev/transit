@@ -16,7 +16,7 @@ describe('mapLegend', () => {
 			['Early', `More than 1${NB}min early`],
 			['On time', `1${NB}min early to 5${NB}min late, inclusive`],
 			['Late', `More than 5${NB}min late`],
-			['Delay unknown', 'The live feed gives no delay'],
+			['Delay unknown', 'No delay is available'],
 		]);
 		expect(legend.groups[0]?.rows.map((row) => row.mark)).toEqual(
 			STATUS_CODES.map((code) => ({ kind: 'status', code })),
@@ -47,7 +47,7 @@ describe('mapLegend', () => {
 			['En avance', 'Plus d’une minute d’avance'],
 			['À l’heure', `D’une minute d’avance à 5${NB}minutes de retard, limites incluses`],
 			['En retard', `Plus de 5${NB}minutes de retard`],
-			['Retard inconnu', 'Le flux en direct n’indique aucun retard'],
+			['Retard inconnu', 'Aucun retard n’est disponible'],
 		]);
 		expect(legend.groups[1]?.rows[0]).toMatchObject({
 			label: 'Aucune position récente reçue',

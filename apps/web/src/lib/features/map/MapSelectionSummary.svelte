@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { RoutePlate, StatusMark } from '@yesid/ui/brand';
+	import { AbsentValue } from '@yesid/ui/dashboard';
 	import { intl, type Locale } from '#lib/i18n/index.ts';
-	import { absenceShort } from '#lib/site/absence.ts';
+	import { describeAbsence } from '#lib/site/absence.ts';
 	import { frameLink } from '#lib/site/frameRoutes.ts';
 	import { liveStatusWords } from '#lib/site/presenter.ts';
 	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
@@ -31,7 +32,7 @@
 		vehiclesInView: number | null;
 		notReporting?: boolean;
 		scheduleOnly?: boolean;
-		/** The agency's own gap, said when the city's feed gives no next stop at all. */
+		/** The agency's own gap, said when the city declares that its feed gives no next stop. */
 		nextStopFeedGap?: string | null;
 	} = $props();
 	const display = transitDisplay();
@@ -103,13 +104,18 @@
 			</div>
 		{:else if !detail.nextStop && nextStopFeedGap && !notReporting}
 			<p data-slot="next-stop-feed-gap">{nextStopFeedGap}</p>
-		{:else}
+		{:else if detail.nextStop}
 			<p>
 				{tr('Next stop:', 'Prochain arr\u00eat\u00a0:')}
-				{detail.nextStop
-					? stopDisplayName(detail.nextStop.name)
-					: absenceShort(detail.nextStopAbsence, locale)}
+				{stopDisplayName(detail.nextStop.name)}
 			</p>
+		{:else}
+			<!-- A missing next stop says why it is missing, never "Unknown" on its own. -->
+			{@const absence = describeAbsence(detail.nextStopAbsence, locale)}
+			<div data-slot="next-stop-absent">
+				{tr('Next stop:', 'Prochain arr\u00eat\u00a0:')}
+				<AbsentValue label={absence.label} explanation={absence.why} />
+			</div>
 		{/if}
 		{@const vehicleDisplay = detail.vehicle.label ?? detail.id}
 		<div class="selection-links">
