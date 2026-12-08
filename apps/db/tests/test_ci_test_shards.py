@@ -7,11 +7,10 @@ DB_ROOT = Path(__file__).resolve().parents[1]
 SHARD_SCRIPT = DB_ROOT.parents[1] / ".github/scripts/db_test_shards.py"
 
 
-@pytest.mark.parametrize("suite", ["offline", "real-db"])
-def test_ci_shard_plan_covers_the_current_suite(suite: str) -> None:
+def test_ci_shard_plan_covers_the_current_suite() -> None:
     script = runpy.run_path(str(SHARD_SCRIPT))
     files = script["discover_test_files"](DB_ROOT)
-    shards = script["partition_test_files"](files, script["timing_weights"](suite))
+    shards = script["partition_test_files"](files, script["timing_weights"]())
 
     assert len(shards) == 3
     assert all(shards)

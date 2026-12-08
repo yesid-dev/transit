@@ -62,8 +62,6 @@ export default ts.config(
 			'**/.wrangler/',
 			'src/lib/schemas/json/',
 			'src/lib/schemas/generated/',
-			'.scratch-s1/',
-			'vendor/',
 		],
 	},
 );

@@ -12,7 +12,5 @@ vite.config.ts.timestamp-*
 vite.config.js.timestamp-*
 scripts/.map-posters.mjs
 /src/lib/schemas/generated/
-/.scratch-s1/
-/.scratch-s2/
 /test-results
 /playwright-report

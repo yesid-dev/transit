@@ -49,9 +49,9 @@ bun run --cwd apps/web build
 
 Browser tests build the app and drive it with Playwright. From `apps/web`,
 install Chromium once with `bunx playwright install chromium`, then run
-`bun run test:e2e`. Core e2e uses pinned Chromium from the browser toolchain
-manifests, which cover linux-x64 and win32-x64. The CI layout job uses the
-pinned Playwright container.
+`bun run test:e2e`, or `bun run test:e2e:layout` for the layout grid. Local runs
+use Playwright's Chromium. CI uses the Chromium pinned in the browser toolchain
+manifests for core e2e, and the pinned Playwright container for the layout grid.
 
 For a fast loop while you work, run `bun run test:changed` from the root on
 Windows or Linux after installing repository dependencies and Playwright
@@ -82,6 +82,12 @@ uv run --locked mypy
 uv run --locked pytest tests
 ```
 
+Clean builds and Record questions run in DuckDB over local directories or R2, so
+there is no database server to set up. `uv run transit-ops --help` in `apps/db`
+lists the pipeline commands. Capturing feeds from agencies needs provider API
+keys; [.env.example](.env.example) names them. Some tests exercise Bash scripts
+and POSIX processes, so only a Linux run, as in CI, covers them.
+
 The Engine declares its questions and answer shapes once. After changing either,
 run these in `apps/engine` and commit the rewritten copies under
 `apps/data-proxy/src` and `apps/web/src/lib/engine`:
@@ -90,30 +96,6 @@ run these in `apps/engine` and commit the rewritten copies under
 uv run --locked python -m transit_engine.question_catalogue
 uv run --locked python -m transit_engine.answer_contract
 ```
-
-Neither `apps/db` nor `apps/engine` uses a PostgreSQL database; clean Parquet
-builds (`v13`, `corridors/v1`, `search/v1`, `stretch/v13`, `vehicle_labels/v1`),
-Frozen DuckLake open-data catalog builds (`open-data/v1`), and Record queries
-run in DuckDB over local directories or R2 (`transit-raw` and `transit-clean`).
-Capturing live feeds from agencies needs provider API keys. Some tests exercise
-Bash scripts and POSIX processes, so only a Linux run, as in CI, covers them.
-
-To backfill missing daily `vehicle_labels/v1` side files for already-built days
-without touching Parquet tables or manifests (idempotent; skips days that
-already have a side file):
-
-```sh
-uv run --directory apps/db transit-ops backfill-vehicle-labels \
-  --source s3://transit-raw \
-  --dest s3://transit-clean \
-  --provider <city> \
-  --from 2026-11-01 \
-  --to 2026-12-06
-```
-
-Repeat `--provider` for multiple cities, omit `--provider` to process every
-declared network with `vehicle_label_source: label`, or pass `--dry-run` to
-inspect which days would be written.
 
 ## Deploys and operations
 
@@ -133,10 +115,20 @@ Pull requests from branches of this repository get a noindex web preview at
 `pr-<number>-transit-web-staging.<subdomain>.workers.dev`, linked from the PR's
 `preview` deployment; fork pull requests skip it.
 
-Merging does not release the Engine or the VM's capture, live and daily build
-services. The scheduled GitHub clean-day builder runs the released commit named by
-the repository variable `BACKEND_RELEASE_SHA`, not `main`, and fails when it is
-not set.
+Merging does not release the back end, which staging and production share. A
+maintainer releases it separately:
+
+- the Engine, on the VM with
+  [update-engine.sh](apps/engine/ops/linux/update-engine.sh) and as the fallback
+  Container with the [Engine workflow](.github/workflows/deploy-engine.yml);
+- capture, with [update-capture.sh](apps/db/ops/linux/update-capture.sh);
+- live publication and the daily builds, with
+  [update-live.sh](apps/db/ops/linux/update-live.sh).
+
+The scheduled GitHub clean-day builder runs the released commit named by the
+repository variable `BACKEND_RELEASE_SHA`, not `main`, and fails when it is not
+set. The [rollback workflow](.github/workflows/rollback.yml) returns the
+production website to an earlier version.
 
 ## Questions and reports
 

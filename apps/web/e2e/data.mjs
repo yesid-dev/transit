@@ -29,7 +29,7 @@ const cleanTableHealth = JSON.parse(read('clean-table-health.json'));
 const downloadLicences = JSON.parse(
 	read('../../data-proxy/test/fixtures/download-licences.golden.json'),
 );
-// STM serves the listed feeds; OC Transpo serves a manifest, provenance and a passing pipeline gate.
+// The default city serves the listed feeds; the second city a manifest and provenance.
 // Every unlisted v1 path is a 404.
 const files = Object.fromEntries(
 	[
@@ -39,15 +39,10 @@ const files = Object.fromEntries(
 		['/v1/stm/static/stops/S1.json', 'stop.json'],
 		['/v1/stm/static/stops_index.json', 'stops-index.json'],
 		['/v1/stm/static/routes_index.json', 'routes-index.json'],
-		['/v1/stm/historic/hotspots.json', 'hotspots.json'],
-		['/v1/stm/historic/repeat_offenders.json', 'repeat-offenders.json'],
 		['/v1/stm/live/stop_departures.json', 'departures.json'],
 		['/v1/stm/live/alerts.json', 'alerts.json'],
 		['/v1/stm/live/trips.json', 'trips.json'],
-		['/v1/stm/historic/stop_reliability/S1.json', 'stop-reliability.json'],
-		['/v1/stm/historic/history/index.json', 'history-index.json'],
 		['/v1/octranspo/provenance.json', 'provenance.json'],
-		['/v1/octranspo/status/data_health.json', 'data-health.json'],
 	].map(([path, file]) => [path, read(`./${file}`)]),
 );
 const ottawa = JSON.parse(files['/v1/providers.json']).providers.find(

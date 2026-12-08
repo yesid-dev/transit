@@ -120,7 +120,7 @@ jobs:
       - name: Run offline test shard
         env:
           DB_TEST_SHARD: ${{ matrix.shard }}
-        run: uv run python ../../.github/scripts/db_test_shards.py offline "$DB_TEST_SHARD"
+        run: uv run python ../../.github/scripts/db_test_shards.py "$DB_TEST_SHARD"
 
   db-quality-work:
     needs: [classify]
