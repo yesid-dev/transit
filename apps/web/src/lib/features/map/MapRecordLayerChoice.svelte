@@ -52,60 +52,39 @@
 		display: none;
 	}
 	/*
-	 * Two columns, each at least as wide as its longest word, sharing the rest equally: labels wrap
-	 * only between words, and a font that sets "Ralentissements" wider widens its column instead of
-	 * breaking the word. The inherited `word-break: break-word` would shrink a word's min-content
-	 * to one letter, so it is reset here. Two columns need about 191 px (116 + 4 for the longest
-	 * word, 66 + 5 for the other column's), well under the 15em (240 px) breakpoint, which a Windows
-	 * desktop rail with a classic scrollbar (244 px) clears. Below 15em (200% text, a 320 px phone)
-	 * each choice takes its own row.
+	 * The shared joined grid (yesid.design v0.73.4) gives its two columns equal widths and breaks a
+	 * word only when it cannot fit. On the desktop rail (244 px with a classic Windows scrollbar),
+	 * half is 120.5 px, but Linux Chromium sets "Ralentissements" at 118 px, so with the shared
+	 * padding the word would break. From 15em (240 px) up, each column is instead at least as wide
+	 * as its longest word and shares the rest equally: a font that sets the word wider widens its
+	 * column. That needs each label's min-content to be its longest word, so the label's
+	 * `minmax(0, 1fr)` track becomes `auto` and the inherited `word-break: break-word` is reset.
+	 * Two columns then need about 191 px. Below 15em (200% text, a 320 px phone) the shared grid
+	 * applies as is: one column with its own row lines, a word broken only as a last resort.
 	 */
 	.record-layer-choice-frame {
 		container-type: inline-size;
 		inline-size: 100%;
 		min-inline-size: 0;
 	}
-	/* The frame's scoped class outranks the shared grid's own scoped rules. */
-	.record-layer-choice-frame :global(.segmented-choice--joined-grid.record-layer-choice) {
-		grid-template-columns: repeat(2, minmax(min-content, 1fr));
-	}
-	.record-layer-choice-frame
-		:global(
-			.segmented-choice--joined-grid.record-layer-choice .segmented-choice-segment:nth-child(n)
-		) {
-		padding-inline: 0.125rem;
-		overflow-wrap: normal;
-		word-break: normal;
-	}
-	/*
-	 * One column: the second-column edge goes, and every row after the first gets the line above it,
-	 * drawn as a real border so forced colours keep it. Temporary, until yesid.design v0.73.4
-	 * (yesid-dev/yesid.design#467) gives the shared grid its one-column fallback: the bump that
-	 * adopts it removes this container block, its divider allowance in
-	 * tools/record-divider-allowlist.json, and the five-choice span rule below.
-	 */
-	@container (inline-size < 15em) {
+	@container (inline-size >= 15em) {
+		/* The frame's scoped class outranks the shared grid's own scoped rules. */
 		.record-layer-choice-frame :global(.segmented-choice--joined-grid.record-layer-choice) {
-			grid-template-columns: minmax(0, 1fr);
+			grid-template-columns: repeat(2, minmax(min-content, 1fr));
 		}
 		.record-layer-choice-frame
 			:global(
 				.segmented-choice--joined-grid.record-layer-choice .segmented-choice-segment:nth-child(n)
 			) {
-			border-inline-start: 0;
-			/* One column can be narrower than a word at 200% text: break it rather than clip it. */
-			overflow-wrap: anywhere;
-		}
-		.record-layer-choice-frame
-			:global(
-				.segmented-choice--joined-grid.record-layer-choice
-					.segmented-choice-segment:nth-child(n + 2)
-			) {
-			border-block-start: 1px solid var(--border);
+			grid-template-columns: auto;
+			padding-inline: 0.125rem;
+			overflow-wrap: normal;
+			word-break: normal;
 		}
 	}
-	:global(.record-layer-choice[data-segment-count='5'] .segmented-choice-segment:last-child) {
-		grid-column: 1 / -1;
+	/* Below 15em, one column even where two narrow shared columns would fit. */
+	.record-layer-choice-frame :global(.segmented-choice--joined-grid.record-layer-choice) {
+		--segmented-choice-min-column: 100%;
 	}
 	:global([data-frame-controls='desktop'] .record-layer-choice) {
 		grid-auto-rows: minmax(var(--size-tap-min), auto);
