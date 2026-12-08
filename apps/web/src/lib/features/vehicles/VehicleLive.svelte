@@ -96,7 +96,6 @@
 	const resolvedAgency = $derived(
 		agency !== undefined ? agency : operator ? agencyName(operator) : null,
 	);
-	// A detail this vehicle's live report left out: the gap is the agency's feed's.
 	// A missing line is absent from the vehicle's own report: the agency's feed gap. Other details
 	// name the feed only when the declaration says it leaves them out.
 	const noLine = $derived(notInFeed(resolvedAgency, locale));

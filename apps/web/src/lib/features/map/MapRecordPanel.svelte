@@ -398,10 +398,12 @@
 		if (at === undefined) return;
 		const wait = at - Date.now();
 		if (wait <= 0) {
-			retryClock = Date.now();
+			retryClock = Math.max(Date.now(), at);
 			return;
 		}
-		const timer = setTimeout(() => (retryClock = Date.now()), wait);
+		// The window has closed when the timer fires, even if it fires a little early or the wall
+		// clock stepped back meanwhile.
+		const timer = setTimeout(() => (retryClock = Math.max(Date.now(), at)), wait);
 		return () => clearTimeout(timer);
 	});
 	function tryAgain() {

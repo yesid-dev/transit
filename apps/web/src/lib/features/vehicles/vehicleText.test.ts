@@ -449,6 +449,8 @@ describe('room on board', () => {
 			'Aucune information de la Société Exemple',
 		],
 		['en', { ...none, occupancy_percentage: 64 }, '64% full'],
+		// A real share wins over the "no data" level sent with it.
+		['en', { ...none, occupancy_state: 'no_data' as const, occupancy_percentage: 30 }, '30% full'],
 		['fr', { ...none, occupancy_percentage: 64 }, 'Occupé à 64\u00a0%'],
 		['en', none, 'No room-on-board reading'],
 		['fr', none, 'Aucun relevé des places à bord'],

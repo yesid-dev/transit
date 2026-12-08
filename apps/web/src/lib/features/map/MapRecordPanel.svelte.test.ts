@@ -1046,3 +1046,40 @@ it.each([
 		}
 	},
 );
+
+it('opens "Try again" once the last window has passed, even if the clock steps back meanwhile', async () => {
+	vi.useFakeTimers();
+	const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+	try {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (url: string) =>
+				url.startsWith('/api/corridor-map')
+					? new Response(null, { status: 404 })
+					: Response.json({ state: 'busy' }, { status: 503, headers: { 'retry-after': '8' } }),
+			),
+		);
+		const view = render(MapRecordPanelHarness, {
+			props: {
+				...panelProps,
+				layer: 'stops',
+				locale: 'en',
+				stops: [{ id: 'a', name: 'Alpha', lon: -73.6, lat: 45.5 }],
+			} as never,
+		});
+		// Asks at 0, 8 and 23 s; the last 8 s window closes at 31 s.
+		await vi.advanceTimersByTimeAsync(23_000);
+		const button = () =>
+			Array.from(view.container.querySelectorAll('button')).find(
+				(element) => element.textContent?.trim() === 'Try again',
+			);
+		expect(button()).toBeDisabled();
+		// The wall clock steps back 5 s before the window closes.
+		vi.setSystemTime(Date.now() - 5_000);
+		await vi.advanceTimersByTimeAsync(8_000);
+		expect(button()).toBeEnabled();
+	} finally {
+		random.mockRestore();
+		vi.useRealTimers();
+	}
+});

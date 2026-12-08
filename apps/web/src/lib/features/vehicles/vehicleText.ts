@@ -100,12 +100,13 @@ export function roomOnBoardReading(
 		return choose(locale, 'Not accepting passengers', 'N’accepte pas de passagers');
 	if (vehicle.occupancy_state === 'not_boardable')
 		return choose(locale, 'Cannot be boarded', 'Embarquement impossible');
-	if (vehicle.occupancy_state === 'no_data')
-		return noOccupancyInformation(gap.agency ?? null, locale);
+	// A real share wins over the "no data" level sent with it.
 	if (vehicle.occupancy_percentage != null) {
 		const share = intl.number(locale).format(vehicle.occupancy_percentage);
 		return choose(locale, `${share}% full`, `Occupé à ${share}\u00a0%`);
 	}
+	if (vehicle.occupancy_state === 'no_data')
+		return noOccupancyInformation(gap.agency ?? null, locale);
 	return missingVehicleDetail('room-on-board', locale, gap);
 }
 

@@ -91,25 +91,31 @@
 		<MapFeedStallBanner {presentation} />
 	{/if}
 	{#if isRecordLayer && recordStatus}
-		<div
-			class="map-record-status"
-			data-slot="map-record-status"
-			data-overflowing={overflowing || undefined}
-			{@attach (element) => {
-				const measure = () => (overflowing = element.scrollHeight > element.clientHeight + 1);
-				measure();
-				if (typeof ResizeObserver === 'undefined') return;
-				const observer = new ResizeObserver(measure);
-				observer.observe(element);
-				return () => observer.disconnect();
-			}}
-		>
-			<p role="status">{recordStatus}</p>
+		<div class="map-record-status" data-slot="map-record-status">
+			<!-- The words scroll when very large text fills the notice; the button always shows. -->
+			<p
+				role="status"
+				data-overflowing={overflowing || undefined}
+				{@attach (element) => {
+					// Measured again when the words change or the button comes or goes.
+					void recordStatus;
+					void onRecordRetry;
+					const measure = () => (overflowing = element.scrollHeight > element.clientHeight + 1);
+					measure();
+					if (typeof ResizeObserver === 'undefined') return;
+					const observer = new ResizeObserver(measure);
+					observer.observe(element);
+					if (element.parentElement) observer.observe(element.parentElement);
+					return () => observer.disconnect();
+				}}
+			>
+				{recordStatus}
+			</p>
 			{#if onRecordRetry}
 				<Button
 					variant="outline"
 					size="sm"
-					class="map-record-retry min-h-11"
+					class="map-record-retry min-h-(--size-tap-min)"
 					onclick={onRecordRetry}>{tr('Try again', 'Réessayer')}</Button
 				>
 			{/if}
@@ -149,27 +155,31 @@
 		color: var(--foreground);
 	}
 	.map-record-status {
+		/* Spacing is capped in pixels, as in the mobile dock, so large text keeps its room. */
+		--record-status-gap: min(0.5rem, 8px);
 		display: grid;
+		grid-template-rows: minmax(0, 1fr) auto;
 		justify-items: center;
-		gap: 0.5rem;
+		gap: var(--record-status-gap);
 		position: absolute;
 		z-index: var(--z-map-overlay);
 		/* Centred in the band between the top chrome and the bottom dock, clear of the zoom
-		   column on the right, at any text size. */
-		inset-block: calc(var(--map-frame-top, 0px) + 0.5rem)
-			calc(var(--map-peek-bottom, 0.75rem) + var(--map-peek-height, 0px) + 0.5rem);
-		inset-inline: 0.75rem calc(var(--size-tap-min) + 1.5rem);
+		   column on the right (its own gutter plus the button), at any text size. */
+		inset-block: calc(var(--map-frame-top, 0px) + var(--record-status-gap))
+			calc(var(--map-peek-bottom, 0.75rem) + var(--map-peek-height, 0px) + var(--record-status-gap));
+		inset-inline: min(0.75rem, 12px) calc(var(--size-tap-min) + 0.75rem + var(--record-status-gap));
 		block-size: fit-content;
-		/* Never taller than the band: very large text scrolls inside the notice instead. */
+		/* Never taller than the band: very large text scrolls inside the words instead. */
 		max-block-size: calc(
 			100% - var(--map-frame-top, 0px) - var(--map-peek-bottom, 0.75rem) -
-				var(--map-peek-height, 0px) - 1rem
+				var(--map-peek-height, 0px) - 2 * var(--record-status-gap)
 		);
 		max-inline-size: var(--measure-lede);
 		margin: auto;
-		overflow-y: auto;
-		overscroll-behavior: contain;
-		padding: 0.5rem 0.875rem;
+		/* Only the words scroll; the button is never clipped, even when the band is shorter
+		   than the button itself (a landscape phone at very large text). */
+		overflow: visible;
+		padding: var(--record-status-gap) min(0.875rem, 14px);
 		text-align: center;
 		font-size: var(--text-caption);
 		line-height: 1.4;
@@ -183,6 +193,10 @@
 		pointer-events: none;
 	}
 	.map-record-status p {
+		min-block-size: 0;
+		max-block-size: 100%;
+		overflow-y: auto;
+		overscroll-behavior: contain;
 		margin: 0;
 		/* Long words hyphenate rather than break anywhere on a narrow phone at large text. */
 		hyphens: auto;
@@ -191,16 +205,18 @@
 	   to their left, with its words and button side by side. */
 	@media (orientation: landscape) and (max-height: 32rem) {
 		.map-record-status {
-			grid-auto-flow: column;
+			grid-template-rows: minmax(0, 1fr);
+			grid-template-columns: minmax(0, 1fr) auto;
 			align-items: center;
-			inset-inline-end: calc(3 * var(--size-tap-min) + 2.75rem);
+			/* Three buttons, their two gaps and their gutter, which all follow the text size. */
+			inset-inline-end: calc(3 * var(--size-tap-min) + 1.75rem + var(--record-status-gap));
 			text-align: start;
 		}
 	}
 	/* Only the button takes taps, so the map stays draggable around the notice; when very large
-	   text makes the notice scroll, the notice takes touches so it can be read to the end. */
+	   text makes the words scroll, they take touches so they can be read to the end. */
 	.map-record-status :global(.map-record-retry),
-	.map-record-status[data-overflowing] {
+	.map-record-status p[data-overflowing] {
 		pointer-events: auto;
 	}
 	:global(.map-surface .map-peek) {

@@ -1,5 +1,5 @@
 import { fireEvent, render, within } from '@testing-library/svelte';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import MapStageOverlay from './MapStageOverlay.svelte';
 
 const props = {
@@ -50,4 +50,28 @@ it('offers no button while the map is still waiting for a turn', () => {
 it('says nothing over the map when the Record has an answer', () => {
 	const { container } = render(MapStageOverlay, { ...props, locale: 'en', recordStatus: null });
 	expect(container.querySelector('[data-slot="map-record-status"]')).toBeNull();
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+it('measures the words again when the button arrives, so long text can still be scrolled', async () => {
+	// The words fit until the button takes room below them.
+	let words = { scroll: 40, client: 40 };
+	vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => words.scroll);
+	vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => words.client);
+	const view = render(MapStageOverlay, {
+		...props,
+		locale: 'en',
+		recordStatus: 'The record is temporarily unavailable.',
+	});
+	const text = () => view.container.querySelector('[data-slot="map-record-status"] p')!;
+	expect(text()).not.toHaveAttribute('data-overflowing');
+	words = { scroll: 80, client: 40 };
+	await view.rerender({
+		...props,
+		locale: 'en',
+		recordStatus: 'The record is temporarily unavailable.',
+		onRecordRetry: vi.fn(),
+	});
+	expect(text()).toHaveAttribute('data-overflowing');
 });
