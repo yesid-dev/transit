@@ -33,6 +33,7 @@ export const MAP_REPORT_CSV_COLUMNS = Object.freeze([
 	'evaluated_utc',
 	'attribution',
 	'vehicle_id',
+	'vehicle_number',
 	'route_id',
 	'trip_id',
 	'next_stop_id',
@@ -105,6 +106,8 @@ function rowCells(model: MapReportModel, row: MapReportRow): readonly string[] {
 		textCell(model.evaluatedUtc),
 		textCell(model.attribution),
 		textCell(row.vehicleId),
+		// The fleet number painted on the vehicle; empty where the feed publishes none.
+		textCell(row.vehicleLabel),
 		textCell(row.routeId),
 		textCell(row.tripId),
 		textCell(row.nextStopId),

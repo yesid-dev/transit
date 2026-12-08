@@ -379,5 +379,5 @@ The commit the back-end services were last released at. The clean-day builders r
 _Avoid_: latest main
 
 **Vehicle display label** (FR _numéro affiché du véhicule_):
-The rider-facing fleet number from a feed's `vehicle.label` when a provider declares `vehicle_label_source: label` and the label is non-empty, differs from `vehicle_id`, and is unique within that city's service day. Shown in copy, tables, cards and search; `vehicle_id` remains the canonical vehicle identity in URLs, API parameters, filters and joins.
+The rider-facing fleet number from a feed's `vehicle.label` when a provider declares `vehicle_label_source: label` and the label is non-empty, differs from `vehicle_id`, and is unique within that city's service day. Shown in copy, tables, cards and search; `vehicle_id` remains the canonical vehicle identity in URLs, API parameters, filters and joins. Downloads carry both: Vehicle ID (FR _Identifiant du véhicule_) holds `vehicle_id`, and Vehicle number (FR _Numéro de véhicule_) holds the display label, empty where there is none.
 _Avoid_: vehicle ID, bus ID (those name `vehicle_id`)

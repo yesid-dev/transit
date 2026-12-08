@@ -628,11 +628,21 @@ GROUP_LABELS = {
     "stop_sequence": Text("Stop sequence", "Ordre de l’arrêt"),
     "stop": Text("Stop ID", "Identifiant de l’arrêt"),
     "line": Text("Line ID", "Identifiant de la ligne"),
-    "vehicle": Text("Vehicle number", "Numéro de véhicule"),
+    "vehicle": Text("Vehicle ID", "Identifiant du véhicule"),
     "departure": Text("Scheduled departure", "Départ prévu"),
     "effect": Text("Published effect", "Effet publié"),
     "cause": Text("Published cause", "Cause publiée"),
 }
+# The fleet number painted on the vehicle, beside its feed ID; empty where Transit has none.
+VEHICLE_NUMBER_COLUMN = {"vehicle_label": Text("Vehicle number", "Numéro de véhicule")}
+
+
+def group_headings(group: SeriesGroup) -> dict[str, Text]:
+    """A grouped series' key columns, with the vehicle number after the vehicle ID."""
+    headings = {key: GROUP_LABELS[key] for key in GROUP_COLUMNS[group]}
+    return {**headings, **VEHICLE_NUMBER_COLUMN} if group == "vehicle" else headings
+
+
 UNIT_LABELS = {
     "share": Text("Share", "Part"),
     "seconds": Text("Seconds", "Secondes"),

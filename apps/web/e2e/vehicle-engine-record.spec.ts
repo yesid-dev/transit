@@ -306,6 +306,31 @@ test('the vehicle fleet sends only the first page and marks an absent report', a
 	await expect(silent.getByText('0', { exact: true })).toHaveCount(0);
 });
 
+for (const locale of ['en', 'fr'] as const)
+	test(`${locale} fleet download keeps the vehicle ID and adds the fleet number`, async ({
+		request,
+	}, info) => {
+		// A request check: one browser project is enough.
+		test.skip(info.project.name !== 'desktop');
+		const fr = locale === 'fr';
+		const response = await request.get(
+			`${fr ? '/fr' : ''}/vehicles/record.csv?section=fleet&provider=stm&${fleetDates}`,
+		);
+		expect(response.ok()).toBe(true);
+		const [header, ...rows] = csvText(await response.body())
+			.trimEnd()
+			.split('\r\n')
+			.map((line) => line.split(','));
+		expect(header!.slice(0, 2)).toEqual(
+			fr ? ['Identifiant du véhicule', 'Numéro de véhicule'] : ['Vehicle ID', 'Vehicle number'],
+		);
+		// No fleet number reads as an empty cell, never as the vehicle ID.
+		expect(rows.map((row) => row.slice(0, 2))).toEqual([
+			['02155a60-ef99-420b-a797-6217f8c979cf', '2204'],
+			['40062', ''],
+		]);
+	});
+
 test('the live fleet pages the reporting vehicles and names delay unknown', async ({ page }) => {
 	const now = Date.now();
 	await page.route(captureUrl, (route) =>

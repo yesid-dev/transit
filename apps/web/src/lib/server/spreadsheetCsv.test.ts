@@ -113,3 +113,23 @@ it('streams large multi-thousand-row CSV exports cleanly', async () => {
 	expect(rows[1]).toBe(`on_time,On-time share,0.0000,${tail}`);
 	expect(rows[count]).toBe(`on_time,On-time share,0.9995,${tail}`);
 });
+
+it('keeps the vehicle ID and fleet number columns as the Engine sends them, empty where there is no number', async () => {
+	const engine =
+		'Identifiant du véhicule,Numéro de véhicule,Mesure,Valeur\r\n' +
+		'02155a60-ef99-420b-a797-6217f8c979cf,2204,vehicle_days_in_service,2\r\n' +
+		'3490100002,,vehicle_days_in_service,1\r\n';
+	expect((await text([engine], 'fr')).split('\r\n')).toEqual([
+		'Identifiant du véhicule,Numéro de véhicule,Identifiant de la mesure,Mesure,Valeur,Source des données et licence,Adresse de la licence',
+		`02155a60-ef99-420b-a797-6217f8c979cf,2204,vehicle_days_in_service,Jours en service,2,"${source}",${licence}`,
+		`3490100002,,vehicle_days_in_service,Jours en service,1,"${source}",${licence}`,
+		'',
+	]);
+	// An Engine released before the fleet number column still downloads as it was.
+	expect(
+		await text(['Vehicle number,Measure,Value\r\n3490100002,vehicle_days_in_service,1\r\n']),
+	).toBe(
+		'Vehicle number,Measure ID,Measure,Value,Data source and licence,Licence URL\r\n' +
+			`3490100002,vehicle_days_in_service,Days in service,1,${tail}\r\n`,
+	);
+});

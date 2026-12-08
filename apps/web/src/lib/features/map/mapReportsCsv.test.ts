@@ -171,6 +171,7 @@ describe('map report CSV', () => {
 			'evaluated_utc',
 			'attribution',
 			'vehicle_id',
+			'vehicle_number',
 			'route_id',
 			'trip_id',
 			'next_stop_id',
@@ -212,6 +213,7 @@ describe('map report CSV', () => {
 			evaluated_utc: '2026-11-16T21:00:00.000Z',
 			attribution: 'Source credit',
 			vehicle_id: 'bus-1',
+			vehicle_number: '',
 			route_id: '24',
 			trip_id: 'trip-1',
 			next_stop_id: 'stop-1',
@@ -225,6 +227,22 @@ describe('map report CSV', () => {
 			latitude: '45.5',
 			longitude: '-73.6',
 		});
+	});
+
+	it('puts the fleet number beside the vehicle ID, and leaves it empty where there is none', () => {
+		const rows = parse(
+			capturedCsv([
+				vehicle({ id: '02155a60-ef99-420b-a797-6217f8c979cf', label: '2204' }),
+				vehicle({ id: 'bus-2', lon: -73.61 }),
+			]).csv,
+		);
+		const id = MAP_REPORT_CSV_COLUMNS.indexOf('vehicle_id');
+		const number = MAP_REPORT_CSV_COLUMNS.indexOf('vehicle_number');
+		expect(number).toBe(id + 1);
+		expect(rows.slice(1).map((row) => [row[id], row[number]])).toEqual([
+			['02155a60-ef99-420b-a797-6217f8c979cf', '2204'],
+			['bus-2', ''],
+		]);
 	});
 
 	it('keeps a real zero, a signed delay and unknown values honest', () => {

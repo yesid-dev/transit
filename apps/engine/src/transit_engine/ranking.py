@@ -56,6 +56,7 @@ from transit_engine.measures import (
     route_type_clause,
     vehicle_rows,
 )
+from transit_engine.measures.model import VEHICLE_NUMBER_COLUMN
 from transit_engine.schedule import FREQUENT_HEADWAY_SECONDS, FREQUENT_SPAN_SECONDS
 from transit_engine.series import day_type_matches, local_hour_sql, local_offset_periods
 from transit_engine.store import Store, table_scan
@@ -721,7 +722,12 @@ _RANKING_COLUMNS = {
 
 def ranking_csv(answer: dict[str, Any], language: Language) -> str:
     family, _ = SELECTIONS[answer["measure"]]
-    columns = {**_RANKING_COLUMNS, **csv_columns(family)}
+    columns = {
+        **{key: _RANKING_COLUMNS[key] for key in ("rank", "kind", "id")},
+        **(VEHICLE_NUMBER_COLUMN if answer["kind"] == "vehicle" else {}),
+        **_RANKING_COLUMNS,
+        **csv_columns(family),
+    }
     if family.id == CROWDING_ID or answer["measure"] == VEHICLE_RANKING_DEFAULT:
         columns["sample"] = Text("Sample (vehicle-hours)", "Échantillon (heures-véhicules)")
     elif family.id == VEHICLES_ID:
@@ -756,6 +762,7 @@ def ranking_csv(answer: dict[str, Any], language: Language) -> str:
             **entry["counts"],
             **entry["excluded"],
             **bounds,
+            "vehicle_label": entry.get("label"),
             "range_note": answer["range_notes"].get(bounds.get("method"), {}).get(language),
             "state": entry.get("reason_text", STATES["measured"]._asdict())[language],
         })

@@ -17,7 +17,14 @@ from transit_engine.clean_manifest import (
     STOP_EVENTS,
     TRIP_DAYS,
 )
-from transit_engine.measures.model import STATES, Language, Text, format_gtfs_time, render_csv
+from transit_engine.measures.model import (
+    STATES,
+    VEHICLE_NUMBER_COLUMN,
+    Language,
+    Text,
+    format_gtfs_time,
+    render_csv,
+)
 from transit_engine.series import DAY_TYPES
 from transit_engine.store import CITY, ProbeSession, Store
 from transit_engine.vehicle_labels import load_vehicle_labels
@@ -64,7 +71,8 @@ _REASON_LABELS: dict[str, Text] = {
 
 _SHIFT_CSV_COLUMNS = {
     "block_id": Text("Block", "Bloc"),
-    "vehicle_id": Text("Vehicle", "Véhicule"),
+    "vehicle_id": Text("Vehicle ID", "Identifiant du véhicule"),
+    **VEHICLE_NUMBER_COLUMN,
     "route_id": Text("Line", "Ligne"),
     "direction_id": Text("Direction", "Direction"),
     "trip_id": Text("Trip", "Trajet"),
@@ -80,6 +88,7 @@ _SHIFT_CSV_COLUMNS = {
 _CANDIDATE_CSV_COLUMNS = {
     "kind": Text("Kind", "Type"),
     "id": Text("Block or vehicle", "Bloc ou véhicule"),
+    **VEHICLE_NUMBER_COLUMN,
     "trip_count": Text("Trips", "Trajets"),
     "ran_count": Text("Ran", "Effectués"),
     "cancelled_count": Text("Cancelled", "Annulés"),
@@ -807,6 +816,7 @@ def block_shifts_csv(answer: dict[str, Any], language: Language) -> str:
             [
                 {
                     **row,
+                    "vehicle_label": row.get("label"),
                     "kind": getattr(kind_labels[row["kind"]], language),
                     "routes": ", ".join(row["routes"]),
                 }
