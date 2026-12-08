@@ -33,6 +33,7 @@
 	import { overviewCopy } from '../home/overviewRecord.copy.ts';
 	import { recordCounts } from '../home/overviewRecord.ts';
 	import AboutFigures from '../record/AboutFigures.svelte';
+	import { aboutMethodField } from '../record/aboutMethodRow.ts';
 	import RecordActionGroup from '../record/RecordActionGroup.svelte';
 	import CiteBlock from '../record/CiteBlock.svelte';
 	import RecordAnswer from '../record/RecordAnswer.svelte';
@@ -922,33 +923,16 @@
 					.join(' '),
 			},
 			{ key: 'means', label: about.means, text: about.definition },
-			{
-				key: 'method',
-				label: about.methodRow,
-				text: null,
-				link: {
-					href: carryFrameState(localizeHref('/metrics', locale, record.city), pinned),
-					label: about.method,
-				},
-			},
+			aboutMethodField(
+				carryFrameState(localizeHref('/metrics', locale, record.city), pinned),
+				locale,
+			),
 			{
 				key: 'source',
 				label: about.source,
 				text: operator
 					? `${about.feeds(agencyName(operator, provider))} ${about.recordStart(dateRange({ from: recordStart(provider), to: recordStart(provider) }, locale))}`
 					: null,
-			},
-			{
-				key: 'error',
-				label: t('Seen an error?', 'Vous avez vu une erreur\u00a0?'),
-				text: null,
-				link: {
-					href: carryFrameState(
-						localizeHref('/metrics#about-transit', locale, record.city),
-						pinned,
-					),
-					label: t('About Transit', 'À propos de Transit'),
-				},
 			},
 		]}
 	/>

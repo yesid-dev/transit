@@ -21,6 +21,87 @@ describe('Line Record readings', () => {
 		expect(lineSubtitle(3, ends, 'en', rule)).toBe('Barrhaven Centre to Tunney’s Pasture');
 		expect(lineSubtitle(3, ends, 'fr', rule)).toBe('De Centre Barrhaven à Pré Tunney');
 	});
+	it('uses the first and last stop names when headsigns are directional sentences', () => {
+		const stops = [
+			{ id: 'start', name: 'Harbour Station', lat: 43.6, lon: -79.4 },
+			{ id: 'mid', name: 'King St', lat: 43.65, lon: -79.4 },
+			{ id: 'end', name: 'North Ave at Main St', lat: 43.7, lon: -79.4 },
+		];
+		const facts = linePatterns({
+			date: '2026-11-26',
+			routes: [],
+			stops,
+			route_directions: {
+				7: [
+					{
+						dir: 0,
+						headsign: 'North - 7 Main towards North Ave',
+						stops: [
+							{ id: 'start', seq: 1 },
+							{ id: 'mid', seq: 2 },
+							{ id: 'end', seq: 3 },
+						],
+					},
+					{
+						dir: 1,
+						headsign: 'South - 7 Main towards Harbour Station',
+						stops: [
+							{ id: 'end', seq: 1 },
+							{ id: 'mid', seq: 2 },
+							{ id: 'start', seq: 3 },
+						],
+					},
+				],
+				12: [
+					{
+						dir: 0,
+						headsign: 'Westbound to Harbour Station',
+						stops: [
+							{ id: 'end', seq: 1 },
+							{ id: 'start', seq: 2 },
+						],
+					},
+					{
+						dir: 1,
+						headsign: 'Eastbound to North Ave',
+						stops: [
+							{ id: 'start', seq: 1 },
+							{ id: 'end', seq: 2 },
+						],
+					},
+				],
+				80: [
+					{
+						dir: 0,
+						headsign: 'North Harbour',
+						stops: [
+							{ id: 'start', seq: 1 },
+							{ id: 'end', seq: 2 },
+						],
+					},
+					{
+						dir: 1,
+						headsign: 'South Keys',
+						stops: [
+							{ id: 'end', seq: 1 },
+							{ id: 'start', seq: 2 },
+						],
+					},
+				],
+			},
+		});
+		expect(lineSubtitle(3, defined(facts['7']).ends, 'en')).toBe(
+			'Harbour Station to North Ave at Main St',
+		);
+		expect(lineSubtitle(3, defined(facts['7']).ends, 'fr')).toBe(
+			'Harbour Station → North Ave at Main St',
+		);
+		expect(lineSubtitle(3, defined(facts['12']).ends, 'en')).toBe(
+			'North Ave at Main St to Harbour Station',
+		);
+		// Place names that start with a compass word still read as published.
+		expect(lineSubtitle(3, defined(facts['80']).ends, 'en')).toBe('South Keys to North Harbour');
+	});
 	it.each([
 		[
 			'en',

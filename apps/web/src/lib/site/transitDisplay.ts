@@ -73,6 +73,48 @@ const abbreviations = new Set([
 	'OC',
 	'POB',
 ]);
+const vowel = /[AEIOUYÀÂÄÉÈÊËÎÏÔÖÙÛÜŸ]/u;
+// Consonant-only street and place abbreviations that read in title case rather than capitals.
+const titleAbbreviations = new Set([
+	'BLDG',
+	'BLVD',
+	'BRG',
+	'CLB',
+	'CNTR',
+	'CRK',
+	'CTR',
+	'FLD',
+	'GLN',
+	'GRN',
+	'HTS',
+	'JCT',
+	'MDW',
+	'MKT',
+	'MNR',
+	'MRS',
+	'NTH',
+	'PLZ',
+	'PRK',
+	'PTH',
+	'PTS',
+	'RDG',
+	'SCH',
+	'STH',
+	'STN',
+	'STR',
+	'SVC',
+	'TRL',
+	'TWN',
+	'TWP',
+	'VLG',
+]);
+
+function keepCapitals(token: string): boolean {
+	if (abbreviations.has(token) || /^[A-Z]$/.test(token) || /\d/.test(token)) return true;
+	if (/^(?:\p{Lu}\.){2,}$/u.test(token)) return true;
+	return /^\p{Lu}{3,}$/u.test(token) && !vowel.test(token) && !titleAbbreviations.has(token);
+}
+
 const particles = new Set(['de', 'du', 'des', 'la', 'le', 'les', 'au', 'aux', 'sur']);
 const capital = (word: string) => word.charAt(0).toLocaleUpperCase() + word.slice(1);
 
@@ -105,11 +147,11 @@ export function stopDisplayName(name: string): string {
 	return typographicApostrophes(withOrdinals).replace(
 		/[\p{L}\p{N}]+(?:[.'’-][\p{L}\p{N}]+)*\.?/gu,
 		(word, offset: number) => {
-			if (abbreviations.has(word) || /^[A-Z]$/.test(word) || /\d/.test(word)) return word;
+			if (keepCapitals(word)) return word;
 			return word
 				.split('-')
 				.map((part, index) => {
-					if (abbreviations.has(part)) return part;
+					if (keepCapitals(part)) return part;
 					// A particle stays lowercase except as the first word of the name.
 					return titleWord(part.toLocaleLowerCase(), offset === 0 && index === 0);
 				})

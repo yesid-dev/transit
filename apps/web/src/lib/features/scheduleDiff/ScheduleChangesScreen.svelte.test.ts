@@ -1,5 +1,6 @@
 import { fireEvent, render } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
+import { frameSurfaceRailContext } from '#lib/components/shell/shellContext.ts';
 import type { PublicCity } from '#lib/schemas/providers.ts';
 import type { ScheduleDiff } from '#lib/server/engine.ts';
 import ScheduleChangesScreen from './ScheduleChangesScreen.svelte';
@@ -251,4 +252,97 @@ describe('ScheduleChangesScreen', () => {
 		expect(view.getByText('Comparaison indisponible')).toBeTruthy();
 		expect(view.getByText(/aucun bilan de Transit/i)).toBeTruthy();
 	});
+
+	it.each([
+		[
+			'fr',
+			0,
+			0,
+			0,
+			'29 oct. 2026 → 26 nov. 2026',
+			'0 ligne ajoutée · 0 ligne supprimée',
+			'0 trajet prévu modifié entre',
+		],
+		[
+			'fr',
+			1,
+			1,
+			1,
+			'29 oct. 2026 → 26 nov. 2026',
+			'1 ligne ajoutée · 1 ligne supprimée',
+			'+1 trajet prévu modifié entre',
+		],
+		[
+			'fr',
+			2,
+			2,
+			-2,
+			'29 oct. 2026 → 26 nov. 2026',
+			'2 lignes ajoutées · 2 lignes supprimées',
+			'trajets prévus modifiés entre',
+		],
+		[
+			'en',
+			0,
+			0,
+			0,
+			'29 Oct 2026 → 26 Nov 2026',
+			'0 lines added · 0 lines removed',
+			'0 scheduled trips changed between',
+		],
+		[
+			'en',
+			1,
+			1,
+			-1,
+			'29 Oct 2026 → 26 Nov 2026',
+			'1 line added · 1 line removed',
+			'scheduled trip changed between',
+		],
+		[
+			'en',
+			2,
+			2,
+			5,
+			'29 Oct 2026 → 26 Nov 2026',
+			'2 lines added · 2 lines removed',
+			'+5 scheduled trips changed between',
+		],
+	] as const)(
+		'formats the phone pill with short dates and agrees %s plurals for %i/%i/%i',
+		(locale, added, removed, delta, expectedPill, expectedLines, expectedAnswer) => {
+			let pillSummary: (() => string | undefined) | undefined;
+			const register = (_rail: unknown, summary?: () => string | undefined) => {
+				pillSummary = summary;
+				return () => {};
+			};
+			const diff: ScheduleDiff = {
+				...measuredNetworkDiff,
+				summary: {
+					...measuredNetworkDiff.summary!,
+					trips_delta: delta,
+					lines_added: added,
+					lines_removed: removed,
+				},
+			};
+			const view = render(ScheduleChangesScreen, {
+				props: {
+					city: 'octranspo',
+					provider,
+					before: '2026-10-29',
+					after: '2026-11-26',
+					line: null,
+					direction: null,
+					diff: { kind: 'answer', answer: diff },
+					routes: [{ id: '88', short: '88', long: 'Baseline' }],
+					locale,
+				},
+				context: new Map([[frameSurfaceRailContext, register]]),
+			});
+			expect(pillSummary?.()).toBe(expectedPill);
+			const text = view.container.textContent!.replace(/\s+/g, ' ');
+			expect(text).toContain(expectedLines);
+			expect(text).toContain(expectedAnswer);
+		},
+	);
 });

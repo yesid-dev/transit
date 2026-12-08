@@ -4,6 +4,14 @@ import type { RouteStop } from '#lib/schemas/route.ts';
 export const compassPoint = /^(est|ouest|nord|sud|east|west|north|south)$/iu;
 /** A compass headsign, alone or with the street it runs on ("Est", "Est via Jarry"). */
 export const compassSign = /^(est|ouest|nord|sud|east|west|north|south)(\s+via\s+\S.*)?$/iu;
+/**
+ * A headsign written as a compass label or directional phrase rather than a bare place name
+ * ("Est", "Est via Main", "North - 7 Main towards Central", "Eastbound to Harbour").
+ * Joining two of these with "to" reads as a broken sentence, so the subtitle uses the first and
+ * last stop names instead.
+ */
+const nonPlaceHeadsign =
+	/^(?:est|ouest|nord|sud|east|west|north|south)(?:bound)?(?:$|\s*[-–:]\s+|\s+via\b)|\b(?:towards?|to|vers|destination|via)\b/iu;
 /** One spelling for a headsign: agencies sometimes publish a double space ("Sud via  Perras"). */
 export const signKey = (sign: string) => sign.trim().replace(/\s+/gu, ' ').toLowerCase();
 
@@ -56,8 +64,8 @@ export function linePatterns(
 			branches.length === 2 &&
 			origin &&
 			destination &&
-			!compassPoint.test(origin) &&
-			!compassPoint.test(destination)
+			!nonPlaceHeadsign.test(origin) &&
+			!nonPlaceHeadsign.test(destination)
 				? [origin, destination]
 				: first && last
 					? [first, last]

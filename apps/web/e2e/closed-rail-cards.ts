@@ -38,12 +38,23 @@ export async function closedCardHeaders(root: Locator) {
 						const labelLines = new Set(
 							[...range.getClientRects()].map(({ top }) => Math.round(top)),
 						);
+						const summaryLines = summary
+							? (() => {
+									const summaryRange = document.createRange();
+									summaryRange.selectNodeContents(summary);
+									return new Set(
+										[...summaryRange.getClientRects()].map(({ top }) => Math.round(top)),
+									).size;
+								})()
+							: 0;
 						return (
 							labelLines.size === 1 &&
+							summaryLines <= 1 &&
 							(!summaryBox || Math.abs(summaryBox.top - labelBox.top) < labelBox.height)
 						);
 					})(),
 					expanded: toggle.getAttribute('aria-expanded'),
+					summaryClipped: summary ? Math.round(summary.scrollWidth - summary.clientWidth) : 0,
 					summaryMiddle: middle(summary),
 					chevronMiddle: middle(chevron),
 					textToToggle: Math.min(top - toggleBox.top, toggleBox.bottom - bottom),

@@ -154,9 +154,9 @@
 	}
 
 	/*
-	 * The label keeps its width. A closed card's summary needs about 5rem beside it; with less room
-	 * (a long label, large text) the summary moves to a second line with the chevron, so the choice
-	 * stays readable. Only a label wider than the card itself wraps, leaving the chevron its room.
+	 * The label keeps its width. When a closed card's summary cannot fit beside it without
+	 * clipping, the tail moves to a second line with the chevron and wraps there if needed. Only
+	 * a label wider than the card itself wraps, leaving the chevron its room.
 	 */
 	.controls-rail__label {
 		flex: none;
@@ -185,18 +185,17 @@
 		align-items: center;
 		gap: 0.5rem;
 		min-inline-size: 0;
+		max-inline-size: 100%;
 	}
-	/* Room for about 5rem of summary, the gap and the chevron before the tail takes its own line. */
+	/* Room for at least 5rem of summary, the gap and the chevron before wrapping to its own line. */
 	.rail-card__tail:has(.rail-card__summary) {
-		flex: 1 1 6.5rem;
+		min-inline-size: min(100%, 6.5rem);
 	}
 
 	.rail-card__summary {
 		flex: 1 1 auto;
 		min-inline-size: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		overflow-wrap: break-word;
 		font-size: var(--text-small);
 		/* Keeps a one-line closed header within its 44 px with the roomier card padding. */
 		line-height: 1.4;

@@ -886,6 +886,7 @@ test('closed rail cards keep their text clear of the card edge and the focus rin
 			expect(header.expanded, `${href} ${header.label}`).toBe('false');
 			// A closed header on one line keeps the 44 px target exactly.
 			if (header.oneLine) expect(header.height, `${href} ${header.label}`).toBe(44);
+			expect(header.summaryClipped, `${href} ${header.label} clipped`).toBeLessThanOrEqual(1);
 			expect(header.textToToggle, `${href} ${header.label}`).toBeGreaterThanOrEqual(4);
 			expect(header.textToCard, `${href} ${header.label}`).toBeGreaterThanOrEqual(8);
 		}

@@ -38,6 +38,7 @@
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import { overviewCopy } from '#lib/features/home/overviewRecord.copy.ts';
 	import AboutFigures from '#lib/features/record/AboutFigures.svelte';
+	import { aboutMethodField } from '#lib/features/record/aboutMethodRow.ts';
 	import RecordActionGroup from '#lib/features/record/RecordActionGroup.svelte';
 	import CiteBlock from '#lib/features/record/CiteBlock.svelte';
 	import RecordAnswer from '#lib/features/record/RecordAnswer.svelte';
@@ -785,39 +786,26 @@
 					: null,
 			},
 			{ key: 'means', label: term.means, text: term.definition },
-			{
-				key: 'method',
-				label: t('Method', 'Méthode'),
-				text: null,
-				links: [
-					{ href: vehicleHref('/metrics', url, locale, data.city), label: term.method },
-					...(data.id
-						? [
-								{
-									href: (() => {
-										const target = new URL(
-											vehicleHref('/blocks', url, locale, data.city),
-											url.origin,
-										);
-										target.searchParams.set('vehicle', data.id);
-										if (data.period?.to) target.searchParams.set('date', data.period.to);
-										return `${target.pathname}${target.search}`;
-									})(),
-									label: t('Daily shift & blocks', 'Quart quotidien et blocs'),
-								},
-							]
-						: []),
-				],
-			},
-			{
-				key: 'error',
-				label: t('Seen an error?', 'Vous avez vu une erreur\u00a0?'),
-				text: null,
-				link: {
-					href: vehicleHref('/metrics', url, locale, data.city) + '#about-transit',
-					label: t('About Transit', 'À propos de Transit'),
-				},
-			},
+			aboutMethodField(
+				vehicleHref('/metrics', url, locale, data.city),
+				locale,
+				data.id
+					? [
+							{
+								href: (() => {
+									const target = new URL(
+										vehicleHref('/blocks', url, locale, data.city),
+										url.origin,
+									);
+									target.searchParams.set('vehicle', data.id);
+									if (data.period?.to) target.searchParams.set('date', data.period.to);
+									return `${target.pathname}${target.search}`;
+								})(),
+								label: t('Daily shift & blocks', 'Quart quotidien et blocs'),
+							},
+						]
+					: [],
+			),
 			{
 				key: 'source',
 				label: term.source,

@@ -63,6 +63,7 @@
 	import { pinnedRecordUrl } from '../record/recordScreen.ts';
 	import { createSettledAwait } from '../record/settledRecord.svelte.ts';
 	import AboutFigures from '../record/AboutFigures.svelte';
+	import { aboutMethodField } from '../record/aboutMethodRow.ts';
 	import AboutLiveFigures from '../record/AboutLiveFigures.svelte';
 	import RecordActionGroup from '../record/RecordActionGroup.svelte';
 	import CiteBlock from '../record/CiteBlock.svelte';
@@ -899,35 +900,20 @@
 					label: about.observed,
 					text: record?.coverageNote?.[locale] ?? null,
 				},
-				{
-					key: 'method',
-					label: about.methodRow,
-					text: null,
-					links: [
-						{ href: href('/metrics'), label: about.method },
-						...(!untracked
-							? [
-									{
-										href: href('/fleet-supply'),
-										label: t('Fleet supply vs. schedule', 'Offre de véhicules et horaire prévu'),
-									},
-								]
-							: []),
-						{
-							href: href('/blocks'),
-							label: t('Blocks and vehicle shifts', 'Blocs et quarts de véhicules'),
-						},
-					],
-				},
-				{
-					key: 'error',
-					label: t('Seen an error?', 'Vous avez vu une erreur\u00a0?'),
-					text: null,
-					link: {
-						href: href('/metrics') + '#about-transit',
-						label: t('About Transit', 'À propos de Transit'),
+				aboutMethodField(href('/metrics'), locale, [
+					...(!untracked
+						? [
+								{
+									href: href('/fleet-supply'),
+									label: t('Fleet supply vs. schedule', 'Offre de véhicules et horaire prévu'),
+								},
+							]
+						: []),
+					{
+						href: href('/blocks'),
+						label: t('Blocks and vehicle shifts', 'Blocs et quarts de véhicules'),
 					},
-				},
+				]),
 				{
 					key: 'source',
 					label: about.source,

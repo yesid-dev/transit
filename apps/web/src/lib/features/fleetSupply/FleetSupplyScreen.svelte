@@ -346,7 +346,7 @@
 				{@const chart = fleetSupplyChart(answer, locale)}
 				{@const chartTitle = t(
 					'Active vehicles in service vs. scheduled trips',
-					'Véhicules actifs en service vs trajets prévus',
+					'Véhicules actifs en service par rapport aux trajets prévus',
 				)}
 				{@const slotRows = answer.slots.map((slot) => ({
 					id: slot.slot,
@@ -442,7 +442,10 @@
 								{tally(summary.distinct_vehicles_in_service, locale)}
 							</FactRow>
 							<FactRow
-								label={t('Vehicle-hours vs. scheduled hours', 'Heures-véhicules vs heures prévues')}
+								label={t(
+									'Vehicle-hours vs. scheduled hours',
+									'Heures-véhicules par rapport aux heures prévues',
+								)}
 								detail={t(
 									`Scheduled live-tracked: ${formatFleetHours(summary.scheduled_hours, locale)}`,
 									`Prévues (suivies)\u00a0: ${formatFleetHours(summary.scheduled_hours, locale)}`,

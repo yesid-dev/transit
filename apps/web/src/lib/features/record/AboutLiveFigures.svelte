@@ -5,6 +5,7 @@
 	import { agencyName, vehiclePositionsCapture } from '#lib/site/presenter.ts';
 	import { overviewCopy } from '../home/overviewRecord.copy';
 	import AboutFigures from './AboutFigures.svelte';
+	import { seenAnErrorLink } from './aboutMethodRow.ts';
 
 	let {
 		locale,
@@ -50,14 +51,7 @@
 			text: captureText ?? vehiclePositionsCapture(captureAge, locale),
 			links: [
 				...(healthLink ? [{ href: healthLink, label: t.dataHealth }] : []),
-				...(errorLink
-					? [
-							{
-								href: errorLink,
-								label: locale === 'fr' ? 'Vous avez vu une erreur\u00a0?' : 'Seen an error?',
-							},
-						]
-					: []),
+				...(errorLink ? [seenAnErrorLink(errorLink, locale)] : []),
 			],
 		},
 		{

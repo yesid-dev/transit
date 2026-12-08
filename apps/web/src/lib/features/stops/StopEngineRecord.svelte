@@ -10,6 +10,7 @@
 	import type { RecordWaiting } from '#lib/features/record/recordWaiting.ts';
 	import { localizeHref, type Locale } from '#lib/i18n/index.ts';
 	import AboutFigures from '#lib/features/record/AboutFigures.svelte';
+	import { aboutMethodField } from '#lib/features/record/aboutMethodRow.ts';
 	import RecordActionGroup from '#lib/features/record/RecordActionGroup.svelte';
 	import CiteBlock from '#lib/features/record/CiteBlock.svelte';
 	import RecordAnswer from '#lib/features/record/RecordAnswer.svelte';
@@ -63,7 +64,6 @@
 	import { overviewCopy } from '../home/overviewRecord.copy.ts';
 	import StopRecordLines from './StopRecordLines.svelte';
 	import StopDelivered from './StopDelivered.svelte';
-	import { stopErrorLink } from './stops.copy.ts';
 	import {
 		stopAccessibility,
 		stopBoardingNotPublished,
@@ -315,15 +315,7 @@
 					: null,
 			},
 			{ key: 'means', label: term.means, text: term.definition },
-			{
-				key: 'method',
-				label: term.methodRow,
-				text: null,
-				links: [
-					{ href: link('/metrics'), label: term.method },
-					{ href: link('/metrics#about-transit'), label: stopErrorLink[locale].label },
-				],
-			},
+			aboutMethodField(link('/metrics'), locale),
 			{
 				key: 'source',
 				label: term.source,

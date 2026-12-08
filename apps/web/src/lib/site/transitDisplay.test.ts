@@ -109,6 +109,13 @@ describe('OC stop display names', () => {
 		["D'IBERVILLE / NOTRE-DAME", 'D’Iberville / Notre-Dame'],
 		['MAPLE LANE / SPRINGFIELD', 'Maple Lane / Springfield'],
 		['POB CENTRAL', 'POB Central'],
+		// All-capital acronyms stay in capitals while street abbreviations take title case.
+		['RVH/YONGE', 'RVH/Yonge'],
+		['RVH / YONGE', 'RVH / Yonge'],
+		['CHSLD SAINT-JEAN', 'CHSLD Saint-Jean'],
+		['LRT STATION', 'LRT Station'],
+		['MAIN BLVD / KING STN', 'Main Blvd / King Stn'],
+		['CENTRE VIA N.I.C.', 'Centre Via N.I.C.'],
 	])('%s → %s', (raw, display) => expect(stopDisplayName(raw)).toBe(display));
 });
 

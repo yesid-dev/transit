@@ -52,6 +52,7 @@
 	import { recordState, recordStateFor } from '#lib/features/record/recordStates.ts';
 	import { overviewCopy } from '#lib/features/home/overviewRecord.copy.ts';
 	import AboutFigures from '#lib/features/record/AboutFigures.svelte';
+	import { aboutMethodField } from '#lib/features/record/aboutMethodRow.ts';
 	import RecordActionGroup from '#lib/features/record/RecordActionGroup.svelte';
 	import CiteBlock from '#lib/features/record/CiteBlock.svelte';
 	import RecordAnswer from '#lib/features/record/RecordAnswer.svelte';
@@ -633,24 +634,7 @@
 							),
 						},
 						{ key: 'means', label: term.means, text: term.definition },
-						{
-							key: 'method',
-							label: t('Method', 'Méthode'),
-							text: null,
-							link: {
-								href: local('/metrics'),
-								label: t('How we measure', 'Comment on mesure'),
-							},
-						},
-						{
-							key: 'error',
-							label: t('Seen an error?', 'Vous avez vu une erreur\u00a0?'),
-							text: null,
-							link: {
-								href: local('/metrics#about-transit'),
-								label: t('About Transit', 'À propos de Transit'),
-							},
-						},
+						aboutMethodField(local('/metrics'), data.lang),
 						{
 							key: 'source',
 							label: term.source,
