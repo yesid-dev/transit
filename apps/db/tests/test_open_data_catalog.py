@@ -140,14 +140,23 @@ class _RangeHandler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
-def test_starter_query_prose_says_vehicle() -> None:
+def test_starter_queries_use_plain_words_and_say_vehicle() -> None:
     prose = [
-        starter[field]["en"]
+        starter[field][language]
         for starter in STARTER_QUERIES
         for field in ("title", "description")
+        for language in ("en", "fr")
     ]
-    bus = re.compile(r"\bbus(es)?\b", re.IGNORECASE)
-    assert not [sentence for sentence in prose if bus.search(sentence)]
+    banned = re.compile(r"\bbus(es)?\b|captur", re.IGNORECASE)
+    assert not [sentence for sentence in prose if banned.search(sentence)]
+    # A result's column names are read too.
+    columns = [
+        column
+        for starter in STARTER_QUERIES
+        for column in re.findall(r"\bAS (\w+)", starter["sql"])
+    ]
+    assert "vehicle_silent_pct" in columns
+    assert not [column for column in columns if "bus" in column]
 
 
 def test_frozen_ducklake_publishes_public_providers_and_attaches_over_http(
