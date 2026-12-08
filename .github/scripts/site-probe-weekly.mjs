@@ -146,7 +146,7 @@ function parseExit2Report(error) {
  * @param {string} rawUrl
  * @param {string} targetHost
  * @param {typeof fetch} fetchFn
- * @returns {Promise<{source: string, target: string} | null>}
+ * @returns {Promise<{source: string, target: string, queryChanged: boolean} | null>}
  */
 async function checkAllowedSingleHopRedirect(rawUrl, targetHost, fetchFn) {
   try {
@@ -193,6 +193,7 @@ async function checkAllowedSingleHopRedirect(rawUrl, targetHost, fetchFn) {
     return {
       source: publicLocation(sourceUrl.href),
       target: publicLocation(destination.href),
+      queryChanged: destination.search !== sourceUrl.search,
     };
   } catch {
     return null;
@@ -206,7 +207,7 @@ async function checkAllowedSingleHopRedirect(rawUrl, targetHost, fetchFn) {
  * @param {(value: unknown) => void} log
  */
 async function filterAllowedRedirects(report, targetHost, fetchFn, log) {
-  /** @type {Map<string, {source: string, target: string} | null>} */
+  /** @type {Map<string, {source: string, target: string, queryChanged: boolean} | null>} */
   const checked = new Map();
   /** @type {Record<string, LinkEntry[]>} */
   const remainingErrors = {};
