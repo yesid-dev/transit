@@ -49,9 +49,11 @@ bun run --cwd apps/web build
 
 Browser tests build the app and drive it with Playwright. From `apps/web`,
 install Chromium once with `bunx playwright install chromium`, then run
-`bun run test:e2e`, or `bun run test:e2e:layout` for the layout grid. Local runs
-use Playwright's Chromium. CI uses the Chromium pinned in the browser toolchain
-manifests for core e2e, and the pinned Playwright container for the layout grid.
+`bun run test:e2e`. The layout grid, `bun run test:e2e:layout`, also needs WebKit
+(`bunx playwright install webkit`). Local runs use Playwright's own browsers. CI
+installs the Chromium pinned in the browser toolchain manifests for core e2e and
+for the layout grid, and runs the grid inside the pinned Playwright container,
+which supplies WebKit.
 
 For a fast loop while you work, run `bun run test:changed` from the root on
 Windows or Linux after installing repository dependencies and Playwright

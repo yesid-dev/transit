@@ -1,15 +1,29 @@
-# apps/db test file timings from a CI run on main, used to balance the shards.
-# Unlisted files are still assigned.
+# apps/db test file times from CI run 48086550091, used to balance the shards.
+# Files that took under half a second are left out; they are still assigned.
 # milliseconds	file
-652	tests/test_alerting_scripts.py
-47230	tests/test_capture_pack.py
-2818	tests/test_clean_day.py
-34	tests/test_cli.py
-162	tests/test_lake_export_budget.py
-6218	tests/test_lake_objects.py
-2527	tests/test_lake_parquet_verify.py
-12	tests/test_lake_parquet_writer.py
-6878	tests/test_lake_table_schema.py
-3374	tests/test_request_auth.py
-7382	tests/test_s3_transport.py
-93	tests/test_toolchain_contract.py
+15251	tests/test_clean_day.py
+1803	tests/test_clean_days_plan.py
+546	tests/test_cli.py
+5740	tests/test_data_proxy_artifacts.py
+3969	tests/test_feed_validation.py
+1381	tests/test_lake_export_budget.py
+1504	tests/test_lake_parquet_verify.py
+2103	tests/test_lake_parquet_writer.py
+2112	tests/test_live_origin.py
+1790	tests/test_no_provider_names.py
+3732	tests/test_open_data_catalog.py
+3174	tests/test_plain_day.py
+848	tests/test_provider_declaration.py
+2265	tests/test_provider_registry.py
+7107	tests/test_raw_capture.py
+3107	tests/test_raw_spool.py
+2083	tests/test_rollups.py
+12817	tests/test_schedule_archive.py
+585	tests/test_schedule_id_normalization.py
+5874	tests/test_stretch_day.py
+3988	tests/test_stretch_passes.py
+3933	tests/test_toolchain_contract.py
+1560	tests/test_wave1_declarations.py
+3425	tests/test_wave3_providers.py
+2630	tests/test_wave4a_declarations.py
+561	tests/test_wave4b_exo_bus_declarations.py
