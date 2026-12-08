@@ -1,12 +1,11 @@
 # Transit Data Proxy
 
 `apps/data-proxy` (`transit-data-proxy`) is the Cloudflare Worker serving
-`/v2/*` on `https://data.yesid.dev` for every enabled public transit provider
-declared in `apps/db/config/providers`. It sits in front of the `transit-engine`
-service binding,
-clean storage (`transit-clean` in R2), the warmed `transit-question-answers` R2
-cache, and the `QUESTION_LAST_GOOD` KV fallback. The web app (`transit1-web`)
-also calls its `Questions` Worker entrypoint over a service binding.
+`/v2/*` on `https://data.yesid.dev` for every public provider declared in
+`apps/db/config/providers`. It sits in front of the `transit-engine` service
+binding, the live origin, clean storage (`transit-clean` in R2), the warmed
+`transit-question-answers` R2 cache and the `QUESTION_LAST_GOOD` KV fallback. The
+web app also calls its `Questions` Worker entrypoint over a service binding.
 
 A merge to `main` that touches the proxy deploys `transit-data-proxy-staging` on
 `https://data1.yesid.dev`, with its own caches, rate limiter and usage dataset and
@@ -35,8 +34,8 @@ bun run test
   `https://data.yesid.dev`, or `null` when the provider has no matching basemap
   declaration).
 - **Live snapshots and arrivals:** `GET /v2/{city}/live` and
-  `GET /v2/{city}/live-trips` serve the `live/v2` fleet and alert snapshots
-  written to `transit-clean`. `GET /v2/{city}/live-arrivals?stops=S1,S2[&lines=L1][&limit=12]`
+  `GET /v2/{city}/live-trips` serve the `live/v2` fleet and alert snapshots, read
+  from the live origin with the copy in `transit-clean` as fallback. `GET /v2/{city}/live-arrivals?stops=S1,S2[&lines=L1][&limit=12]`
   merges upcoming arrivals across up to 10 stops with 5-second Edge caching and
   `CORS *` for e-ink displays, Home Assistant, and external add-ons.
 - **Record questions and indexes:** `GET /v2/{city}/measure`,

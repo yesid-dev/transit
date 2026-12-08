@@ -4,131 +4,47 @@ A public dashboard that tells riders how reliable their transit service is, from
 
 ## Language
 
-**Rescue copy**:
-A one-off copy of rows taken before the server deleted them, kept outside the ledger until it is adopted.
-_Avoid_: archive copy
-
-**Live oracle**:
-A replay of the existing live path whose publications define the expected result for a replacement.
-
-**Pinned clock**:
-The fixed instant used as now throughout one replay cycle, including its stamps, ages and windows.
-
-**Copy proof**:
-The record that one copy was read back and found equal to what it means, row for row; without it a copy is not verified. Typed row equality alone still needs the canonical-text check before verification.
-_Avoid_: receipt (an upload record)
-
-**Edition identity**:
-The stable name that distinguishes one registered schedule edition in the archive, including registrations that repeat the same source content.
-
 **Edition index**:
-The record that groups a schedule edition's table copies and their proofs, identifies their GTFS file and field names, and states whether its source zip is archived.
+The list of one provider's dated schedule editions, each with the checksum of its archived source file.
 
 **Edition in force**:
 The schedule edition that applies to one provider on one service day: the newest observed edition on or before that day whose calendar span reaches it within the lookback window, falling back to the newest valid edition when none reaches it; for split schedule endpoints, each endpoint chooses independently before merging.
-
-**Schema version**:
-The numbered, write-once description of a table copy's ordered columns and primary key. Copies with identical schema bytes reuse that version.
-_Avoid_: content version (which distinguishes copies of a window)
 
 **Object digest**:
 The checksum of the stored bytes of one object.
 _Avoid_: content digest, ETag
 
 **Content digest**:
-The checksum of what a copy means, the same whatever form the copy is stored in.
+The checksum of what a file means, the same whatever form it is stored in.
 _Avoid_: object digest
 
-**Dataset**:
-One declared kind of kept record with one key, such as the captures of one feed or the rows of one table.
-_Avoid_: edition (a schedule edition, which the code calls a dataset version)
-
-**Archive grain**:
-The kind of span a dataset is archived by: UTC day, service day, month or edition.
-_Avoid_: grain (the reporting span: day, week, month)
-
-**History ledger**:
-The record of what is kept, in which form, and whether it was checked.
-_Avoid_: archive (the stored copies themselves)
-
-**Build input manifest**:
-The list of every input file of one build with its checksum, plus the stamp and code; two builds with the same manifest give the same bytes.
-_Avoid_: publication manifest (`manifest.json` of the live files)
-
-**Ledger event**:
-One audit record of what changed in a window, who changed it and why.
-
-**Window transition**:
-One numbered, write-once change to a window; it carries the window's next state, if any, and its ledger events.
-
-**Window sequence**:
-The number of window transitions recorded for a window.
-_Avoid_: version (an archive copy's content version)
-
 **Archive copy**:
-The compressed, write-once form of one window of one dataset, in object storage under `archive/`.
+A compressed, write-once copy of past captures or schedules kept under `archive/` in raw storage.
 _Avoid_: the alert archive (a published list of alerts)
 
-**Shadow build** (retired):
-A historical DuckDB build written under `shadow/v1/`, never read by visitors, used during the migration off the retired PostgreSQL pipeline.
-_Avoid_: shadow worker (the live path's second worker)
-
-**Hold**:
-A mark on a window that stops trim from removing its working copy again, until a set time or with no end.
-
-**Window key**:
-The key of one window: `YYYY-MM-DD`, `YYYY-MM`, or a checksum for a schedule edition.
-_Avoid_: window (the span identified by the key)
-
-**Working copy**:
-The form the pipeline writes and reads every day: rows on the server, and for captures one object per capture.
-_Avoid_: archive copy (a version kept in history)
-
-**Whole-state copy**:
-A copy of every row a table holds at one moment, for tables that are rewritten rather than appended.
-
-**Hot window**:
-The age after which a verified window may have its working copy trimmed.
-_Avoid_: deletion age (trim also requires a verified archive copy)
-
-**Fold**:
-A closed-period file or cell built from the windows of another dataset, such as a month file built from day cells.
-_Avoid_: archive grain, reporting grain
+**Clean day**:
+One city's service day rebuilt from its raw captures and schedule into the tables the Record reads. A rebuild under a newer cleaning version is a new clean edition of the same day.
+_Avoid_: shadow build, daily dump
 
 **Verdict**:
-The one-word answer to "how reliable is this line, stop or network over this window": reliable, patchy, unreliable, tentative or absent.
-_Avoid_: status, badge, OTP status
+Whether a ranked entry is worse than, about the same as, or better than the network, judged from its uncertainty range.
+_Avoid_: status, badge
 
-**Accepted build** (retired):
-A historical DuckDB build of one family, provider and day verified against the retired PostgreSQL path on the same inputs.
-_Avoid_: verified copy (a proven copy of stored rows)
-
-**Tentative**:
-In revision 2, a verdict given when there are too few observations (under 30) or the uncertainty leaves open whether the service is reliable. Shown with a hedge. In revision 3, fewer than 30 trips, or too few service days, in the window.
-_Avoid_: too few, low confidence
-
-**Hedge**:
-The sentence that tells the reader how much to trust a number.
-_Avoid_: caveat, disclaimer
-
-**Problem line**:
-A line whose verdict is patchy or unreliable.
-_Avoid_: late line, severe line
+**Too few to judge** (FR _trop peu de données pour conclure_):
+There are readings, but fewer than the minimum the measure needs to say anything fair. The count and the minimum are shown.
+_Avoid_: tentative, low confidence
 
 **Grain**:
 The size of a reporting span: day, week or month.
 _Avoid_: mode, resolution
 
 **Window**:
-One specific span at a grain, such as the week of 27 October.
-For rankings, a window contains closed service days and has kind day, trailing_7, trailing_30, calendar_month or range; range names a visitor-picked kind.
+One specific span of closed service days that a reading covers, such as the week of 27 October.
 _Avoid_: period, range
 
-**League table**:
-Lines or stops ordered by one measure over one closed window, with their figures and ranks.
-
-**Shared rank**:
-A rank shared by entries equal at the precision shown; their exact values still determine their order.
+**Ranking**:
+Lines, stops, departures, segments or vehicles ordered worst first by one measure over one window, with their figures and ranks.
+_Avoid_: league table
 
 **Record**:
 Published figures for completed days.
@@ -144,10 +60,6 @@ _Avoid_: empty record, new city
 **Record outcome**:
 The one thing a Record reading lets a screen show: pending, busy, unavailable, Not measured, Not published, not tracked, no Record yet (Day 1), or measured.
 _Avoid_: result kind, answer state
-
-**Build family**:
-One of the twelve sets of revision 2 rollups and published files whose engine switches together.
-_Avoid_: feed family, history family
 
 **Engine**:
 The DuckDB query service (`apps/engine`) that answers historical Record questions over clean Parquet tables in local mirror storage or R2.
@@ -185,18 +97,11 @@ The share of a period during which Transit held a fresh, usable copy of a feed. 
 _Avoid_: uptime, feed health (that is the live state)
 
 **Publication age**:
-How old a published report is. A newly prepared report can still contain old agency data.
+How old a published file is. A newly written file can still carry old agency data.
 _Avoid_: feed age, capture age
 
-**Build stamp**:
-The one instant a build or publish reads as now; every window and age in it is measured from that instant.
-_Avoid_: publication stamp (the day-truncated `generated_utc`).
-
-**Series**:
-Counts of one unit and one population, in one revision, with sources identifying where they live.
-
 **Serving capture age**:
-How old the feed capture accepted into the report's serving data is. A newer download that could not be processed does not make that data current.
+How old the capture behind the data on a page is. A newer download that could not be processed does not make that data current.
 _Avoid_: latest download age, publication age
 
 **Live age**:
@@ -249,9 +154,6 @@ _Avoid_: motion emulation, smooth mode, dead reckoning, interpolated position
 The one message that tells a rider how far to trust the live data on a page, chosen from the feed health of the feed families that page shows: nothing to report, report behind, refresh unavailable, partial stall, whole-feed stall, unavailable, or no vehicles. When the data is late it says whose gap it is, naming the agency when the gap is the agency's.
 _Avoid_: banner, banner state, edge state, alert (alerts are service messages from the agency)
 
-**Metric**:
-A figure worded once, with its arithmetic defined for each revision of its series.
-
 **Silent trip** (FR _trajet silencieux_):
 A trip the schedule says should be running now that has no vehicle reporting for it.
 _Avoid_: non-responding trip, ghost bus, missing vehicle
@@ -265,7 +167,7 @@ A trip scheduled on a past service day that never appeared in the agency's live 
 _Avoid_: silent trip (that is the live state), ghost bus, no-show
 
 **Not reporting**:
-A vehicle that has sent no report for 150 seconds or more, plus its provider's source lag (210 seconds for OC Transpo). It concerns one vehicle; a silent trip concerns a scheduled trip.
+A vehicle that has sent no report for 150 seconds or more, plus its provider's source lag. It concerns one vehicle; a silent trip concerns a scheduled trip.
 _Avoid_: silent vehicle, stale vehicle, offline
 
 **Source lag**:
@@ -273,7 +175,7 @@ How much older than its publication time a provider's live data already is when 
 _Avoid_: delay (delay is schedule adherence), latency
 
 **Line without live data**:
-A line its provider declares publishes no vehicle positions, such as the STM metro or the O-Train. Its trips are left out of the live silent trip count. If live data appears for it, the pipeline treats it as live and flags the outdated declaration. In revision 3, its trips are left out of every rate, count and ranking. The state is decided for each service day and kept.
+A line its provider declares publishes no vehicle positions, such as a metro line. Its trips are left out of the live silent trip count and of every rate, count and ranking. If live data appears for it, the pipeline treats it as live and flags the outdated declaration. The state is decided for each service day and kept.
 _Avoid_: dead line, offline line
 
 **Not measured** (FR _non mesuré_):
@@ -288,23 +190,9 @@ _Avoid_: unknown vehicle, idle bus, ghost
 One active feed family is stale while another is current or has not loaded yet. It cannot establish that the whole feed has stopped responding.
 _Avoid_: outage, whole-feed stall
 
-**Publish heartbeat**:
-The record a publisher leaves after each publication: when, how many files, and the gate's outcome.
-
-**Published uncertainty range**:
-The lower and upper percentage bounds supplied with a reliability reading. They express uncertainty in that reading and do not supply a missing exact on-time count.
+**Uncertainty range**:
+The lower and upper bounds sent with a ranked reading. They express uncertainty in that reading and do not supply a missing exact count.
 _Avoid_: reconstructed count, guaranteed range
-
-**Publisher lease**:
-The right of one process to publish one lane of one provider until a set time.
-
-**Live-eligible KPI sample**:
-A valid current KPI reading with the delay, coverage, route total and at least one route delay needed for the live summary. A valid but incomplete reading is a demo sample; an invalid response is a failure.
-_Avoid_: healthy feed, live guarantee
-
-**Demo sample**:
-A valid KPI response that cannot supply the live summary, including an expected cold response. It does not establish a service failure; the consumer decides when to display demo values after holding a previous reading.
-_Avoid_: outage, invalid response
 
 **Not published** (FR _non publié_):
 A field or signal the agency's published feed omits altogether, such as GTFS `block_id` on a provider that does not publish blocks. Distinguished from Not measured (an incomplete Transit capture) and Not tracked (an older clean edition that predates the field).
@@ -375,7 +263,7 @@ The deliberate act that moves production to a commit staging has served. A merge
 _Avoid_: deploy (a merge also deploys, to staging)
 
 **Released commit**:
-The commit the back-end services were last released at. The clean-day builders run it: the VM and the backup clean-day builder on GitHub. The monthly basemap refresh still builds from main.
+The commit the back-end services were last released at. The clean-day builders run it: the VM and the backup clean-day builder on GitHub. The monthly basemap refresh builds from main.
 _Avoid_: latest main
 
 **Vehicle display label** (FR _numéro affiché du véhicule_):

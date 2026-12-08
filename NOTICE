@@ -37,10 +37,9 @@ official artifacts used by yesid.dev:
 ## Maps and transit-provider material
 
 Live maps and generated posters use Protomaps/OpenStreetMap material and retain
-runtime attribution. The
-[active provider manifest](https://data.yesid.dev/v1/stm/manifest.json) and its
-[active map manifest](https://data.yesid.dev/v1/stm/static/basemap.json) carry
-the applicable map attribution. The in-repository provider manifests are
+runtime attribution. The public
+[city catalog](https://data.yesid.dev/v2/cities) carries each city's data
+attribution. The in-repository provider manifests are
 [`stm.yaml`](apps/db/config/providers/stm.yaml),
 [`octranspo.yaml`](apps/db/config/providers/octranspo.yaml),
 [`sto.yaml`](apps/db/config/providers/sto.yaml),

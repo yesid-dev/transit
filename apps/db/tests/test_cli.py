@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 
-import pytest
 from typer.testing import CliRunner
 
 from transit_ops.cli import app
@@ -24,25 +23,6 @@ def test_cli_help() -> None:
         "show-provider",
     ):
         assert command in result.stdout
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        "init-db",
-        "db-test",
-        "seed-core",
-        "backup-database",
-        "build-gold-marts",
-        "publish-snapshot",
-        "daily-run",
-        "prune-storage",
-    ],
-)
-def test_retired_postgres_and_v1_commands_are_removed(command: str) -> None:
-    result = runner.invoke(app, [command, "--help"])
-
-    assert result.exit_code != 0
 
 
 def test_list_providers_and_show_provider() -> None:

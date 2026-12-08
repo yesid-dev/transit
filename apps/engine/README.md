@@ -1,17 +1,16 @@
 # Transit engine
 
-`apps/engine` answers historical Record questions with DuckDB over clean Parquet
-tables and side files (`v12`/`v13` daily editions, `corridors/v1`, `search/v1`,
-`maps/v1`, `stretch/v13`, and `vehicle_labels/v1`) for every enabled provider declared in
-`apps/db/config/providers`.
-Production serves from a Linux VM mirror behind `transit-engine-origin.yesid.dev`
-with a Cloudflare Container fallback reading `s3://transit-clean` via DuckDB
-`httpfs`.
+`apps/engine` answers historical Record questions with DuckDB over the clean
+Parquet tables and side files that `apps/db` writes, for every provider declared
+in `apps/db/config/providers`. It serves from a Linux VM mirror behind
+`transit-engine-origin.yesid.dev`, with a Cloudflare Container fallback reading
+`s3://transit-clean` through DuckDB `httpfs`. The data proxy asks it for the
+websites, and staging and production share it.
 
-Long-form measure specifications, methodology details, and hosting runbooks live
-in Notion (see the repository root `AGENTS.md`). Dependency pins live in
-`pyproject.toml`, `uv.lock`, and `package.json`; runtime defaults live in
-`ops/linux/engine.env` and `wrangler.jsonc`.
+Measure methods and hosting runbooks live in the
+[Architecture wiki](https://yesid-dev.notion.site/3663e8630690815b927dea4888252234?v=4093e8630690803dbdba000c6dfd9439).
+Dependency pins live in `pyproject.toml`, `uv.lock` and `package.json`; runtime
+settings live in `ops/linux/` (the VM) and `wrangler.jsonc` (the Container).
 
 ## HTTP endpoints
 
@@ -56,15 +55,18 @@ uv run --locked python -m transit_engine.answer_contract
 
 ## Local development
 
-Run commands from `apps/engine` using uv-managed Python:
+Run commands from `apps/engine` with uv-managed Python:
 
 ```bash
 uv sync --locked --managed-python
-uv run --locked --managed-python transit-engine --root <clean-root> --port 8080
+uv run --locked --managed-python transit-engine
 ```
 
-Set `ENGINE_S3_ENDPOINT`, `AWS_ACCESS_KEY_ID`, and `AWS_SECRET_ACCESS_KEY` (with
-`--extra r2` synced) to read directly from R2 instead of a local mirror.
+The Engine takes no arguments. It reads its settings from the environment:
+`ENGINE_CLEAN_ROOT` (a local directory of clean tables, `./clean-days` by default)
+and `ENGINE_PORT` (8080). To read R2 instead, sync with `--extra r2`, set
+`ENGINE_CLEAN_ROOT` to an `s3://` URL, and set `ENGINE_S3_ENDPOINT`,
+`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.
 
 ## Verification
 
@@ -72,28 +74,27 @@ Set `ENGINE_S3_ENDPOINT`, `AWS_ACCESS_KEY_ID`, and `AWS_SECRET_ACCESS_KEY` (with
 uv run --locked --managed-python pytest
 uv run --locked --managed-python ruff check src tests
 uv run --locked --managed-python mypy
-node --test test/*.test.ts
 bun run check
+bun run test
 ```
 
 ## Operational scripts
 
-- `python -m transit_engine.sync_clean` syncs prefix-scoped clean tables,
-  schedule indexes, stretch tables, and `vehicle_labels/v1` side files from
-  `transit-clean` to the Linux mirror.
-- `transit-engine-timing` and `transit-engine-burst` benchmark live or local
-  queries against the running engine.
-- `ops/linux/` holds the Linux systemd units, environment template, and update
-  script; `worker.ts` and `upstream.ts` implement the Cloudflare Worker edge
-  gateway and Container fallback.
+- `python -m transit_engine.sync_clean` copies clean tables, side files, stretch
+  tables and feed audits from `transit-clean` to the Linux mirror.
+- `transit-engine-timing` and `transit-engine-burst` benchmark a running Engine.
+- `ops/linux/` holds the systemd units, environment file and release script;
+  `worker.ts` and `upstream.ts` are the Cloudflare Worker that tries the VM and
+  falls back to the Container.
 
 ## Releasing
 
-Merging does not release the Engine. The staging and production websites share one
-Engine, so a release reaches visitors at once: check old and new code against the
-same requests in each storage mode first, and release the VM and the backup
-Container from the same commit. `update-engine.sh` installs the code but not the
-systemd unit files; copy a changed unit to the VM by hand.
+Merging does not release the Engine. Both websites use it, so a release reaches
+visitors at once: check old and new code against the same requests in each storage
+mode first, and release the VM (`ops/linux/update-engine.sh`) and the backup
+Container (the `deploy-engine` workflow) from the same commit. The release script
+also updates the Engine's systemd units that are already installed on the VM; a
+new unit has to be installed by hand once.
 
 `ENGINE_WARM_PREEMPT=1` lets a visitor question stop a running warm-up query. It is
 off by default.

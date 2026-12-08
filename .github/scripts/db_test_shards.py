@@ -6,7 +6,6 @@ from collections import Counter
 from pathlib import Path
 
 SHARD_COUNT = 3
-SUITES = ("offline", "real-db")
 TIMINGS = Path(__file__).with_name("db-test-timings.tsv")
 
 
@@ -20,15 +19,14 @@ def discover_test_files(root: Path) -> set[str]:
     }
 
 
-def timing_weights(suite: str) -> dict[str, int]:
+def timing_weights() -> dict[str, int]:
     weights: dict[str, int] = {}
-    column = SUITES.index(suite)
     for line in TIMINGS.read_text(encoding="utf-8").splitlines():
         if line and not line.startswith("#"):
-            offline, real_db, path = line.split("\t")
+            milliseconds, path = line.split("\t")
             if path in weights:
                 raise ValueError(f"Duplicate test timing: {path}")
-            weights[path] = max(10, int((offline, real_db)[column]))
+            weights[path] = max(10, int(milliseconds))
     return weights
 
 
@@ -57,15 +55,15 @@ def partition_test_files(files: set[str], weights: dict[str, int]) -> list[list[
 
 
 def main() -> int:
-    suite, shard_arg, *pytest_args = sys.argv[1:]
+    shard_arg, *pytest_args = sys.argv[1:]
     shard = int(shard_arg)
-    if suite not in SUITES or not 1 <= shard <= SHARD_COUNT:
-        raise ValueError(f"Expected {SUITES} and a shard from 1 to {SHARD_COUNT}")
+    if not 1 <= shard <= SHARD_COUNT:
+        raise ValueError(f"Expected a shard from 1 to {SHARD_COUNT}")
     files = discover_test_files(Path.cwd())
-    shards = partition_test_files(files, timing_weights(suite))
+    shards = partition_test_files(files, timing_weights())
     selected = shards[shard - 1]
     print(
-        f"{suite} shard {shard}/{SHARD_COUNT}: {len(selected)} of {len(files)} test files",
+        f"shard {shard}/{SHARD_COUNT}: {len(selected)} of {len(files)} test files",
         flush=True,
     )
     return subprocess.call([sys.executable, "-m", "pytest", *pytest_args, *selected])

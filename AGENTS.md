@@ -18,6 +18,11 @@ Notion owns intent, decisions, standing rules and how to work with Yesito. Befor
 3. If Notion can't be reached, report the exact access failure; continue only
    work whose approved scope is already available.
 
+## Commands
+
+[CONTRIBUTING.md](CONTRIBUTING.md) lists setup, checks and release commands.
+`bun run test:changed` is the focused loop; CI runs the full gates.
+
 ## Continue in finite packets
 
 - Routine planning, implementation, focused repair loops and finite continuation
@@ -57,13 +62,15 @@ Notion owns intent, decisions, standing rules and how to work with Yesito. Befor
 
 ## Protect project boundaries
 
-- `apps/db` owns raw feed capture (`transit-raw`), daily clean Parquet builds
-  (`v12`/`v13`, `corridors/v1`, `search/v1`, `stretch/v13`, `vehicle_labels/v1`)
-  and live publication (`live/v2`) in `transit-clean` (R2), with no PostgreSQL
-  database.
+- `apps/db` owns raw feed capture (`transit-raw`), the daily clean tables and
+  their side files, and live publication (`live/v2`) in `transit-clean` (R2),
+  with no PostgreSQL database.
 - `apps/engine` answers historical Record questions with DuckDB over mirrored or
   R2 clean Parquet tables; `apps/data-proxy` serves `/v2/*` on `data.yesid.dev`;
   `apps/web` consumes `apps/data-proxy` and never reads R2 or clean storage directly.
+- A merge reaches staging only (transit1, data1). Production changes by
+  promotion. Staging and production share the Engine, live publisher and clean
+  storage, so a back-end release reaches real visitors at once.
 - The `@yesid/*` packages come from one exact yesid.design release; propose shared design fixes
   in that repository, never patch them under `node_modules`.
 - Preserve private configuration and unrelated files. Stage only named changes;

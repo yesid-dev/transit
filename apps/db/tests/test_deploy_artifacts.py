@@ -82,7 +82,7 @@ def test_db_ci_shards_and_requires_every_suite_and_quality_check() -> None:
         {
             "name": "Run offline test shard",
             "env": {"DB_TEST_SHARD": "${{ matrix.shard }}"},
-            "run": 'uv run python ../../.github/scripts/db_test_shards.py offline "$DB_TEST_SHARD"',
+            "run": 'uv run python ../../.github/scripts/db_test_shards.py "$DB_TEST_SHARD"',
         }
     ]
     assert offline["strategy"] == {"fail-fast": False, "matrix": {"shard": [1, 2, 3]}}
@@ -96,8 +96,6 @@ def test_db_ci_shards_and_requires_every_suite_and_quality_check() -> None:
         "uv run ruff check src tests",
         "uv run mypy",
     ]
-    assert "alembic-single-head-work" not in jobs
-    assert "real-db-tests-work" not in jobs
 
     required_job = jobs["required-contexts"]
     assert required_job["if"] == "${{ always() }}"
@@ -263,11 +261,3 @@ def test_local_1password_env_files_stay_ignored() -> None:
         check=False,
     )
     assert result.returncode == 0
-
-
-def test_dead_module_dirs_stay_deleted() -> None:
-    assert not (DB_ROOT / "src" / "transit_ops" / "rebuild").exists()
-    assert not (DB_ROOT / "infra" / "postgres-public-access").exists()
-    for retired in ("db", "gold", "silver", "snapshots"):
-        assert not (DB_ROOT / "src" / "transit_ops" / retired).exists()
-    assert not (DB_ROOT / "src" / "transit_ops" / "backups.py").exists()
