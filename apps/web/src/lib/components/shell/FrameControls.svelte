@@ -441,7 +441,7 @@
 <!-- One menu on every page: View, Period, the screen's own choices, Mode, Days, Time of day, each
      its own card. The map differs only inside View (layer, 3D, map tools) and adds its legend last. -->
 <div
-	class="grid min-w-0 {extension ? 'gap-2' : 'gap-3'}"
+	class="grid min-w-0 {mapDesktop ? 'gap-2' : 'gap-3'}"
 	data-frame-controls={context.presentation}
 >
 	{#if extension || !frame.recordOnly}
@@ -546,7 +546,7 @@
 						class="grid w-full min-w-0 gap-2 pt-1"
 						data-slot="inline-hour-range"
 					>
-						<div class="grid min-w-0 grid-cols-2 gap-2">
+						<div class="hour-range-fields">
 							<Field label={copy.hoursFrom} class="gap-1">
 								{#snippet children({ id })}
 									<Select
@@ -586,3 +586,21 @@
 		</RailCard>
 	{/if}
 </div>
+
+<style>
+	/* Stack From and Until to one column when narrow widths or 200% text cannot fit both whole. */
+	.hour-range-fields {
+		display: grid;
+		min-width: 0;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr));
+		gap: 0.5rem;
+	}
+	/* Cap horizontal select padding and chevron inset in px so 200% text keeps room for the value. */
+	.hour-range-fields :global([data-slot='select']) {
+		padding-inline-start: min(0.625rem, 10px);
+		padding-inline-end: min(2rem, 32px);
+	}
+	.hour-range-fields :global([data-slot='select-wrapper'] > svg) {
+		right: min(0.75rem, 12px);
+	}
+</style>

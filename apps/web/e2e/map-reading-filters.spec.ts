@@ -142,7 +142,7 @@ for (const provider of providers) {
 					exact: true,
 				});
 				await expect(direction).toBeDisabled();
-				await expect(direction).toContainText(fr ? 'Choisir un sens' : 'Choose a direction');
+				await expect(direction).toContainText(fr ? 'Les deux sens' : 'Both directions');
 				const hintText = fr ? 'Choisissez d’abord une ligne.' : 'Pick one line first.';
 				const hint = panel.getByText(hintText, { exact: true });
 				await expect(hint).toBeVisible();

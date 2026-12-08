@@ -736,16 +736,16 @@
 		position: sticky;
 		top: 0;
 		z-index: 1;
-		padding: 0.75rem 1rem 0.625rem;
+		padding: 0.75rem 0 0.625rem;
 		background: color-mix(in srgb, var(--card) 96%, transparent);
 	}
 
 	:global(.map-filters[data-presentation='drawer'] .mf-header) {
-		padding: 0.5rem 1rem 0.625rem;
+		padding: 0.5rem 0 0.625rem;
 	}
 
 	:global(.map-filters[data-presentation='drawer'] .mf-body) {
-		padding: calc(var(--spacing) * 2) calc(var(--spacing) * 4);
+		padding: calc(var(--spacing) * 2) 0;
 	}
 
 	:global(.map-filters[data-presentation='drawer'] .mf-chip[role='checkbox']) {

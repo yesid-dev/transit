@@ -121,11 +121,12 @@
 	}
 
 	/*
-	 * A full tap target. It bleeds into the card padding above and gap below (default 4 px for
-	 * ultra-compact map cards; roomier rail cards opt into larger bleed via custom properties) so
-	 * it overlaps no control while keeping desktop rail stacks compact. Its padding is the bleed plus
-	 * 0.25rem, so a one-line header keeps its 44 px while a two-line header stays 0.25rem further
-	 * from the card edge than the card padding, and clear of the inset focus ring.
+	 * A full tap target. It bleeds into the card padding above, beside and below (default 4 px
+	 * vertical for ultra-compact map cards; roomier rail cards opt into larger bleed via custom
+	 * properties, and 6 px horizontal clears the 2 px inset focus ring without shifting the text)
+	 * so it overlaps no control while keeping desktop rail stacks compact. Its vertical padding is
+	 * the bleed plus 0.25rem, so a one-line header keeps its 44 px while a two-line header stays
+	 * 0.25rem further from the card edge than the card padding, and clear of the inset focus ring.
 	 */
 	.rail-card__toggle {
 		flex: 1 1 auto;
@@ -138,7 +139,8 @@
 		min-block-size: var(--size-tap-min);
 		margin-block-start: calc(var(--rail-card-bleed-start, 0.25rem) * -1);
 		margin-block-end: calc(var(--rail-card-bleed-end, 0.25rem) * -1);
-		padding: calc(var(--rail-card-bleed-start, 0.25rem) + 0.25rem) 0
+		margin-inline: calc(min(0.375rem, 6px) * -1);
+		padding: calc(var(--rail-card-bleed-start, 0.25rem) + 0.25rem) min(0.375rem, 6px)
 			calc(var(--rail-card-bleed-end, 0.25rem) + 0.25rem);
 		border: 0;
 		border-radius: var(--radius-sm);
@@ -146,6 +148,9 @@
 		color: inherit;
 		text-align: start;
 		cursor: pointer;
+	}
+	.rail-card__toggle:not(:last-child) {
+		margin-inline-end: 0;
 	}
 	/* Drawn inside the target, so the ring never spills past the card edge. */
 	.rail-card__toggle:focus-visible {
@@ -226,6 +231,22 @@
 	}
 	.controls-rail__body[hidden] {
 		display: none;
+	}
+
+	/* Keep a one-choice row inline at 100% and stack label above control when narrow or at 200% text. */
+	:global(.rail-choice-row) {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.25rem 0.5rem;
+		min-width: 0;
+	}
+	:global(.rail-choice-row > :last-child) {
+		flex: 1 1 min(100%, 8rem);
+		min-width: 0;
+	}
+	:global(.rail-choice-row .combobox-input) {
+		padding-inline-start: min(0.75rem, 12px);
 	}
 
 	@media (prefers-reduced-motion: reduce) {
