@@ -135,9 +135,9 @@ class _StretchBundle:
             cached = self._encoded.get(variant)
             if cached is not None:
                 return cached
-            encoded = _encode_stretch_variant(self.answer, output, language, include_method)
-            self._encoded[variant] = encoded
-            return encoded
+        encoded = _encode_stretch_variant(self.answer, output, language, include_method)
+        with self._lock:
+            return self._encoded.setdefault(variant, encoded)
 
     def cached_variant(
         self, output: str, language: Language, include_method: bool

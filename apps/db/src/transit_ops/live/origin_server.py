@@ -154,7 +154,9 @@ class LiveOriginHandler(BaseHTTPRequestHandler):
             )
 
     def log_error(self, format: str, *args: object) -> None:  # noqa: A002
-        LOGGER.error("%s %s", self.address_string(), format % args)
+        # send_error invokes both log_error and log_request; keep stdlib 4xx probes at WARNING
+        # while log_request promotes 5xx responses to ERROR.
+        LOGGER.warning("%s %s", self.address_string(), format % args)
 
     def log_message(self, format: str, *args: object) -> None:  # noqa: A002
         if LOGGER.isEnabledFor(logging.DEBUG):

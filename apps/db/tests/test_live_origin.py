@@ -680,12 +680,17 @@ def test_origin_silences_2xx_3xx_info_logs_and_keeps_client_and_server_errors_vi
         assert (status_health, status_ok, status_partial, status_not_mod) == (200, 200, 206, 304)
         assert caplog.records == []
 
-        # 4xx requests remain visible at WARNING.
+        # 4xx requests (including malformed HTTP via send_error) stay at WARNING, not ERROR.
         assert _request(server, "/live/v2/missing.json")[0] == 404
         assert any(
             record.levelno == logging.WARNING and "404" in record.getMessage()
             for record in caplog.records
         )
+        caplog.clear()
+        bad_request_response = _raw_exchange(server, b"BADREQUEST\r\n\r\n")
+        assert b"400" in bad_request_response
+        assert any(record.levelno == logging.WARNING for record in caplog.records)
+        assert not any(record.levelno >= logging.ERROR for record in caplog.records)
 
         # 5xx / protocol errors remain visible at ERROR.
         caplog.clear()
