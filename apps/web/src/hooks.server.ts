@@ -44,8 +44,23 @@ async function edgeCache(): Promise<EdgeCache | undefined> {
 	}
 }
 
+const TRACKING_QUERY_PARAMS = new Set(['fbclid', 'gclid', 'igshid', 'mc_cid', 'mc_eid', 'ref']);
+
+function isTrackingQueryParam(name: string): boolean {
+	const normalized = name.toLowerCase();
+	return normalized.startsWith('utm_') || TRACKING_QUERY_PARAMS.has(normalized);
+}
+
 function cacheKey(url: URL): Request {
-	return new Request(url.toString(), { method: 'GET' });
+	const normalized = new URL(url.href);
+	normalized.hash = '';
+	const params = new URLSearchParams();
+	for (const [key, value] of normalized.searchParams) {
+		if (!isTrackingQueryParam(key)) params.append(key, value);
+	}
+	params.sort();
+	normalized.search = params.toString();
+	return new Request(normalized.href, { method: 'GET' });
 }
 
 function requestBypassesHtmlCache(request: Request): boolean {

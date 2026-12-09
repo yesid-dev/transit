@@ -6,12 +6,10 @@ import {
   DEFAULT_SHARED_WRITE_BUDGET,
   LAST_GOOD_TTL,
   OPEN_TTL,
-  scheduleCachePut,
   SHARED_ANSWER_PREFIX,
-  cacheMatch,
   type AnswerCache,
 } from "./answer-cache.ts";
-import { publicBasemapUrl } from "./basemap.ts";
+import { answerRevision, cleaningVersion, readCatalogueView } from "./catalogue-view.ts";
 import { CleanObjectChanged } from "./clean-download-store.ts";
 import type { ProxyContext } from "./context.ts";
 import { exposedCorsHeaders, jsonMessage, noStoreHeaders, noStoreJson, preflightResponse, type HeaderRecord } from "./cors.ts";
@@ -21,12 +19,16 @@ import {
 } from "./engine-skew.ts";
 import { readLiveArrivals } from "./live-arrivals.ts";
 import {
+  LIVE_STALE_MS,
+  LIVE_TTL,
+  livePublicationCacheFor,
+  readLiveSnapshot,
+} from "./live-publication.ts";
+import {
   r2LiveSource,
   readFreshest,
-  snapshotPublishedAt,
   tunnelLiveSource,
   type LiveSource,
-  type LiveSourceName,
 } from "./live-source.ts";
 import { readLiveTrips } from "./live-trips.ts";
 import { QUESTIONS } from "./question-catalogue.ts";
@@ -45,15 +47,15 @@ import {
   type ProxyHealthState,
   type RecordConflictAnswer,
 } from "../../../contracts/v2.ts";
-import { isRecord, parsePublicCityCatalog } from "./validate.ts";
+import { isRecord } from "./validate.ts";
 
-const LIVE_TTL = 5;
+export { cleaningVersion };
+
 const catalogue = [...QUESTIONS.values()];
 // How long each index answer stays fresh before it is refreshed, from the Engine's catalogue.
 const INDEX_REFRESH_MS = new Map(catalogue.flatMap(({ name, cache }) =>
   cache.kind === "index" && cache.refresh_s !== undefined ? [[name, cache.refresh_s * 1000] as const] : []));
 const LIVE_ROUTES = new Set(catalogue.filter(({ cache }) => cache.kind === "live").map(({ name }) => name));
-const MAX_LIVE_BYTES = 8 * 1024 * 1024;
 const CITY_CATALOG_KEY = "transit-city-catalog";
 const VERSION_HEADER = "x-transit-cleaning-version";
 const REVISION_HEADER = "x-transit-answer-revision";
@@ -218,15 +220,6 @@ async function visitorLimitKey(secret: string | undefined, address: string | nul
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export function cleaningVersion(value: unknown): string | null {
-  const version = String(value ?? "");
-  return /^[1-9][0-9]{0,15}$/.test(version) ? version : null;
-}
-
-function answerRevision(value: unknown): string | null {
-  return typeof value === "string" && /^[a-f0-9]{16}$/.test(value) ? value : null;
-}
-
 export function serviceToday(timezone: string): string | null {
   try {
     return new Intl.DateTimeFormat("sv-SE", { timeZone: timezone }).format(new Date());
@@ -284,8 +277,8 @@ export async function loadPublicCities(
         const { response, timing } = await fetchEngine(ctx.env, "/cities");
         if (response.ok && response.headers.get("content-type")?.startsWith("application/json")) {
           const body = await response.text();
-          const catalog = parsePublicCityCatalog(body);
-          if (catalog && catalog.providers.some((provider) => provider.id === catalog.default_provider)) {
+          const view = readCatalogueView(body);
+          if (view?.hasDefaultProvider) {
             return { ok: true, body, contentType: "application/json", cacheable: true, source: "engine", timing };
           }
         }
@@ -372,14 +365,9 @@ async function serveLive(
   const tunnel = tunnelLiveSource(ctx);
   if (!r2 && !tunnel) return message(503, "live publication unavailable");
   const key = new Request(`${origin}/__transit_question_cache/v2/live${question.key}`);
-  const cached = await cacheMatch(ctx.cache, key);
-  if (cached) return publicAnswer(cached.body, "application/json", { cached: true, source: "edge" });
-  const denied = await authorize();
-  if (denied) return denied;
+  const memoKey = `${key.url}|${tunnel ? ctx.env.LIVE_ORIGIN ?? "" : ""}|${r2 ? ctx.env.TRANSIT1_R2_ENDPOINT ?? "" : ""}`;
 
   try {
-    let body: BodyInit | null;
-    let source: LiveSourceName;
     const reading = (store: LiveSource, onPublished: (publishedAtMs: number | null) => void) => ({
       edgeCache: ctx.cache,
       origin,
@@ -387,65 +375,50 @@ async function serveLive(
       source: store.name,
       onPublished,
     });
-    if (question.arrivals) {
-      const { arrivals } = question;
-      const choice = await readFreshest(tunnel, r2, async (store) => {
-        let publishedAtMs: number | null = null;
-        const board = await readLiveArrivals(store, city, arrivals, reading(store, (at) => {
-          publishedAtMs = at;
-        }));
-        return board ? { value: board, publishedAtMs } : null;
-      });
-      if (!choice.read) return message(404, "no live trip publication");
-      ({ source } = choice);
-      body = JSON.stringify(choice.read.value);
-    } else if (question.scope) {
-      const { scope } = question;
-      const choice = await readFreshest(tunnel, r2, async (store) => {
-        let publishedAtMs: number | null = null;
-        const trips = await readLiveTrips(store, city, scope, reading(store, (at) => {
-          publishedAtMs = at;
-        }));
-        return trips ? { value: trips, publishedAtMs } : null;
-      });
-      if (!choice.read) return message(404, "no live trip publication");
-      ({ source } = choice);
-      body = JSON.stringify(choice.read.value);
-    } else if (!tunnel && r2) {
-      // Without an origin, stream the R2 object as before.
-      const object = await r2.get(`live/v2/${city}.json`);
-      if (!object) return message(404, "no live publication");
-      if (object.size > MAX_LIVE_BYTES) {
-        await object.body?.cancel();
-        return message(503, "live publication unavailable");
-      }
-      body = object.body;
-      source = "r2";
-    } else {
-      const choice = await readFreshest(tunnel, r2, async (store) => {
-        const object = await store.get(`live/v2/${city}.json`);
-        if (!object) return null;
-        if (object.size > MAX_LIVE_BYTES) {
-          await object.body?.cancel();
-          throw new Error("Oversized live publication");
+    const result = await livePublicationCacheFor(ctx.cache).read({
+      edgeCache: ctx.cache,
+      edgeKey: key,
+      memoKey,
+      freshMs: LIVE_TTL * 1000,
+      staleMs: LIVE_STALE_MS,
+      waitUntil: ctx.waitUntil,
+      edgeWriteLabel: "Transit live cache write failed",
+      authorize,
+      load: async () => {
+        if (question.arrivals) {
+          const { arrivals } = question;
+          const choice = await readFreshest(tunnel, r2, async (store) => {
+            let publishedAtMs: number | null = null;
+            const board = await readLiveArrivals(store, city, arrivals, reading(store, (at) => {
+              publishedAtMs = at;
+            }));
+            return board ? { value: board, publishedAtMs } : null;
+          });
+          return choice.read ? { body: JSON.stringify(choice.read.value), source: choice.source } : null;
         }
-        const text = object.body ? await new Response(object.body).text() : JSON.stringify(await object.json());
-        return { value: text, publishedAtMs: snapshotPublishedAt(text) };
-      });
-      if (!choice.read) return message(404, "no live publication");
-      ({ source } = choice);
-      body = choice.read.value;
+        if (question.scope) {
+          const { scope } = question;
+          const choice = await readFreshest(tunnel, r2, async (store) => {
+            let publishedAtMs: number | null = null;
+            const trips = await readLiveTrips(store, city, scope, reading(store, (at) => {
+              publishedAtMs = at;
+            }));
+            return trips ? { value: trips, publishedAtMs } : null;
+          });
+          return choice.read ? { body: JSON.stringify(choice.read.value), source: choice.source } : null;
+        }
+        return readLiveSnapshot(tunnel, r2, city);
+      },
+    });
+    if (result.kind === "denied") return result.response;
+    if (result.kind === "missing") {
+      return message(404, question.arrivals || question.scope ? "no live trip publication" : "no live publication");
     }
-    const response = publicAnswer(body, "application/json", { source });
-    if (ctx.cache) {
-      scheduleCachePut(ctx.cache, key, response.clone().body, {
-        ttl: LIVE_TTL,
-        contentType: "application/json",
-        waitUntil: ctx.waitUntil,
-        label: "Transit live cache write failed",
-      });
-    }
-    return response;
+    return publicAnswer(result.body, "application/json", {
+      cached: result.cached,
+      stale: result.stale,
+      source: result.source,
+    });
   } catch (error) {
     if (error instanceof CleanObjectChanged) {
       const refreshing: LiveTripsRefreshing = { message: "live trips refreshing", state: "refreshing" };
@@ -519,39 +492,30 @@ async function answerQuestion(
   ]);
   if (question.route === "cities") {
     if (cities.error) return cities.error;
-    const catalog = parsePublicCityCatalog(cities.body);
-    if (!catalog) return message(503, "provider catalog unavailable");
-    const receiptsRevision = catalog.record_receipts_revision;
-    delete catalog.record_receipts_revision;
-    delete catalog.capabilities;
-    catalog.providers = catalog.providers.map(
-      ({ basemap_url, record_receipts: _r, stretch_receipts: _s, ...provider }) => ({
-        ...provider,
-        basemap_v2_url: publicBasemapUrl(provider.id, basemap_url, url.origin),
-      }),
-    );
-    const response = publicAnswer(JSON.stringify(catalog), "application/json", cities);
-    if (typeof receiptsRevision === "string" && /^[a-f0-9]{64}$/.test(receiptsRevision)) {
-      response.headers.set(RECEIPTS_HEADER, receiptsRevision);
+    const view = readCatalogueView(cities.body);
+    if (!view) return message(503, "provider catalog unavailable");
+    const response = publicAnswer(view.publicJson(url.origin), "application/json", cities);
+    if (view.receiptsHeader) {
+      response.headers.set(RECEIPTS_HEADER, view.receiptsHeader);
     }
     return response;
   }
-  const catalog = cities.body ? parsePublicCityCatalog(cities.body) : null;
-  const engine = engineCapabilities(catalog?.capabilities);
+  const view = cities.body ? readCatalogueView(cities.body) : null;
+  const engine = view?.capabilities ?? engineCapabilities(undefined);
   const index = INDEX_REFRESH_MS.has(question.route);
-  const city = catalog?.providers.find((entry) => entry.id === question.city);
-  if ((dated || index) && catalog && !city) return message(400, "unknown city");
+  const city = view?.provider(question.city);
+  if ((dated || index) && view && !city) return message(400, "unknown city");
 
-  const version = cleaningVersion(catalog?.cleaning_version);
-  const revision = answerRevision(catalog?.answer_revision);
+  const version = view?.version ?? null;
+  const revision = view?.revision ?? null;
   // Check purge state before the local cache. A purge rotates the key even in locations that kept an old answer.
   const scope = dated && purges
     ? question.before && question.after
-      ? pairReceiptScope(question.before, question.after, city?.record_receipts, purges)
+      ? pairReceiptScope(question.before, question.after, view?.receipts(question.city), purges)
       : question.start && question.end
         ? question.stretch
-          ? stretchReceiptScope(question.start, question.end, city?.stretch_receipts, purges)
-          : receiptScope(question.start, question.end, city?.record_receipts, purges)
+          ? stretchReceiptScope(question.start, question.end, view?.stretchReceipts(question.city), purges)
+          : receiptScope(question.start, question.end, view?.receipts(question.city), purges)
         : null
     : null;
   const edition = scope ? `/${await hash(scope)}` : "";
@@ -600,7 +564,7 @@ async function answerQuestion(
       }
       const headers: HeaderRecord = {};
       if (deadline) headers["x-transit-record-deadline"] = String(deadline);
-      const requirePublicCity = dated && !catalog;
+      const requirePublicCity = dated && !view;
       if (requirePublicCity) headers["x-transit-require-public-city"] = "1";
       if (warm) headers["x-transit-warm"] = "1";
       try {
@@ -677,7 +641,7 @@ async function answerQuestion(
         }
         if (question.map && (!isRecord(json) || !Array.isArray(json.state))) return { ok: false, fallback: true };
         const settled = registry || response.headers.get(PENDING_DAYS_HEADER) === "0";
-        const receiptRevision = dated && catalog?.record_receipts_revision;
+        const receiptRevision = dated && view?.receiptsRevision;
         const matchesCatalog = reportedVersion === version &&
           reportedRevision === revision &&
           (!receiptRevision || reportedReceipts === receiptRevision);
