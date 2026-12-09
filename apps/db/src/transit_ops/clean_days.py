@@ -4,6 +4,7 @@ import json
 import re
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
+from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -347,12 +348,15 @@ def run_clean_days(
     summary: TextIO | None = None,
     clean_tables: bool = True,
     stretch_tables: bool = True,
+    lease_held: bool = False,
 ) -> None:
     """Clean explicit dates or catch up as of the scheduled run's start time.
 
     ``clean_tables`` builds missing v13 days and ``stretch_tables`` builds the
     stretch timing of v13 days that exist. The scheduled service runs them as two
     units, so stretch timing never delays a v13 day or the engine's copy of it.
+    ``lease_held`` says the caller already holds the clean-day lease of every
+    selected day, as a one-day rebuild does from its delete to its build.
     """
     scheduled_at = selection if isinstance(selection, datetime) else None
     zone = None
@@ -435,7 +439,12 @@ def run_clean_days(
                         ):
                             incomplete.append(day)
                             continue
-                with claim_clean_day(clean, f"{clean_prefix}{provider}/{day}") as acquired:
+                lease: AbstractContextManager[bool] = (
+                    nullcontext(True)
+                    if lease_held
+                    else claim_clean_day(clean, f"{clean_prefix}{provider}/{day}")
+                )
+                with lease as acquired:
                     if not acquired:
                         busy.append(day)
                     elif clean.is_remote and clean.exists(marker):

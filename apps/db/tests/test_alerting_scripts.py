@@ -4,6 +4,7 @@ import os
 import shutil
 import stat
 import subprocess
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -26,21 +27,25 @@ def _stubbed_env(tmp_path: Path) -> tuple[dict[str, str], Path]:
         bin_dir / "gh",
         "#!/usr/bin/env bash\n"
         'if [[ -n "${COMMAND_LOG:-}" ]]; then\n'
-        "  printf 'gh|%s\\n' \"$*\" >> \"$COMMAND_LOG\"\n"
+        '  printf \'gh|%s\\n\' "$*" >> "$COMMAND_LOG"\n'
         "fi\n"
         'if [[ -n "${GH_FAIL_PATTERN:-}" && "$*" == *"${GH_FAIL_PATTERN}"* ]]; then\n'
-        '  printf \'gh forced failure for %s\\n\' "$*" >&2\n'
+        "  printf 'gh forced failure for %s\\n' \"$*\" >&2\n"
         "  exit 1\n"
         "fi\n"
+        'if [[ "$1" == "issue" && "$2" == "list" && "$*" == *"--state closed"* ]]; then\n'
+        "  printf '%s' \"${GH_CLOSED_LIST_OUTPUT:-}\"\n"
+        "  exit 0\n"
+        "fi\n"
         'if [[ "$1" == "issue" && "$2" == "list" ]]; then\n'
-        '  printf \'%s\' "${GH_ISSUE_LIST_OUTPUT:-}"\n'
+        "  printf '%s' \"${GH_ISSUE_LIST_OUTPUT:-}\"\n"
         "  exit 0\n"
         "fi\n"
         'if [[ "$1" == "issue" && "$2" == "create" ]]; then\n'
         '  echo "https://github.com/yesid-dev/transit/issues/456"\n'
         "  exit 0\n"
         "fi\n"
-        'printf \'gh %s\\n\' "$*"\n',
+        "printf 'gh %s\\n' \"$*\"\n",
     )
 
     env = os.environ.copy()
@@ -225,3 +230,74 @@ def test_alert_issue_propagates_gh_failure(tmp_path) -> None:
 
     assert result.returncode != 0
     assert not any(ln.startswith("gh|issue edit") for ln in _read_log(log))
+
+
+def _closed_ago(seconds: int) -> str:
+    return (datetime.now(UTC) - timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+@pytest.mark.parametrize(
+    ("closed", "opens"),
+    [("", True), (_closed_ago(600), False), (_closed_ago(7200), True), ("not-a-date", True)],
+)
+def test_alert_issue_cooldown_holds_back_a_reopen_soon_after_a_close(
+    tmp_path, closed: str, opens: bool
+) -> None:
+    env, _bin = _stubbed_env(tmp_path)
+    log = tmp_path / "cmd.log"
+    log.write_text("", encoding="utf-8")
+    env.update(
+        COMMAND_LOG=str(log),
+        GH_TOKEN="t",
+        GH_REPO="yesid-dev/transit",
+        GH_ISSUE_LIST_OUTPUT="",
+        GH_CLOSED_LIST_OUTPUT=closed,
+    )
+
+    result = _run(
+        ALERT_ISSUE,
+        ["--cooldown-seconds", "3600", "fire", "vm-disk-warn", "[alert] disk", "details"],
+        env,
+    )
+
+    assert result.returncode == 0, result.stderr
+    lines = _read_log(log)
+    closed_query = [ln for ln in lines if ln.startswith("gh|issue list") and "--state closed" in ln]
+    assert len(closed_query) == 1
+    assert "--label alert:vm-disk-warn" in closed_query[0]
+    assert "--limit 1" in closed_query[0] and "closedAt" in closed_query[0]
+    assert any(ln.startswith("gh|issue create") for ln in lines) is opens
+    if not opens:
+        assert "inside its 3600s cooldown" in result.stdout
+
+
+def test_alert_issue_without_cooldown_never_reads_closed_issues(tmp_path) -> None:
+    env, _bin = _stubbed_env(tmp_path)
+    log = tmp_path / "cmd.log"
+    log.write_text("", encoding="utf-8")
+    env.update(
+        COMMAND_LOG=str(log),
+        GH_TOKEN="t",
+        GH_REPO="yesid-dev/transit",
+        GH_ISSUE_LIST_OUTPUT="",
+        GH_CLOSED_LIST_OUTPUT=_closed_ago(10),
+    )
+
+    result = _run(
+        ALERT_ISSUE, ["--cooldown-seconds", "0", "fire", "vm-disk-critical", "t", "b"], env
+    )
+
+    assert result.returncode == 0, result.stderr
+    lines = _read_log(log)
+    assert not any("--state closed" in ln for ln in lines)
+    assert sum(ln.startswith("gh|issue create") for ln in lines) == 1
+
+
+@pytest.mark.parametrize("args", [["--cooldown-seconds", "soon"], ["--cooldown-seconds"], ["--x"]])
+def test_alert_issue_rejects_a_bad_option(tmp_path, args: list[str]) -> None:
+    env, _bin = _stubbed_env(tmp_path)
+    env.update(GH_TOKEN="t", GH_REPO="yesid-dev/transit")
+
+    result = _run(ALERT_ISSUE, [*args, "fire", "slug", "t", "b"], env)
+
+    assert result.returncode == 2

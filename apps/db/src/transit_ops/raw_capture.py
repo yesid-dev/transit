@@ -763,6 +763,9 @@ class CaptureRunner:
                     "last_poll_at_utc": utc(item.attempted_at),
                     "last_capture_at_utc": utc(item.captured_at),
                     "status": item.status,
+                    # Whose side the last failure was on, and its request-free message.
+                    "failure": item.failure,
+                    "error": item.error,
                     "spool_hour_utc": spool_hour(item.captured_at)
                     if self._spooled(item.feed) is not None
                     else None,

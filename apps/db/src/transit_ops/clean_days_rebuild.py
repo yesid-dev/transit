@@ -39,6 +39,8 @@ class RebuildPlan:
     preflight_errors: list[str] = field(default_factory=list)
     missing_after_rebuild: list[str] = field(default_factory=list)
     missing_stretch_after_rebuild: list[str] = field(default_factory=list)
+    # Days left untouched because an earlier day failed to rebuild.
+    not_reached_days: list[str] = field(default_factory=list)
     rebuilt: bool = False
 
     @property
@@ -65,6 +67,7 @@ class RebuildPlan:
             "preflight_errors": self.preflight_errors,
             "missing_after_rebuild": self.missing_after_rebuild,
             "missing_stretch_after_rebuild": self.missing_stretch_after_rebuild,
+            "not_reached_days": self.not_reached_days,
             "rebuilt": self.rebuilt,
         }
 
@@ -222,6 +225,62 @@ def _preflight_rebuild_days(
     return errors
 
 
+def _build_one_day(
+    plan: RebuildPlan,
+    source: str,
+    dest: str,
+    day_iso: str,
+    summary: TextIO | None,
+    include_stretch: bool,
+    lease_held: bool,
+) -> str | None:
+    """Build one day and return a failure reason, or None when the build ran cleanly."""
+    try:
+        run_clean_days(
+            plan.provider,
+            source,
+            dest,
+            selection=(day_iso, day_iso),
+            summary=summary,
+            stretch_tables=include_stretch,
+            lease_held=lease_held,
+        )
+    except typer.Exit as exc:
+        if exc.exit_code != 0:
+            return f"{day_iso}: run_clean_days exited with code {exc.exit_code}"
+    except Exception as error:
+        return f"{day_iso}: rebuild failed: {format_storage_error(error)}"
+    return None
+
+
+def _verify_rebuilt_day(
+    plan: RebuildPlan,
+    clean: BronzeStorage,
+    clean_prefix: str,
+    day_iso: str,
+    include_stretch: bool,
+) -> bool:
+    """Whether a deleted day is back: its manifest, and stretch timing when it was deleted."""
+    day = parse_date(day_iso)
+    manifest_key = f"{clean_prefix}{version_key(plan.provider, day)}/manifest.json"
+    if not clean.exists(manifest_key):
+        plan.missing_after_rebuild.append(day_iso)
+        return False
+    if include_stretch:
+        stretch_manifest_key = (
+            f"{clean_prefix}{stretch_key_prefix(plan.provider, day)}/manifest.json"
+        )
+        deleted = plan.deleted_by_day.get(day_iso, [])
+        if stretch_manifest_key in deleted and not clean.exists(stretch_manifest_key):
+            try:
+                source_receipt(clean.read_bytes(manifest_key), plan.provider, day)
+            except CleanDayNotMeasured:
+                return True
+            plan.missing_stretch_after_rebuild.append(day_iso)
+            return False
+    return True
+
+
 def rebuild_clean_days(
     provider: str,
     source: str,
@@ -238,6 +297,10 @@ def rebuild_clean_days(
     Never touches raw captures (`--source`), other cities, or dates outside `[--from, --to]`.
     Preflights every day before deleting anything. With `dry_run=True`, checks preflight and
     lists the exact keys and counts without deleting or rebuilding.
+
+    Days go one at a time, oldest first: each day's lease is held from its delete to the end
+    of its rebuild, so a scheduled clean-days run never sees it deleted and unlocked. The first
+    day that fails to rebuild stops the run before any later day is deleted.
     """
     _assert_distinct_locations(source, dest)
     plan = plan_clean_day_deletes(
@@ -262,52 +325,32 @@ def rebuild_clean_days(
         return plan
 
     clean, clean_prefix = storage_for_location(dest, "DEST")
-    for day_iso, keys in plan.keys_by_day.items():
+    build_failures: list[str] = []
+    days = sorted(plan.keys_by_day)
+    for index, day_iso in enumerate(days):
+        keys = plan.keys_by_day[day_iso]
+        rebuilt = True
         if not keys:
-            continue
-        with claim_clean_day(clean, f"{clean_prefix}{plan.provider}/{day_iso}") as acquired:
-            if not acquired:
-                plan.busy_days.append(day_iso)
-                continue
-            deleted: list[str] = []
-            for key in keys:
-                clean.delete_clean_day_object(key)
-                deleted.append(key)
-            plan.deleted_by_day[day_iso] = deleted
-
-    build_exit_code = 0
-    build_error: str | None = None
-    try:
-        run_clean_days(
-            plan.provider,
-            source,
-            dest,
-            selection=(plan.first, plan.last),
-            summary=summary,
-            stretch_tables=include_stretch,
-        )
-    except typer.Exit as exc:
-        build_exit_code = exc.exit_code
-    except Exception as error:
-        build_error = format_storage_error(error)
-
-    for day_iso, deleted_keys in sorted(plan.deleted_by_day.items()):
-        day = parse_date(day_iso)
-        manifest_key = f"{clean_prefix}{version_key(plan.provider, day)}/manifest.json"
-        if not clean.exists(manifest_key):
-            plan.missing_after_rebuild.append(day_iso)
-            continue
-        if include_stretch:
-            stretch_manifest_key = (
-                f"{clean_prefix}{stretch_key_prefix(plan.provider, day)}/manifest.json"
-            )
-            if stretch_manifest_key in deleted_keys and not clean.exists(stretch_manifest_key):
-                try:
-                    source_receipt(clean.read_bytes(manifest_key), plan.provider, day)
-                except CleanDayNotMeasured:
-                    pass
-                else:
-                    plan.missing_stretch_after_rebuild.append(day_iso)
+            # Nothing to delete: build a missing day under the usual lease.
+            failure = _build_one_day(plan, source, dest, day_iso, summary, include_stretch, False)
+        else:
+            with claim_clean_day(clean, f"{clean_prefix}{plan.provider}/{day_iso}") as acquired:
+                if not acquired:
+                    plan.busy_days.append(day_iso)
+                    continue
+                deleted = plan.deleted_by_day.setdefault(day_iso, [])
+                for key in keys:
+                    clean.delete_clean_day_object(key)
+                    deleted.append(key)
+                failure = _build_one_day(
+                    plan, source, dest, day_iso, summary, include_stretch, True
+                )
+            rebuilt = _verify_rebuilt_day(plan, clean, clean_prefix, day_iso, include_stretch)
+        if failure is not None:
+            build_failures.append(failure)
+        if failure is not None or not rebuilt:
+            plan.not_reached_days = days[index + 1 :]
+            break
 
     reasons: list[str] = []
     if plan.busy_days:
@@ -321,10 +364,9 @@ def rebuild_clean_days(
             "deleted days missing stretch manifest after rebuild: "
             f"{', '.join(plan.missing_stretch_after_rebuild)}"
         )
-    if build_error is not None:
-        reasons.append(f"rebuild failed: {build_error}")
-    elif build_exit_code != 0:
-        reasons.append(f"run_clean_days exited with code {build_exit_code}")
+    reasons.extend(build_failures)
+    if plan.not_reached_days:
+        reasons.append(f"stopped before deleting: {', '.join(plan.not_reached_days)}")
     if reasons:
         raise RebuildFailed(plan, "; ".join(reasons))
 

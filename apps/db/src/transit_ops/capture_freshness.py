@@ -3,6 +3,14 @@
 Evidence, newest wins: per-poll objects, hourly format 2 packs, and the capture
 worker's heartbeat object. A feed the heartbeat reports as not_scheduled (inside
 its declared quiet hours) is fresh while the heartbeat itself is current.
+
+Each feed that is not fresh is judged for whose gap it is. The gap is the agency's
+only when a current heartbeat says the source failed (its feed did not answer, or
+it published a file that could not be read). Every other gap is Transit's and
+raises the raw capture alert at once, as does a source failure in most cities at
+the same time, which more likely means Transit's own network. Agency gaps raise
+nothing until they last 6 hours (realtime) or 48 hours (schedule); then they are
+listed in the feed outage digest.
 """
 
 import argparse
@@ -23,6 +31,8 @@ from transit_ops.providers.registry import ProviderRegistry
 from transit_ops.raw_capture import (
     HEARTBEAT_ROOT,
     REMOTE_HEARTBEAT_SECONDS,
+    SOURCE_UNREACHABLE,
+    SOURCE_UNREADABLE,
     STATIC,
     archive_feed,
     capture_fresh_for_seconds,
@@ -35,6 +45,11 @@ _DAY = re.compile(r"\d{4}-\d{2}-\d{2}/")
 _OBJECT = re.compile(r"(\d{8}T\d{12}Z)__[0-9a-f]{12}__[^/]+")
 PACK_LAG_SECONDS = 3600
 _HOUR_MANIFEST = re.compile(r"hour=(\d{2})/\d{4}-\d{2}-\d{2}T\d{2}\.manifest\.json\.gz")
+SOURCE_FAILURES = frozenset({SOURCE_UNREACHABLE, SOURCE_UNREADABLE})
+REALTIME_OUTAGE_SECONDS = 6 * 3600
+STATIC_OUTAGE_SECONDS = 48 * 3600
+# A source failure in at least this many cities, and in most cities, is systemic.
+SYSTEMIC_MIN_CITIES = 3
 
 
 @dataclass(frozen=True)
@@ -51,6 +66,82 @@ class CaptureReading:
     status: Literal["fresh", "late", "missing", "unavailable"]
     age_seconds: int | None
     limit_seconds: int
+    realtime: bool = True
+    # The last poll's failure kind, read only from a current heartbeat.
+    failure: str | None = None
+
+
+@dataclass(frozen=True)
+class FreshnessVerdict:
+    """Which readings raise the raw capture alert now and which go to the outage digest."""
+
+    transit_gaps: list[CaptureReading]
+    source_outages: list[CaptureReading]
+    systemic: bool
+
+    @property
+    def raw_capture_alert(self) -> bool:
+        return self.systemic or bool(self.transit_gaps)
+
+
+def whose_gap(reading: CaptureReading) -> Literal["transit", "agency"] | None:
+    if reading.status == "fresh":
+        return None
+    if reading.status != "unavailable" and reading.failure in SOURCE_FAILURES:
+        return "agency"
+    return "transit"
+
+
+def _outage_seconds(reading: CaptureReading) -> int:
+    return REALTIME_OUTAGE_SECONDS if reading.realtime else STATIC_OUTAGE_SECONDS
+
+
+def judge_freshness(readings: list[CaptureReading]) -> FreshnessVerdict:
+    cities = {reading.city for reading in readings}
+    agency = [reading for reading in readings if whose_gap(reading) == "agency"]
+    blamed = {reading.city for reading in agency}
+    systemic = len(blamed) >= SYSTEMIC_MIN_CITIES and 2 * len(blamed) > len(cities)
+    transit = [reading for reading in readings if whose_gap(reading) == "transit"]
+    if systemic:
+        return FreshnessVerdict([*transit, *agency], [], True)
+    prolonged = [
+        reading
+        for reading in agency
+        if reading.age_seconds is None or reading.age_seconds >= _outage_seconds(reading)
+    ]
+    return FreshnessVerdict(transit, prolonged, False)
+
+
+def outage_digest(verdict: FreshnessVerdict, now: datetime) -> dict[str, object]:
+    """The prolonged agency outages, as JSON for the workflow and as issue text."""
+    lines = []
+    outages = []
+    for reading in verdict.source_outages:
+        cause = (
+            "published a file that could not be read"
+            if reading.failure == SOURCE_UNREADABLE
+            else "did not answer"
+        )
+        since = (
+            "with no capture on record"
+            if reading.age_seconds is None
+            else f"for {reading.age_seconds / 3600:.1f} h"
+        )
+        lines.append(f"{reading.city}/{reading.feed}: the agency's feed {cause} {since}")
+        outages.append(
+            {
+                "city": reading.city,
+                "feed": reading.feed,
+                "failure": reading.failure,
+                "age_seconds": reading.age_seconds,
+                "threshold_seconds": _outage_seconds(reading),
+            }
+        )
+    return {
+        "generated_at_utc": now.astimezone(UTC).isoformat(),
+        "outages": outages,
+        "text": "\n".join(lines),
+    }
 
 
 def _latest_in_prefix(
@@ -205,6 +296,8 @@ def check_capture_freshness(
                 <= 2 * heartbeat.interval_seconds + 60
                 else None
             )
+            reported_failure = beat.get("failure") if beat is not None else None
+            failure = reported_failure if isinstance(reported_failure, str) else None
             if (
                 beat is not None
                 and heartbeat is not None
@@ -213,7 +306,9 @@ def check_capture_freshness(
                 and _quiet_pause_applies(manifest, heartbeat, now)
             ):
                 age = max(0, int((now - heartbeat.updated_at).total_seconds()))
-                readings.append(CaptureReading(city, endpoint, "fresh", age, limit))
+                readings.append(
+                    CaptureReading(city, endpoint, "fresh", age, limit, realtime, failure)
+                )
                 continue
             try:
                 evidence: list[tuple[datetime, int]] = []
@@ -227,48 +322,68 @@ def check_capture_freshness(
                     evidence.append((packed, limit + PACK_LAG_SECONDS))
             except Exception:
                 # Storage exceptions can include request URLs or authentication details.
-                readings.append(CaptureReading(city, endpoint, "unavailable", None, limit))
+                readings.append(
+                    CaptureReading(city, endpoint, "unavailable", None, limit, realtime, failure)
+                )
                 continue
             if beat is not None and heartbeat is not None:
                 reported = _parse_utc(beat.get("last_capture_at_utc"))
                 if reported is not None and reported <= now:
                     evidence.append((reported, limit + heartbeat.interval_seconds))
             if not evidence:
-                readings.append(CaptureReading(city, endpoint, "missing", None, limit))
+                readings.append(
+                    CaptureReading(city, endpoint, "missing", None, limit, realtime, failure)
+                )
                 continue
             age_limit = [(int((now - at).total_seconds()), allowed) for at, allowed in evidence]
             fresh = [item for item in age_limit if item[0] <= item[1]]
             age, allowed = min(fresh or age_limit)
             status: Literal["late", "fresh"] = "fresh" if fresh else "late"
-            readings.append(CaptureReading(city, endpoint, status, age, allowed))
+            readings.append(CaptureReading(city, endpoint, status, age, allowed, realtime, failure))
     return readings
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    """Print every reading and exit 1 only for a gap on Transit's side.
+
+    With --digest, also write the prolonged agency outages as JSON. The file is
+    written only when the probe produced readings.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--provider-dir", type=Path, default=project_root() / "config" / "providers"
     )
-    args = parser.parse_args()
+    parser.add_argument("--digest", type=Path, help="write the feed outage digest JSON here")
+    args = parser.parse_args(argv)
+    now = datetime.now(UTC)
     try:
         settings = Settings(_env_file=None)  # type: ignore[call-arg]
         registry = ProviderRegistry(args.provider_dir, settings=settings)
         with closing(BronzeStorageScope(settings, project_root=project_root())) as scope:
             readings = check_capture_freshness(
-                registry, scope.resolve(settings.BRONZE_STORAGE_BACKEND), now=datetime.now(UTC)
+                registry, scope.resolve(settings.BRONZE_STORAGE_BACKEND), now=now
             )
     except Exception:
         print("Raw capture probe unavailable. Check provider and storage configuration.")
         return 1
 
+    verdict = judge_freshness(readings)
     for reading in readings:
         details = (
             f" (age {reading.age_seconds}s, limit {reading.limit_seconds}s)"
             if reading.age_seconds is not None
             else ""
         )
-        print(f"{reading.city}/{reading.feed}: {reading.status}{details}")
-    return int(any(reading.status != "fresh" for reading in readings))
+        gap = whose_gap(reading)
+        owner = f" [{gap} gap{f': {reading.failure}' if reading.failure else ''}]" if gap else ""
+        print(f"{reading.city}/{reading.feed}: {reading.status}{details}{owner}")
+    if verdict.systemic:
+        print("Source failures in most cities at once: treated as a gap on Transit's side.")
+    if args.digest is not None:
+        args.digest.write_text(
+            json.dumps(outage_digest(verdict, now), sort_keys=True), encoding="utf-8"
+        )
+    return int(verdict.raw_capture_alert)
 
 
 if __name__ == "__main__":

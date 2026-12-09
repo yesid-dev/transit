@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from zipfile import ZipFile
@@ -219,24 +221,31 @@ def test_rebuild_clean_days_dry_run_and_scoped_delete_then_rebuild(
         *,
         selection: tuple[str, str],
         stretch_tables: bool = True,
+        lease_held: bool = False,
         **kwargs: object,
     ) -> None:
         rebuild_calls.append((provider, selection, stretch_tables))
-        # Verify old targets were removed before rebuild starts, then write rebuilt manifests.
-        assert not (clean_root / version_key("demo", DAY1) / "manifest.json").exists()
-        assert not (clean_root / version_key("demo", DAY2) / "stop_events.parquet").exists()
+        assert lease_held
+        rebuilt_day = date.fromisoformat(selection[0])
+        assert selection == (rebuilt_day.isoformat(), rebuilt_day.isoformat())
+        # This day's old targets are gone before its rebuild starts; later days are untouched.
+        assert not (clean_root / version_key("demo", rebuilt_day) / "manifest.json").exists()
+        assert not (clean_root / version_key("demo", rebuilt_day) / "stop_events.parquet").exists()
         assert not (
-            clean_root / rollup_key("demo", DAY1, cleaning_version=CLEANING_VERSION)
+            clean_root / rollup_key("demo", rebuilt_day, cleaning_version=CLEANING_VERSION)
         ).exists()
-        assert not (clean_root / stretch_key_prefix("demo", DAY1) / "passes.parquet").exists()
-        for rebuilt_day in (DAY1, DAY2):
-            day_dir = clean_root / version_key(provider, rebuilt_day)
-            day_dir.mkdir(parents=True, exist_ok=True)
-            (day_dir / "manifest.json").write_bytes(_measured_manifest_bytes(provider, rebuilt_day))
-            if stretch_tables:
-                s_dir = clean_root / stretch_key_prefix(provider, rebuilt_day)
-                s_dir.mkdir(parents=True, exist_ok=True)
-                (s_dir / "manifest.json").write_text('{"stretch":"new"}', encoding="utf-8")
+        assert not (
+            clean_root / stretch_key_prefix("demo", rebuilt_day) / "passes.parquet"
+        ).exists()
+        if rebuilt_day == DAY1:
+            assert (clean_root / version_key("demo", DAY2) / "stop_events.parquet").exists()
+        day_dir = clean_root / version_key(provider, rebuilt_day)
+        day_dir.mkdir(parents=True, exist_ok=True)
+        (day_dir / "manifest.json").write_bytes(_measured_manifest_bytes(provider, rebuilt_day))
+        if stretch_tables:
+            s_dir = clean_root / stretch_key_prefix(provider, rebuilt_day)
+            s_dir.mkdir(parents=True, exist_ok=True)
+            (s_dir / "manifest.json").write_text('{"stretch":"new"}', encoding="utf-8")
 
     monkeypatch.setattr(clean_days_rebuild, "run_clean_days", fake_run_clean_days)
     runner = CliRunner()
@@ -293,7 +302,10 @@ def test_rebuild_clean_days_dry_run_and_scoped_delete_then_rebuild(
     assert real["rebuilt"] is True
     assert real["missing_after_rebuild"] == []
     assert real["missing_stretch_after_rebuild"] == []
-    assert rebuild_calls == [("demo", (DAY1.isoformat(), DAY2.isoformat()), True)]
+    assert rebuild_calls == [
+        ("demo", (DAY1.isoformat(), DAY1.isoformat()), True),
+        ("demo", (DAY2.isoformat(), DAY2.isoformat()), True),
+    ]
 
     # Rebuilt manifests are back; other day, other city, search index, and raw capture untouched.
     assert (clean_root / version_key("demo", DAY1) / "manifest.json").exists()
@@ -525,3 +537,140 @@ def test_rebuild_clean_days_fails_and_prints_plan_when_manifest_or_stretch_is_mi
     assert payload_stretch["rebuilt"] is False
     assert payload_stretch["missing_after_rebuild"] == []
     assert payload_stretch["missing_stretch_after_rebuild"] == [DAY1.isoformat()]
+
+
+def test_rebuild_holds_each_day_lease_from_delete_to_build_and_stops_at_a_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raw_root = tmp_path / "raw"
+    raw_root.mkdir()
+    clean_root = tmp_path / "clean"
+    for day in (DAY1, DAY2, DAY3):
+        _seed_clean_day(clean_root, "demo", day)
+    monkeypatch.setattr(clean_days_rebuild, "declaration_for", _manifest)
+    monkeypatch.setattr(clean_days_rebuild, "_preflight_rebuild_days", lambda *_a, **_kw: [])
+    events: list[tuple[str, str]] = []
+    busy = {f"demo/{DAY2.isoformat()}"}
+
+    @contextmanager
+    def recording_claim(_storage: object, provider_day: str) -> Iterator[bool]:
+        name = provider_day.rsplit("/", 1)[-1]
+        if provider_day.endswith(tuple(busy)):
+            events.append(("busy", name))
+            yield False
+            return
+        events.append(("claim", name))
+        yield True
+        events.append(("release", name))
+
+    def build(provider: str, _s: str, _d: str, *, selection: tuple[str, str], **kw: object) -> None:
+        day = date.fromisoformat(selection[0])
+        manifest = clean_root / version_key(provider, day) / "manifest.json"
+        events.append(("build" if not manifest.exists() else "build-undeleted", selection[0]))
+        if day == DAY3:
+            raise typer.Exit(1)
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        manifest.write_bytes(_measured_manifest_bytes(provider, day))
+        stretch = clean_root / stretch_key_prefix(provider, day) / "manifest.json"
+        stretch.parent.mkdir(parents=True, exist_ok=True)
+        stretch.write_text("{}", encoding="utf-8")
+
+    monkeypatch.setattr(clean_days_rebuild, "claim_clean_day", recording_claim)
+    monkeypatch.setattr(clean_days_rebuild, "run_clean_days", build)
+
+    with pytest.raises(clean_days_rebuild.RebuildFailed) as failed:
+        clean_days_rebuild.rebuild_clean_days(
+            "demo", str(raw_root), str(clean_root), first=DAY1.isoformat(), last=DAY3.isoformat()
+        )
+
+    d1, d2, d3 = DAY1.isoformat(), DAY2.isoformat(), DAY3.isoformat()
+    # Each day is claimed, deleted and rebuilt before its lease is released; a busy day is
+    # left alone and the next day still goes.
+    assert events == [
+        ("claim", d1),
+        ("build", d1),
+        ("release", d1),
+        ("busy", d2),
+        ("claim", d3),
+        ("build", d3),
+        ("release", d3),
+    ]
+    plan = failed.value.plan
+    assert plan.busy_days == [d2]
+    assert sorted(plan.deleted_by_day) == [d1, d3]
+    assert plan.missing_after_rebuild == [d3]
+    assert (clean_root / version_key("demo", DAY2) / "stop_events.parquet").exists()
+    assert f"{d3}: run_clean_days exited with code 1" in str(failed.value)
+
+
+def test_rebuild_stops_before_deleting_later_days_after_a_failed_day(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raw_root = tmp_path / "raw"
+    raw_root.mkdir()
+    clean_root = tmp_path / "clean"
+    for day in (DAY1, DAY2, DAY3):
+        _seed_clean_day(clean_root, "demo", day)
+    monkeypatch.setattr(clean_days_rebuild, "declaration_for", _manifest)
+    monkeypatch.setattr(clean_days_rebuild, "_preflight_rebuild_days", lambda *_a, **_kw: [])
+
+    def failing(*_args: object, **_kwargs: object) -> None:
+        raise OSError("storage down")
+
+    monkeypatch.setattr(clean_days_rebuild, "run_clean_days", failing)
+
+    with pytest.raises(clean_days_rebuild.RebuildFailed) as failed:
+        clean_days_rebuild.rebuild_clean_days(
+            "demo", str(raw_root), str(clean_root), first=DAY1.isoformat(), last=DAY3.isoformat()
+        )
+
+    plan = failed.value.plan
+    assert sorted(plan.deleted_by_day) == [DAY1.isoformat()]
+    assert plan.not_reached_days == [DAY2.isoformat(), DAY3.isoformat()]
+    assert plan.as_dict()["not_reached_days"] == plan.not_reached_days
+    for day in (DAY2, DAY3):
+        assert (clean_root / version_key("demo", day) / "manifest.json").exists()
+    assert "stopped before deleting" in str(failed.value)
+
+
+def test_run_clean_days_builds_under_a_lease_its_caller_holds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from transit_ops import clean_days
+
+    @contextmanager
+    def always_busy(_storage: object, _provider_day: str) -> Iterator[bool]:
+        yield False
+
+    built: list[date] = []
+
+    def fake_build(_declaration: object, day: date, *_args: object, **_kwargs: object) -> tuple:
+        built.append(day)
+        return "no_raw_captures", []
+
+    monkeypatch.setattr(clean_days, "declaration_for", _manifest)
+    monkeypatch.setattr(clean_days, "claim_clean_day", always_busy)
+    monkeypatch.setattr(clean_days, "discover_editions", lambda *_a: {DAY1: ()})
+    monkeypatch.setattr(clean_days, "_build_day", fake_build)
+    monkeypatch.setattr(clean_days, "publish_unmeasured_day", lambda *_a, **_kw: None)
+    (tmp_path / "raw").mkdir()
+    selection = (DAY1.isoformat(), DAY1.isoformat())
+
+    clean_days.run_clean_days(
+        "demo",
+        str(tmp_path / "raw"),
+        str(tmp_path / "clean"),
+        selection=selection,
+        stretch_tables=False,
+    )
+    assert built == []  # the usual lease is busy, so the day is deferred
+
+    clean_days.run_clean_days(
+        "demo",
+        str(tmp_path / "raw"),
+        str(tmp_path / "clean"),
+        selection=selection,
+        stretch_tables=False,
+        lease_held=True,
+    )
+    assert built == [DAY1]

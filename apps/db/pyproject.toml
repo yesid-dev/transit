@@ -70,6 +70,7 @@ files = [
     "src/transit_ops/gtfs/types.py",
     "src/transit_ops/gtfs/vehicle_instance_rule.py",
     "src/transit_ops/history",
+    "src/transit_ops/host_health.py",
     "src/transit_ops/lake",
     "src/transit_ops/live",
     "src/transit_ops/open_data_catalog.py",
@@ -82,6 +83,7 @@ files = [
     "src/transit_ops/s3.py",
     "src/transit_ops/stretch_day.py",
     "src/transit_ops/stretch_month.py",
+    "src/transit_ops/vm_health_probe.py",
 ]
 follow_imports = "silent"
 strict = true

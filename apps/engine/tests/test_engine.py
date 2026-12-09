@@ -971,6 +971,78 @@ def test_private_engine_requires_bearer(store: Store, path: str, query: str) -> 
     asyncio.run(run())
 
 
+def test_ops_health_needs_the_bearer_and_reads_the_host_snapshot(
+    store: Store, tmp_path: Path
+) -> None:
+    snapshot_file = tmp_path / "status.json"
+    app = Engine(
+        store, 1, 0, 50, access_token=b"test-engine-token", host_health_file=snapshot_file
+    )
+    good = b"Bearer test-engine-token"
+
+    async def ops(authorization: tuple[bytes, ...] = (good,)) -> tuple[int, Any]:
+        status, _, body = await http(app, "/ops-healthz", authorization=authorization)
+        return status, json.loads(body)
+
+    async def run() -> None:
+        for values in ((), (b"Bearer wrong",), (good, good)):
+            assert (await ops(values))[0] == 401
+        status, health = await ops()
+        assert status == 200
+        assert health["status"] == "ok" and health["boot_id"] == app.boot_id
+        disk = health["disk"]
+        assert disk["total_bytes"] >= disk["free_bytes"] > 0 and disk["used_bytes"] > 0
+        assert health["host_snapshot"] is None
+        assert health["host_snapshot_error"] == "missing"
+
+        snapshot = {"generated_at_utc": "2026-12-09T12:00:00+00:00", "failed_units": []}
+        snapshot_file.write_text(json.dumps(snapshot), encoding="utf-8")
+        status, health = await ops()
+        assert health["host_snapshot"] == snapshot
+        assert "host_snapshot_error" not in health
+
+        for corrupt in ("{not json", "[1, 2]"):
+            snapshot_file.write_text(corrupt, encoding="utf-8")
+            status, health = await ops()
+            assert status == 200
+            assert health["host_snapshot"] is None
+            assert health["host_snapshot_error"] == "invalid"
+        snapshot_file.write_text(" " * (300 * 1024), encoding="utf-8")
+        assert (await ops())[1]["host_snapshot_error"] == "too_large"
+
+        # /healthz keeps its contract for the data proxy and the Container ping.
+        status, _, body = await http(app, "/healthz", authorization=(good,))
+        assert status == 200
+        assert set(json.loads(body)) == {"boot_id", "peak_rss_bytes"}
+
+    asyncio.run(run())
+
+
+def test_ops_health_is_not_served_without_a_bearer_token(store: Store) -> None:
+    app = Engine(store, 1, 0, 50)
+
+    async def run() -> None:
+        status, _, _ = await http(app, "/ops-healthz")
+        assert status == 404
+        status, _, body = await http(app, "/healthz")
+        assert status == 200 and set(json.loads(body)) == {"boot_id", "peak_rss_bytes"}
+
+    asyncio.run(run())
+
+
+def test_ops_health_snapshot_is_optional(store: Store) -> None:
+    app = Engine(store, 1, 0, 50, access_token=b"t")
+
+    async def run() -> None:
+        status, _, body = await http(app, "/ops-healthz", authorization=(b"Bearer t",))
+        health = json.loads(body)
+        assert status == 200
+        assert health["host_snapshot"] is None
+        assert health["host_snapshot_error"] == "not_configured"
+
+    asyncio.run(run())
+
+
 def test_every_catalog_measure_has_bilingual_display_names() -> None:
     web = Path(__file__).resolve().parents[2] / "web"
     names = json.loads(

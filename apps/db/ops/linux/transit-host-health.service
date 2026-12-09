@@ -1,0 +1,24 @@
+[Unit]
+Description=Write the Transit VM host-health snapshot for the Engine's /ops-healthz
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+WorkingDirectory=/opt/transit-live/current/apps/db
+ExecStart=/opt/transit-live/current/apps/db/.venv/bin/python -m transit_ops.host_health --output /run/transit-host-health/status.json --disk-path / --spool-root /var/lib/transit-capture/spool
+# The Engine reads status.json from here. A runtime directory is not hidden under
+# /run/private for a DynamicUser, and it is kept between runs.
+RuntimeDirectory=transit-host-health
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+UMask=0022
+ReadOnlyPaths=-/var/lib/transit-capture/spool
+TimeoutStartSec=2min
+MemoryMax=128M
+CPUWeight=5
+Nice=19
+IOWeight=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
