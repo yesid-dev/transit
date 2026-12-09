@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import { RoutePlate } from '@yesid/ui/brand';
 	import { intl, type Locale } from '#lib/i18n/index.ts';
@@ -99,13 +100,22 @@
 		const target = listEl?.querySelector<HTMLElement>(
 			`#${CSS.escape(`${listboxId}-opt-${index}`)}`,
 		);
-		target?.scrollIntoView({ block: 'nearest' });
+		target?.scrollIntoView?.({ block: 'nearest' });
 	}
 
-	function openList(): void {
+	function openList(initialIndex?: number): void {
 		if (!open) {
 			open = true;
-			activeIndex = filtered.length > 0 ? 0 : -1;
+			if (initialIndex !== undefined) {
+				activeIndex = initialIndex;
+			} else if (!additive && value) {
+				const selectedIdx = filtered.findIndex((option) => option.value === value);
+				activeIndex = selectedIdx >= 0 ? selectedIdx : filtered.length > 0 ? 0 : -1;
+			} else {
+				activeIndex = filtered.length > 0 ? 0 : -1;
+			}
+			const targetIndex = activeIndex;
+			if (targetIndex >= 0) void tick().then(() => scrollActiveIntoView(targetIndex));
 		}
 	}
 
@@ -143,8 +153,7 @@
 		if (event.key === 'ArrowUp') {
 			event.preventDefault();
 			if (!open) {
-				open = true;
-				activeIndex = filtered.length - 1;
+				openList(filtered.length - 1);
 				return;
 			}
 			if (filtered.length === 0) return;
@@ -223,12 +232,13 @@
 			enterkeyhint="search"
 			{placeholder}
 			value={inputValue}
-			onclick={openList}
+			onclick={() => openList()}
 			oninput={handleInput}
 			onkeydown={handleKeydown}
 		/>
 		<button
 			type="button"
+			tabindex="-1"
 			data-slot="combobox-trigger"
 			class="combobox-trigger line-picker-trigger"
 			aria-label={label}
@@ -266,7 +276,9 @@
 					data-highlighted={isActive ? '' : undefined}
 					data-selected={isSelected ? '' : undefined}
 					class="line-picker-option"
-					onpointerenter={() => (activeIndex = index)}
+					onpointermove={() => {
+						if (activeIndex !== index) activeIndex = index;
+					}}
 					onpointerdown={(event) => event.preventDefault()}
 					onclick={() => commit(option.value)}
 				>
@@ -280,6 +292,9 @@
 			{/each}
 		</ul>
 	{/if}
+	<p class="sr-only" role="status" aria-live="polite" aria-atomic="true">
+		{open && filtered.length === 0 ? emptyLabel : ''}
+	</p>
 </div>
 
 <style>

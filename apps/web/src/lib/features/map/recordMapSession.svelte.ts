@@ -367,6 +367,7 @@ export function createRecordMapSession(input: RecordMapSessionInput) {
 		}
 	});
 
+	let lastScope = '';
 	$effect(() => {
 		const key = scope;
 		const currentAttempt = attempt;
@@ -376,10 +377,14 @@ export function createRecordMapSession(input: RecordMapSessionInput) {
 			currentScheduleCache !== undefined &&
 			currentScheduleCache !== lastScheduleCache;
 		lastScheduleCache = currentScheduleCache;
+		const scopeChanged = key !== lastScope;
+		lastScope = key;
 		const isRetry = currentAttempt !== lastAttempt || refreshed;
 		lastAttempt = currentAttempt;
-		selectedId = null;
-		search = '';
+		if (scopeChanged) {
+			selectedId = null;
+			search = '';
+		}
 		if (!key) {
 			request = null;
 			return;

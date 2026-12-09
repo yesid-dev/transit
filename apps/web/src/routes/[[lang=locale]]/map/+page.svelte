@@ -8,24 +8,30 @@
 	// rendering and can catch a failed import through its existing retry flow.
 	let prefetchedHero = browser ? import('#lib/features/map/MapHero.svelte') : undefined;
 	void prefetchedHero?.catch(() => {});
+	function prefetchRecordForParams(params: Pick<URLSearchParams, 'get'>) {
+		const initialLayer = mapLayerFor(params);
+		if (initialLayer === 'live') return;
+		void import('#lib/features/map/MapRecordPanel.svelte').catch(() => {});
+		const initialCity = params.get('city');
+		if (
+			initialCity &&
+			!params.get('line') &&
+			(initialLayer === 'corridors' || isStretchLayer(initialLayer))
+		) {
+			prefetchCorridorPaths(initialCity);
+		}
+	}
+
 	if (browser) {
 		void Promise.all([
 			mapStageImports.maplibre(),
 			mapStageImports.css(),
 			mapStageImports.pmtiles(),
 		]).catch(() => {});
-		const params = new URLSearchParams(window.location.search);
-		const initialLayer = mapLayerFor(params);
-		if (initialLayer !== 'live') {
-			void import('#lib/features/map/MapRecordPanel.svelte').catch(() => {});
-			const initialCity = params.get('city');
-			if (
-				initialCity &&
-				!params.get('line') &&
-				(initialLayer === 'corridors' || isStretchLayer(initialLayer))
-			) {
-				prefetchCorridorPaths(initialCity);
-			}
+		// Only read window.location at module load on direct /map visits; client-side navigations
+		// still hold the previous route's URL here and prefetch inside onMount from `page.url`.
+		if (window.location.pathname.endsWith('/map')) {
+			prefetchRecordForParams(new URLSearchParams(window.location.search));
 		}
 	}
 
@@ -46,6 +52,7 @@
 	let mounted = $state(false);
 	onMount(() => {
 		mounted = true;
+		prefetchRecordForParams((page.shallow?.url ?? page.url).searchParams);
 	});
 	const record = $derived(
 		mounted

@@ -245,6 +245,8 @@
 
 	type MapRecordPanelComponent = typeof import('./MapRecordPanel.svelte').default;
 	let RecordPanel = $state.raw<MapRecordPanelComponent | null>(null);
+	let recordPanelLoadFailed = $state(false);
+	let recordPanelAttempt = $state(0);
 	let recordContent = $state.raw<Snippet<[Snippet | undefined]> | undefined>(undefined);
 	let recordHeadline = $state<string | null>(null);
 	/** What the Record says while loading, waiting, building 3D geometry, or unavailable. */
@@ -255,20 +257,33 @@
 		threeD?: boolean;
 	} | null>(null);
 	let routeSwitching = $state(false);
+	let navSeq = 0;
 	beforeNavigate((nav) => {
 		if (nav.willUnload || !nav.to?.url) return;
 		const fromUrl = nav.from?.url;
 		const cityChanged = nav.to.url.searchParams.get('city') !== fromUrl?.searchParams.get('city');
 		const pathChanged = nav.to.url.pathname !== fromUrl?.pathname;
 		if (cityChanged || pathChanged) {
+			const seq = ++navSeq;
 			routeSwitching = true;
+			void nav.complete?.then(
+				() => {
+					if (seq === navSeq) routeSwitching = false;
+				},
+				() => {
+					if (seq === navSeq) routeSwitching = false;
+				},
+			);
 		}
 	});
 	afterNavigate(() => {
+		navSeq += 1;
 		routeSwitching = false;
 	});
 	$effect(() => {
+		void recordPanelAttempt;
 		if (!hero.isRecordLayer) {
+			recordPanelLoadFailed = false;
 			recordContent = undefined;
 			recordHeadline = null;
 			recordStatus = null;
@@ -276,10 +291,16 @@
 			return;
 		}
 		if (RecordPanel) return;
+		recordPanelLoadFailed = false;
 		let active = true;
-		void import('./MapRecordPanel.svelte').then((module) => {
-			if (active) RecordPanel = module.default;
-		});
+		void import('./MapRecordPanel.svelte').then(
+			(module) => {
+				if (active) RecordPanel = module.default;
+			},
+			() => {
+				if (active) recordPanelLoadFailed = true;
+			},
+		);
 		return () => {
 			active = false;
 		};
@@ -289,15 +310,33 @@
 		if (!hero.isRecordLayer || routeSwitching) return null;
 		if (recordStatus?.threeD) return recordStatus;
 		if (!mobileSheetClosed) return null;
-		if (!RecordPanel) return { text: t.recordLoading, retry: null, busy: true };
+		if (!RecordPanel) {
+			return recordPanelLoadFailed
+				? {
+						text: tr(
+							'The record is temporarily unavailable.',
+							'Le bilan est temporairement indisponible.',
+						),
+						retry: () => {
+							recordPanelAttempt += 1;
+						},
+						busy: false,
+					}
+				: { text: t.recordLoading, retry: null, busy: true };
+		}
 		return recordStatus;
 	});
 	const stageMapLoading = $derived.by(() => {
 		if (!mobileSheetClosed) return null;
 		if (routeSwitching) return t.switchingCity;
 		if (!hero.isRecordLayer) {
-			const vehiclesPhase = hero.live.familyStates.vehicles.phase;
-			if (hero.recovering || vehiclesPhase === 'loading') return t.liveLoading;
+			const vehiclesState = hero.live.familyStates.vehicles;
+			if (
+				hero.recovering ||
+				(vehiclesState.phase === 'loading' && vehiclesState.lastGoodAt === null)
+			) {
+				return t.liveLoading;
+			}
 		}
 		return null;
 	});

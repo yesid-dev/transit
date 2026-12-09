@@ -158,3 +158,33 @@ it('caches successful answers with identical object identity and supports skipCa
 	expect(fetch).toHaveBeenCalledTimes(2);
 	expect(refreshed.kind === 'answer' ? refreshed.answer : null).not.toBe(peeked);
 });
+
+it('never caches stale fallback answers so Engine recovery surfaces immediately', async () => {
+	const staleSchema = z.object({ measure: z.literal('late'), stale: z.boolean().optional() });
+	const fetch = vi
+		.fn()
+		.mockResolvedValueOnce(Response.json({ measure: 'late', stale: true }))
+		.mockResolvedValueOnce(Response.json({ measure: 'late', stale: false }));
+	vi.stubGlobal('fetch', fetch);
+
+	const first = await readMapRecordPatiently(
+		'city=demo',
+		staleSchema,
+		new AbortController().signal,
+		vi.fn(),
+		noJitter,
+	);
+	expect(first).toEqual({ kind: 'answer', answer: { measure: 'late', stale: true } });
+	expect(peekMapRecordCache('city=demo', staleSchema)).toBeNull();
+
+	const second = await readMapRecordPatiently(
+		'city=demo',
+		staleSchema,
+		new AbortController().signal,
+		vi.fn(),
+		noJitter,
+	);
+	expect(second).toEqual({ kind: 'answer', answer: { measure: 'late', stale: false } });
+	expect(fetch).toHaveBeenCalledTimes(2);
+	expect(peekMapRecordCache('city=demo', staleSchema)).toEqual({ measure: 'late', stale: false });
+});

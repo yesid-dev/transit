@@ -140,6 +140,15 @@ export function createRecordMeshLifecycle(
 	let activeCorridorRampMode: RecordRampMode = false;
 	let activeCorridorHasMesh = false;
 	let detachCorridor: (() => void) | null = null;
+	let failedCorridorKey: string | null = null;
+	let failedCorridorMap: MapLibreMap | null = null;
+	let failedCorridorMarks: readonly RecordMark[] | null = null;
+
+	function clearFailedCorridor(): void {
+		failedCorridorKey = null;
+		failedCorridorMap = null;
+		failedCorridorMarks = null;
+	}
 
 	let latestPaint: RecordMeshPaint | null = null;
 
@@ -322,6 +331,7 @@ export function createRecordMeshLifecycle(
 		// Corridor layers (corridors / clear-run / speed) build 3D ribbons on pitch or 3D toggle.
 		if (!input.map || input.pointLayer || !input.corridorMeshActive || !input.marks.length) {
 			cancelPendingBuild();
+			clearFailedCorridor();
 			teardownCorridor();
 			if (input.map && !input.pointLayer) {
 				port.setRecordMeasuredLinesHidden?.(input.map, false);
@@ -331,27 +341,49 @@ export function createRecordMeshLifecycle(
 
 		const corridorKey = `${input.layer}:${input.speedLayer ? '1' : '0'}:${String(input.rampMode)}`;
 		if (
-			activeCorridorMap === input.map &&
-			activeCorridorMarks === input.marks &&
-			activeCorridorKey === corridorKey
+			(activeCorridorMap === input.map &&
+				activeCorridorMarks === input.marks &&
+				activeCorridorKey === corridorKey) ||
+			(failedCorridorMap === input.map &&
+				failedCorridorMarks === input.marks &&
+				failedCorridorKey === corridorKey)
 		) {
 			return;
 		}
 
+		clearFailedCorridor();
 		cancelPendingBuild();
+		const handleCorridorFailure = (
+			map: MapLibreMap,
+			marks: readonly RecordMark[],
+			key: string,
+			token: number,
+		) => {
+			if (token !== buildToken) return;
+			teardownCorridor();
+			port.setRecordMeasuredLinesHidden?.(map, false);
+			failedCorridorMap = map;
+			failedCorridorMarks = marks;
+			failedCorridorKey = key;
+			setBuilding(false);
+		};
 		const cached = readCachedCorridorProfiles(input.marks, input.speedLayer, input.rampMode);
 		if (cached !== undefined) {
 			// Cached geometry attaches immediately with zero loading flicker.
-			attachCorridorProfilesNow(
-				input.map,
-				input.marks,
-				input.rampMode,
-				cached,
-				input.paint,
-				corridorKey,
-				buildToken,
-				false,
-			);
+			try {
+				attachCorridorProfilesNow(
+					input.map,
+					input.marks,
+					input.rampMode,
+					cached,
+					input.paint,
+					corridorKey,
+					buildToken,
+					false,
+				);
+			} catch {
+				handleCorridorFailure(input.map, input.marks, corridorKey, buildToken);
+			}
 			return;
 		}
 
@@ -375,7 +407,7 @@ export function createRecordMeshLifecycle(
 					true,
 				);
 			} catch {
-				if (token === buildToken) setBuilding(false);
+				handleCorridorFailure(map, marks, corridorKey, token);
 			}
 		});
 	}

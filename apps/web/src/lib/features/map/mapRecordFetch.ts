@@ -124,12 +124,17 @@ function whenVisible(signal: AbortSignal): Promise<void> {
 	});
 }
 
+function isStaleAnswer(answer: unknown): boolean {
+	return typeof answer === 'object' && answer !== null && Reflect.get(answer, 'stale') === true;
+}
+
 /**
  * Reads the map's Record answer and, while the Record is busy, waits for a turn and asks again
  * on the same steps as Record pages, never before the `Retry-After` window, with a little jitter,
  * and only while the page is visible. `onwaiting` runs each time it starts waiting. After the
  * last step a busy answer ends as unavailable, with the time its last window closes.
- * Successful answers are cached in memory briefly so switching layers round-trips instantly.
+ * Fresh successful answers are cached in memory briefly so switching layers round-trips instantly;
+ * stale fallback answers (`stale: true`) are never cached so Engine recovery surfaces immediately.
  */
 export async function readMapRecordPatiently<T>(
 	query: string,
@@ -146,7 +151,8 @@ export async function readMapRecordPatiently<T>(
 	for (let attempt = 0; ; attempt += 1) {
 		const reading = await readMapRecord(query, schema, signal);
 		if (reading.kind === 'answer') {
-			writeCachedAnswer(query, schema, reading.answer);
+			if (isStaleAnswer(reading.answer)) cachesByFetch.get(globalThis.fetch)?.delete(query);
+			else writeCachedAnswer(query, schema, reading.answer);
 			return reading;
 		}
 		if (reading.kind !== 'busy') return reading;

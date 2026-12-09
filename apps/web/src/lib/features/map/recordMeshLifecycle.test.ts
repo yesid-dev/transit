@@ -197,4 +197,88 @@ describe('createRecordMeshLifecycle', () => {
 		expect(computeProfiles).not.toHaveBeenCalled();
 		expect(buildingHistory).toEqual([true, false]);
 	});
+
+	it('tears down the previous mesh, restores 2D lines, and skips retrying a throwing build for the same marks', () => {
+		const frames: Array<() => void> = [];
+		const buildingHistory: boolean[] = [];
+		const detachPrevious = vi.fn();
+		const setLinesHidden = vi.fn();
+		const computeProfiles = vi
+			.fn()
+			.mockReturnValueOnce([
+				{ id: 'ab', step: 2, maxHeight: 45, stations: [], startJoined: false, endJoined: false },
+			])
+			.mockImplementation(() => {
+				throw new Error('corridor geometry failure');
+			});
+		const attachCorridor = vi.fn(() => detachPrevious);
+
+		const lifecycle = createRecordMeshLifecycle({
+			onBuildingChange: (state) => buildingHistory.push(state),
+			port: {
+				corridorProfiles: computeProfiles,
+				attachCorridorMesh: attachCorridor,
+				setRecordMeasuredLinesHidden: setLinesHidden,
+				scheduleFrame: (cb) => frames.push(cb),
+				cancelFrame: vi.fn(),
+			},
+		});
+
+		const map = makeMockMap();
+		const firstMarks = makeCorridorMarks();
+		const brokenMarks = makeCorridorMarks();
+
+		lifecycle.sync({
+			map,
+			layer: 'corridors',
+			marks: firstMarks,
+			mapped: firstMarks,
+			pointLayer: false,
+			waitLayer: false,
+			speedLayer: false,
+			rampMode: false,
+			corridorMeshActive: true,
+			paint,
+		});
+		frames.shift()!();
+		expect(lifecycle.hasCorridorMesh).toBe(true);
+
+		// Switching to a layer whose corridor build throws removes the stale mesh and restores 2D lines.
+		lifecycle.sync({
+			map,
+			layer: 'speed',
+			marks: brokenMarks,
+			mapped: brokenMarks,
+			pointLayer: false,
+			waitLayer: false,
+			speedLayer: true,
+			rampMode: 'speed',
+			corridorMeshActive: true,
+			paint,
+		});
+		frames.shift()!();
+		expect(detachPrevious).toHaveBeenCalledTimes(1);
+		expect(lifecycle.hasCorridorMesh).toBe(false);
+		expect(setLinesHidden).toHaveBeenLastCalledWith(map, false);
+		expect(buildingHistory.at(-1)).toBe(false);
+		expect(computeProfiles).toHaveBeenCalledTimes(2);
+
+		// Re-syncing the exact same failing marks does not spin retry loops.
+		lifecycle.sync({
+			map,
+			layer: 'speed',
+			marks: brokenMarks,
+			mapped: brokenMarks,
+			pointLayer: false,
+			waitLayer: false,
+			speedLayer: true,
+			rampMode: 'speed',
+			corridorMeshActive: true,
+			paint,
+		});
+		expect(frames).toHaveLength(0);
+		expect(computeProfiles).toHaveBeenCalledTimes(2);
+
+		lifecycle.dispose();
+	});
 });

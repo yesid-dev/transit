@@ -453,8 +453,10 @@ export function pickCorridorAt(
 
 	let exactId: string | undefined;
 	let exactDepth = 1;
+	let exactRank = -1;
 	let comfortId: string | undefined;
 	let comfortDepth = 1;
+	let comfortRank = -1;
 
 	const visitRange = (range: CorridorMeshRange) => {
 		const exactMin = minHalfWidths[range.step] ?? 0;
@@ -468,13 +470,21 @@ export function pickCorridorAt(
 		)
 			return;
 		const exactHit = testRange(range, exactMin);
-		if (exactHit !== undefined && exactHit < exactDepth) {
+		if (
+			exactHit !== undefined &&
+			(exactHit < exactDepth || (exactHit === exactDepth && range.rank > exactRank))
+		) {
 			exactDepth = exactHit;
+			exactRank = range.rank;
 			exactId = range.id;
 		} else if (exactId === undefined && comfortMin > exactMin) {
 			const comfortHit = testRange(range, comfortMin);
-			if (comfortHit !== undefined && comfortHit < comfortDepth) {
+			if (
+				comfortHit !== undefined &&
+				(comfortHit < comfortDepth || (comfortHit === comfortDepth && range.rank > comfortRank))
+			) {
 				comfortDepth = comfortHit;
+				comfortRank = range.rank;
 				comfortId = range.id;
 			}
 		}
