@@ -388,6 +388,7 @@ def test_published_city_answer_requires_a_schedule_and_trip_ids(
             "captured_at": "2026-11-23T17:00:00+00:00" if identified else None,
             "effective_date": "2026-11-23",
             "bytes": archive_size,
+            "routes_total": 2,
         }
         if edition
         else None
