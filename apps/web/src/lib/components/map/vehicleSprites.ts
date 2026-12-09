@@ -243,13 +243,33 @@ export type VehicleSpriteReceipt = StateBadgeReceipt &
 		pixelRatio: number;
 	}>;
 
+export interface VehicleBodyCssPalette {
+	readonly fill: string;
+	readonly detail: string;
+	readonly halo: string;
+}
+
+export interface VehicleSpritePalette {
+	readonly bodies: Readonly<Record<string, VehicleBodyCssPalette>>;
+	readonly background: string;
+	readonly foreground: string;
+	readonly highlightCasing: string;
+	readonly highlightRing: string;
+}
+
 const receiptCanvases = new WeakMap<VehicleSpriteReceipt, ReadonlyMap<string, HTMLCanvasElement>>();
+const receiptPalettes = new WeakMap<VehicleSpriteReceipt, VehicleSpritePalette>();
 
 /** Direct offscreen canvases baked for the 2D vehicle overlay, avoiding ImageData round-trips. */
 export function spriteCanvasesFor(
 	receipt: VehicleSpriteReceipt,
 ): ReadonlyMap<string, HTMLCanvasElement> | undefined {
 	return receiptCanvases.get(receipt);
+}
+
+/** Resolved CSS colour tokens baked alongside a sprite receipt for 3D WebGL retinting. */
+export function spritePaletteFor(receipt: VehicleSpriteReceipt): VehicleSpritePalette | undefined {
+	return receiptPalettes.get(receipt);
 }
 
 export function countStateBadgePaintedPixels(image: ImageData): number {
@@ -354,20 +374,24 @@ export function bakeVehicleSprites(
 		return index;
 	};
 
+	const bodyPalette: Record<string, VehicleBodyCssPalette> = {};
 	for (const status of STATUS_CODES) {
-		add(
-			statusBodyIconId(status),
-			vehicleCanvas(vehicleFill(statusVar(status), '#8a8a8a'), vehicleHalo),
-		);
+		const id = statusBodyIconId(status);
+		const fill = vehicleFill(statusVar(status), '#8a8a8a');
+		bodyPalette[id] = { fill, detail: vehicleHalo, halo: vehicleHalo };
+		add(id, vehicleCanvas(fill, vehicleHalo));
 	}
 	for (const [level, occupancy] of OCCUPANCY_CODES.entries()) {
 		const fill = vehicleFill(mapOccupancyColour(occupancy), '#7a5fb0');
 		const outline = forced ? vehicleHalo : foreground;
 		// Five ink steps for the five occupancy codes, in the same order.
 		const detail = forced ? vehicleHalo : resolveColor(measureRampInk[level]!, vehicleHalo);
+		const entry: VehicleBodyCssPalette = { fill, detail, halo: outline };
 		const index = queue(vehicleCanvas(fill, outline, detail));
 		for (const status of STATUS_CODES) {
-			sprites.push({ id: occupancyBodyIconId(status, occupancy), index });
+			const id = occupancyBodyIconId(status, occupancy);
+			bodyPalette[id] = entry;
+			sprites.push({ id, index });
 		}
 	}
 	for (const code of OCCUPANCY_CODES as readonly OccupancyCode[]) {
@@ -382,10 +406,9 @@ export function bakeVehicleSprites(
 			});
 		}
 	}
-	add(
-		VEHICLE_ICON,
-		vehicleCanvas(vehicleFill(VEHICLE_FILL_TOKEN, VEHICLE_FILL_FALLBACK), vehicleHalo),
-	);
+	const defaultFill = vehicleFill(VEHICLE_FILL_TOKEN, VEHICLE_FILL_FALLBACK);
+	bodyPalette[VEHICLE_ICON] = { fill: defaultFill, detail: vehicleHalo, halo: vehicleHalo };
+	add(VEHICLE_ICON, vehicleCanvas(defaultFill, vehicleHalo));
 	add(HEADING_ICON, chevronCanvas(foreground, vehicleHalo));
 	add(SILENT_ICON, silentBadgeCanvas(foreground, vehicleHalo));
 	const stopIndex = add(
@@ -433,6 +456,13 @@ export function bakeVehicleSprites(
 		pixelRatio: RATIO,
 	});
 	receiptCanvases.set(receipt, directCanvases);
+	receiptPalettes.set(receipt, {
+		bodies: Object.freeze(bodyPalette),
+		background: vehicleHalo,
+		foreground,
+		highlightCasing: background,
+		highlightRing: resolveColor(VEHICLE_FILL_TOKEN, VEHICLE_FILL_FALLBACK),
+	});
 	return receipt;
 }
 

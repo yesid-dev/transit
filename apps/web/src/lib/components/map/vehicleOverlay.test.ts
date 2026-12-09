@@ -483,4 +483,132 @@ describe('vehicle moving foreground', () => {
 		expect(() => pending.destroy()).not.toThrow();
 		expect(handlers.get('render')?.size).toBe(0);
 	});
+
+	it('lazily loads 3D bodies on intent, locks glides to MapLibre render frames, cross-fades 0.5..6 deg, keeps badges & forced-colors 2D, and falls back if unavailable', async () => {
+		const {
+			map,
+			calls,
+			handlers,
+			triggerRepaint,
+			sprites,
+			pin,
+			setCamera,
+			overlay: baseOverlay,
+		} = harness();
+		baseOverlay.destroy();
+
+		let mockReady = false;
+		let mockUnavailable = false;
+		let mockDrawnCount = 0;
+		const setFeatures = vi.fn((fc: VehicleFC) => {
+			mockDrawnCount = fc.features.filter((f) => f.properties.matched === 1).length;
+		});
+		const setScene = vi.fn();
+		const setPalette = vi.fn();
+		const setForcedColors = vi.fn();
+		const ensureAttached = vi.fn();
+		const pick3d = vi.fn(() => 'a');
+		const handleContextLost = vi.fn();
+		const destroy3d = vi.fn();
+		let readyCallback: (() => void) | undefined;
+
+		const load3d = vi.fn(async () => ({
+			createLiveVehicle3dLayer: (_m: MapLibreMap, opts?: { onReady?: () => void }) => {
+				readyCallback = opts?.onReady;
+				return {
+					get ready() {
+						return mockReady;
+					},
+					get active() {
+						return mockReady && !mockUnavailable;
+					},
+					get unavailable() {
+						return mockUnavailable;
+					},
+					get drawnCount() {
+						return mockDrawnCount;
+					},
+					setFeatures,
+					setScene,
+					setPalette,
+					setForcedColors,
+					ensureAttached,
+					pick: pick3d,
+					handleContextLost,
+					destroy: destroy3d,
+				};
+			},
+		}));
+
+		const overlay = createVehicleOverlay(map, sprites, pin, undefined, undefined, {
+			enable3d: true,
+			load3d: load3d as never,
+		});
+
+		// Flat 2D never loads the 3D module.
+		setCamera({ zoom: 13, pitch: 0 });
+		overlay.draw({ type: 'FeatureCollection', features: [feature('a', 0, { stale: 1 })] });
+		expect(load3d).not.toHaveBeenCalled();
+		expect(overlay.receipt).toMatchObject({
+			bodyRenderer: '2d',
+			threeDReady: false,
+			paintedBodyCount: 1,
+		});
+
+		// Intent (warm3d) loads the 3D module once.
+		overlay.warm3d?.();
+		overlay.warm3d?.();
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(load3d).toHaveBeenCalledTimes(1);
+		expect(ensureAttached).toHaveBeenCalled();
+
+		// Before GPU ready, pitched draw stays on 2D bodies while requesting a repaint.
+		setCamera({ zoom: 13, pitch: 50 });
+		overlay.draw({ type: 'FeatureCollection', features: [feature('a', 0, { stale: 1 })] });
+		expect(overlay.receipt.bodyRenderer).toBe('2d');
+
+		// Once 3D reports ready, draw() defers 2D badge paint to MapLibre's render event for frame lockstep.
+		mockReady = true;
+		readyCallback?.();
+		triggerRepaint.mockClear();
+		const seqBeforeDraw = overlay.receipt.drawSequence;
+		calls.length = 0;
+		overlay.draw({ type: 'FeatureCollection', features: [feature('a', 0, { stale: 1 })] });
+		expect(triggerRepaint).toHaveBeenCalled();
+		expect(overlay.receipt.drawSequence).toBe(seqBeforeDraw);
+
+		// MapLibre render fires: 2D bodies are skipped at pitch 50 (>= 6 deg), badges still paint, receipt preserves paintedBodyCount.
+		handlers.get('render')?.forEach((handler) => handler());
+		const drawnAt50 = calls.filter((c) => c.kind === 'sprite').map((c) => c.id);
+		expect(drawnAt50).toEqual(['mark-a', SILENT_ICON]);
+		expect(overlay.receipt).toMatchObject({
+			bodyRenderer: '3d',
+			threeDReady: true,
+			paintedBodyCount: 1,
+		});
+		expect(overlay.pick([400, 300])).toBe('a');
+		expect(pick3d).toHaveBeenCalledWith({ x: 400, y: 300 });
+
+		// Mid-transition pitch (3 deg) smoothly fades 2D bodies over the 3D mesh instead of popping.
+		calls.length = 0;
+		setCamera({ zoom: 13, pitch: 3 });
+		handlers.get('render')?.forEach((handler) => handler());
+		const bodyAt3 = calls.find((c) => c.kind === 'sprite' && c.id === 'body-a');
+		expect(bodyAt3).toBeDefined();
+		expect(bodyAt3!.opacity).toBeGreaterThan(0);
+		expect(bodyAt3!.opacity).toBeLessThan(1);
+
+		// If 3D becomes unavailable, overlay transparently falls back to crisp 2D bodies.
+		mockUnavailable = true;
+		mockReady = false;
+		calls.length = 0;
+		setCamera({ zoom: 13, pitch: 50 });
+		overlay.draw({ type: 'FeatureCollection', features: [feature('a', 0)] });
+		expect(overlay.receipt.bodyRenderer).toBe('2d');
+		expect(calls.some((c) => c.kind === 'sprite' && c.id === 'body-a')).toBe(true);
+
+		overlay.destroy();
+		expect(destroy3d).toHaveBeenCalledTimes(1);
+	});
 });

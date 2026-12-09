@@ -261,7 +261,8 @@
 	beforeNavigate((nav) => {
 		if (nav.willUnload || !nav.to?.url) return;
 		const fromUrl = nav.from?.url;
-		const cityChanged = nav.to.url.searchParams.get('city') !== fromUrl?.searchParams.get('city');
+		const cityChanged =
+			nav.to.url.searchParams.get('provider') !== fromUrl?.searchParams.get('provider');
 		const pathChanged = nav.to.url.pathname !== fromUrl?.pathname;
 		if (cityChanged || pathChanged) {
 			const seq = ++navSeq;
@@ -305,7 +306,7 @@
 			active = false;
 		};
 	});
-	const mobileSheetClosed = $derived(!wide && !hero.panels.inViewOpen && !hero.detailOpen);
+	const mobileSheetClosed = $derived(!wide && !hero.panels.inViewOpen);
 	const stageRecordStatus = $derived.by(() => {
 		if (!hero.isRecordLayer || routeSwitching) return null;
 		if (recordStatus?.threeD) return recordStatus;
@@ -491,7 +492,6 @@
 		closeDetail();
 	}
 	function showMapPanel(panel: 'list' | 'legend', trigger: HTMLButtonElement | null = null): void {
-		if (hero.detailOpen) closeDetail();
 		if (wide) return;
 		if (mapControlsSheet?.open()) mapControlsSheet.setOpen(false);
 		if (trigger || !hero.panels.inViewOpen) sheetTrigger = trigger;
@@ -500,7 +500,6 @@
 		hero.panels.inViewOpen = true;
 	}
 	function openMapControlsSheet(trigger: HTMLButtonElement | null = controlsTrigger): void {
-		if (hero.detailOpen) closeDetail();
 		if (wide) return;
 		if (hero.panels.inViewOpen) {
 			restoreListTrigger = false;
@@ -614,11 +613,11 @@
 	<MapRecordLayerChoice
 		layer={hero.recordLayer}
 		options={hero.filterController.recordOptions}
-		threeD={hero.recordThreeD}
+		threeD={hero.threeD}
 		disabled={!hero.map || hero.recovering}
 		{locale}
 		onSelectLayer={hero.filterController.changeRecordLayer}
-		onToggleThreeD={hero.toggleRecordPerspective}
+		onToggleThreeD={hero.toggleThreeD}
 	/>
 {/snippet}
 
@@ -626,7 +625,7 @@
 	<MapFrameLegend
 		{locale}
 		layer={hero.recordLayer}
-		threeD={hero.recordThreeD}
+		threeD={hero.threeD}
 		approximate={hero.reportState.recordApproximate}
 		colourBy={hero.filterController.colourBy}
 		railName={hero.railName}
@@ -640,7 +639,7 @@
 	<MapFrameLegend
 		{locale}
 		layer={hero.recordLayer}
-		threeD={hero.recordThreeD}
+		threeD={hero.threeD}
 		approximate={hero.reportState.recordApproximate}
 		colourBy={hero.filterController.colourBy}
 		railName={hero.railName}
@@ -813,7 +812,7 @@
 						/></RefreshButton
 					>
 				{/if}
-				{#if !hero.panels.inViewOpen && !hero.detailOpen && !controlsSheetOpen}
+				{#if !hero.panels.inViewOpen && !controlsSheetOpen}
 					<MapFeedStallBanner presentation={hero.presentation} inline announcedOnly />
 				{/if}
 			</div>
@@ -842,9 +841,8 @@
 	{#if !wide}
 		<MapMobileDock
 			sheetVisible={controlsVisible}
-			open={hero.panels.inViewOpen || hero.detailOpen}
+			open={hero.panels.inViewOpen}
 			activePanel={hero.panels.mobileTab === 'legend' ? 'secondary' : 'primary'}
-			lockPrimary={hero.detailOpen}
 			controlsExpanded={controlsSheetOpen}
 			{detents}
 			bind:detent={inViewDetent}
@@ -870,10 +868,8 @@
 				if (open && mapControlsSheet?.open()) mapControlsSheet.setOpen(false);
 				restoreListTrigger = !open && hero.panels.inViewOpen;
 				hero.panels.inViewOpen = open;
-				if (!open && hero.detailOpen) closeDetail();
 			}}
 			onPanelChange={(panel) => {
-				if (panel !== 'primary' && hero.detailOpen) closeDetail();
 				hero.panels.mobileTab = panel === 'secondary' ? 'legend' : 'list';
 			}}
 			onEscapeKeydown={(event) => {
@@ -918,7 +914,7 @@
 	{#if hero.isRecordLayer && RecordPanel}
 		<RecordPanel
 			scheduleCache={hero.scheduleCache}
-			threeD={hero.recordThreeD}
+			threeD={hero.threeD}
 			pitch={hero.orientation.pitch}
 			onsourcedate={(date) => (hero.reportState.recordSourceDate = date)}
 			ondata={(settled) => (hero.reportState.recordDataSettled = settled)}

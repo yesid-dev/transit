@@ -173,6 +173,7 @@ export function attachRecordMap(
 		pinOnClick,
 		pinnedId: readPinnedId,
 		onhover,
+		onclearpick,
 	}: {
 		network: boolean;
 		waits: boolean;
@@ -189,6 +190,7 @@ export function attachRecordMap(
 		/** Live pinned feature id owned by the host, so external dismissals stay in sync. */
 		pinnedId?: () => string | null;
 		onhover?: (hit: RecordHoverHit | null) => void;
+		onclearpick?: () => void;
 	},
 ) {
 	setHiddenMeasuredLines(map, hideShapedMeasuredLines);
@@ -498,6 +500,7 @@ export function attachRecordMap(
 		dismissedPinnedId = null;
 		if (id === undefined) {
 			if (shouldPin || activePinned !== null) clearHover();
+			onclearpick?.();
 			return;
 		}
 		if (shouldPin && (previousPinned === id || activePinned === id)) {

@@ -1,9 +1,27 @@
 export type RGB = readonly [number, number, number];
 export type ScreenPoint = { x: number; y: number };
 
-const programCache = new WeakMap<WebGL2RenderingContext, Map<string, WebGLProgram>>();
+interface ParallelShaderCompileExt {
+	readonly COMPLETION_STATUS_KHR: number;
+}
 
-export function compileProgram(
+const programCache = new WeakMap<WebGL2RenderingContext, Map<string, WebGLProgram>>();
+const pendingPrograms = new WeakMap<
+	WebGL2RenderingContext,
+	Map<string, { program: WebGLProgram; ext: ParallelShaderCompileExt }>
+>();
+
+const DEG_TO_RAD = Math.PI / 180;
+const MAX_MERCATOR_LAT = 85.05112877980659;
+
+/** Project WGS84 [longitude, latitude] into MapLibre's normalized [0, 1] Web Mercator space. */
+export function lonLatToMercator(lon: number, lat: number): readonly [number, number] {
+	const clampedLat = Math.max(-MAX_MERCATOR_LAT, Math.min(MAX_MERCATOR_LAT, lat));
+	const y = Math.log(Math.tan(Math.PI / 4 + (clampedLat * DEG_TO_RAD) / 2));
+	return [(lon + 180) / 360, (1 - y / Math.PI) / 2];
+}
+
+function startProgramLink(
 	gl: WebGL2RenderingContext,
 	vertexSource: string,
 	fragmentSource: string,
@@ -25,6 +43,16 @@ export function compileProgram(
 		gl.deleteShader(shader);
 	}
 	gl.linkProgram(program);
+	return program;
+}
+
+export function compileProgram(
+	gl: WebGL2RenderingContext,
+	vertexSource: string,
+	fragmentSource: string,
+): WebGLProgram | null {
+	const program = startProgramLink(gl, vertexSource, fragmentSource);
+	if (!program) return null;
 	if (gl.getProgramParameter(program, gl.LINK_STATUS)) return program;
 	gl.deleteProgram(program);
 	return null;
@@ -54,6 +82,84 @@ export function acquireProgram(
 	}
 	byKey.set(key, compiled);
 	return compiled;
+}
+
+export type NonBlockingProgramResult =
+	| { readonly status: 'ready'; readonly program: WebGLProgram }
+	| { readonly status: 'compiling' }
+	| { readonly status: 'failed' };
+
+/**
+ * Non-blocking shader acquisition using `KHR_parallel_shader_compile` when exposed by the driver.
+ * Returns `{ status: 'compiling' }` until background linking completes so animations stay smooth,
+ * falling back to synchronous `acquireProgram` when the extension is absent.
+ */
+export function acquireProgramNonBlocking(
+	gl: WebGL2RenderingContext,
+	key: string,
+	vertexSource: string,
+	fragmentSource: string,
+): NonBlockingProgramResult {
+	if (typeof gl.isContextLost === 'function' && gl.isContextLost()) return { status: 'failed' };
+	let byKey = programCache.get(gl);
+	const cached = byKey?.get(key);
+	if (cached && (typeof gl.isProgram !== 'function' || gl.isProgram(cached))) {
+		return { status: 'ready', program: cached };
+	}
+
+	let pendingMap = pendingPrograms.get(gl);
+	const pending = pendingMap?.get(key);
+	if (pending) {
+		if (typeof gl.isProgram === 'function' && !gl.isProgram(pending.program)) {
+			pendingMap?.delete(key);
+		} else {
+			const done = Boolean(
+				gl.getProgramParameter(pending.program, pending.ext.COMPLETION_STATUS_KHR),
+			);
+			if (!done) return { status: 'compiling' };
+			pendingMap?.delete(key);
+			if (!gl.getProgramParameter(pending.program, gl.LINK_STATUS)) {
+				gl.deleteProgram(pending.program);
+				return { status: 'failed' };
+			}
+			if (!byKey) {
+				byKey = new Map();
+				programCache.set(gl, byKey);
+			}
+			byKey.set(key, pending.program);
+			return { status: 'ready', program: pending.program };
+		}
+	}
+
+	const ext =
+		typeof gl.getExtension === 'function'
+			? (gl.getExtension('KHR_parallel_shader_compile') as ParallelShaderCompileExt | null)
+			: null;
+	if (ext && typeof ext.COMPLETION_STATUS_KHR === 'number') {
+		const program = startProgramLink(gl, vertexSource, fragmentSource);
+		if (!program) return { status: 'failed' };
+		if (gl.getProgramParameter(program, ext.COMPLETION_STATUS_KHR)) {
+			if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+				gl.deleteProgram(program);
+				return { status: 'failed' };
+			}
+			if (!byKey) {
+				byKey = new Map();
+				programCache.set(gl, byKey);
+			}
+			byKey.set(key, program);
+			return { status: 'ready', program };
+		}
+		if (!pendingMap) {
+			pendingMap = new Map();
+			pendingPrograms.set(gl, pendingMap);
+		}
+		pendingMap.set(key, { program, ext });
+		return { status: 'compiling' };
+	}
+
+	const compiled = acquireProgram(gl, key, vertexSource, fragmentSource);
+	return compiled ? { status: 'ready', program: compiled } : { status: 'failed' };
 }
 
 /** Translate a world projection matrix to a city-local Mercator origin so street vertices keep precision. */

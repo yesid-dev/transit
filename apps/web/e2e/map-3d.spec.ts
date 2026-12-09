@@ -7,6 +7,7 @@ import {
 	openMapInView,
 	openMapLegend,
 } from './map-frame-controls';
+import { captureFixture, captureUrl, captureVehicle } from './capture-fixture';
 import { recordMapFixture, recordMapPeriod } from './map-record-fixture';
 
 interface RecordRender {
@@ -14,7 +15,28 @@ interface RecordRender {
 	flatMeasuredStops: number;
 	flatMeasuredLines: number;
 	raisedCorridors: { height: number; fraction: number }[];
+	liveVehicles3d: {
+		ready: boolean;
+		unavailable: boolean;
+		active: boolean;
+		drawnCount: number;
+		pitchFactor: number;
+	} | null;
 	camera: { zoom: number; moving: boolean; ready: boolean; recordUpdates: number };
+}
+
+interface OverlayRenderReceipt {
+	projectedCount: number;
+	paintedBodyCount: number;
+	bodyRenderer?: '2d' | '3d';
+	threeDReady?: boolean;
+}
+
+function readOverlayReceipt(page: Page): Promise<OverlayRenderReceipt | null> {
+	return page.locator('[data-slot="vehicle-overlay"]').evaluate((element) => {
+		const value = Reflect.get(element, Symbol.for('transit.map.vehicleOverlayReceipt'));
+		return value && typeof value === 'object' ? (value as OverlayRenderReceipt) : null;
+	});
 }
 
 function readRecordRender(page: Page): Promise<RecordRender | null> {
@@ -326,3 +348,159 @@ test('renders all >300 Traffic delay stretches at far overview zoom in both 2D a
 		.poll(async () => (await readRecordRender(page))?.raisedCorridors.length ?? 0)
 		.toBe(count);
 });
+
+for (const locale of ['en', 'fr'] as const) {
+	test(`Live 3D ${locale} renders generic 3D vehicles, picks them, preserves pitch across Live and Record, and keeps mobile selection when closing the sheet @theme`, async ({
+		page,
+	}) => {
+		const fr = locale === 'fr';
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		const at = Date.parse('2026-11-23T15:59:55Z');
+		await recordMapFixture(page, true, 'stm', 'complete');
+		await page.route(captureUrl, (route) =>
+			route.fulfill({
+				json: captureFixture(at, {
+					city: 'stm',
+					vehicle_positions: [
+						captureVehicle(at, {
+							id: 'r-ontime',
+							vehicle_id: '40101',
+							route_id: '24',
+							latitude: 45.51,
+							longitude: -73.57,
+							delay: 0,
+							bearing: 90,
+							occupancy: 2,
+						}),
+						captureVehicle(at, {
+							id: 'r-late',
+							vehicle_id: '40102',
+							route_id: '24',
+							latitude: 45.513,
+							longitude: -73.566,
+							delay: 420,
+							bearing: 180,
+							occupancy: 4,
+						}),
+						captureVehicle(at, {
+							id: 'r-puck',
+							vehicle_id: '40103',
+							route_id: '55',
+							latitude: 45.507,
+							longitude: -73.574,
+							delay: -180,
+							bearing: null,
+							occupancy: null,
+						}),
+					],
+				}),
+			}),
+		);
+
+		const switchName = fr ? 'Vue 3D' : '3D view';
+		const recordTabName = fr ? 'Bilan' : 'Record';
+		const liveTabName = fr ? 'En direct' : 'Live now';
+
+		for (const width of [390, 1440]) {
+			const phone = width < 1024;
+			await page.setViewportSize({ width, height: phone ? 844 : 900 });
+			const params = new URLSearchParams({
+				provider: 'stm',
+				recordFrom: '2026-11-18',
+				recordTo: '2026-11-21',
+				mapview: '-73.57,45.51,14,0,0',
+			});
+			await page.goto(`${fr ? '/fr' : ''}/map?${params}`);
+
+			// Flat 2D baseline.
+			await expect.poll(async () => (await readRecordRender(page))?.pitch).toBe(0);
+			await expect
+				.poll(async () => (await readOverlayReceipt(page))?.paintedBodyCount ?? 0)
+				.toBe(3);
+			expect((await readOverlayReceipt(page))?.bodyRenderer).toBe('2d');
+
+			// Toggle 3D view on in Live mode via keyboard Space.
+			await openMapControls(page);
+			const toggle = page.getByRole('switch', { name: switchName });
+			await expect(toggle).toHaveAttribute('aria-checked', 'false');
+			await toggle.press('Space');
+			await expect(toggle).toHaveAttribute('aria-checked', 'true');
+			if (phone) await closeMapControls(page);
+
+			await expect.poll(async () => (await readRecordRender(page))?.pitch).toBe(50);
+			await expect
+				.poll(async () => (await readRecordRender(page))?.liveVehicles3d?.active)
+				.toBe(true);
+			await expect
+				.poll(async () => (await readRecordRender(page))?.liveVehicles3d?.drawnCount ?? 0)
+				.toBe(3);
+			await expect.poll(async () => (await readOverlayReceipt(page))?.bodyRenderer).toBe('3d');
+			expect((await readOverlayReceipt(page))?.paintedBodyCount).toBe(3);
+
+			// Live legend has no delay-height encoding note.
+			if (phone) {
+				await openMapLegend(page);
+			}
+			const legend = page.locator('[data-map-legend]:visible');
+			await expect(legend.locator('[data-corridor-height-note]')).toHaveCount(0);
+			if (phone) await closeMapInView(page);
+
+			// Pick the centre 3D vehicle on the map canvas.
+			const surface = page.locator('.map-surface');
+			const box = (await surface.boundingBox())!;
+			await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+			await expect(page).toHaveURL(/selectedVehicle=40101/);
+
+			if (phone) {
+				// Closing the mobile bottom sheet keeps the vehicle selected.
+				const sheet = page.locator('[data-slot="map-mobile-sheet"]');
+				await expect(sheet).toBeVisible();
+				await sheet.getByRole('button', { name: fr ? 'Fermer' : 'Close' }).click();
+				await expect(sheet).toBeHidden();
+				await expect(page).toHaveURL(/selectedVehicle=40101/);
+
+				// Tapping empty map area outside marks clears the selection.
+				await page.mouse.click(box.x + 28, box.y + box.height * 0.3);
+				await expect(page).not.toHaveURL(/selectedVehicle=/);
+			} else {
+				await page
+					.getByRole('button', { name: fr ? 'Effacer la sélection' : 'Clear selection' })
+					.click();
+				await expect(page).not.toHaveURL(/selectedVehicle=/);
+			}
+
+			// Switch Live -> Record while pitched: camera stays at 50 deg and Record 3D raises cleanly.
+			await openMapControls(page);
+			await page.getByRole('radio', { name: recordTabName, exact: true }).click();
+			await expect(page.getByRole('switch', { name: switchName })).toHaveAttribute(
+				'aria-checked',
+				'true',
+			);
+			if (phone) await closeMapControls(page);
+			await expect.poll(async () => (await readRecordRender(page))?.pitch).toBe(50);
+			await expect
+				.poll(async () => (await readRecordRender(page))?.liveVehicles3d?.drawnCount ?? 0)
+				.toBe(0);
+
+			// Switch Record -> Live while pitched: camera stays at 50 deg and Live 3D vehicles restore.
+			await openMapControls(page);
+			await page.getByRole('radio', { name: liveTabName, exact: true }).click();
+			await expect(page.getByRole('switch', { name: switchName })).toHaveAttribute(
+				'aria-checked',
+				'true',
+			);
+			if (phone) await closeMapControls(page);
+			await expect.poll(async () => (await readRecordRender(page))?.pitch).toBe(50);
+			await expect
+				.poll(async () => (await readRecordRender(page))?.liveVehicles3d?.drawnCount ?? 0)
+				.toBe(3);
+
+			// Return to flat 2D.
+			await openMapControls(page);
+			await page.getByRole('switch', { name: switchName }).click();
+			await expect.poll(async () => (await readRecordRender(page))?.pitch).toBe(0);
+			await expect.poll(async () => (await readOverlayReceipt(page))?.bodyRenderer).toBe('2d');
+			if (phone) await closeMapControls(page);
+		}
+	});
+}

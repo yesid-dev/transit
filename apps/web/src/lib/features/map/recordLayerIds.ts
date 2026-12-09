@@ -3,8 +3,20 @@ import type { MAP_RECORD_STATE } from './recordMapAnswer';
 import type { RGB, ScreenPoint } from './recordWebgl';
 
 export const POINT_COLUMN_LAYER_ID = 'record-map-point-columns';
+export const LIVE_VEHICLES_3D_LAYER_ID = 'live-vehicles-3d';
 export const RECORD_CORRIDOR_DETAIL_SOURCE = 'record-map-corridor-detail';
 export const RECORD_CORRIDOR_DETAIL_LAYER = 'record-map-measured-detail';
+
+export const MAP_3D_PITCH_START = 0.5;
+export const MAP_3D_FADE_END = 6;
+
+/** Smooth 0 -> 1 cross-fade factor across 0.5..6 deg so 2D marks hand off cleanly into 3D. */
+export function map3dBlendFactor(pitch: number): number {
+	if (!Number.isFinite(pitch) || pitch <= MAP_3D_PITCH_START) return 0;
+	if (pitch >= MAP_3D_FADE_END) return 1;
+	const t = (pitch - MAP_3D_PITCH_START) / (MAP_3D_FADE_END - MAP_3D_PITCH_START);
+	return t * t * (3 - 2 * t);
+}
 
 export interface RecordHeightSample {
 	height: number;
@@ -36,10 +48,19 @@ export interface RecordMapPaintPalette {
 	readonly outline: string;
 }
 
+export interface LiveVehicle3dReceipt {
+	readonly ready: boolean;
+	readonly active: boolean;
+	readonly unavailable: boolean;
+	readonly drawnCount: number;
+	readonly pitchFactor: number;
+}
+
 interface RecordSurfaceRegistry {
 	corridor?: RecordCorridorSurface;
 	corridorColourUpdater?: (colours: ReadonlyMap<string, RGB>) => void;
 	columns?: RecordPointColumnSurface;
+	liveVehicles3d?: () => LiveVehicle3dReceipt;
 	hiddenMeasuredLines?: boolean;
 	mapPaint?: RecordMapPaintPalette;
 }
@@ -62,6 +83,7 @@ function pruneSurface(map: MapLibreMap, entry: RecordSurfaceRegistry): void {
 		entry.corridor === undefined &&
 		entry.corridorColourUpdater === undefined &&
 		entry.columns === undefined &&
+		entry.liveVehicles3d === undefined &&
 		entry.hiddenMeasuredLines === undefined &&
 		entry.mapPaint === undefined
 	) {
@@ -174,6 +196,27 @@ export function readRenderedRecordHeights(map: MapLibreMap): RecordHeightSample[
 	if (!entry) return [];
 	if (entry.corridor) return entry.corridor.heights();
 	return entry.columns?.heights() ?? [];
+}
+
+export function setLiveVehicle3dReceiptReader(
+	map: MapLibreMap,
+	reader: () => LiveVehicle3dReceipt,
+): void {
+	ensureSurface(map).liveVehicles3d = reader;
+}
+
+export function clearLiveVehicle3dReceiptReader(
+	map: MapLibreMap,
+	expected: () => LiveVehicle3dReceipt,
+): void {
+	const entry = surfaces.get(map);
+	if (!entry || entry.liveVehicles3d !== expected) return;
+	entry.liveVehicles3d = undefined;
+	pruneSurface(map, entry);
+}
+
+export function readLiveVehicle3dReceipt(map: MapLibreMap): LiveVehicle3dReceipt | null {
+	return surfaces.get(map)?.liveVehicles3d?.() ?? null;
 }
 
 export function readRenderedPointColumnMarks(map: MapLibreMap): RecordColumnRenderMark[] {

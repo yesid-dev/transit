@@ -377,8 +377,6 @@
 	}
 
 	.line-picker-list {
-		--scrollbar-thumb: var(--muted-foreground);
-		--scrollbar-track: transparent;
 		margin: 0;
 		padding: 0.25rem;
 		list-style: none;
@@ -386,8 +384,6 @@
 		overflow-y: auto;
 		overscroll-behavior: contain;
 		scrollbar-gutter: stable;
-		scrollbar-width: thin;
-		scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 		background: var(--card);
 		border: 1px solid var(--border);
 		border-radius: var(--radius-md);
@@ -428,22 +424,6 @@
 		padding: 0.625rem 0.5rem;
 		font-size: var(--text-caption);
 		color: var(--muted-foreground);
-	}
-
-	@supports not (scrollbar-color: auto) {
-		.line-picker-list {
-			scrollbar-width: auto;
-		}
-		.line-picker-list::-webkit-scrollbar {
-			inline-size: 6px;
-		}
-		.line-picker-list::-webkit-scrollbar-thumb {
-			background: var(--scrollbar-thumb);
-			border-radius: var(--radius-pill);
-		}
-		.line-picker-list::-webkit-scrollbar-track {
-			background: var(--scrollbar-track);
-		}
 	}
 
 	@media (prefers-reduced-motion: reduce) {

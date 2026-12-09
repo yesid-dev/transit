@@ -12,7 +12,7 @@
 		const initialLayer = mapLayerFor(params);
 		if (initialLayer === 'live') return;
 		void import('#lib/features/map/MapRecordPanel.svelte').catch(() => {});
-		const initialCity = params.get('city');
+		const initialCity = params.get('provider');
 		if (
 			initialCity &&
 			!params.get('line') &&

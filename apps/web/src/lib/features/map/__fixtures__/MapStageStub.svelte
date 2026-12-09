@@ -343,6 +343,9 @@
 	>
 		pick vehicle
 	</button>
+	<button type="button" data-testid="map-stage-stub-click-empty" onclick={() => pick('')} hidden>
+		click empty
+	</button>
 	<button type="button" data-testid="map-stage-stub-style-load" onclick={styleLoad} hidden>
 		style load
 	</button>

@@ -1351,4 +1351,95 @@ describe('MapHero UI state and DOM bindings', () => {
 		expect(await screen.findByRole('link', { name: 'Vehicle bus-1' })).toBeVisible();
 		expect(screen.queryByText('No alerts attached')).not.toBeInTheDocument();
 	});
+
+	it('keeps mobile vehicle selection alive when closing the sheet or opening controls, and clears it on empty map tap', async () => {
+		const originalInnerWidth = Object.getOwnPropertyDescriptor(window, 'innerWidth');
+		Object.defineProperty(window, 'innerWidth', { value: 390, configurable: true });
+		try {
+			const ports = createStubPorts();
+			const { container } = render(MapHero, {
+				props: { stage: ports.stage, mapPort: ports.mapPort, livePort: ports.livePort },
+			});
+			await tick();
+			const listButton = container.querySelector<HTMLElement>(
+				'[data-slot="map-mobile-primary-trigger"]',
+			)!;
+			const controlsButton = container.querySelector<HTMLElement>(
+				'[data-slot="map-mobile-controls-trigger"]',
+			)!;
+
+			// Picking a vehicle opens the mobile detail sheet and writes selectedVehicle.
+			await fireEvent.click(screen.getByTestId('map-stage-stub-pick-vehicle'));
+			const sheet = await waitFor(() => {
+				const el = document.querySelector<HTMLElement>('[data-slot="map-mobile-sheet"]');
+				expect(el).not.toBeNull();
+				return el!;
+			});
+			expect(sheet).toHaveAttribute('data-map-sheet-mode', 'detail');
+			expect(new URL(envState.currentHref).searchParams.get('selectedVehicle')).toBe('bus-1');
+
+			// Closing the sheet via its Close button keeps the selection active.
+			await fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+			await waitFor(() =>
+				expect(document.querySelector('[data-slot="map-mobile-sheet"]')).toBeNull(),
+			);
+			expect(new URL(envState.currentHref).searchParams.get('selectedVehicle')).toBe('bus-1');
+
+			// Opening Controls also keeps the selection active.
+			await fireEvent.click(controlsButton);
+			await fireEvent.click(screen.getByTestId('harness-close-controls-sheet'));
+			expect(new URL(envState.currentHref).searchParams.get('selectedVehicle')).toBe('bus-1');
+
+			// Re-opening the list sheet shows the same vehicle detail again, and switching to Legend keeps selection intact.
+			await fireEvent.click(listButton);
+			await waitFor(() =>
+				expect(document.querySelector('[data-slot="map-mobile-sheet"]')).toHaveAttribute(
+					'data-map-sheet-mode',
+					'detail',
+				),
+			);
+			const reopenedSheet = document.querySelector<HTMLElement>('[data-slot="map-mobile-sheet"]')!;
+			await fireEvent.click(within(reopenedSheet).getByRole('tab', { name: 'Legend' }));
+			expect(new URL(envState.currentHref).searchParams.get('selectedVehicle')).toBe('bus-1');
+			await fireEvent.click(within(reopenedSheet).getByRole('tab', { name: 'Vehicles' }));
+			expect(reopenedSheet).toHaveAttribute('data-map-sheet-mode', 'detail');
+			await fireEvent.click(within(reopenedSheet).getByRole('button', { name: 'Close' }));
+
+			// Clicking empty map outside any mark clears the selection cleanly.
+			await fireEvent.click(screen.getByTestId('map-stage-stub-click-empty'));
+			await waitFor(() =>
+				expect(new URL(envState.currentHref).searchParams.has('selectedVehicle')).toBe(false),
+			);
+
+			// Selecting a line and removing it from Map filters clears the selection cleanly.
+			envState.setPageUrl('http://localhost/map?line=24');
+			await tick();
+			await fireEvent.click(controlsButton);
+			const filtersToggle = screen.getByRole('button', { name: /Map filters/i });
+			if (filtersToggle.getAttribute('aria-expanded') !== 'true') {
+				await fireEvent.click(filtersToggle);
+			}
+			await fireEvent.click(await screen.findByRole('button', { name: /Remove line 24/i }));
+			await waitFor(() =>
+				expect(new URL(envState.currentHref).searchParams.has('line')).toBe(false),
+			);
+		} finally {
+			if (originalInnerWidth) Object.defineProperty(window, 'innerWidth', originalInnerWidth);
+		}
+	});
+
+	it('exposes the 3D view switch in Live mode and toggles pitched perspective', async () => {
+		envState.isDesktop = true;
+		const ports = createStubPorts();
+		render(MapHero, {
+			props: { stage: ports.stage, mapPort: ports.mapPort, livePort: ports.livePort },
+		});
+		await tick();
+		const toggle = screen.getByRole('switch', { name: '3D view' });
+		expect(toggle).toHaveAttribute('aria-checked', 'false');
+		await fireEvent.click(toggle);
+		expect(toggle).toHaveAttribute('aria-checked', 'true');
+		await fireEvent.click(toggle);
+		expect(toggle).toHaveAttribute('aria-checked', 'false');
+	});
 });

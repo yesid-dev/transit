@@ -38,6 +38,7 @@ import { pickMapSelection } from './mapPicking';
 import type { MapSelection } from './mapSelectionSession.svelte';
 import { vehicleFrame } from './mapVehicleFrame';
 import { mapViewHintWithinRuntime, type MapViewHint } from './mapViewHint';
+import { MAP_3D_PITCH_START } from './recordLayerIds';
 
 export type MapSessionFeed = Omit<MapLayerFeedContext, 'vehicles'> & {
 	readonly vehicles: Omit<MapLayerFeedContext['vehicles'], 'motion'>;
@@ -128,7 +129,7 @@ export function createMapLibreSessionPort(): MapSessionMapPort {
 		createLayerFeed: () => createMapLayerFeedController(),
 		createMotionController: (publish) => createVehicleMotionController({}, publish),
 		createOverlay: (map, sprites, pin, onPaint, onInvalidate) =>
-			createVehicleOverlay(map, sprites, pin, onPaint, onInvalidate),
+			createVehicleOverlay(map, sprites, pin, onPaint, onInvalidate, { enable3d: true }),
 		installInteractions: (map, handlers) => installMapInteractions(map, handlers),
 		observePalette: (onRepaint) => {
 			if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
@@ -295,7 +296,7 @@ export interface MapSessionStateSnapshot {
 	readonly processedMotion: { readonly tickKey: string; readonly vehicleCount: number } | null;
 	readonly layerRevision: number;
 	readonly orientation: { readonly bearing: number; readonly pitch: number };
-	readonly recordThreeD: boolean;
+	readonly threeD: boolean;
 	readonly northStatus: string;
 	readonly vehicleBounds: [number, number, number, number] | null;
 }
@@ -304,6 +305,7 @@ export interface MapSessionOptions {
 	readonly selection: MapSessionSelectionPort;
 	readonly readFeed: () => MapSessionFeed;
 	readonly onpick: (selection: MapSelection) => void;
+	readonly onclearpick?: () => void;
 	readonly onhoverpoint?: (point: { x: number; y: number } | null) => void;
 	readonly onStateChange?: (state: MapSessionStateSnapshot) => void;
 	readonly reportError?: (message: string, error: unknown) => void;
@@ -350,7 +352,7 @@ export function createMapSession(options: MapSessionOptions) {
 	let hasFirstIdle = false;
 	let referenceReady = false;
 	let orientation = { bearing: 0, pitch: 0 };
-	let recordThreeD = false;
+	let threeDIntent: boolean | null = null;
 	let northPending = false;
 	let northStatus = '';
 	let pendingViewHint: MapViewHint | null = null;
@@ -362,6 +364,10 @@ export function createMapSession(options: MapSessionOptions) {
 	let fittedLine: { map: MapLibreMap; id: string } | null = null;
 	let previousRecordView: boolean | undefined;
 
+	function isThreeD(): boolean {
+		return threeDIntent ?? orientation.pitch > MAP_3D_PITCH_START;
+	}
+
 	function snapshot(): MapSessionStateSnapshot {
 		return {
 			map,
@@ -371,7 +377,7 @@ export function createMapSession(options: MapSessionOptions) {
 			processedMotion,
 			layerRevision,
 			orientation,
-			recordThreeD,
+			threeD: isThreeD(),
 			northStatus,
 			vehicleBounds,
 		};
@@ -424,7 +430,10 @@ export function createMapSession(options: MapSessionOptions) {
 					click: (event) => {
 						const next = pick(m, event);
 						if (next) options.onpick(next);
-						else clearHover();
+						else {
+							clearHover();
+							options.onclearpick?.();
+						}
 					},
 					mousemove: (event) => {
 						const original = event.originalEvent as
@@ -583,6 +592,7 @@ export function createMapSession(options: MapSessionOptions) {
 		}
 		vehicleMotion = released.motion;
 		expectedMotion = null;
+		threeDIntent = null;
 		restorationPending = null;
 		reportSetupFailure = null;
 		vehicleMotionMap = released.motion ? m : null;
@@ -712,8 +722,16 @@ export function createMapSession(options: MapSessionOptions) {
 					pitch: hint.pitch,
 					owner: 'user',
 				});
+				orientation = { bearing: hint.bearing, pitch: hint.pitch };
+				threeDIntent = null;
 			}
 			context.refocusNearMe();
+		}
+		if (
+			orientation.pitch > MAP_3D_PITCH_START ||
+			(typeof m.getPitch === 'function' && m.getPitch() > MAP_3D_PITCH_START)
+		) {
+			foreground?.warm3d?.();
 		}
 		notify();
 	}
@@ -728,21 +746,39 @@ export function createMapSession(options: MapSessionOptions) {
 		next: { bearing: number; pitch: number },
 		northStatusText: string,
 	): void {
+		const previousPitch = orientation.pitch;
 		const orientationChanged =
 			orientation.bearing !== next.bearing || orientation.pitch !== next.pitch;
+		const previousThreeD = isThreeD();
 		const previousNorthStatus = northStatus;
 		if (orientationChanged) orientation = next;
+		if (threeDIntent !== null) {
+			const settled = next.pitch > MAP_3D_PITCH_START === threeDIntent;
+			const interrupted =
+				(threeDIntent === false && next.pitch > previousPitch + MAP_3D_PITCH_START) ||
+				(threeDIntent === true && next.pitch < previousPitch - MAP_3D_PITCH_START);
+			if (settled || interrupted) threeDIntent = null;
+		}
+		if (previousPitch <= MAP_3D_PITCH_START && next.pitch > MAP_3D_PITCH_START) {
+			foreground?.warm3d?.();
+		}
 		if (next.bearing !== 0 || next.pitch !== 0) northStatus = '';
 		if (northPending && next.bearing === 0 && next.pitch === 0) {
 			northPending = false;
 			northStatus = northStatusText;
 		}
-		if (orientationChanged || northStatus !== previousNorthStatus) notify();
+		if (
+			orientationChanged ||
+			isThreeD() !== previousThreeD ||
+			northStatus !== previousNorthStatus
+		) {
+			notify();
+		}
 	}
 
 	function turnNorth(): boolean {
 		if (!map || recovering) return false;
-		recordThreeD = false;
+		threeDIntent = orientation.pitch > MAP_3D_PITCH_START ? false : null;
 		northStatus = '';
 		northPending = true;
 		port.resetNorth(map);
@@ -750,27 +786,22 @@ export function createMapSession(options: MapSessionOptions) {
 		return true;
 	}
 
-	function toggleRecordPerspective(reducedMotion: boolean): void {
+	function toggleThreeD(reducedMotion: boolean): void {
 		if (!map || recovering) return;
-		recordThreeD = !recordThreeD;
+		const next = !isThreeD();
+		threeDIntent = next;
+		if (next) foreground?.warm3d?.();
 		camera.interact();
-		port.setRecordPerspective(map, recordThreeD, reducedMotion);
+		port.setRecordPerspective(map, next, reducedMotion);
 		notify();
 	}
 
 	function syncRecordLayerChange(isRecordLayer: boolean): void {
-		// Changing views keeps the current camera through the new layer and panel layout.
+		// Changing views keeps the current camera and pitch through the new layer and panel layout.
 		if (previousRecordView !== undefined && previousRecordView !== isRecordLayer) {
 			camera.interact();
 		}
 		previousRecordView = isRecordLayer;
-	}
-
-	function leaveRecordPerspective(isRecordLayer: boolean): void {
-		if (isRecordLayer || !recordThreeD) return;
-		recordThreeD = false;
-		if (map) port.setRecordPerspective(map, false, true);
-		notify();
 	}
 
 	function markPickedVehicle(id: string, vehicle: Vehicle | undefined): void {
@@ -925,8 +956,8 @@ export function createMapSession(options: MapSessionOptions) {
 		get orientation() {
 			return orientation;
 		},
-		get recordThreeD() {
-			return recordThreeD;
+		get threeD() {
+			return isThreeD();
 		},
 		get northStatus() {
 			return northStatus;
@@ -957,9 +988,8 @@ export function createMapSession(options: MapSessionOptions) {
 		markIdle,
 		handleOrientation,
 		turnNorth,
-		toggleRecordPerspective,
+		toggleThreeD,
 		syncRecordLayerChange,
-		leaveRecordPerspective,
 		markPickedVehicle,
 		markPickedRoute,
 		syncLiveChoice,
