@@ -407,7 +407,7 @@ def select_hot_days(
         by_city.setdefault(city, []).append((day, key))
     hot: set[str] = set()
     total_used = 0
-    candidates: list[tuple[int, str, str, int]] = []
+    candidates: list[tuple[str, str, str, int]] = []
     for city, city_days in by_city.items():
         city_days.sort(key=lambda item: item[0], reverse=True)
         used_bytes = 0
@@ -424,15 +424,16 @@ def select_hot_days(
                 break
             used_bytes += size
             if hot_total_max_bytes > 0:
-                candidates.append((-date.fromisoformat(day).toordinal(), city, key, size))
+                candidates.append((day, city, key, size))
             else:
                 hot.add(key)
     if hot_total_max_bytes > 0:
-        candidates.sort(key=lambda item: (item[0], item[1]))
+        candidates.sort(key=lambda item: item[1])
+        candidates.sort(key=lambda item: item[0], reverse=True)
         # Once a city fails the remaining global budget, stop admitting older days for it so
         # smaller weekend days cannot sneak in behind an evicted weekday and open a cold hole.
         stopped_cities: set[str] = set()
-        for _neg_ordinal, city, key, size in candidates:
+        for _day, city, key, size in candidates:
             if city in stopped_cities:
                 continue
             if total_used + size > hot_total_max_bytes:
