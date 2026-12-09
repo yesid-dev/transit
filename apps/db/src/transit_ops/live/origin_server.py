@@ -1,9 +1,10 @@
 """Serve the local live/v2 publication read-only to the Cloudflare Tunnel.
 
 Only ``GET`` and ``HEAD`` of ``/live/v2/**.json`` and ``/live/v2/**.bin`` under ``--root`` are
-answered, plus ``/healthz``. Bundles are content-addressed, so they are cached as immutable;
-snapshots and indexes are never cached. A bearer token from
-``TRANSIT_LIVE_ORIGIN_TOKEN_FILE`` or ``TRANSIT_LIVE_ORIGIN_TOKEN`` guards every file.
+answered, plus the computed ``/live/v2/kpis.json`` aggregate and ``/healthz``. Bundles are
+content-addressed, so they are cached as immutable; snapshots and indexes are never cached.
+A bearer token from ``TRANSIT_LIVE_ORIGIN_TOKEN_FILE`` or ``TRANSIT_LIVE_ORIGIN_TOKEN`` guards
+every file.
 """
 
 from __future__ import annotations
@@ -15,13 +16,16 @@ import logging
 import os
 import re
 import stat
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
 from email.utils import formatdate
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import BinaryIO
 from urllib.parse import urlsplit
+
+from transit_ops.live.kpis import KPIS_ROUTE_PATH, LiveKpiAggregator
 
 LOGGER = logging.getLogger(__name__)
 TOKEN_FILE_ENV = "TRANSIT_LIVE_ORIGIN_TOKEN_FILE"
@@ -189,11 +193,21 @@ class LiveOriginHandler(BaseHTTPRequestHandler):
         self._serve()
 
     def _serve(self) -> None:
-        if urlsplit(self.path).path == "/healthz":
+        raw_path = urlsplit(self.path).path
+        if raw_path == "/healthz":
             self._empty(HTTPStatus.OK, body=json.dumps({"ok": True}).encode())
             return
         if not self._authorized():
             self._empty(HTTPStatus.UNAUTHORIZED, {"WWW-Authenticate": "Bearer"})
+            return
+        if raw_path == KPIS_ROUTE_PATH:
+            summary = self.origin.kpis.summarize(self.origin.clock())
+            body = json.dumps(summary, separators=(",", ":")).encode("utf-8")
+            self._empty(
+                HTTPStatus.OK,
+                {"X-Content-Type-Options": "nosniff"},
+                body=body,
+            )
             return
         try:
             path = resolve_public_file(self.origin.root, self.path)
@@ -269,15 +283,26 @@ class LiveOriginServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
-    def __init__(self, address: tuple[str, int], root: Path, token: str | None) -> None:
+    def __init__(
+        self,
+        address: tuple[str, int],
+        root: Path,
+        token: str | None,
+        *,
+        provider_dir: Path | None = None,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
         self.root = root
         self.token = token
+        self.clock = clock
+        self.kpis = LiveKpiAggregator(root, provider_dir=provider_dir)
         super().__init__(address, LiveOriginHandler)
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
+    parser.add_argument("--provider-dir", type=Path, default=None)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8082)
     parser.add_argument(
@@ -298,7 +323,12 @@ def main(argv: list[str] | None = None) -> None:
     if not args.root.is_dir():
         LOGGER.error("Live origin root is not a directory")
         raise SystemExit(1)
-    server = LiveOriginServer((args.host, args.port), args.root, token)
+    if args.provider_dir is not None and not args.provider_dir.is_dir():
+        LOGGER.error("Live origin provider directory is not a directory")
+        raise SystemExit(1)
+    server = LiveOriginServer(
+        (args.host, args.port), args.root, token, provider_dir=args.provider_dir
+    )
     LOGGER.info("Live origin listening on %s:%s", args.host, args.port)
     try:
         server.serve_forever()

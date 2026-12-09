@@ -25,6 +25,7 @@ class FeedStatus:
     # file). Both are None when unknown or when the gap is on this side.
     attempted_at: str | None = None
     attempt_failure: str | None = None
+    idle: bool = False
 
     def to_wire(self) -> dict[str, object]:
         wire: dict[str, object] = {
@@ -42,6 +43,8 @@ class FeedStatus:
             wire["attempted_at"] = self.attempted_at
         if self.attempt_failure is not None:
             wire["attempt_failure"] = self.attempt_failure
+        if self.idle:
+            wire["idle"] = True
         return wire
 
 
@@ -274,13 +277,17 @@ class ScheduleEvidence:
     captured_at: str | None
     effective_date: str
     bytes: int
+    routes_total: int | None = None
 
     def to_wire(self) -> dict[str, object]:
-        return {
+        wire: dict[str, object] = {
             "captured_at": self.captured_at,
             "effective_date": self.effective_date,
             "bytes": self.bytes,
         }
+        if self.routes_total is not None:
+            wire["routes_total"] = self.routes_total
+        return wire
 
 
 @dataclass(frozen=True, slots=True)

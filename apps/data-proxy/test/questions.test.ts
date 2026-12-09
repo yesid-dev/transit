@@ -261,9 +261,11 @@ test("brand KPIs derive their contract from the declared city's v2 capture and s
       { route: "10", vehicles: 2, avgDelayS: -11 },
       { route: "22", vehicles: 1, avgDelayS: null },
     ],
+    citiesLive: 1,
+    citiesTotal: 2,
   };
   assert.deepEqual(await response.json(), live);
-  const aggregate = f.answers.get("https://transit.yesid.dev/__transit_live_kpis/v2/other-city");
+  const aggregate = f.answers.get("https://transit.yesid.dev/__transit_live_kpis/v2/all");
   assert.equal(aggregate?.ttl, 30);
   assert.equal((await request("OPTIONS")).status, 204);
   assert.equal(await (await request("HEAD")).text(), "");
@@ -276,6 +278,7 @@ test("brand KPIs derive their contract from the declared city's v2 capture and s
   assert.deepEqual(await (await request()).json(), {
     snapshotAt: null, freshnessS: null, vehicles: null, avgDelayS: null,
     coverage: null, routesLive: null, routesTotal: 2, topRoutes: [],
+    citiesLive: 0, citiesTotal: 2,
   });
   assert.equal(read.mock.callCount(), 1);
 });
