@@ -11,6 +11,8 @@ Layout under the spool root, per provider and archive feed:
 
 Only hours with a packed marker whose objects are still present in raw storage
 are ever pruned. The current and previous hours always stay on disk.
+``SpoolRetention`` holds the per-city limits: a byte quota and a number of UTC
+hours after which verified hours leave the disk.
 """
 
 from __future__ import annotations
@@ -22,7 +24,7 @@ import json
 import logging
 import os
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
@@ -47,7 +49,12 @@ LOGGER = logging.getLogger(__name__)
 CAPTURE_NAME = re.compile(r"(\d{8}T\d{2})(\d{10}Z)__([0-9a-f]{12})__[A-Za-z0-9._-]+")
 _HOUR_FILE = re.compile(r"(\d{4}-\d{2}-\d{2})T(\d{2})\.(jsonl|json)")
 _DAY_DIR = re.compile(r"captured_at_utc=(\d{4}-\d{2}-\d{2})")
-DEFAULT_SPOOL_MAX_MIB = 8192
+DEFAULT_SPOOL_MAX_MIB = 1024
+DEFAULT_SPOOL_MAX_HOURS = 6
+# The current and previous UTC hours always stay, so a shorter age limit is a mistake.
+MIN_SPOOL_MAX_HOURS = 2
+SPOOL_MAX_MIB_ENV = "TRANSIT_CAPTURE_SPOOL_MAX_MIB"
+SPOOL_MAX_HOURS_ENV = "TRANSIT_CAPTURE_SPOOL_MAX_HOURS"
 SEALED_BY = "transit-ops raw_spool v2"
 
 
@@ -73,6 +80,81 @@ class SpoolHour:
     def oldest_first(self) -> tuple[date, int, str]:
         """Sort key: chronological across feeds, then by feed name."""
         return (self.day, self.hour, self.feed)
+
+
+@dataclass(frozen=True)
+class SpoolRetention:
+    """How much of one city's spool may stay on disk once raw storage holds it.
+
+    ``max_mib`` caps the spool size; ``max_hours`` keeps that many UTC hours,
+    the current one included, and 0 turns the age limit off.
+    """
+
+    max_mib: int = DEFAULT_SPOOL_MAX_MIB
+    max_hours: int = DEFAULT_SPOOL_MAX_HOURS
+
+    def __post_init__(self) -> None:
+        if self.max_mib <= 0:
+            raise ValueError(f"{SPOOL_MAX_MIB_ENV} must be a positive number of MiB")
+        if self.max_hours < 0 or 0 < self.max_hours < MIN_SPOOL_MAX_HOURS:
+            raise ValueError(
+                f"{SPOOL_MAX_HOURS_ENV} must be 0 (no age limit) or at least "
+                f"{MIN_SPOOL_MAX_HOURS}: the current and previous UTC hours always stay"
+            )
+
+    @property
+    def max_bytes(self) -> int:
+        return self.max_mib * 1024 * 1024
+
+    @property
+    def max_packed_hours(self) -> int | None:
+        return self.max_hours or None
+
+    def open(self, root: Path, city: str) -> RawSpool:
+        return RawSpool(
+            root, city, max_bytes=self.max_bytes, max_packed_hours=self.max_packed_hours
+        )
+
+
+def _whole_number(env: str) -> Callable[[str], int]:
+    def parse(text: str) -> int:
+        if not re.fullmatch(r"[0-9]+", text.strip()):
+            raise argparse.ArgumentTypeError(
+                f"{text!r} is not a whole number (also read from {env})"
+            )
+        return int(text)
+
+    return parse
+
+
+def add_retention_arguments(parser: argparse.ArgumentParser) -> None:
+    """Add the spool limits, defaulting to the environment and then the built-in values."""
+    for flag, env, default, unit in (
+        ("--spool-max-mib", SPOOL_MAX_MIB_ENV, DEFAULT_SPOOL_MAX_MIB, "MiB per city"),
+        (
+            "--spool-max-hours",
+            SPOOL_MAX_HOURS_ENV,
+            DEFAULT_SPOOL_MAX_HOURS,
+            "UTC hours, 0 for none",
+        ),
+    ):
+        # argparse passes a string default through ``type``, so a bad environment
+        # value stops the parse, --check-config included.
+        parser.add_argument(
+            flag,
+            type=_whole_number(env),
+            default=os.environ.get(env) or str(default),
+            help=f"Spool limit in {unit} (default: {env}, else {default})",
+        )
+
+
+def retention_from_args(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+) -> SpoolRetention:
+    try:
+        return SpoolRetention(max_mib=args.spool_max_mib, max_hours=args.spool_max_hours)
+    except ValueError as error:
+        parser.error(str(error))
 
 
 def hour_of(moment: datetime) -> datetime:
@@ -137,12 +219,17 @@ def capture_time(name: str) -> datetime | None:
 
 
 class RawSpool:
-    def __init__(self, root: Path, city: str, *, max_bytes: int) -> None:
+    def __init__(
+        self, root: Path, city: str, *, max_bytes: int, max_packed_hours: int | None = None
+    ) -> None:
         if max_bytes <= 0:
             raise ValueError("The spool quota must be positive")
+        if max_packed_hours is not None and max_packed_hours < MIN_SPOOL_MAX_HOURS:
+            raise ValueError(f"The spool keeps at least {MIN_SPOOL_MAX_HOURS} hours")
         self.root = root
         self.city = city
         self.max_bytes = max_bytes
+        self.max_packed_hours = max_packed_hours
 
     def feed_dir(self, feed: str) -> Path:
         return self.root / self.city / feed
@@ -429,15 +516,22 @@ class RawSpool:
         return [*files, *([polls] if polls.exists() else [])]
 
     def prune(self, storage: BronzeStorage, *, now: datetime, prefix: str = "") -> tuple[int, int]:
-        """Free space above the quota from hours verified in raw storage.
+        """Remove hours verified in raw storage, oldest first, while too old or over quota.
 
-        Returns (bytes freed, bytes still above the quota). Unpacked hours, the
-        current hour and the previous hour are never removed.
+        An hour is too old when it starts before the newest ``max_packed_hours``
+        UTC hours. Returns (bytes freed, bytes still above the quota). Unpacked
+        hours, the current hour and the previous hour are never removed.
         """
         used = self.used_bytes()
-        if used <= self.max_bytes:
+        current = hour_of(now)
+        age_cutoff = (
+            current - timedelta(hours=self.max_packed_hours - 1)
+            if self.max_packed_hours is not None
+            else None
+        )
+        if used <= self.max_bytes and age_cutoff is None:
             return 0, 0
-        keep_from = hour_of(now) - timedelta(hours=1)
+        keep_from = current - timedelta(hours=1)
         freed = 0
         candidates = sorted(
             (
@@ -449,7 +543,9 @@ class RawSpool:
             key=lambda hour: hour.oldest_first,
         )
         for hour in candidates:
-            if used - freed <= self.max_bytes:
+            too_old = age_cutoff is not None and hour.start < age_cutoff
+            # Oldest first: once an hour is young enough, every later one is too.
+            if not too_old and used - freed <= self.max_bytes:
                 break
             try:
                 marker = json.loads(self.marker_path(hour).read_text(encoding="utf-8"))
@@ -529,7 +625,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("city")
     parser.add_argument("--spool-dir", type=Path, required=True)
     parser.add_argument("--provider-dir", type=Path)
-    parser.add_argument("--spool-max-mib", type=int, default=DEFAULT_SPOOL_MAX_MIB)
+    add_retention_arguments(parser)
     parser.add_argument(
         "--include-current-hour",
         action="store_true",
@@ -539,12 +635,11 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     args = parser.parse_args(argv)
-    if args.spool_max_mib <= 0:
-        parser.error("--spool-max-mib must be positive")
+    retention = retention_from_args(parser, args)
     logging.basicConfig(level=logging.INFO)
     try:
         manifest = declaration_for(args.city, directory=args.provider_dir)
-        spool = RawSpool(args.spool_dir, args.city, max_bytes=args.spool_max_mib * 1024 * 1024)
+        spool = retention.open(args.spool_dir, args.city)
         settings = Settings(_env_file=None)  # type: ignore[call-arg]
         now = datetime.now(UTC)
         before = hour_of(now) + timedelta(hours=1) if args.include_current_hour else now
