@@ -234,6 +234,7 @@ for city in "$@"; do
   systemd-run --quiet --pipe --wait --collect --unit="$unit" \
     -p EnvironmentFile=/etc/transit-capture/r2-write.env \
     -p EnvironmentFile="/etc/transit-capture/$city.env" \
+    -p EnvironmentFile=-/etc/transit-capture/spool.env \
     -p User=transit-capture -p Group=transit-capture \
     -p ProtectHome=yes -p ProtectSystem=strict \
     -p NoNewPrivileges=yes -p PrivateTmp=yes -p MemoryMax=512M -p CPUWeight=25 \

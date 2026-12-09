@@ -9,6 +9,7 @@ import subprocess
 import sys
 from datetime import UTC, datetime, time, timedelta
 from hashlib import sha256
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import duckdb
@@ -16,10 +17,12 @@ import pytest
 from capture_fixtures import CONFIG, NOW, write_samples
 from test_raw_capture import CITY, _run_until, feeds  # noqa: F401
 from test_update_live_prune import CAPTURE_SCRIPT, _extract_function, _find_bash
+from typer.testing import CliRunner
 
-from transit_ops import clean_days
+from transit_ops import clean_days, raw_capture, raw_spool
 from transit_ops.capture_coverage.rules import PollFacts, covered_intervals
 from transit_ops.clean_days import day_captures, run_clean_days
+from transit_ops.cli import app
 from transit_ops.core.models import CaptureDownloadLimit, CaptureQuietHours
 from transit_ops.history.manifest import (
     ManifestInvalid,
@@ -43,7 +46,13 @@ from transit_ops.raw_capture import (
     parse_retry_after,
     quiet_hours_end,
 )
-from transit_ops.raw_spool import RawSpool, SpoolHour
+from transit_ops.raw_spool import (
+    SPOOL_MAX_HOURS_ENV,
+    SPOOL_MAX_MIB_ENV,
+    RawSpool,
+    SpoolHour,
+    SpoolRetention,
+)
 
 ZONE = ZoneInfo("America/Toronto")
 
@@ -660,3 +669,276 @@ def test_update_capture_moves_dynamic_user_state_and_restores_it_on_rollback(tmp
     assert cleanup.index("restore_state_dirs") < cleanup.index('activate "$previous"')
     main = text[text.index("switch_attempted=true\n") :]
     assert main.index("migrate_state_dirs") < main.index("systemctl restart")
+
+
+# Spool retention: byte quota and age limit
+
+RETENTION_NOW = datetime(2026, 11, 23, 18, 30, tzinfo=UTC)
+RETENTION_ENV = (SPOOL_MAX_MIB_ENV, SPOOL_MAX_HOURS_ENV)
+
+
+@pytest.fixture
+def no_retention_env(monkeypatch):
+    for name in RETENTION_ENV:
+        monkeypatch.delenv(name, raising=False)
+    return monkeypatch
+
+
+def _retention_spool(tmp_path, hours, shipped, **limits):
+    storage = LocalBronzeStorage("local", tmp_path / "raw")
+    storage.root.mkdir()
+    spool = RawSpool(tmp_path / "spool", CITY, **{"max_bytes": 1 << 30, **limits})
+    for hour in hours:
+        at = RETENTION_NOW.replace(hour=hour, minute=5)
+        spool_capture(spool, "trip_updates", at, f"payload {hour}".encode())
+    for hour in shipped:
+        spool.ship_hour(
+            storage, "", SpoolHour("trip_updates", RETENTION_NOW.date(), hour), "trip_updates"
+        )
+    return spool, storage
+
+
+def _hours_left(spool):
+    return sorted(hour.hour for hour in spool.hours("trip_updates"))
+
+
+def test_age_limit_prunes_old_verified_hours_under_the_byte_quota(tmp_path):
+    # Hour 10 was never packed and hour 9's manifest is gone from raw storage.
+    hours = range(8, 19)
+    spool, storage = _retention_spool(
+        tmp_path, hours, [h for h in range(8, 18) if h != 10], max_packed_hours=6
+    )
+    storage.root.joinpath(hour_keys(CITY, "trip_updates", RETENTION_NOW.date(), 9)[1]).unlink()
+    assert spool.used_bytes() < spool.max_bytes
+
+    freed, over = spool.prune(storage, now=RETENTION_NOW)
+
+    assert freed > 0 and over == 0
+    # Six UTC hours stay: 13:00 to the current 18:00.
+    assert _hours_left(spool) == [9, 10, 13, 14, 15, 16, 17, 18]
+    assert spool.pending_hours(RETENTION_NOW) == [
+        SpoolHour("trip_updates", RETENTION_NOW.date(), 10)
+    ]
+    polls = spool.feed_dir("trip_updates") / "polls"
+    assert sorted(p.name[11:13] for p in polls.iterdir()) == [
+        "09", "10", "13", "14", "15", "16", "17", "18"
+    ]  # fmt: skip
+    # A second pass has nothing left to free.
+    assert spool.prune(storage, now=RETENTION_NOW) == (0, 0)
+
+
+def test_shortest_age_limit_keeps_the_current_and_previous_hours(tmp_path):
+    # Even packed and verified, the current and previous hours stay.
+    spool, storage = _retention_spool(tmp_path, range(14, 19), range(14, 19), max_packed_hours=2)
+    spool.prune(storage, now=RETENTION_NOW)
+    assert _hours_left(spool) == [17, 18]
+
+
+def test_no_age_limit_prunes_only_above_the_byte_quota(tmp_path):
+    retention = SpoolRetention(max_mib=1, max_hours=0)
+    assert retention.max_packed_hours is None
+    spool, storage = _retention_spool(
+        tmp_path, range(8, 19), range(8, 18), max_bytes=retention.max_bytes
+    )
+    assert spool.prune(storage, now=RETENTION_NOW) == (0, 0)
+    assert _hours_left(spool) == list(range(8, 19))
+
+    spool.max_bytes = spool.used_bytes() - 1
+    freed, over = spool.prune(storage, now=RETENTION_NOW)
+    assert freed > 0 and over == 0
+    assert _hours_left(spool) == list(range(9, 19))
+
+
+def test_byte_quota_still_prunes_inside_the_age_limit(tmp_path, caplog):
+    spool, storage = _retention_spool(
+        tmp_path, range(8, 19), range(8, 18), max_bytes=1, max_packed_hours=6
+    )
+    with caplog.at_level("ERROR", logger="transit_ops.raw_spool"):
+        freed, over = spool.prune(storage, now=RETENTION_NOW)
+    # Hours 13 to 16 are young enough but the spool is over quota; 17 and 18 stay.
+    assert freed > 0 and over > 0
+    assert _hours_left(spool) == [17, 18]
+    assert "over its quota" in caplog.text
+
+
+@pytest.mark.parametrize(("max_mib", "max_hours"), [(1, 0), (1, 2), (1024, 6), (50_000, 720)])
+def test_spool_retention_accepts_valid_limits(max_mib, max_hours):
+    retention = SpoolRetention(max_mib=max_mib, max_hours=max_hours)
+    assert retention.max_bytes == max_mib * 1024 * 1024
+    assert retention.max_packed_hours == (max_hours or None)
+    spool = retention.open(Path("spool"), CITY)
+    assert (spool.max_bytes, spool.max_packed_hours) == (
+        retention.max_bytes,
+        retention.max_packed_hours,
+    )
+
+
+@pytest.mark.parametrize(
+    ("max_mib", "max_hours", "names"),
+    [(0, 6, SPOOL_MAX_MIB_ENV), (-1, 6, SPOOL_MAX_MIB_ENV), (1024, 1, SPOOL_MAX_HOURS_ENV)]
+    + [(1024, -1, SPOOL_MAX_HOURS_ENV)],
+)
+def test_spool_retention_refuses_invalid_limits(max_mib, max_hours, names):
+    with pytest.raises(ValueError, match=names):
+        SpoolRetention(max_mib=max_mib, max_hours=max_hours)
+
+
+@pytest.mark.parametrize("hours", [0, 1, -2])
+def test_raw_spool_refuses_an_age_limit_below_two_hours(tmp_path, hours):
+    with pytest.raises(ValueError, match="at least 2 hours"):
+        RawSpool(tmp_path, CITY, max_bytes=1, max_packed_hours=hours)
+
+
+def test_default_retention_is_one_gib_and_six_hours():
+    assert SpoolRetention() == SpoolRetention(max_mib=1024, max_hours=6)
+
+
+class _Opened(Exception):
+    pass
+
+
+def _record_retention(monkeypatch):
+    seen = []
+
+    def open_spool(self, root, city):
+        seen.append(self)
+        raise _Opened
+
+    monkeypatch.setattr(SpoolRetention, "open", open_spool)
+    return seen
+
+
+RETENTION_CASES = [
+    ({}, [], SpoolRetention(1024, 6)),
+    ({SPOOL_MAX_MIB_ENV: "2048", SPOOL_MAX_HOURS_ENV: "0"}, [], SpoolRetention(2048, 0)),
+    ({SPOOL_MAX_MIB_ENV: "", SPOOL_MAX_HOURS_ENV: " 12 "}, [], SpoolRetention(1024, 12)),
+    (
+        {SPOOL_MAX_MIB_ENV: "2048", SPOOL_MAX_HOURS_ENV: "12"},
+        ["--spool-max-mib", "64", "--spool-max-hours", "3"],
+        SpoolRetention(64, 3),
+    ),
+    # A flag replaces the environment, so a bad value there is never read.
+    ({SPOOL_MAX_HOURS_ENV: "1"}, ["--spool-max-hours", "0"], SpoolRetention(1024, 0)),
+]
+INVALID_RETENTION = [
+    ({SPOOL_MAX_MIB_ENV: "0"}, [], f"{SPOOL_MAX_MIB_ENV} must be a positive"),
+    ({SPOOL_MAX_MIB_ENV: "1.5"}, [], "not a whole number"),
+    ({SPOOL_MAX_MIB_ENV: "lots"}, [], f"not a whole number (also read from {SPOOL_MAX_MIB_ENV})"),
+    ({SPOOL_MAX_HOURS_ENV: "1"}, [], f"{SPOOL_MAX_HOURS_ENV} must be 0"),
+    ({SPOOL_MAX_HOURS_ENV: "-3"}, [], "not a whole number"),
+    ({}, ["--spool-max-hours", "1"], f"{SPOOL_MAX_HOURS_ENV} must be 0"),
+    ({}, ["--spool-max-mib", "0"], f"{SPOOL_MAX_MIB_ENV} must be a positive"),
+]
+
+
+def _pack_argv(tmp_path, flags):
+    return [CITY, "--spool-dir", str(tmp_path / "spool"), "--provider-dir", str(CONFIG), *flags]
+
+
+@pytest.mark.parametrize(("env", "flags", "expected"), RETENTION_CASES)
+def test_pack_raw_spool_reads_limits_from_flags_then_environment(
+    no_retention_env, tmp_path, env, flags, expected
+):
+    for name, value in env.items():
+        no_retention_env.setenv(name, value)
+    seen = _record_retention(no_retention_env)
+    assert raw_spool.main(_pack_argv(tmp_path, flags)) == 1
+    assert seen == [expected]
+
+
+@pytest.mark.parametrize(("env", "flags", "message"), INVALID_RETENTION)
+def test_pack_raw_spool_refuses_invalid_limits(
+    no_retention_env, tmp_path, capsys, env, flags, message
+):
+    for name, value in env.items():
+        no_retention_env.setenv(name, value)
+    seen = _record_retention(no_retention_env)
+    with pytest.raises(SystemExit) as raised:
+        raw_spool.main(_pack_argv(tmp_path, flags))
+    assert raised.value.code == 2
+    assert message in capsys.readouterr().err
+    assert seen == []
+
+
+def _capture_argv(tmp_path, flags, *mode):
+    return [
+        "raw_capture",
+        CITY,
+        "--spool-dir",
+        str(tmp_path / "spool"),
+        "--rate-state",
+        str(tmp_path / "rate.json"),
+        *mode,
+        *flags,
+    ]
+
+
+@pytest.mark.parametrize(("env", "flags", "expected"), RETENTION_CASES)
+def test_capture_worker_reads_limits_from_flags_then_environment(
+    no_retention_env, tmp_path, env, flags, expected
+):
+    for name, value in env.items():
+        no_retention_env.setenv(name, value)
+    bronze = tmp_path / "bronze"
+    bronze.mkdir()
+    no_retention_env.setenv("BRONZE_STORAGE_BACKEND", "local")
+    no_retention_env.setenv("BRONZE_LOCAL_ROOT", str(bronze))
+    seen = _record_retention(no_retention_env)
+    no_retention_env.setattr(sys, "argv", _capture_argv(tmp_path, flags))
+    assert raw_capture.main() == 1
+    assert seen == [expected]
+
+
+@pytest.mark.parametrize(("env", "flags", "message"), INVALID_RETENTION)
+def test_capture_config_check_refuses_invalid_limits(
+    no_retention_env, tmp_path, capsys, env, flags, message
+):
+    # update-capture.sh runs --check-config with spool.env before restarting workers.
+    for name, value in env.items():
+        no_retention_env.setenv(name, value)
+    no_retention_env.setattr(sys, "argv", _capture_argv(tmp_path, flags, "--check-config"))
+    with pytest.raises(SystemExit) as raised:
+        raw_capture.main()
+    assert raised.value.code == 2
+    assert message in capsys.readouterr().err
+
+
+def test_cli_pack_raw_spool_forwards_only_the_limits_it_was_given(no_retention_env, tmp_path):
+    calls = []
+
+    def pack(argv):
+        calls.append(argv)
+        return 0
+
+    no_retention_env.setattr(raw_spool, "main", pack)
+    spool = str(tmp_path / "spool")
+    runner = CliRunner()
+    assert runner.invoke(app, ["pack-raw-spool", CITY, "--spool-dir", spool]).exit_code == 0
+    flags = ["--spool-max-mib", "64", "--spool-max-hours", "0"]
+    assert runner.invoke(app, ["pack-raw-spool", CITY, "--spool-dir", spool, *flags]).exit_code == 0
+    assert calls == [[CITY, "--spool-dir", spool], [CITY, "--spool-dir", spool, *flags]]
+
+
+def test_cli_pack_raw_spool_refuses_an_invalid_environment_limit(no_retention_env, tmp_path):
+    no_retention_env.setenv(SPOOL_MAX_HOURS_ENV, "1")
+    seen = _record_retention(no_retention_env)
+    result = CliRunner().invoke(
+        app, ["pack-raw-spool", CITY, "--spool-dir", str(tmp_path / "spool")]
+    )
+    assert result.exit_code == 2
+    assert seen == []
+
+
+def test_capture_rollout_checks_the_spool_limits_before_a_restart():
+    ops = CAPTURE_SCRIPT.parent
+    unit = (ops / "transit-capture@.service").read_text(encoding="utf-8")
+    for name in RETENTION_ENV:
+        assert name in unit
+    text = CAPTURE_SCRIPT.read_text(encoding="utf-8")
+    start = text.index('for city in "$@"; do\n  unit="transit-capture-check')
+    check = text[start : text.index("done\n", start)]
+    assert "-p EnvironmentFile=-/etc/transit-capture/spool.env" in check
+    assert "--check-config" in check
+    # The check runs before the switch and the restart of running workers.
+    switch = text.index("switch_attempted=true\n")
+    assert start < switch < text.index('systemctl restart "${running[@]}"', switch)

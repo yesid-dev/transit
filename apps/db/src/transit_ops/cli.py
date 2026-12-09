@@ -295,7 +295,19 @@ def pack_raw_spool_command(
     city: str,
     spool_dir: Annotated[Path, typer.Option("--spool-dir", help="Capture spool directory.")],
     provider_dir: Annotated[Path | None, typer.Option("--provider-dir")] = None,
-    spool_max_mib: Annotated[int, typer.Option("--spool-max-mib")] = 8192,
+    spool_max_mib: Annotated[
+        int | None,
+        typer.Option(
+            "--spool-max-mib", help="Spool limit in MiB (default: TRANSIT_CAPTURE_SPOOL_MAX_MIB)."
+        ),
+    ] = None,
+    spool_max_hours: Annotated[
+        int | None,
+        typer.Option(
+            "--spool-max-hours",
+            help="UTC hours kept, 0 for no age limit (default: TRANSIT_CAPTURE_SPOOL_MAX_HOURS).",
+        ),
+    ] = None,
     include_current_hour: Annotated[
         bool,
         typer.Option(
@@ -310,7 +322,12 @@ def pack_raw_spool_command(
     """Ship completed raw spool hours to raw storage as hourly packs, then prune."""
     from transit_ops.raw_spool import main as pack_main
 
-    argv = [city, "--spool-dir", str(spool_dir), "--spool-max-mib", str(spool_max_mib)]
+    # Unset limits fall through to raw_spool, which reads the environment and its defaults.
+    argv = [city, "--spool-dir", str(spool_dir)]
+    if spool_max_mib is not None:
+        argv += ["--spool-max-mib", str(spool_max_mib)]
+    if spool_max_hours is not None:
+        argv += ["--spool-max-hours", str(spool_max_hours)]
     if provider_dir is not None:
         argv += ["--provider-dir", str(provider_dir)]
     if include_current_hour:

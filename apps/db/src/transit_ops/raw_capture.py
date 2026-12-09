@@ -51,7 +51,12 @@ from transit_ops.ingestion.common import (
     project_root,
 )
 from transit_ops.ingestion.storage import BronzeStorage, BronzeStorageScope, ObjectAlreadyExists
-from transit_ops.raw_spool import DEFAULT_SPOOL_MAX_MIB, RawSpool, hour_of
+from transit_ops.raw_spool import (
+    RawSpool,
+    add_retention_arguments,
+    hour_of,
+    retention_from_args,
+)
 from transit_ops.settings import Settings
 
 LOGGER = logging.getLogger(__name__)
@@ -1029,7 +1034,7 @@ def main() -> int:
         default=os.environ.get("TRANSIT_CAPTURE_SPOOL_DIR") or None,
         help="Keep realtime captures on local disk and ship one pack per UTC hour",
     )
-    parser.add_argument("--spool-max-mib", type=int, default=DEFAULT_SPOOL_MAX_MIB)
+    add_retention_arguments(parser)
     parser.add_argument(
         "--dual-write-r2",
         action="store_true",
@@ -1051,8 +1056,9 @@ def main() -> int:
     args = parser.parse_args()
     if args.dry_run and (args.rate_state or args.heartbeat or args.static_state):
         parser.error("--dry-run does not write rate state, static state, or a heartbeat")
-    if args.spool_max_mib <= 0 or args.heartbeat_seconds <= 0:
-        parser.error("--spool-max-mib and --heartbeat-seconds must be positive")
+    retention = retention_from_args(parser, args)
+    if args.heartbeat_seconds <= 0:
+        parser.error("--heartbeat-seconds must be positive")
     if args.max_429_backoff_seconds < DEFAULT_429_BACKOFF_SECONDS:
         parser.error(f"--max-429-backoff-seconds must be at least {DEFAULT_429_BACKOFF_SECONDS}")
     if args.dual_write_r2 and args.spool_dir is None:
@@ -1099,11 +1105,7 @@ def main() -> int:
                     endpoints=endpoints,
                     once=args.once,
                     metered=metered,
-                    spool=RawSpool(
-                        args.spool_dir,
-                        args.city,
-                        max_bytes=args.spool_max_mib * 1024 * 1024,
-                    )
+                    spool=retention.open(args.spool_dir, args.city)
                     if args.spool_dir is not None and not args.once
                     else None,
                     dual_write=args.dual_write_r2,
