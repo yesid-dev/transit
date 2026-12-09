@@ -1,6 +1,8 @@
 import re
 from pathlib import Path
 
+from transit_engine.partials import DEFAULT_PARTIALS_MAX_MIB
+
 UNIT = Path(__file__).parents[1] / "ops" / "linux" / "transit-engine.service"
 SYNC_UNIT = Path(__file__).parents[1] / "ops" / "linux" / "transit-engine-sync.service"
 SYNC_TIMER = Path(__file__).parents[1] / "ops" / "linux" / "transit-engine-sync.timer"
@@ -36,9 +38,25 @@ def test_every_lane_can_use_its_memory_inside_the_unit_limit() -> None:
     environment, service = _settings()
     concurrency = int(environment["ENGINE_CONCURRENCY"])
     query_mib = int(environment["ENGINE_QUERY_MEMORY_MIB"])
+    partials_mib = int(environment.get("ENGINE_PARTIALS_MAX_MIB", DEFAULT_PARTIALS_MAX_MIB))
     # The record and heavy lanes each run ENGINE_CONCURRENCY queries.
-    needed = 2 * concurrency * query_mib + 2 * SMALL_LANE_MIB + PYTHON_MIB
+    needed = 2 * concurrency * query_mib + 2 * SMALL_LANE_MIB + PYTHON_MIB + partials_mib
     assert needed <= _mib(service["MemoryMax"])
+
+
+def test_unit_enables_overridable_warm_preemption_and_cpu_ceiling() -> None:
+    environment, service = _settings()
+    assert environment["ENGINE_WARM_PREEMPT"] == "1"
+    assert int(environment["ENGINE_CONCURRENCY"]) == 1
+    assert service["CPUQuota"] == "300%"
+    assert service["CPUWeight"] == "25"
+    assert service["Nice"] == "10"
+    assert service["MemoryMax"] == "10G"
+
+    unit_lines = UNIT.read_text(encoding="utf-8").splitlines()
+    preempt_idx = unit_lines.index("Environment=ENGINE_WARM_PREEMPT=1")
+    env_file_idx = unit_lines.index("EnvironmentFile=/etc/transit-engine/engine.env")
+    assert preempt_idx < env_file_idx
 
 
 def test_unit_configures_bounded_spill_directory_and_memory_limit() -> None:

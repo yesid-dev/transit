@@ -4,6 +4,8 @@ After=local-fs.target
 
 [Service]
 DynamicUser=yes
+# Visitors preempt background warm-up scans by default; override in /etc/transit-engine/engine.env.
+Environment=ENGINE_WARM_PREEMPT=1
 EnvironmentFile=/etc/transit-engine/engine.env
 # Cold clean days and stretch days older than the local mirror are read from R2 with the read-only key.
 EnvironmentFile=/etc/transit-engine/r2.env
@@ -14,8 +16,6 @@ Environment=ENGINE_ACCESS_TOKEN_FILE=%d/engine-token
 Environment=ENGINE_PROVIDER_DECLARATIONS=/opt/transit-engine/current/apps/db/config/providers
 Environment=ENGINE_HOST=127.0.0.1 ENGINE_PORT=8081
 Environment=ENGINE_CONCURRENCY=1 ENGINE_QUERY_THREADS=2 ENGINE_QUERY_MEMORY_MIB=4096
-# Optional warm-up scheduling setting (override in /etc/transit-engine/engine.env):
-# ENGINE_WARM_PREEMPT=0 (default) keeps running warm queries undisturbed until enabled explicitly.
 CacheDirectory=transit-engine-tmp
 CacheDirectoryMode=0700
 Environment=ENGINE_TEMP_DIR=%C/transit-engine-tmp
@@ -27,7 +27,7 @@ RestartSec=3s
 # No soft limit: the host has only a small zram swap, so one would throttle an overshoot into a hang. At the hard limit the unit is stopped and restarts.
 MemoryMax=10G
 CPUWeight=25
-CPUQuota=200%
+CPUQuota=300%
 Nice=10
 IOWeight=25
 ProtectSystem=strict

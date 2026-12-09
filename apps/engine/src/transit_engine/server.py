@@ -6,13 +6,13 @@ import os
 import re
 import shutil
 import sys
-from collections.abc import Callable
+import threading
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from hmac import compare_digest
 from pathlib import Path
 from time import monotonic
 from typing import Any, cast
-from urllib.parse import parse_qsl, urlencode
 from uuid import uuid4
 
 import duckdb
@@ -81,10 +81,79 @@ class QueryTiming:
         return metrics.encode("ascii")
 
 
+JSON_CONTENT_TYPE = b"application/json"
+CSV_CONTENT_TYPE = b"text/csv; charset=utf-8"
+
+
+@dataclass(frozen=True)
+class _EncodedPayload:
+    body: bytes
+    content_type: bytes
+
+
+def _encode_payload(payload: dict[str, Any] | list[dict[str, Any]] | str) -> _EncodedPayload:
+    if isinstance(payload, str):
+        return _EncodedPayload(payload.encode("utf-8"), CSV_CONTENT_TYPE)
+    return _EncodedPayload(
+        json.dumps(payload, separators=(",", ":")).encode("utf-8"),
+        JSON_CONTENT_TYPE,
+    )
+
+
+_BUSY_PAYLOAD = _encode_payload({"message": BUSY_MESSAGE})
+
+
+def _encode_stretch_variant(
+    answer: dict[str, Any], output: str, language: Language, include_method: bool
+) -> _EncodedPayload:
+    rendered = answer if include_method else without_method_text(answer)
+    payload: dict[str, Any] | str = answer_csv(rendered, language) if output == "csv" else rendered
+    return _encode_payload(payload)
+
+
+@dataclass(frozen=True)
+class _CachedStretch:
+    answer: dict[str, Any]
+    days_pending: int
+    encoded: dict[tuple[str, str, bool], _EncodedPayload]
+
+
+class _StretchBundle:
+    """One stretch answer with lazy thread-safe encoding per requested variant."""
+
+    def __init__(self, answer: dict[str, Any]) -> None:
+        self.answer = answer
+        self.days_pending = len(answer["evidence"]["days_pending"])
+        self._encoded: dict[tuple[str, str, bool], _EncodedPayload] = {}
+        self._lock = threading.Lock()
+
+    def encode(
+        self, output: str, language: Language, include_method: bool
+    ) -> _EncodedPayload:
+        variant = (output, language, include_method)
+        with self._lock:
+            cached = self._encoded.get(variant)
+            if cached is not None:
+                return cached
+            encoded = _encode_stretch_variant(self.answer, output, language, include_method)
+            self._encoded[variant] = encoded
+            return encoded
+
+    def cached_variant(
+        self, output: str, language: Language, include_method: bool
+    ) -> _EncodedPayload | None:
+        with self._lock:
+            return self._encoded.get((output, language, include_method))
+
+    def to_cached(self) -> _CachedStretch:
+        with self._lock:
+            return _CachedStretch(self.answer, self.days_pending, dict(self._encoded))
+
+
 @dataclass(frozen=True)
 class _CoalescedOutcome:
     status: int
-    payload: dict[str, Any] | list[dict[str, Any]] | str
+    payload: _EncodedPayload
     timing: QueryTiming
     cleaning_version: int | None = None
     days_pending: int | None = None
@@ -114,7 +183,7 @@ def peak_rss_bytes() -> int | None:
 async def respond(
     send: ASGISendCallable,
     status: int,
-    payload: dict[str, Any] | list[dict[str, Any]] | str,
+    payload: _EncodedPayload | dict[str, Any] | list[dict[str, Any]] | str,
     *,
     timing: QueryTiming | None = None,
     cleaning_version: int | None = None,
@@ -122,9 +191,9 @@ async def respond(
     retry_after: int = 1,
     warm_reason: str | None = None,
 ) -> None:
-    csv_response = isinstance(payload, str)
+    encoded = payload if isinstance(payload, _EncodedPayload) else _encode_payload(payload)
     headers = [
-        (b"content-type", b"text/csv; charset=utf-8" if csv_response else b"application/json"),
+        (b"content-type", encoded.content_type),
         (b"cache-control", b"no-store"),
         (b"x-engine-queued", b"true" if timing and timing.queued else b"false"),
         (b"x-transit-answer-revision", ANSWER_REVISION.encode("ascii")),
@@ -142,8 +211,7 @@ async def respond(
     if timing is not None:
         headers.append((b"server-timing", timing.header()))
     await send({"type": "http.response.start", "status": status, "headers": headers})
-    body = payload if isinstance(payload, str) else json.dumps(payload, separators=(",", ":"))
-    await send({"type": "http.response.body", "body": body.encode()})
+    await send({"type": "http.response.body", "body": encoded.body})
 
 
 class QueryLane:
@@ -187,7 +255,7 @@ class QueryLane:
             await respond(
                 send,
                 503,
-                {"message": BUSY_MESSAGE},
+                _BUSY_PAYLOAD,
                 timing=timing,
                 retry_after=retry_after,
                 warm_reason=warm_reason,
@@ -231,12 +299,13 @@ class Engine:
 
         self._cities_lock = asyncio.Lock()
         self._cities: dict[str, Any] | None = None
+        self._cities_encoded: _EncodedPayload | None = None
         self._cities_refresh_at = 0.0
         self._mirror_stamp: int | None = None
         self.stretch_answers = PartialResults(
             max_bytes=64 * 1024 * 1024, max_entries=32, ttl_s=STRETCH_ANSWER_TTL_S
         )
-        self.stretch_pending: dict[tuple[str, ...], asyncio.Task[dict[str, Any]]] = {}
+        self.stretch_pending: dict[tuple[str, ...], asyncio.Task[_StretchBundle]] = {}
         self._warm_stretches: dict[tuple[str, ...], QueryCancellation] = {}
         self._in_flight: dict[tuple[Any, ...], _InFlightQuery] = {}
         self._warm_in_flight: set[_InFlightQuery] = set()
@@ -247,13 +316,13 @@ class Engine:
     def _current_mirror_stamp(self) -> int | None:
         return self.store.mirror_revision()
 
-    def _singleflight_key(self, method: str, path: str, raw: bytes) -> tuple[Any, ...]:
-        pairs = parse_qsl(raw.decode("ascii"), keep_blank_values=True)
-        pairs.sort()
+    def _singleflight_key(
+        self, method: str, path: str, fields: Mapping[str, str]
+    ) -> tuple[Any, ...]:
         return (
             method,
             path,
-            urlencode(pairs),
+            tuple(sorted(fields.items())),
             self._current_mirror_stamp(),
             self.store.cleaning_version,
         )
@@ -275,7 +344,7 @@ class Engine:
     ) -> _CoalescedOutcome:
         return _CoalescedOutcome(
             status=503,
-            payload={"message": BUSY_MESSAGE},
+            payload=_BUSY_PAYLOAD,
             timing=timing or QueryTiming(False, 0),
             retry_after=WARM_RETRY_AFTER_S,
             warm_reason=reason,
@@ -289,7 +358,7 @@ class Engine:
         await respond(
             send,
             503,
-            {"message": BUSY_MESSAGE},
+            _BUSY_PAYLOAD,
             timing=QueryTiming(False, 0),
             retry_after=WARM_RETRY_AFTER_S,
             warm_reason=reason,
@@ -393,7 +462,7 @@ class Engine:
                                 return self._warm_busy_outcome("lane_busy", timing=timing)
                             return _CoalescedOutcome(
                                 status=503,
-                                payload={"message": BUSY_MESSAGE},
+                                payload=_BUSY_PAYLOAD,
                                 timing=timing,
                                 retry_after=1,
                             )
@@ -404,13 +473,21 @@ class Engine:
                             if created.preempted:
                                 return self._warm_busy_outcome("preempted")
                             raise
+
+                        def run_and_encode() -> tuple[_EncodedPayload, int]:
+                            raw_payload, pending = work()
+                            check_query()
+                            return _encode_payload(raw_payload), pending
+
                         ctx = contextvars.Context()
                         ctx.run(current_query.set, cancellation)
                         # Keep the slot until DuckDB stops, including when all callers disconnect.
-                        thread_task = asyncio.create_task(asyncio.to_thread(ctx.run, work))
+                        thread_task = asyncio.create_task(
+                            asyncio.to_thread(ctx.run, run_and_encode)
+                        )
                         thread_task.add_done_callback(lane.release_when_done)
                         try:
-                            payload, days_pending = await asyncio.shield(thread_task)
+                            encoded_payload, days_pending = await asyncio.shield(thread_task)
                         except (QueryAbandoned, duckdb.InterruptException):
                             if created.preempted:
                                 return self._warm_busy_outcome("preempted")
@@ -420,7 +497,7 @@ class Engine:
                                 return self._warm_busy_outcome("preempted")
                             return _CoalescedOutcome(
                                 status=400,
-                                payload={"message": str(error)},
+                                payload=_encode_payload({"message": str(error)}),
                                 timing=self._finish_timing(timing),
                             )
                         except NetworkCorridorsUnavailable as error:
@@ -428,7 +505,9 @@ class Engine:
                                 return self._warm_busy_outcome("preempted")
                             return _CoalescedOutcome(
                                 status=409,
-                                payload={"reason": error.reason, "message": str(error)},
+                                payload=_encode_payload(
+                                    {"reason": error.reason, "message": str(error)}
+                                ),
                                 timing=self._finish_timing(timing),
                             )
                         except ValueError as error:
@@ -437,13 +516,13 @@ class Engine:
                             if value_error_400:
                                 return _CoalescedOutcome(
                                     status=400,
-                                    payload={"message": str(error)},
+                                    payload=_encode_payload({"message": str(error)}),
                                     timing=self._finish_timing(timing),
                                 )
                             LOGGER.error("%s failed (%s)", error_label, type(error).__name__)
                             return _CoalescedOutcome(
                                 status=500,
-                                payload={"message": error_message},
+                                payload=_encode_payload({"message": error_message}),
                                 timing=self._finish_timing(timing),
                             )
                         except (duckdb.OutOfMemoryException, MemoryError) as error:
@@ -452,7 +531,7 @@ class Engine:
                             LOGGER.error("%s out of memory (%s)", error_label, type(error).__name__)
                             return _CoalescedOutcome(
                                 status=503,
-                                payload={"message": BUSY_MESSAGE},
+                                payload=_BUSY_PAYLOAD,
                                 timing=self._finish_timing(timing),
                                 retry_after=OOM_RETRY_AFTER_S,
                             )
@@ -463,13 +542,13 @@ class Engine:
                             LOGGER.error("%s failed (%s)", error_label, type(error).__name__)
                             return _CoalescedOutcome(
                                 status=500,
-                                payload={"message": error_message},
+                                payload=_encode_payload({"message": error_message}),
                                 timing=self._finish_timing(timing),
                             )
                         else:
                             return _CoalescedOutcome(
                                 status=200,
-                                payload=payload,
+                                payload=encoded_payload,
                                 timing=self._finish_timing(timing),
                                 cleaning_version=self.store.cleaning_version,
                                 days_pending=days_pending,
@@ -537,10 +616,11 @@ class Engine:
             if not warm and contends_globally:
                 self._visitors_active -= 1
 
-    def _load_cities(self) -> dict[str, Any]:
+    def _load_cities(self) -> _EncodedPayload:
         stamp = self.store.mirror_revision()
         if (
             self._cities is None
+            or self._cities_encoded is None
             or stamp != self._mirror_stamp
             or monotonic() >= self._cities_refresh_at
         ):
@@ -553,10 +633,11 @@ class Engine:
             catalog["cleaning_version"] = self.store.cleaning_version
             catalog["capabilities"] = CAPABILITIES
             self._cities = catalog
+            self._cities_encoded = _encode_payload(catalog)
             self._mirror_stamp = stamp
             # A repaired receipt can be replaced without the scheduled mirror touching its stamp.
             self._cities_refresh_at = monotonic() + 30
-        return self._cities
+        return self._cities_encoded
 
     def _ops_health(self) -> dict[str, Any]:
         """Live disk usage of the clean root and the VM's last host-health snapshot."""
@@ -636,7 +717,16 @@ class Engine:
 
     async def _get(self, scope: HTTPScope, send: ASGISendCallable) -> None:
         if scope["path"] == "/healthz":
-            await respond(send, 200, {"boot_id": self.boot_id, "peak_rss_bytes": peak_rss_bytes()})
+            partials = self.store.partial_results
+            await respond(
+                send,
+                200,
+                {
+                    "boot_id": self.boot_id,
+                    "peak_rss_bytes": peak_rss_bytes(),
+                    "partials": partials.stats() if partials is not None else None,
+                },
+            )
             return
         if scope["path"] == "/ops-healthz":
             # Host details are served only behind the bearer token checked in __call__.
@@ -688,7 +778,7 @@ class Engine:
             if row.public_city == "always" or (
                 row.public_city == "on_request" and require_public_city
             ):
-                await asyncio.to_thread(public_declaration, fields["city"])
+                public_declaration(fields["city"])
         except UnicodeError:
             await respond(send, 400, {"message": "invalid query encoding"})
             return
@@ -723,7 +813,7 @@ class Engine:
         )
         preempt_same_lane = not warm and not is_cheap and not contends_globally
         await self._run_coalesced(
-            self._singleflight_key("GET", row.path, raw),
+            self._singleflight_key("GET", row.path, fields),
             lane,
             work,
             send,
@@ -753,9 +843,14 @@ class Engine:
         """
         key = (repr(question), *stretch_stamp(self.store, question.city))
         timing = QueryTiming(False, 0, monotonic())
-        cached: dict[str, Any] | None = self.stretch_answers.get(key)
+        cached: _CachedStretch | None = self.stretch_answers.get(key)
         if cached is not None:
-            answer = cached
+            encoded = cached.encoded.get((output, language, include_method))
+            if encoded is None:
+                encoded = await asyncio.to_thread(
+                    _encode_stretch_variant, cached.answer, output, language, include_method
+                )
+            days_pending = cached.days_pending
         else:
             if not warm:
                 self._visitors_active += 1
@@ -791,16 +886,21 @@ class Engine:
                         stretch_cancel = QueryCancellation()
                         ctx.run(current_query.set, stretch_cancel)
                         self._warm_stretches[key] = stretch_cancel
-                    task = asyncio.create_task(
-                        asyncio.to_thread(ctx.run, ask, self.store, question)
-                    )
+
+                    def run_stretch() -> _StretchBundle:
+                        bundle = _StretchBundle(ask(self.store, question))
+                        check_query()
+                        bundle.encode(output, language, include_method)
+                        return bundle
+
+                    task = asyncio.create_task(asyncio.to_thread(ctx.run, run_stretch))
                     task.add_done_callback(self.heavy.release_when_done)
                     self.stretch_pending[key] = task
 
                     def settle(
-                        done: asyncio.Task[dict[str, Any]],
+                        done: asyncio.Task[_StretchBundle],
                         key: tuple[str, ...] = key,
-                        target: asyncio.Task[dict[str, Any]] = task,
+                        target: asyncio.Task[_StretchBundle] = task,
                         cancel: QueryCancellation | None = stretch_cancel,
                     ) -> None:
                         if self.stretch_pending.get(key) is target:
@@ -812,17 +912,25 @@ class Engine:
                             and done.exception() is None
                             and (cancel is None or not cancel.stopped)
                         ):
-                            self.stretch_answers.put(key, done.result())
+                            self.stretch_answers.put(key, done.result().to_cached())
 
                     task.add_done_callback(settle)
                 try:
-                    answer = await asyncio.wait_for(asyncio.shield(task), STRETCH_SOFT_DEADLINE_S)
+                    bundle = await asyncio.wait_for(
+                        asyncio.shield(task), STRETCH_SOFT_DEADLINE_S
+                    )
+                    encoded = bundle.cached_variant(output, language, include_method)
+                    if encoded is None:
+                        encoded = await asyncio.to_thread(
+                            bundle.encode, output, language, include_method
+                        )
+                    days_pending = bundle.days_pending
                 except TimeoutError:
                     if stretch_cancel is not None and stretch_cancel.stopped:
                         await self._respond_warm_busy(send, "preempted")
                         return
                     await respond(
-                        send, 503, {"message": BUSY_MESSAGE}, timing=timing,
+                        send, 503, _BUSY_PAYLOAD, timing=timing,
                         retry_after=STRETCH_RETRY_AFTER_S,
                     )  # fmt: skip
                     return
@@ -841,7 +949,7 @@ class Engine:
                         return
                     LOGGER.error("engine query out of memory (%s)", type(error).__name__)
                     await respond(
-                        send, 503, {"message": BUSY_MESSAGE}, timing=timing,
+                        send, 503, _BUSY_PAYLOAD, timing=timing,
                         retry_after=OOM_RETRY_AFTER_S,
                     )  # fmt: skip
                     return
@@ -855,12 +963,9 @@ class Engine:
             finally:
                 if not warm:
                     self._visitors_active -= 1
-        if not include_method:
-            answer = without_method_text(answer)
-        payload = answer_csv(answer, language) if output == "csv" else answer
         await respond(
-            send, 200, payload, timing=timing, cleaning_version=self.store.cleaning_version,
-            days_pending=len(answer["evidence"]["days_pending"]),
+            send, 200, encoded, timing=timing, cleaning_version=self.store.cleaning_version,
+            days_pending=days_pending,
         )  # fmt: skip
 
 

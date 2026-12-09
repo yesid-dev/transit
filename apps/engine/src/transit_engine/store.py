@@ -33,7 +33,11 @@ from transit_engine.clean_manifest import (
     parse_manifest,
     source_date,
 )
-from transit_engine.partials import PartialResults
+from transit_engine.partials import (
+    DEFAULT_PARTIALS_MAX_ENTRIES,
+    DEFAULT_PARTIALS_MAX_MIB,
+    PartialResults,
+)
 
 DEFAULT_CLEANING_VERSION = SEGMENT_RUNS_VERSION
 COLD_MARKER = ".cold-r2"
@@ -428,15 +432,32 @@ class Store:
     cold_r2_root: str | None = None
     cold_s3_endpoint: str | None = None
     io: StoreIO | None = field(default=None, repr=False, compare=False)
+    partials_max_mib: int = DEFAULT_PARTIALS_MAX_MIB
+    partials_max_entries: int = DEFAULT_PARTIALS_MAX_ENTRIES
+
+    def __post_init__(self) -> None:
+        if self.partials_max_mib < 0 or self.partials_max_entries < 0:
+            raise ValueError("partials_max_mib and partials_max_entries must be nonnegative")
 
     @property
     def can_cache_partials(self) -> bool:
         return self.partial_results is not None and self.s3_endpoint is None
 
     def with_default_partial_results(self) -> Store:
-        if self.s3_endpoint is not None or self.partial_results is not None:
+        if (
+            self.s3_endpoint is not None
+            or self.partial_results is not None
+            or self.partials_max_mib == 0
+            or self.partials_max_entries == 0
+        ):
             return self
-        return replace(self, partial_results=PartialResults())
+        return replace(
+            self,
+            partial_results=PartialResults(
+                max_bytes=self.partials_max_mib * 1024 * 1024,
+                max_entries=self.partials_max_entries,
+            ),
+        )
 
     def supports_route_type(self, version: str | int | None = None) -> bool:
         return has_route_type(self.cleaning_version if version is None else version)
@@ -647,6 +668,12 @@ class Store:
         raw_temp_dir = (os.environ.get("ENGINE_TEMP_DIR") or "").strip()
         temp_dir = Path(raw_temp_dir).resolve().as_posix() if raw_temp_dir else None
         max_temp_mib = env_int("ENGINE_MAX_TEMP_MIB", 2048) if temp_dir else 0
+        partials_max_mib = env_int(
+            "ENGINE_PARTIALS_MAX_MIB", DEFAULT_PARTIALS_MAX_MIB, minimum=0
+        )
+        partials_max_entries = env_int(
+            "ENGINE_PARTIALS_MAX_ENTRIES", DEFAULT_PARTIALS_MAX_ENTRIES, minimum=0
+        )
         return cls(
             root,
             env_int("ENGINE_CLEANING_VERSION", DEFAULT_CLEANING_VERSION),
@@ -657,6 +684,8 @@ class Store:
             max_temp_mib=max_temp_mib,
             cold_r2_root=cold_r2_root,
             cold_s3_endpoint=cold_s3_endpoint,
+            partials_max_mib=partials_max_mib,
+            partials_max_entries=partials_max_entries,
         )
 
     def connect(self) -> duckdb.DuckDBPyConnection:

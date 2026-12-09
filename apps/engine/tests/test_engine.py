@@ -3,6 +3,8 @@ import csv
 import io
 import json
 import sys
+import threading
+import types
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
@@ -2233,3 +2235,121 @@ def test_store_optional_bounded_temp_directory(
             "SELECT current_setting('temp_directory'), current_setting('max_temp_directory_size')"
         ).fetchone() or ("", "")
         assert max_size == "512.0 MiB"
+
+
+def test_coalesced_and_stretch_waiters_serialize_response_once_off_event_loop(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sample_measure = query(store)
+    dumps_lock = threading.Lock()
+    dumps_threads: list[threading.Thread] = []
+    real_dumps = json.dumps
+
+    def tracked_dumps(*args: Any, **kwargs: Any) -> str:
+        with dumps_lock:
+            dumps_threads.append(threading.current_thread())
+        return real_dumps(*args, **kwargs)
+
+    monkeypatch.setattr(
+        "transit_engine.server.json",
+        types.SimpleNamespace(dumps=tracked_dumps, loads=json.loads),
+    )
+
+    measure_calls = 0
+    measure_started = Event()
+    measure_release = Event()
+
+    def slow_measure(source: Store, question: Question) -> dict[str, Any]:
+        nonlocal measure_calls
+        measure_calls += 1
+        measure_started.set()
+        assert measure_release.wait(5)
+        return sample_measure
+
+    monkeypatch.setattr("transit_engine.question_catalogue.ask", slow_measure)
+
+    stretch_sample = {
+        "measure": "stretch_timing",
+        "info": [{"id": "stretch_timing", "text": {"en": "Method"}, "csv_columns": {"en": ["a"]}}],
+        "evidence": {"days_pending": []},
+        "rows": [{"stretch": "s1", "value": 12.5}],
+    }
+    stretch_calls = 0
+    stretch_started = Event()
+    stretch_release = Event()
+
+    def slow_stretch(source: Store, question: Question) -> dict[str, Any]:
+        nonlocal stretch_calls
+        stretch_calls += 1
+        stretch_started.set()
+        assert stretch_release.wait(5)
+        return stretch_sample
+
+    monkeypatch.setattr("transit_engine.server.ask", slow_stretch)
+
+    async def run() -> None:
+        event_loop_thread = threading.current_thread()
+        app = Engine(store, concurrency=1, queue_size=0, queue_wait_ms=100)
+
+        # 1. Six concurrent waiters on one uncached /measure question (including default vs
+        # explicit parameters) execute ask once and serialize JSON once off the event loop.
+        queries = (
+            f"city=stm&from={THURSDAY}&to={THURSDAY}&measure=punctuality",
+            f"measure=punctuality&to={THURSDAY}&city=stm&from={THURSDAY}",
+            f"city=stm&from={THURSDAY}&to={THURSDAY}&measure=punctuality&include_method=1",
+            f"city=stm&from={THURSDAY}&to={THURSDAY}&measure=punctuality&format=json&lang=en",
+            f"city=stm&from={THURSDAY}&to={THURSDAY}&measure=punctuality",
+            f"measure=punctuality&city=stm&from={THURSDAY}&to={THURSDAY}",
+        )
+        t_first = asyncio.create_task(http(app, "/measure", queries[0]))
+        assert await asyncio.to_thread(measure_started.wait, 5)
+        t_rest = [asyncio.create_task(http(app, "/measure", qs)) for qs in queries[1:]]
+        await asyncio.sleep(0.02)
+        measure_release.set()
+        results = await asyncio.gather(t_first, *t_rest)
+
+        expected_measure_bytes = real_dumps(sample_measure, separators=(",", ":")).encode("utf-8")
+        assert measure_calls == 1
+        assert len(dumps_threads) == 1
+        assert dumps_threads[0] is not event_loop_thread
+        assert [status for status, _, _ in results] == [200] * len(queries)
+        assert all(body == expected_measure_bytes for _, _, body in results)
+
+        # 2. Concurrent stretch waiters sharing one query across include_method=1 and
+        # include_method=0 serialize each requested variant once off the event loop, and
+        # subsequent stretch_answers cache hits reuse pre-encoded bytes with zero json.dumps.
+        dumps_threads.clear()
+        stretch_full_qs = (
+            f"city=stm&from={THURSDAY}&to={THURSDAY}&measure=stretch_timing&group=stretch&view=map"
+        )
+        stretch_lean_qs = f"{stretch_full_qs}&include_method=0"
+        s_first = asyncio.create_task(http(app, "/measure", stretch_full_qs))
+        assert await asyncio.to_thread(stretch_started.wait, 5)
+        s_waiters = [
+            asyncio.create_task(http(app, "/measure", stretch_full_qs)),
+            asyncio.create_task(http(app, "/measure", stretch_full_qs)),
+            asyncio.create_task(http(app, "/measure", stretch_lean_qs)),
+            asyncio.create_task(http(app, "/measure", stretch_lean_qs)),
+        ]
+        await asyncio.sleep(0.02)
+        stretch_release.set()
+        stretch_results = await asyncio.gather(s_first, *s_waiters)
+
+        assert stretch_calls == 1
+        assert len(dumps_threads) == 2
+        assert all(thread is not event_loop_thread for thread in dumps_threads)
+        full_bodies = [body for _, _, body in stretch_results[:3]]
+        lean_bodies = [body for _, _, body in stretch_results[3:]]
+        assert full_bodies[0] == full_bodies[1] == full_bodies[2]
+        assert lean_bodies[0] == lean_bodies[1]
+        assert "text" in json.loads(full_bodies[0])["info"][0]
+        assert "text" not in json.loads(lean_bodies[0])["info"][0]
+
+        # Subsequent cached hit for the pre-encoded variant runs zero json.dumps calls.
+        dumps_threads.clear()
+        cached_status, _, cached_full = await http(app, "/measure", stretch_full_qs)
+        assert cached_status == 200
+        assert cached_full == full_bodies[0]
+        assert dumps_threads == []
+
+    asyncio.run(run())

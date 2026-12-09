@@ -21,6 +21,11 @@ from transit_engine.clean_manifest import (
     VEHICLE_POSITIONS,
 )
 from transit_engine.health import MAX_DAYS, data_health
+from transit_engine.partials import (
+    DEFAULT_PARTIALS_MAX_BYTES,
+    DEFAULT_PARTIALS_MAX_ENTRIES,
+    PartialResults,
+)
 from transit_engine.server import Engine
 from transit_engine.store import Store
 
@@ -370,3 +375,91 @@ def test_route_returns_json_and_rejects_bad_parameters(tmp_path: Path) -> None:
             assert json.loads(body)["message"]
 
     asyncio.run(run())
+
+
+def test_partial_results_env_sizing_bounds_and_healthz_stats(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ENGINE_CLEAN_ROOT", str(tmp_path))
+    monkeypatch.delenv("ENGINE_PARTIALS_MAX_MIB", raising=False)
+    monkeypatch.delenv("ENGINE_PARTIALS_MAX_ENTRIES", raising=False)
+
+    default_store = Store.from_env().with_default_partial_results()
+    assert default_store.partial_results is not None
+    assert default_store.partial_results.stats() == {
+        "hits": 0,
+        "misses": 0,
+        "evictions": 0,
+        "entries": 0,
+        "bytes": 0,
+        "max_bytes": DEFAULT_PARTIALS_MAX_BYTES,
+        "max_entries": DEFAULT_PARTIALS_MAX_ENTRIES,
+    }
+
+    # Setting either bound to 0 disables partial caching cleanly.
+    for var in ("ENGINE_PARTIALS_MAX_MIB", "ENGINE_PARTIALS_MAX_ENTRIES"):
+        monkeypatch.setenv("ENGINE_PARTIALS_MAX_MIB", "64")
+        monkeypatch.setenv("ENGINE_PARTIALS_MAX_ENTRIES", "128")
+        monkeypatch.setenv(var, "0")
+        disabled = Store.from_env().with_default_partial_results()
+        assert disabled.partial_results is None
+        assert not disabled.can_cache_partials
+        disabled_app = Engine(disabled, concurrency=1, queue_size=1, queue_wait_ms=50)
+        status, _, body = asyncio.run(get(disabled_app, "/healthz"))
+        assert status == 200
+        health_payload = json.loads(body)
+        assert isinstance(health_payload["boot_id"], str)
+        assert health_payload["partials"] is None
+
+    # Negative values fail closed.
+    for var in ("ENGINE_PARTIALS_MAX_MIB", "ENGINE_PARTIALS_MAX_ENTRIES"):
+        monkeypatch.setenv("ENGINE_PARTIALS_MAX_MIB", "64")
+        monkeypatch.setenv("ENGINE_PARTIALS_MAX_ENTRIES", "128")
+        monkeypatch.setenv(var, "-1")
+        with pytest.raises(ValueError, match="at least 0"):
+            Store.from_env()
+    with pytest.raises(ValueError, match="nonnegative"):
+        PartialResults(max_bytes=-1)
+    with pytest.raises(ValueError, match="nonnegative"):
+        PartialResults(max_entries=-1)
+
+    # Configured bounds and hits/misses/evictions surface in /healthz.
+    tick = 0.0
+    cache = PartialResults(max_bytes=1024 * 1024, max_entries=2, ttl_s=10.0, clock=lambda: tick)
+    monkeypatch.setenv("ENGINE_PARTIALS_MAX_MIB", "1")
+    monkeypatch.setenv("ENGINE_PARTIALS_MAX_ENTRIES", "2")
+    sized_store = Store.from_env().with_default_partial_results()
+    assert sized_store.partial_results is not None
+    assert sized_store.partial_results.stats()["max_bytes"] == 1024 * 1024
+    assert sized_store.partial_results.stats()["max_entries"] == 2
+
+    app = Engine(
+        Store(tmp_path.as_posix(), partial_results=cache),
+        concurrency=1,
+        queue_size=1,
+        queue_wait_ms=50,
+    )
+    assert cache.read_or_compute(("stm", "2026-11-19"), lambda: {"rows": 10}) == {"rows": 10}
+    assert cache.read_or_compute(("stm", "2026-11-19"), lambda: {"rows": 99}) == {"rows": 10}
+    assert cache.read_or_compute(("stm", "2026-11-20"), lambda: {"rows": 20}) == {"rows": 20}
+    # Third distinct key evicts the LRU entry under max_entries=2.
+    assert cache.read_or_compute(("stm", "2026-11-21"), lambda: {"rows": 30}) == {"rows": 30}
+    assert cache.get(("stm", "2026-11-19")) is None
+    # Advance past TTL so the remaining hit entry expires as a miss.
+    tick = 11.0
+    assert cache.get(("stm", "2026-11-21")) is None
+
+    status, _, body = asyncio.run(get(app, "/healthz"))
+    assert status == 200
+    reported = json.loads(body)
+    assert reported["boot_id"] == app.boot_id
+    assert reported["partials"] == {
+        "hits": 1,
+        "misses": 5,
+        "evictions": 1,
+        "entries": 1,
+        "bytes": cache.stats()["bytes"],
+        "max_bytes": 1024 * 1024,
+        "max_entries": 2,
+    }
+    assert reported["partials"]["bytes"] > 0

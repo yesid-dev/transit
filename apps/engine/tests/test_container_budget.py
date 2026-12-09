@@ -10,6 +10,7 @@ import json
 import re
 from pathlib import Path
 
+from transit_engine.partials import DEFAULT_PARTIALS_MAX_MIB
 from transit_engine.server import Engine
 from transit_engine.store import Store
 
@@ -34,12 +35,19 @@ def test_container_query_memory_fits_its_instance(tmp_path: Path) -> None:
     (container,) = config["containers"]
     concurrency = int(variables["ENGINE_CONCURRENCY"])
     query_mib = int(variables["ENGINE_QUERY_MEMORY_MIB"])
+    partials_mib = int(variables.get("ENGINE_PARTIALS_MAX_MIB", DEFAULT_PARTIALS_MAX_MIB))
+    assert partials_mib == 32
     engine = Engine(
-        Store(str(tmp_path), memory_mib=query_mib), concurrency, queue_size=0, queue_wait_ms=10
+        Store(str(tmp_path), memory_mib=query_mib, partials_max_mib=partials_mib),
+        concurrency,
+        queue_size=0,
+        queue_wait_ms=10,
     )
     small_mib = engine.small_store.memory_mib
     lanes = (engine.record, engine.heavy, engine.catalogue, engine.quick)
     assert len({id(lane) for lane in lanes}) == 4
 
-    worst_case = 2 * concurrency * query_mib + 2 * small_mib + query_mib + OVERHEAD_MIB
+    worst_case = (
+        2 * concurrency * query_mib + 2 * small_mib + query_mib + partials_mib + OVERHEAD_MIB
+    )
     assert worst_case <= INSTANCE_MIB[container["instance_type"]]

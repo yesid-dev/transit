@@ -1,5 +1,6 @@
 import http.client
 import json
+import logging
 import os
 import re
 import socket
@@ -659,3 +660,44 @@ def test_delete_overwritable_rejects_protected_storage_paths(tmp_path):
     allowed = "live/v2/bundles/stm/trips.0123456789ab.bin"
     s3.delete_overwritable(allowed)
     assert deleted == [f"transit-clean/{allowed}"]
+
+
+def test_origin_silences_2xx_3xx_info_logs_and_keeps_client_and_server_errors_visible(
+    origin, caplog
+):
+    server, _ = origin
+    logger_name = "transit_ops.live.origin_server"
+    bundle = "/live/v2/bundles/stm/trips.0123456789ab.bin"
+
+    with caplog.at_level(logging.INFO, logger=logger_name):
+        caplog.clear()
+        status_health, _, _ = _request(server, "/healthz", token=None)
+        status_ok, headers_ok, _ = _request(server, "/live/v2/stm.json")
+        status_partial, _, _ = _request(server, bundle, headers={"Range": "bytes=0-9"})
+        status_not_mod, _, _ = _request(
+            server, "/live/v2/stm.json", headers={"If-None-Match": headers_ok["ETag"]}
+        )
+        assert (status_health, status_ok, status_partial, status_not_mod) == (200, 200, 206, 304)
+        assert caplog.records == []
+
+        # 4xx requests remain visible at WARNING.
+        assert _request(server, "/live/v2/missing.json")[0] == 404
+        assert any(
+            record.levelno == logging.WARNING and "404" in record.getMessage()
+            for record in caplog.records
+        )
+
+        # 5xx / protocol errors remain visible at ERROR.
+        caplog.clear()
+        bad_version_response = _raw_exchange(server, b"GET /healthz HTTP/2.0\r\nHost: x\r\n\r\n")
+        assert b"505" in bad_version_response
+        assert any(
+            record.levelno == logging.ERROR and "505" in record.getMessage()
+            for record in caplog.records
+        )
+
+    # Normal 2xx requests still emit at DEBUG when debug logging is enabled.
+    with caplog.at_level(logging.DEBUG, logger=logger_name):
+        caplog.clear()
+        assert _request(server, "/live/v2/stm.json")[0] == 200
+        assert [record.levelno for record in caplog.records] == [logging.DEBUG]
