@@ -293,7 +293,9 @@
 						</span>
 						<span class="mf-group-label">{label}</span>
 						{#if count > 0}
-							<span class="mf-count-badge" data-slot="map-filter-count">{count}</span>
+							<span class="mf-count-badge" data-slot="map-filter-count" aria-hidden="true"
+								>{count}</span
+							>
 						{/if}
 						<ChevronToggle
 							open={groupOpen[kind]}
@@ -353,8 +355,10 @@
 					</span>
 					<span class="mf-disclosure-end">
 						{#if filterCount > 0}
-							<span class="mf-count-badge mf-head-count" data-slot="map-filter-active-count"
-								>{filterCount}</span
+							<span
+								class="mf-count-badge mf-head-count"
+								data-slot="map-filter-active-count"
+								aria-hidden="true">{filterCount}</span
 							>
 						{/if}
 						<ChevronToggle {open} size="sm" />
@@ -765,9 +769,10 @@
 
 	@container (inline-size < 12rem) {
 		.map-filters {
-			padding-inline: 2px;
+			padding-inline: 0;
 			border-inline: 0;
 			border-radius: 0;
+			background: transparent;
 		}
 	}
 
@@ -854,7 +859,7 @@
 	@container (inline-size < 14rem) {
 		[data-map-reading-line-picker] :global(.combobox-input) {
 			padding-inline-start: 8px;
-			padding-inline-end: var(--size-tap-min);
+			padding-inline-end: 36px;
 		}
 		[data-map-direction-filter] :global(.combobox-select-trigger) {
 			padding-inline-start: 8px;

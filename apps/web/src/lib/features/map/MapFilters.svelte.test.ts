@@ -259,8 +259,15 @@ describe('MapFilters', () => {
 		await fireEvent.click(view.getByRole('checkbox', { name: /^Vehicle$/ }));
 		expect(view.controller.store.entities).toEqual(['stop']);
 		expect(view.getByRole('button', { name: 'Clear' })).toBeInTheDocument();
-		expect(view.container.querySelector('[data-slot="map-filter-active-count"]')).toHaveTextContent(
-			'1',
+		const activeBadge = view.container.querySelector('[data-slot="map-filter-active-count"]');
+		expect(activeBadge).toHaveTextContent('1');
+		expect(activeBadge).toHaveAttribute('aria-hidden', 'true');
+		expect(view.getByRole('button', { name: 'Map filters' })).toHaveAccessibleName('Map filters');
+		const groupBadge = view.container.querySelector('[data-slot="map-filter-count"]');
+		expect(groupBadge).toHaveTextContent('1');
+		expect(groupBadge).toHaveAttribute('aria-hidden', 'true');
+		expect(view.getByRole('button', { name: copy.en.legendTitle })).toHaveAccessibleName(
+			copy.en.legendTitle,
 		);
 	});
 
