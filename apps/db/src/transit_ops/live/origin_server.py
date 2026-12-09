@@ -1,9 +1,10 @@
 """Serve the local live/v2 publication read-only to the Cloudflare Tunnel.
 
 Only ``GET`` and ``HEAD`` of ``/live/v2/**.json`` and ``/live/v2/**.bin`` under ``--root`` are
-answered, plus ``/healthz``. Bundles are content-addressed, so they are cached as immutable;
-snapshots and indexes are never cached. A bearer token from
-``TRANSIT_LIVE_ORIGIN_TOKEN_FILE`` or ``TRANSIT_LIVE_ORIGIN_TOKEN`` guards every file.
+answered, plus the computed ``/live/v2/kpis.json`` aggregate and ``/healthz``. Bundles are
+content-addressed, so they are cached as immutable; snapshots and indexes are never cached.
+A bearer token from ``TRANSIT_LIVE_ORIGIN_TOKEN_FILE`` or ``TRANSIT_LIVE_ORIGIN_TOKEN`` guards
+every file.
 """
 
 from __future__ import annotations

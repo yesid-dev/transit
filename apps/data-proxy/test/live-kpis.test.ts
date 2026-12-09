@@ -14,8 +14,8 @@ interface KpiResponse {
   routesLive: number | null;
   routesTotal: number | null;
   topRoutes: Array<{ route: string; vehicles: number; avgDelayS: number | null }>;
-  citiesLive: number;
-  citiesTotal: number;
+  citiesLive: number | null;
+  citiesTotal: number | null;
 }
 
 function makeLimiter(hits: string[]) {
@@ -489,4 +489,60 @@ test("serveLiveKpis matches direct /v2/{city}/live pooled sums across fresh publ
   assert.equal(kpis.routesTotal, directRoutesTotal);
   assert.equal(kpis.citiesLive, 2);
   assert.equal(kpis.citiesTotal, 3);
+});
+
+test("serveLiveKpis returns unavailable (citiesLive null) instead of single-city fallback on origin errors", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse(NOW_ISO) });
+
+  const cases: Array<{ name: string; respond: () => Response }> = [
+    { name: "503 error", respond: () => new Response("down", { status: 503 }) },
+    { name: "401 unauthorized", respond: () => new Response("denied", { status: 401 }) },
+    {
+      name: "invalid schema",
+      respond: () => jsonResponse({ version: 2, cities_live: "broken" }),
+    },
+    {
+      name: "oversize payload",
+      respond: () => {
+        const huge = "x".repeat(70 * 1024);
+        return new Response(huge, {
+          status: 200,
+          headers: {
+            "content-type": "application/json",
+            "content-length": String(Buffer.byteLength(huge)),
+          },
+        });
+      },
+    },
+  ];
+
+  for (const scenario of cases) {
+    let fallbackCalled = false;
+    const harness = createTestContext({
+      now: () => Date.now(),
+      publicCities: new Set(["stm", "ttc"]),
+      defaultCity: "stm",
+      env: {
+        LIVE_ORIGIN: "https://live.example.internal",
+        TRANSIT1_LIVE_ORIGIN_TOKEN: "origin-secret",
+        QUESTION_LIMIT: makeLimiter([]),
+      },
+      fetch: async (input) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        if (url.endsWith(`/${KPI_AGGREGATE_KEY}`)) return scenario.respond();
+        fallbackCalled = true;
+        return new Response(null, { status: 404 });
+      },
+    });
+
+    const response = await serveLiveKpis(new Request("https://data.yesid.dev/api/v1/kpis"), harness.ctx);
+    await harness.flush();
+    assert.equal(response.status, 200, scenario.name);
+    assert.equal(fallbackCalled, false, `${scenario.name} must not fall back to single-city`);
+    const body = (await response.json()) as KpiResponse;
+    assert.equal(body.citiesLive, null, scenario.name);
+    assert.equal(body.citiesTotal, 2, scenario.name);
+    assert.equal(body.vehicles, null, scenario.name);
+    assert.equal(body.snapshotAt, null, scenario.name);
+  }
 });

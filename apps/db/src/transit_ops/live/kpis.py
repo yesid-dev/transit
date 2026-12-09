@@ -28,6 +28,7 @@ class _FeedHealth:
     fresh_for_seconds: float
     source_lag_seconds: float
     read_failed: bool
+    idle: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,6 +102,7 @@ def _rounded_mean(total: float, count: int) -> int | None:
 def _parse_feed_health(value: object) -> _FeedHealth:
     if not isinstance(value, Mapping):
         return _FeedHealth(0.0, 0.0, 0.0, 0.0, True)
+    idle = value.get("idle") is True
     captured = _parse_iso_epoch_s(value.get("captured_at"))
     raw_source = value.get("source_at")
     source = captured if raw_source is None else _parse_iso_epoch_s(raw_source)
@@ -114,14 +116,21 @@ def _parse_feed_health(value: object) -> _FeedHealth:
         or not _is_finite_number(source_lag)
         or not isinstance(read_failed, bool)
     ):
-        return _FeedHealth(0.0, 0.0, 0.0, 0.0, True)
+        return _FeedHealth(0.0, 0.0, 0.0, 0.0, True, idle=idle)
     return _FeedHealth(
         captured_at_s=captured,
         source_at_s=source,
         fresh_for_seconds=float(fresh_for),
         source_lag_seconds=float(source_lag),
         read_failed=read_failed,
+        idle=idle,
     )
+
+
+def _active_family_feeds(feeds: tuple[_FeedHealth, ...]) -> tuple[_FeedHealth, ...]:
+    """Use non-idle endpoints when any are scheduled to run, falling back if all are idle."""
+    active = tuple(feed for feed in feeds if not feed.idle)
+    return active if active else feeds
 
 
 def _extract_family_feeds(feeds: object, family: str) -> tuple[_FeedHealth, ...]:
@@ -337,7 +346,7 @@ class LiveKpiAggregator:
         vehicles_total = 0
         routes_live_total = 0
         routes_total_sum = 0
-        has_routes_total = False
+        routes_total_complete = True
         delays_usable_cities = 0
         delay_sum_total = 0.0
         delay_count_total = 0
@@ -349,25 +358,27 @@ class LiveKpiAggregator:
         for summary in summaries:
             if summary is None:
                 continue
-            if summary.routes_total is not None:
-                routes_total_sum += summary.routes_total
-                has_routes_total = True
-            if not summary.has_vehicles or not summary.vehicle_feeds:
+            vehicle_feeds = _active_family_feeds(summary.vehicle_feeds)
+            if not summary.has_vehicles or not vehicle_feeds:
                 continue
             if not all(
                 _is_current_feed(feed, now_s, KPI_VEHICLE_LIVE_AGE_LIMIT_SECONDS)
-                for feed in summary.vehicle_feeds
+                for feed in vehicle_feeds
             ):
                 continue
 
             cities_live += 1
             vehicles_total += summary.vehicles
             routes_live_total += summary.routes_live
+            if summary.routes_total is None:
+                routes_total_complete = False
+            else:
+                routes_total_sum += summary.routes_total
 
-            city_captured_s = min(feed.captured_at_s for feed in summary.vehicle_feeds)
+            city_captured_s = min(feed.captured_at_s for feed in vehicle_feeds)
             city_expiry_s = min(
                 _feed_expiry_s(feed, KPI_VEHICLE_LIVE_AGE_LIMIT_SECONDS)
-                for feed in summary.vehicle_feeds
+                for feed in vehicle_feeds
             )
             newest_captured_s = (
                 city_captured_s
@@ -380,14 +391,15 @@ class LiveKpiAggregator:
                 else max(max_vehicle_expiry_s, city_expiry_s)
             )
 
-            trips_usable = bool(summary.trip_feeds) and all(
-                _is_current_feed(feed, now_s) for feed in summary.trip_feeds
+            trip_feeds = _active_family_feeds(summary.trip_feeds)
+            trips_usable = bool(trip_feeds) and all(
+                _is_current_feed(feed, now_s) for feed in trip_feeds
             )
             if trips_usable:
                 delays_usable_cities += 1
                 delay_sum_total += summary.delay_sum
                 delay_count_total += summary.delay_count
-                city_delays_expiry_s = min(_feed_expiry_s(feed) for feed in summary.trip_feeds)
+                city_delays_expiry_s = min(_feed_expiry_s(feed) for feed in trip_feeds)
                 max_delays_expiry_s = (
                     city_delays_expiry_s
                     if max_delays_expiry_s is None
@@ -400,7 +412,9 @@ class LiveKpiAggregator:
                 )
                 route_candidates.append((route.vehicles, route.route, route.city, route_delay))
 
-        routes_total_out = routes_total_sum if has_routes_total else None
+        routes_total_out = (
+            routes_total_sum if cities_live > 0 and routes_total_complete else None
+        )
         if cities_live == 0 or newest_captured_s is None or max_vehicle_expiry_s is None:
             return {
                 "version": AGGREGATE_VERSION,

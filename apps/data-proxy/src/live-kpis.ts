@@ -200,13 +200,13 @@ function parseKpiReading(value: unknown): KpiReading | null {
     };
   }
   if (
-    (value.kind !== undefined && value.kind !== "single") ||
+    value.kind !== "single" ||
     !isNonNegativeInt(value.vehicles) ||
     !isNullableInt(value.avgDelayS) ||
     !isNullableCoverage(value.coverage) ||
     !isNonNegativeInt(value.routesLive) ||
     !isNullableCount(value.routesTotal) ||
-    (value.citiesTotal !== undefined && !isNonNegativeInt(value.citiesTotal))
+    !isNonNegativeInt(value.citiesTotal)
   ) {
     return null;
   }
@@ -225,7 +225,7 @@ function parseKpiReading(value: unknown): KpiReading | null {
     coverage: value.coverage,
     routesLive: value.routesLive,
     routesTotal: value.routesTotal,
-    citiesTotal: value.citiesTotal ?? 1,
+    citiesTotal: value.citiesTotal,
     topRoutes,
   };
 }
@@ -344,7 +344,22 @@ function payload(reading: KpiReading | null, now: number, fallbackCitiesTotal: n
     };
   }
 
-  const usable = reading !== null && isCurrentFeed(reading.vehicleFeed, now, KPI_VEHICLE_LIVE_AGE_LIMIT_SECONDS);
+  if (reading === null) {
+    return {
+      snapshotAt: null,
+      freshnessS: null,
+      vehicles: null,
+      avgDelayS: null,
+      coverage: null,
+      routesLive: null,
+      routesTotal: null,
+      topRoutes: [],
+      citiesLive: null,
+      citiesTotal: fallbackCitiesTotal || null,
+    };
+  }
+
+  const usable = isCurrentFeed(reading.vehicleFeed, now, KPI_VEHICLE_LIVE_AGE_LIMIT_SECONDS);
   const delaysUsable = usable && isCurrentFeed(reading.tripFeed, now);
   const stamp = usable && reading.vehicleFeed ? Date.parse(reading.vehicleFeed.captured_at) : null;
   return {
@@ -354,29 +369,35 @@ function payload(reading: KpiReading | null, now: number, fallbackCitiesTotal: n
     avgDelayS: delaysUsable ? reading.avgDelayS : null,
     coverage: delaysUsable ? reading.coverage : null,
     routesLive: usable ? reading.routesLive : null,
-    routesTotal: reading?.routesTotal ?? null,
+    routesTotal: reading.routesTotal,
     topRoutes: usable
       ? reading.topRoutes.map((row) => ({ ...row, avgDelayS: delaysUsable ? row.avgDelayS : null }))
       : [],
     citiesLive: usable ? 1 : 0,
-    citiesTotal: reading?.citiesTotal ?? fallbackCitiesTotal,
+    citiesTotal: reading.citiesTotal,
   };
 }
 
-async function loadOriginAggregate(ctx: ProxyContext): Promise<AggregateKpiReading | null> {
-  if (ctx.env.TRANSIT1_LIVE_ENABLED === "0") return null;
+type OriginAggregateLoad =
+  | { status: "ok"; reading: AggregateKpiReading }
+  | { status: "fallback" }
+  | { status: "unavailable" };
+
+async function loadOriginAggregate(ctx: ProxyContext): Promise<OriginAggregateLoad> {
+  if (ctx.env.TRANSIT1_LIVE_ENABLED === "0") return { status: "fallback" };
   const tunnel = tunnelLiveSource(ctx);
-  if (!tunnel) return null;
+  if (!tunnel) return { status: "fallback" };
   try {
     const object = await tunnel.get(KPI_AGGREGATE_KEY);
-    if (!object) return null;
+    if (!object) return { status: "fallback" };
     if (object.size > MAX_AGGREGATE_BYTES) {
       await object.body?.cancel();
-      return null;
+      return { status: "unavailable" };
     }
-    return parseOriginAggregate(await object.json());
+    const parsed = parseOriginAggregate(await object.json());
+    return parsed ? { status: "ok", reading: parsed } : { status: "unavailable" };
   } catch {
-    return null;
+    return { status: "unavailable" };
   }
 }
 
@@ -400,8 +421,10 @@ export async function serveLiveKpis(request: Request, ctx: ProxyContext): Promis
       const authorize = (): Promise<Response | null> => (admission ??= admit(ctx.env, visitorIp));
       const denied = await authorize();
       if (!denied) {
-        reading = await loadOriginAggregate(ctx);
-        if (!reading && defaultCity && ctx.publicCities.has(defaultCity)) {
+        const originResult = await loadOriginAggregate(ctx);
+        if (originResult.status === "ok") {
+          reading = originResult.reading;
+        } else if (originResult.status === "fallback" && defaultCity && ctx.publicCities.has(defaultCity)) {
           const load = async (path: string): Promise<unknown> => {
             const response = await serveQuestion(new Request(`${origin}/v2/${defaultCity}/${path}`, {
               headers: request.headers,

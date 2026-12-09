@@ -1032,8 +1032,17 @@ def _scheduled_snapshot(
             history=reporting.last_positions,
             route_types=days[today].route_types,
         )
+    annotated_feeds = (
+        {
+            key: (replace(feed, idle=True) if key in idle else feed)
+            for key, feed in snapshot.feeds.items()
+        }
+        if idle
+        else snapshot.feeds
+    )
     return replace(
         snapshot,
+        feeds=annotated_feeds,
         silent=counts,
         schedule=days[today].evidence if today in days else None,
         vehicle_positions=projected_vehicles,

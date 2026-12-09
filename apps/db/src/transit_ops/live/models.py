@@ -25,6 +25,7 @@ class FeedStatus:
     # file). Both are None when unknown or when the gap is on this side.
     attempted_at: str | None = None
     attempt_failure: str | None = None
+    idle: bool = False
 
     def to_wire(self) -> dict[str, object]:
         wire: dict[str, object] = {
@@ -42,6 +43,8 @@ class FeedStatus:
             wire["attempted_at"] = self.attempted_at
         if self.attempt_failure is not None:
             wire["attempt_failure"] = self.attempt_failure
+        if self.idle:
+            wire["idle"] = True
         return wire
 
 

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from transit_ops.live.kpis import LiveKpiAggregator, load_public_cities
-from transit_ops.live.models import ScheduleEvidence
+from transit_ops.live.models import FeedStatus, ScheduleEvidence
 from transit_ops.live.origin_server import LiveOriginServer
 
 NOW = datetime(2026, 12, 8, 22, 0, 0, tzinfo=UTC)
@@ -20,10 +20,11 @@ def _feed(
     fresh_for_s: int = 60,
     source_lag_s: int = 0,
     read_failed: bool = False,
+    idle: bool = False,
     now: datetime = NOW,
 ) -> dict[str, object]:
     stamp = (now - timedelta(seconds=age_s)).isoformat()
-    return {
+    out: dict[str, object] = {
         "family": family,
         "captured_at": stamp,
         "source_at": stamp,
@@ -31,6 +32,9 @@ def _feed(
         "source_lag_seconds": source_lag_s,
         "read_failed": read_failed,
     }
+    if idle:
+        out["idle"] = True
+    return out
 
 
 def _write_snapshot(
@@ -178,8 +182,8 @@ def test_partial_stale_and_trip_stale_feeds_are_excluded_honestly(tmp_path: Path
     assert result["cities_total"] == 4
     assert result["vehicles"] == 5
     assert result["routes_live"] == 2
-    # Scheduled route totals still sum across all four public networks.
-    assert result["routes_total"] == 140
+    # Scheduled route totals sum only over the counted live cities (50 + 30).
+    assert result["routes_total"] == 80
     # Delays come only from fresh_city; coverage is 2 observed / 5 total live vehicles.
     assert result["avg_delay_s"] == 90
     assert result["coverage"] == pytest.approx(2 / 5)
@@ -189,7 +193,7 @@ def test_partial_stale_and_trip_stale_feeds_are_excluded_honestly(tmp_path: Path
     ]
 
 
-def test_all_stale_returns_honest_nulls_and_keeps_routes_total(tmp_path: Path) -> None:
+def test_all_stale_returns_honest_nulls(tmp_path: Path) -> None:
     _write_snapshot(
         tmp_path,
         "stm",
@@ -212,8 +216,53 @@ def test_all_stale_returns_honest_nulls_and_keeps_routes_total(tmp_path: Path) -
     assert result["avg_delay_s"] is None
     assert result["coverage"] is None
     assert result["routes_live"] is None
-    assert result["routes_total"] == 220
+    assert result["routes_total"] is None
     assert result["top_routes"] == []
+
+
+def test_partial_missing_routes_total_returns_null_instead_of_partial_sum(tmp_path: Path) -> None:
+    _write_snapshot(
+        tmp_path,
+        "stm",
+        feeds={"vehicle_positions": _feed("vehicle_positions", age_s=5)},
+        vehicles=[{"route_id": str(i), "delay": 10} for i in range(50)],
+        routes_total=None,
+    )
+    _write_snapshot(
+        tmp_path,
+        "small",
+        feeds={"vehicle_positions": _feed("vehicle_positions", age_s=5)},
+        vehicles=[{"route_id": "1", "delay": 10}, {"route_id": "2", "delay": 10}],
+        routes_total=4,
+    )
+
+    aggregator = LiveKpiAggregator(tmp_path, public_cities=["stm", "small"])
+    result = aggregator.summarize(NOW)
+
+    assert result["cities_live"] == 2
+    assert result["routes_live"] == 52
+    assert result["routes_total"] is None
+
+
+def test_multi_endpoint_city_skips_idle_endpoint_while_active_runs(tmp_path: Path) -> None:
+    _write_snapshot(
+        tmp_path,
+        "grt",
+        feeds={
+            "vehicle_positions_bus": _feed("vehicle_positions", age_s=10),
+            "vehicle_positions_ion": _feed("vehicle_positions", age_s=300, idle=True),
+            "trip_updates_bus": _feed("trip_updates", age_s=10, fresh_for_s=90),
+            "trip_updates_ion": _feed("trip_updates", age_s=300, fresh_for_s=90, idle=True),
+        },
+        vehicles=[{"route_id": "7", "delay": 45}],
+        routes_total=60,
+    )
+    aggregator = LiveKpiAggregator(tmp_path, public_cities=["grt"])
+    result = aggregator.summarize(NOW)
+    assert result["cities_live"] == 1
+    assert result["vehicles"] == 1
+    assert result["avg_delay_s"] == 45
+    assert result["routes_total"] == 60
 
 
 def test_multi_endpoint_city_requires_all_family_endpoints_fresh(tmp_path: Path) -> None:
@@ -392,3 +441,26 @@ def test_schedule_evidence_omits_routes_total_when_none() -> None:
         captured_at=NOW.isoformat(), effective_date="2026-12-08", bytes=100, routes_total=225
     )
     assert with_routes.to_wire()["routes_total"] == 225
+
+
+def test_feed_status_omits_idle_when_false_and_emits_when_true() -> None:
+    active = FeedStatus(
+        family="vehicle_positions",
+        captured_at=NOW.isoformat(),
+        source_at=NOW.isoformat(),
+        fresh_for_seconds=60,
+        source_lag_seconds=0,
+        read_failed=False,
+    )
+    assert "idle" not in active.to_wire()
+
+    quiet = FeedStatus(
+        family="vehicle_positions",
+        captured_at=NOW.isoformat(),
+        source_at=NOW.isoformat(),
+        fresh_for_seconds=60,
+        source_lag_seconds=0,
+        read_failed=False,
+        idle=True,
+    )
+    assert quiet.to_wire()["idle"] is True

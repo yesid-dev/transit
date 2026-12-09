@@ -77,6 +77,8 @@ bun run test
   and point to Transit Downloads (`https://transit.yesid.dev/download`).
 - Declared basemap bookmarks redirect with HTTP 308 to their current PMTiles
   URLs under `/v2/{city}/basemap/`.
-- The brand site's exact `/api/v1/kpis` URL serves a live summary from the
-  default city's v2 vehicle capture and schedule. Its 30-second Worker cache
-  is rechecked for live age and feed health on every response.
+- The brand site's exact `/api/v1/kpis` URL serves a pre-aggregated live summary
+  across all public networks from the live origin's `/live/v2/kpis.json` (with
+  single-city fallback only when the live origin is unconfigured or returns HTTP
+  404). Its 30-second Worker cache is rechecked for live age and expiry on every
+  response.
