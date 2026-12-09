@@ -12,6 +12,7 @@ import {
   type PublicCityProvider,
 } from "../../../contracts/v2.ts";
 import { cacheMatch, CLOSED_TTL, OPEN_TTL, scheduleCachePut } from "./answer-cache.ts";
+import { readCatalogueView } from "./catalogue-view.ts";
 import { cleanStorage, type CleanStorage } from "./clean-download-store.ts";
 import type { ProxyContext } from "./context.ts";
 import { exposedCorsHeaders, jsonMessage, noStoreHeaders, noStoreJson, preflightResponse, type HeaderRecord } from "./cors.ts";
@@ -24,7 +25,7 @@ import { formatContentRange, formatUnsatisfiableRange, parseByteRange } from "./
 import { CITY_ID_SEGMENT } from "./question-catalogue.ts";
 import { serviceDate } from "./question-params.ts";
 import { admit, cleaningVersion, fetchEngine, loadPublicCities, serviceToday } from "./questions.ts";
-import { isRecord, parsePublicCityCatalog } from "./validate.ts";
+import { isRecord } from "./validate.ts";
 
 const TABLES = [
   "stop_events", "trip_days", "scheduled_stop_times", "vehicle_positions",
@@ -350,9 +351,9 @@ export async function serveDownload(
   try {
     const cities = await loadPublicCities(ctx, url.origin, authorize);
     if (cities.error) return cities.error;
-    const catalog = parsePublicCityCatalog(cities.body);
-    if (!catalog) return message(503, "downloads unavailable", { "retry-after": "30" });
-    const provider = catalog.providers.find((entry) => entry.id === city);
+    const catalogue = readCatalogueView(cities.body);
+    if (!catalogue) return message(503, "downloads unavailable", { "retry-after": "30" });
+    const provider = catalogue.provider(city);
     if (!provider) return message(404, "unknown city");
 
     const today = serviceToday(provider.timezone);
@@ -360,7 +361,7 @@ export async function serveDownload(
     const referenceDate = requestedRange
       ? requestedRange.to
       : (requestedDate ?? new Date(serviceDate(today) - 86_400_000).toISOString().slice(0, 10));
-    const version = cleaningVersion(catalog.cleaning_version) ??
+    const version = catalogue.version ??
       await activeVersion(ctx, url.origin, city, referenceDate);
     if (!version) return message(503, "cleaning version unavailable", { "retry-after": "30" });
     if (name && requestedVersion && requestedVersion !== version) return message(404, "cleaning version unavailable");

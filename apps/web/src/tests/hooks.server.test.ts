@@ -598,4 +598,98 @@ describe('server HTML edge cache', () => {
 		expect(await response.text()).toBe('fresh');
 		expect(resolve).toHaveBeenCalledTimes(1);
 	});
+
+	it('strips campaign tracking query params from the HTML edge cache key without altering event.url or merging functional params', async () => {
+		const store = new Map<string, Response>();
+		const writes: Promise<unknown>[] = [];
+		const match = vi.fn(async (key: RequestInfo | URL) => {
+			const url = key instanceof Request ? key.url : String(key);
+			return store.get(url)?.clone();
+		});
+		const put = vi.fn(async (key: RequestInfo | URL, response: Response) => {
+			const url = key instanceof Request ? key.url : String(key);
+			store.set(url, response.clone());
+		});
+		const keyedCache: CacheHarness = {
+			defaultMatch: vi.fn(),
+			defaultPut: vi.fn(),
+			match,
+			put,
+			open: vi.fn(async () => ({ match, put })),
+			waitUntil: vi.fn((promise: Promise<unknown>) => {
+				writes.push(promise);
+			}),
+			writes,
+		};
+
+		const resolve = vi.fn(async (requestEvent) =>
+			html(`rendered:${requestEvent.url.search}`, {
+				headers: { 'content-security-policy': KIT_CSP },
+			}),
+		);
+
+		// A cold click with campaign tracking params renders with event.url intact (Plausible sees
+		// ?ref= and ?utm_*) and does NOT store tracking-tainted HTML in the shared edge cache.
+		const coldCampaignEvent = event(
+			'https://transit.yesid.dev/network?utm_source=reddit&provider=stm&ref=mtl&frameMode=live&fbclid=fb123&gclid=g456&igshid=ig7&mc_cid=c1&mc_eid=e1&UTM_CAMPAIGN=launch',
+			{ cache: keyedCache },
+		);
+		const coldCampaign = await handle({ event: coldCampaignEvent, resolve });
+		await Promise.all(writes.splice(0));
+
+		expect(coldCampaign.status).toBe(200);
+		expect(coldCampaign.headers.get('x-transit-edge-cache')).toBe('BYPASS');
+		expect(coldCampaignEvent.url.searchParams.get('ref')).toBe('mtl');
+		expect(coldCampaignEvent.url.searchParams.get('utm_source')).toBe('reddit');
+		expect(coldCampaignEvent.url.searchParams.get('fbclid')).toBe('fb123');
+		expect([...store.keys()]).toEqual([]);
+
+		// A clean canonical request populates the shared edge cache under the normalized key.
+		const canonical = await handle({
+			event: event('https://transit.yesid.dev/network?provider=stm&frameMode=live', {
+				cache: keyedCache,
+			}),
+			resolve,
+		});
+		await Promise.all(writes.splice(0));
+
+		expect(canonical.status).toBe(200);
+		expect(canonical.headers.get('x-transit-edge-cache')).toBe('MISS');
+		expect(await canonical.text()).toBe('rendered:?provider=stm&frameMode=live');
+		expect([...store.keys()]).toEqual([
+			'https://transit.yesid.dev/network?frameMode=live&provider=stm',
+		]);
+
+		// Subsequent visitors with tracking params or reordered functional params get an edge HIT
+		// serving clean canonical HTML (never leaking another visitor's click IDs) while keeping
+		// event.url untouched for client analytics.
+		for (const variant of [
+			'https://transit.yesid.dev/network?frameMode=live&provider=stm',
+			'https://transit.yesid.dev/network?frameMode=live&provider=stm&ref=linkedin',
+			'https://transit.yesid.dev/network?provider=stm&utm_medium=social&utm_term=bus&utm_content=hero&frameMode=live',
+			'https://transit.yesid.dev/network?fbclid=other999&provider=stm&frameMode=live',
+		]) {
+			const variantEvent = event(variant, { cache: keyedCache });
+			const hit = await handle({ event: variantEvent, resolve });
+			expect(hit.status).toBe(200);
+			expect(hit.headers.get('x-transit-edge-cache')).toBe('HIT');
+			expect(await hit.text()).toBe('rendered:?provider=stm&frameMode=live');
+			expect(variantEvent.url.href).toBe(variant);
+		}
+		expect(resolve).toHaveBeenCalledTimes(2);
+
+		// Distinct functional params must never collide in the HTML edge cache.
+		for (const distinct of [
+			'https://transit.yesid.dev/network?provider=ttc&frameMode=live',
+			'https://transit.yesid.dev/metrics/archive?provider=stm&grain=week&from=2026-11-01&to=2026-11-07',
+			'https://transit.yesid.dev/metrics/archive?provider=stm&grain=day&from=2026-11-01&to=2026-11-07',
+			'https://transit.yesid.dev/metrics/archive?provider=stm&line=80&stop=51234&mapLayer=stops',
+			'https://transit.yesid.dev/metrics/archive?provider=stm&line=24&stop=51234&mapLayer=stops',
+		]) {
+			const miss = await handle({ event: event(distinct, { cache: keyedCache }), resolve });
+			await Promise.all(writes.splice(0));
+			expect(miss.headers.get('x-transit-edge-cache')).toBe('MISS');
+		}
+		expect(resolve).toHaveBeenCalledTimes(7);
+	});
 });

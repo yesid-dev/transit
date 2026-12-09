@@ -1,7 +1,7 @@
 import type { CaptureFeed } from "../../../contracts/v2.ts";
-import { cacheMatch, scheduleCachePut } from "./answer-cache.ts";
 import type { ProxyContext } from "./context.ts";
 import { noStoreHeaders, noStoreResponse, preflightResponse } from "./cors.ts";
+import { livePublicationCacheFor } from "./live-publication.ts";
 import { tunnelLiveSource } from "./live-source.ts";
 import { admit, serveQuestion } from "./questions.ts";
 import { isRecord } from "./validate.ts";
@@ -411,24 +411,31 @@ export async function serveLiveKpis(request: Request, ctx: ProxyContext): Promis
   const defaultCity = ctx.defaultCity;
   const fallbackCitiesTotal = ctx.publicCities.size;
   const key = new Request(`${origin}/__transit_live_kpis/v2/all`);
+  const memoKey = `${key.url}|${ctx.env.LIVE_ORIGIN ?? ""}|${defaultCity ?? ""}|${ctx.env.TRANSIT1_LIVE_ENABLED ?? ""}`;
   let reading: KpiReading | null = null;
   try {
-    const cached = await cacheMatch(ctx.cache, key);
-    if (cached) reading = parseKpiReading(await cached.json());
-    if (!reading) {
-      let admission: Promise<Response | null> | undefined;
-      const visitorIp = request.headers.get("cf-connecting-ip");
-      const authorize = (): Promise<Response | null> => (admission ??= admit(ctx.env, visitorIp));
-      const denied = await authorize();
-      if (!denied) {
+    let admission: Promise<Response | null> | undefined;
+    const visitorIp = request.headers.get("cf-connecting-ip");
+    const authorize = (): Promise<Response | null> => (admission ??= admit(ctx.env, visitorIp));
+    const loaded = await livePublicationCacheFor(ctx.cache).read({
+      edgeCache: ctx.cache,
+      edgeKey: key,
+      memoKey,
+      freshMs: KPI_CADENCE_SECONDS * 1000,
+      staleMs: KPI_VEHICLE_LIVE_AGE_LIMIT_SECONDS * 1000,
+      textBody: true,
+      waitUntil: ctx.waitUntil,
+      edgeWriteLabel: "Transit KPI cache write failed",
+      authorize,
+      load: async () => {
         const originResult = await loadOriginAggregate(ctx);
+        let computed: KpiReading | null = null;
         if (originResult.status === "ok") {
-          reading = originResult.reading;
+          computed = originResult.reading;
         } else if (originResult.status === "fallback" && defaultCity && ctx.publicCities.has(defaultCity)) {
           const load = async (path: string): Promise<unknown> => {
             const response = await serveQuestion(new Request(`${origin}/v2/${defaultCity}/${path}`, {
               headers: request.headers,
-              signal: request.signal,
             }), ctx, { authorize });
             if (response.ok && response.headers.get("x-transit-answer") !== "last-good") {
               return response.json();
@@ -440,7 +447,7 @@ export async function serveLiveKpis(request: Request, ctx: ProxyContext): Promis
             load("live"),
             load("schedule-index"),
           ]);
-          reading = summarize(
+          computed = summarize(
             capture.status === "fulfilled" ? capture.value : null,
             schedule.status === "fulfilled" ? schedule.value : null,
             defaultCity,
@@ -448,15 +455,11 @@ export async function serveLiveKpis(request: Request, ctx: ProxyContext): Promis
           );
         }
         // This transient cache limits recomputation. Check data timestamps again on every serve.
-        if (ctx.cache && reading) {
-          scheduleCachePut(ctx.cache, key, JSON.stringify(reading), {
-            ttl: KPI_CADENCE_SECONDS,
-            contentType: "application/json",
-            waitUntil: ctx.waitUntil,
-            label: "Transit KPI cache write failed",
-          });
-        }
-      }
+        return computed ? { body: JSON.stringify(computed), source: "tunnel" } : null;
+      },
+    });
+    if (loaded.kind === "ok") {
+      reading = parseKpiReading(JSON.parse(loaded.body));
     }
   } catch {
     // The brand site selects its labelled demo when a lane is unavailable.

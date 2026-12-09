@@ -44,8 +44,30 @@ async function edgeCache(): Promise<EdgeCache | undefined> {
 	}
 }
 
+const TRACKING_QUERY_PARAMS = new Set(['fbclid', 'gclid', 'igshid', 'mc_cid', 'mc_eid', 'ref']);
+
+function isTrackingQueryParam(name: string): boolean {
+	const normalized = name.toLowerCase();
+	return normalized.startsWith('utm_') || TRACKING_QUERY_PARAMS.has(normalized);
+}
+
+function hasTrackingQueryParams(url: URL): boolean {
+	for (const key of url.searchParams.keys()) {
+		if (isTrackingQueryParam(key)) return true;
+	}
+	return false;
+}
+
 function cacheKey(url: URL): Request {
-	return new Request(url.toString(), { method: 'GET' });
+	const normalized = new URL(url.href);
+	normalized.hash = '';
+	const params = new URLSearchParams();
+	for (const [key, value] of normalized.searchParams) {
+		if (!isTrackingQueryParam(key)) params.append(key, value);
+	}
+	params.sort();
+	normalized.search = params.toString();
+	return new Request(normalized.href, { method: 'GET' });
 }
 
 function requestBypassesHtmlCache(request: Request): boolean {
@@ -208,7 +230,12 @@ export const handle: Handle = async ({ event, resolve }) => {
 	if (timing) response.headers.append('server-timing', timing);
 
 	if (cache != null) {
-		if (key != null && event.request.method === 'GET' && responseCanEnterHtmlCache(response)) {
+		if (
+			key != null &&
+			!hasTrackingQueryParams(event.url) &&
+			event.request.method === 'GET' &&
+			responseCanEnterHtmlCache(response)
+		) {
 			const stored = response.clone();
 			stored.headers.set('cache-control', HTML_EDGE_CACHE_CONTROL);
 			stored.headers.delete(EDGE_CACHE_STATUS);
