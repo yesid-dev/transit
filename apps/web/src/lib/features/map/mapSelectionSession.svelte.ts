@@ -14,20 +14,22 @@ import {
 } from '#lib/providers/repositories/scheduleShapes.ts';
 import type { MapFocus } from '#lib/search/mapFocus.ts';
 import { createResource } from '#lib/live/resource.svelte.ts';
-import { createMapSelectionController } from './selectionSession/mapSelectionController.svelte';
 import {
 	resolveMapSelection,
+	sameNullableSelection,
 	type MapSelection,
 	type MapSelectionDetail as MapSelectionDetailModel,
 } from './selectionSession/mapSelection';
 import { createSelectionGrace } from './selectionSession/selectionGrace.svelte';
-import { isMapFocusReady } from './selectionSession/mapFocusReadiness';
-import { vehicleAbsence } from './selectionSession/vehicleAbsence';
 import { resolveMapHoverPeek } from './mapHoverPeek';
 import { buildAlertEntitySets, vehicleHasAlert } from './mapAlerts';
 import * as ownerCleanup from './mapOwnerCleanup';
+import { createMapReferenceData, type MapReferenceData } from './mapReferenceData.svelte';
+import { notReporting } from './vehicleMotion';
 
 export interface MapSelectionSessionOptions {
+	/** Shared city reference data peer; created internally when omitted in standalone tests. */
+	readonly referenceData?: MapReferenceData;
 	readonly referenceReady?: () => boolean;
 	/** Route entries already loaded on SSR so short names render before the lazy index resolves. */
 	readonly initialRoutes?: () => readonly RouteIndexEntry[];
@@ -51,7 +53,7 @@ export interface MapSelectionSessionOptions {
 	readonly setTripScope?: (scope: LiveTripScope | null) => void;
 }
 
-/** Owns a selection and its resources for the lifetime of the calling effect owner. */
+/** Owns map selection, hover, detail grace, and selected route/shape resources. */
 export function createMapSelectionSession(options: MapSelectionSessionOptions) {
 	const {
 		live,
@@ -65,28 +67,31 @@ export function createMapSelectionSession(options: MapSelectionSessionOptions) {
 		},
 	};
 	const alertsAvailable = options.alertsAvailable ?? true;
-	const selectionController = createMapSelectionController();
-	const selected = $derived(selectionController.selected);
-	const hovered = $derived(selectionController.hovered);
-	const detailOpen = $derived(selectionController.detailOpen);
+
+	let selected = $state<MapSelection | null>(null);
+	let hovered = $state<MapSelection | null>(null);
+	let detailOpen = $state(false);
+
 	function releaseMapOwner(dispose: () => void) {
 		ownerCleanup.releaseWithRetry(dispose, (error) =>
 			ownerCleanup.reportCleanupFailure('MapHero cleanup failed', error),
 		);
 	}
-	const stops = createResource((signal) => getStopsIndexSlim({ signal }), {
-		enabled: options.referenceReady,
-	});
-	const routesIndex = createResource((signal) => getRoutesIndex({ signal }), {
-		enabled: options.referenceReady,
-	});
-	const routeIndexEntries = $derived(routesIndex.data?.routes ?? options.initialRoutes?.() ?? []);
-	// Keep schedule-only route/shape fetches gated behind `referenceReady` (via `routesIndex.data`).
-	const scheduledRouteIds = $derived(
-		(routesIndex.data?.routes ?? [])
-			.filter((route) => options.scheduleOnly?.(route.id, route.type))
-			.map((route) => route.id),
-	);
+
+	const reference =
+		options.referenceData ??
+		createMapReferenceData({
+			enabled: options.referenceReady,
+			initialRoutes: options.initialRoutes,
+			getStopsIndexSlim,
+			getRoutesIndex,
+			scheduleOnly: options.scheduleOnly,
+		});
+
+	const stopList = $derived(reference.stops);
+	const routeIndexEntries = $derived(reference.routesIndex);
+	const scheduledRouteIds = $derived(reference.scheduledRouteIds);
+
 	const selectedRouteIds = $derived(
 		[
 			// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local dedup set inside $derived
@@ -130,7 +135,6 @@ export function createMapSelectionSession(options: MapSelectionSessionOptions) {
 		return () => releaseMapOwner(release);
 	});
 
-	const stopList = $derived(stops.data?.stops ?? []);
 	const selectedVehicle = $derived(
 		selected?.kind === 'vehicle' ? live.index.byVehicleId.get(selected.id) : null,
 	);
@@ -280,7 +284,9 @@ export function createMapSelectionSession(options: MapSelectionSessionOptions) {
 		selected?.kind === 'vehicle' ? vehicleGraceState.sourceHealth : 'ok',
 	);
 	const selectedVehicleAbsence = $derived(
-		vehicleAbsence(selectedDetail, clock.serverNow, options.staleCutoffS),
+		selectedDetail?.kind === 'vehicle'
+			? notReporting(selectedDetail.vehicle, clock.serverNow, options.staleCutoffS)
+			: null,
 	);
 	const detailSurfaceKey = $derived(
 		selectedDetail ? `${selectedDetail.kind}:${selectedDetail.id}` : 'empty',
@@ -290,16 +296,20 @@ export function createMapSelectionSession(options: MapSelectionSessionOptions) {
 	 * A pick opens detail only. Selection never adds a vehicle or route restriction: the map keeps
 	 * showing every vehicle the reader's own filters admit, and a camera move stays explicit.
 	 */
-	function commitPickedSelection(next: MapSelection): void {
-		selectionController.selectPicked(next);
+	function select(next: MapSelection): void {
+		selected = next;
+		detailOpen = true;
+	}
+
+	function setHovered(next: MapSelection | null): boolean {
+		if (sameNullableSelection(hovered, next)) return false;
+		hovered = next;
+		return true;
 	}
 
 	function closeDetail(): void {
-		selectionController.close();
-	}
-
-	function selectFromDetail(next: MapSelection): void {
-		selectionController.selectFromDetail(next);
+		detailOpen = false;
+		selected = null;
 	}
 
 	function waitingForSelectedDetail(): boolean {
@@ -308,7 +318,7 @@ export function createMapSelectionSession(options: MapSelectionSessionOptions) {
 			return focusedRoute.loading || !focusedRoute.settled;
 		}
 		if (selected.kind === 'stop') {
-			return stops.loading || !stops.settled;
+			return reference.stopsLoading || !reference.stopsSettled;
 		}
 		return false;
 	}
@@ -323,19 +333,21 @@ export function createMapSelectionSession(options: MapSelectionSessionOptions) {
 	});
 
 	function focusReady(focus: MapFocus): boolean {
-		return isMapFocusReady(focus, {
-			stopsSettled: stops.settled,
-			vehiclesPhase: live.familyStates.vehicles.phase,
-			selectedRouteIds,
-			selectedRoutesSettled:
-				selectedRoutes.settled && (options.drawRoutes?.() === false || shapes.settled),
-			focusedRouteId,
-			focusedRouteSettled: focusedRoute.settled,
-		});
+		if (focus.kind === 'stop') return reference.stopsSettled;
+		if (focus.kind === 'vehicle') {
+			const phase = live.familyStates.vehicles.phase;
+			return phase === 'ready' || phase === 'failed';
+		}
+		if (selectedRouteIds.includes(focus.id)) {
+			return selectedRoutes.settled && (options.drawRoutes?.() === false || shapes.settled);
+		}
+		if (focusedRouteId === focus.id) return focusedRoute.settled;
+		return true;
 	}
+
 	return {
 		get stopsSettled() {
-			return stops.settled;
+			return reference.stopsSettled;
 		},
 		get selected() {
 			return selected;
@@ -347,7 +359,7 @@ export function createMapSelectionSession(options: MapSelectionSessionOptions) {
 			return detailOpen;
 		},
 		set detailOpen(next: boolean) {
-			if (next) selectionController.detailOpen = true;
+			if (next) detailOpen = true;
 			else closeDetail();
 		},
 		get detail() {
@@ -401,12 +413,9 @@ export function createMapSelectionSession(options: MapSelectionSessionOptions) {
 		get alertStopIds() {
 			return alertEntitySets.stops;
 		},
-		select(next: MapSelection, source: 'pick' | 'detail') {
-			if (source === 'pick') commitPickedSelection(next);
-			else selectFromDetail(next);
-		},
+		select,
 		close: closeDetail,
-		setHovered: selectionController.setHovered,
+		setHovered,
 		focusReady,
 	};
 }

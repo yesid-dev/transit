@@ -11,12 +11,22 @@ export { createVehicleMotionController } from './vehicleMotion';
 export type { VehicleMotionController, ShapeResolver, FixResolver } from './vehicleMotion';
 export type { Coord } from './polyline';
 
-export { addStopsSource, addStopsLayer, setStops, STOPS_LAYER, STOPS_SOURCE } from './stopsLayer';
+export {
+	addStopsSource,
+	addStopsLayer,
+	setStops,
+	STOP_HIGHLIGHT_LAYER,
+	STOPS_LAYER,
+	STOPS_SOURCE,
+} from './stopsLayer';
 export {
 	addRouteLineSource,
 	addRouteLineLayers,
 	setRouteLines,
+	ROUTE_LINE_CASING_LAYER,
 	ROUTE_LINE_HIT_LAYER,
+	ROUTE_LINE_LAYER,
+	ROUTE_LINE_RAIL_LAYER,
 } from './routeLines';
 export { bakeLocationPinImage } from './nearTargetLayer';
 export type { NearTarget } from './nearTargetLayer';

@@ -719,6 +719,7 @@ export function createMapSession(options: MapSessionOptions) {
 	}
 
 	function markIdle(): void {
+		if (hasFirstIdle) return;
 		hasFirstIdle = true;
 		notify();
 	}
@@ -727,13 +728,16 @@ export function createMapSession(options: MapSessionOptions) {
 		next: { bearing: number; pitch: number },
 		northStatusText: string,
 	): void {
-		orientation = next;
+		const orientationChanged =
+			orientation.bearing !== next.bearing || orientation.pitch !== next.pitch;
+		const previousNorthStatus = northStatus;
+		if (orientationChanged) orientation = next;
 		if (next.bearing !== 0 || next.pitch !== 0) northStatus = '';
 		if (northPending && next.bearing === 0 && next.pitch === 0) {
 			northPending = false;
 			northStatus = northStatusText;
 		}
-		notify();
+		if (orientationChanged || northStatus !== previousNorthStatus) notify();
 	}
 
 	function turnNorth(): boolean {
@@ -936,6 +940,7 @@ export function createMapSession(options: MapSessionOptions) {
 		get pendingViewHint() {
 			return pendingViewHint;
 		},
+		snapshot,
 		ready: readyRuntime,
 		completeReady,
 		styleLoad,

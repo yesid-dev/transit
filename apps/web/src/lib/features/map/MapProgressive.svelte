@@ -22,6 +22,7 @@
 
 <script lang="ts">
 	import { Button } from '@yesid/ui/button';
+	import { LoadingSpinner } from '@yesid/ui/dashboard';
 	import { getContext, onDestroy, onMount } from 'svelte';
 	import { getLocale } from '#lib/i18n/index.ts';
 	import { INITIAL_MAP_GLYPHS } from '#lib/components/map/mapGlyphs.ts';
@@ -285,7 +286,9 @@
 					>
 				</h1>
 				<p class="map-progressive-status" role="status" aria-live="polite">
-					{phase === 'booting' ? (record ? t.recordPoster.loading : t.mapBooting) : ''}
+					{#if phase === 'booting'}
+						<LoadingSpinner /><span>{record ? t.recordPoster.loading : t.mapBooting}</span>
+					{/if}
 				</p>
 
 				{#if phase === 'failed'}
@@ -432,6 +435,9 @@
 
 	/* The status line is empty until loading starts: keep its line so the title never moves. */
 	.map-progressive-status {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.5rem;
 		min-block-size: 1lh;
 	}
 

@@ -1,6 +1,14 @@
 import type { CustomLayerInterface, Map as MapLibreMap } from 'maplibre-gl';
 import type { CorridorProfile } from './recordExtrusions';
-import { registerCorridorHeightReader } from './recordLayerIds';
+import {
+	clearCorridorColourUpdater,
+	clearCorridorSurface,
+	getCorridorSurface,
+	setCorridorColourUpdater,
+	setCorridorSurface,
+	updateRegisteredCorridorColours,
+	type RecordCorridorSurface,
+} from './recordLayerIds';
 import {
 	recordColumnPitchFactor,
 	recordCorridorHeightFraction,
@@ -9,18 +17,19 @@ import {
 	recordCorridorSideShadeRange,
 } from './recordMarkSizes';
 import {
+	acquireProgram,
 	applyLocalOriginMatrix,
-	compileProgram,
 	solveHorizontalRay,
 	type RGB,
 	type ScreenPoint,
 } from './recordWebgl';
-import { pickPointColumnMesh } from './pointColumnLayer';
 
 const layerId = 'record-map-corridor-mesh';
 const stride = 11;
 const CORRIDOR_RANK_WORLD_LIFT = 0.008;
 const CORRIDOR_RANK_DEPTH_BIAS = 0.002;
+const CORRIDOR_GRID_DIM = 32;
+const CORRIDOR_GRID_THRESHOLD = 32;
 
 export const CORRIDOR_MESH_VERTEX_SOURCE = `#version 300 es
 	layout(location = 0) in vec3 centerZ;
@@ -87,12 +96,29 @@ export interface CorridorMeshRange {
 	maxLateral: number;
 }
 
+export interface CorridorSpatialGrid {
+	readonly minX: number;
+	readonly maxX: number;
+	readonly minY: number;
+	readonly maxY: number;
+	readonly invCellW: number;
+	readonly invCellH: number;
+	readonly maxLateral: number;
+	readonly cells: readonly (readonly number[] | undefined)[];
+}
+
+export interface CorridorPickStamp {
+	marks: Uint32Array;
+	generation: number;
+}
+
 export interface CorridorMeshData {
 	origin: readonly [number, number];
 	ordered: readonly CorridorProfile[];
 	vertices: Float32Array;
 	indices: Uint32Array;
 	ranges: CorridorMeshRange[];
+	grid?: CorridorSpatialGrid;
 }
 
 export interface CorridorPickState {
@@ -105,6 +131,76 @@ export interface CorridorPickState {
 	heightScale: number;
 	worldScale: number;
 	minHalfWidths: ArrayLike<number>;
+	grid?: CorridorSpatialGrid;
+	stamp?: CorridorPickStamp;
+}
+
+function clampCell(value: number): number {
+	return value <= 0 ? 0 : value >= CORRIDOR_GRID_DIM ? CORRIDOR_GRID_DIM - 1 : value | 0;
+}
+
+function buildCorridorGrid(ranges: readonly CorridorMeshRange[]): CorridorSpatialGrid | undefined {
+	if (ranges.length <= CORRIDOR_GRID_THRESHOLD) return undefined;
+	let minX = Infinity;
+	let maxX = -Infinity;
+	let minY = Infinity;
+	let maxY = -Infinity;
+	let maxLateral = 0;
+	for (let i = 0; i < ranges.length; i++) {
+		const r = ranges[i]!;
+		const pad = r.maxPhysHalf * r.maxLateral;
+		if (r.minCx - pad < minX) minX = r.minCx - pad;
+		if (r.maxCx + pad > maxX) maxX = r.maxCx + pad;
+		if (r.minCy - pad < minY) minY = r.minCy - pad;
+		if (r.maxCy + pad > maxY) maxY = r.maxCy + pad;
+		if (r.maxLateral > maxLateral) maxLateral = r.maxLateral;
+	}
+	if (!Number.isFinite(minX) || !Number.isFinite(minY)) return undefined;
+	const spanX = maxX - minX;
+	const spanY = maxY - minY;
+	const invCellW = spanX > 0 ? CORRIDOR_GRID_DIM / spanX : 0;
+	const invCellH = spanY > 0 ? CORRIDOR_GRID_DIM / spanY : 0;
+	const cells: (number[] | undefined)[] = new Array(CORRIDOR_GRID_DIM * CORRIDOR_GRID_DIM);
+	for (let i = 0; i < ranges.length; i++) {
+		const r = ranges[i]!;
+		const pad = r.maxPhysHalf * r.maxLateral;
+		const cx0 = clampCell((r.minCx - pad - minX) * invCellW);
+		const cx1 = clampCell((r.maxCx + pad - minX) * invCellW);
+		const cy0 = clampCell((r.minCy - pad - minY) * invCellH);
+		const cy1 = clampCell((r.maxCy + pad - minY) * invCellH);
+		for (let cy = cy0; cy <= cy1; cy++) {
+			const rowOffset = cy * CORRIDOR_GRID_DIM;
+			for (let cx = cx0; cx <= cx1; cx++) {
+				const cellIndex = rowOffset + cx;
+				const bucket = cells[cellIndex];
+				if (bucket) bucket.push(i);
+				else cells[cellIndex] = [i];
+			}
+		}
+	}
+	return { minX, maxX, minY, maxY, invCellW, invCellH, maxLateral, cells };
+}
+
+function writeCorridorColours(
+	ordered: readonly CorridorProfile[],
+	vertices: Float32Array,
+	colours: ReadonlyMap<string, RGB>,
+): void {
+	let vertex = 0;
+	for (let p = 0; p < ordered.length; p++) {
+		const profile = ordered[p]!;
+		const colour = colours.get(profile.id);
+		const red = colour ? colour[0] : 0;
+		const green = colour ? colour[1] : 0;
+		const blue = colour ? colour[2] : 0;
+		const count = profile.stations.length * 4;
+		for (let i = 0; i < count; i++, vertex++) {
+			const base = vertex * stride;
+			vertices[base + 6] = red;
+			vertices[base + 7] = green;
+			vertices[base + 8] = blue;
+		}
+	}
 }
 
 /**
@@ -125,11 +221,20 @@ export function buildCorridorMesh(
 	let row = 0,
 		index = 0;
 	const face = (a: number, b: number, c: number, d: number) => {
-		indices.set([a, b, c, c, b, d], index);
+		indices[index] = a;
+		indices[index + 1] = b;
+		indices[index + 2] = c;
+		indices[index + 3] = c;
+		indices[index + 4] = b;
+		indices[index + 5] = d;
 		index += 6;
 	};
-	for (const [profileIndex, { id, step, stations }] of ordered.entries()) {
-		const [red, green, blue] = colours.get(id) ?? [0, 0, 0];
+	for (let profileIndex = 0; profileIndex < ordered.length; profileIndex++) {
+		const { id, step, stations } = ordered[profileIndex]!;
+		const colour = colours.get(id);
+		const red = colour ? colour[0] : 0;
+		const green = colour ? colour[1] : 0;
+		const blue = colour ? colour[2] : 0;
 		const rank = profileIndex / total;
 		const from = index;
 		let minCx = Infinity,
@@ -138,74 +243,80 @@ export function buildCorridorMesh(
 			maxCy = -Infinity,
 			maxPhysHalf = 0,
 			maxLateral = 0;
-		for (const [i, { center, lateral, physicalHalfWidth, height }] of stations.entries()) {
+		const originX = origin[0];
+		const originY = origin[1];
+		const stationCount = stations.length;
+		for (let i = 0; i < stationCount; i++) {
+			const station = stations[i]!;
 			const base = row++ * 4;
 			// Anchor extrusion height to real time-lost seconds so equal delays keep equal height.
-			const raised = recordCorridorHeightFraction(height);
-			const cx = center[0] - origin[0];
-			const cy = center[1] - origin[1];
-			const [lx, ly] = lateral;
-			minCx = Math.min(minCx, cx);
-			maxCx = Math.max(maxCx, cx);
-			minCy = Math.min(minCy, cy);
-			maxCy = Math.max(maxCy, cy);
-			maxPhysHalf = Math.max(maxPhysHalf, physicalHalfWidth);
-			maxLateral = Math.max(maxLateral, Math.hypot(lx, ly));
-			vertices.set(
-				[
-					cx,
-					cy,
-					raised,
-					-lx,
-					-ly,
-					physicalHalfWidth,
-					red,
-					green,
-					blue,
-					step,
-					rank,
-					cx,
-					cy,
-					raised,
-					lx,
-					ly,
-					physicalHalfWidth,
-					red,
-					green,
-					blue,
-					step,
-					rank,
-					cx,
-					cy,
-					0,
-					-lx,
-					-ly,
-					physicalHalfWidth,
-					red,
-					green,
-					blue,
-					step,
-					rank,
-					cx,
-					cy,
-					0,
-					lx,
-					ly,
-					physicalHalfWidth,
-					red,
-					green,
-					blue,
-					step,
-					rank,
-				],
-				base * stride,
-			);
+			const raised = recordCorridorHeightFraction(station.height);
+			const cx = station.center[0] - originX;
+			const cy = station.center[1] - originY;
+			const lx = station.lateral[0];
+			const ly = station.lateral[1];
+			const phys = station.physicalHalfWidth;
+			if (cx < minCx) minCx = cx;
+			if (cx > maxCx) maxCx = cx;
+			if (cy < minCy) minCy = cy;
+			if (cy > maxCy) maxCy = cy;
+			if (phys > maxPhysHalf) maxPhysHalf = phys;
+			const lateralMag = Math.hypot(lx, ly);
+			if (lateralMag > maxLateral) maxLateral = lateralMag;
+			let o = base * stride;
+			vertices[o] = cx;
+			vertices[o + 1] = cy;
+			vertices[o + 2] = raised;
+			vertices[o + 3] = -lx;
+			vertices[o + 4] = -ly;
+			vertices[o + 5] = phys;
+			vertices[o + 6] = red;
+			vertices[o + 7] = green;
+			vertices[o + 8] = blue;
+			vertices[o + 9] = step;
+			vertices[o + 10] = rank;
+			o += stride;
+			vertices[o] = cx;
+			vertices[o + 1] = cy;
+			vertices[o + 2] = raised;
+			vertices[o + 3] = lx;
+			vertices[o + 4] = ly;
+			vertices[o + 5] = phys;
+			vertices[o + 6] = red;
+			vertices[o + 7] = green;
+			vertices[o + 8] = blue;
+			vertices[o + 9] = step;
+			vertices[o + 10] = rank;
+			o += stride;
+			vertices[o] = cx;
+			vertices[o + 1] = cy;
+			vertices[o + 2] = 0;
+			vertices[o + 3] = -lx;
+			vertices[o + 4] = -ly;
+			vertices[o + 5] = phys;
+			vertices[o + 6] = red;
+			vertices[o + 7] = green;
+			vertices[o + 8] = blue;
+			vertices[o + 9] = step;
+			vertices[o + 10] = rank;
+			o += stride;
+			vertices[o] = cx;
+			vertices[o + 1] = cy;
+			vertices[o + 2] = 0;
+			vertices[o + 3] = lx;
+			vertices[o + 4] = ly;
+			vertices[o + 5] = phys;
+			vertices[o + 6] = red;
+			vertices[o + 7] = green;
+			vertices[o + 8] = blue;
+			vertices[o + 9] = step;
+			vertices[o + 10] = rank;
 			if (i > 0) {
 				face(base - 4, base - 3, base, base + 1);
 				face(base - 4, base, base - 2, base + 2);
 				face(base - 3, base - 1, base + 1, base + 3);
 			}
-			if (i === 0 || i === stations.length - 1) face(base, base + 1, base + 2, base + 3);
+			if (i === 0 || i === stationCount - 1) face(base, base + 1, base + 2, base + 3);
 		}
 		ranges.push({
 			id,
@@ -221,7 +332,14 @@ export function buildCorridorMesh(
 			maxLateral,
 		});
 	}
-	return { origin, ordered, vertices, indices: indices.subarray(0, index), ranges };
+	return {
+		origin,
+		ordered,
+		vertices,
+		indices: indices.subarray(0, index),
+		ranges,
+		grid: buildCorridorGrid(ranges),
+	};
 }
 
 /**
@@ -338,7 +456,7 @@ export function pickCorridorAt(
 	let comfortId: string | undefined;
 	let comfortDepth = 1;
 
-	for (const range of ranges) {
+	const visitRange = (range: CorridorMeshRange) => {
 		const exactMin = minHalfWidths[range.step] ?? 0;
 		const comfortMin = Math.max(exactMin, comfortFloor);
 		const pad = Math.max(range.maxPhysHalf, comfortMin) * range.maxLateral;
@@ -348,7 +466,7 @@ export function pickCorridorAt(
 			bottom < range.minCy - pad ||
 			top > range.maxCy + pad
 		)
-			continue;
+			return;
 		const exactHit = testRange(range, exactMin);
 		if (exactHit !== undefined && exactHit < exactDepth) {
 			exactDepth = exactHit;
@@ -360,98 +478,143 @@ export function pickCorridorAt(
 				comfortId = range.id;
 			}
 		}
+	};
+
+	const grid = state.grid;
+	if (grid) {
+		const maxExactMin = Math.max(
+			minHalfWidths[0] ?? 0,
+			minHalfWidths[1] ?? 0,
+			minHalfWidths[2] ?? 0,
+			minHalfWidths[3] ?? 0,
+			minHalfWidths[4] ?? 0,
+		);
+		const dynamicPad = Math.max(maxExactMin, comfortFloor) * grid.maxLateral;
+		const qLeft = left - dynamicPad;
+		const qRight = right + dynamicPad;
+		const qTop = top - dynamicPad;
+		const qBottom = bottom + dynamicPad;
+		if (qRight < grid.minX || qLeft > grid.maxX || qBottom < grid.minY || qTop > grid.maxY) {
+			return undefined;
+		}
+		const cx0 = clampCell((qLeft - grid.minX) * grid.invCellW);
+		const cx1 = clampCell((qRight - grid.minX) * grid.invCellW);
+		const cy0 = clampCell((qTop - grid.minY) * grid.invCellH);
+		const cy1 = clampCell((qBottom - grid.minY) * grid.invCellH);
+		let stampMarks: Uint32Array;
+		let gen: number;
+		if (state.stamp && state.stamp.marks.length >= ranges.length) {
+			gen = (state.stamp.generation + 1) >>> 0;
+			if (gen === 0) {
+				state.stamp.marks.fill(0);
+				gen = 1;
+			}
+			state.stamp.generation = gen;
+			stampMarks = state.stamp.marks;
+		} else {
+			stampMarks = new Uint32Array(ranges.length);
+			gen = 1;
+		}
+		for (let cy = cy0; cy <= cy1; cy++) {
+			const rowOffset = cy * CORRIDOR_GRID_DIM;
+			for (let cx = cx0; cx <= cx1; cx++) {
+				const bucket = grid.cells[rowOffset + cx];
+				if (!bucket) continue;
+				for (let b = 0; b < bucket.length; b++) {
+					const idx = bucket[b]!;
+					if (stampMarks[idx] === gen) continue;
+					stampMarks[idx] = gen;
+					visitRange(ranges[idx]!);
+				}
+			}
+		}
+		return exactId ?? comfortId;
 	}
+
+	for (const range of ranges) visitRange(range);
 	return exactId ?? comfortId;
 }
 
-const rendered = new WeakMap<MapLibreMap, () => { height: number; fraction: number }[]>();
-const pickers = new WeakMap<
-	MapLibreMap,
-	(point: ScreenPoint, minHitRadiusPx?: number) => string | undefined
->();
-const colourUpdaters = new WeakMap<MapLibreMap, (colours: ReadonlyMap<string, RGB>) => void>();
-
-export function pickCorridorMesh(map: MapLibreMap, point: ScreenPoint, minHitRadiusPx?: number) {
-	return (
-		pickPointColumnMesh(map, point, minHitRadiusPx) ?? pickers.get(map)?.(point, minHitRadiusPx)
-	);
-}
+const meshDataCache = new WeakMap<readonly CorridorProfile[], CorridorMeshData>();
 
 /** Update corridor RGB vertex slots in-place without recompiling WebGL2 shaders. */
 export function updateCorridorMeshColours(
 	map: MapLibreMap,
 	colours: ReadonlyMap<string, RGB>,
 ): boolean {
-	const update = colourUpdaters.get(map);
-	if (!update) return false;
-	update(colours);
-	return true;
+	return updateRegisteredCorridorColours(map, colours);
 }
 
 export function attachCorridorMesh(
 	map: MapLibreMap,
 	profiles: readonly CorridorProfile[],
 	colours: ReadonlyMap<string, RGB>,
+	options?: { readonly onFirstFrame?: () => void },
 ) {
 	if (!profiles.length) return () => {};
-	const { origin, ordered, vertices, indices, ranges } = buildCorridorMesh(profiles, colours);
+	let meshData = meshDataCache.get(profiles);
+	if (meshData) {
+		writeCorridorColours(meshData.ordered, meshData.vertices, colours);
+	} else {
+		meshData = buildCorridorMesh(profiles, colours);
+		meshDataCache.set(profiles, meshData);
+	}
+	const { origin, ordered, vertices, indices, ranges, grid } = meshData;
+	const stamp: CorridorPickStamp | undefined = grid
+		? { marks: new Uint32Array(ranges.length), generation: 0 }
+		: undefined;
 	const matrix = new Float32Array(16);
 	const minHalfWidths = new Float32Array(5);
 	let gpu: DrawData | undefined;
 	let coloursDirty = false;
+	let firstFrameReported = false;
 	let heightScale = 0;
 	let worldScale = 512 * 2 ** 11;
 
 	function updateColours(nextColours: ReadonlyMap<string, RGB>) {
-		let vertex = 0;
-		for (const profile of ordered) {
-			const [red, green, blue] = nextColours.get(profile.id) ?? [0, 0, 0];
-			const count = profile.stations.length * 4;
-			for (let i = 0; i < count; i++, vertex++) {
-				const base = vertex * stride;
-				vertices[base + 6] = red;
-				vertices[base + 7] = green;
-				vertices[base + 8] = blue;
-			}
-		}
+		writeCorridorColours(ordered, vertices, nextColours);
 		coloursDirty = true;
 		map.triggerRepaint?.();
 	}
-	colourUpdaters.set(map, updateColours);
+	setCorridorColourUpdater(map, updateColours);
 
-	const readHeights = () =>
-		heightScale <= 0
-			? []
-			: ordered.map(({ maxHeight }) => ({
-					height: maxHeight,
-					fraction: recordCorridorHeightFraction(maxHeight),
-				}));
-
-	function pick(point: ScreenPoint, minHitRadiusPx = 0) {
-		const canvas = map.getCanvas();
-		return pickCorridorAt(
-			{
-				vertices,
-				indices,
-				ranges,
-				matrix,
-				width: canvas.clientWidth,
-				height: canvas.clientHeight,
-				heightScale,
-				worldScale,
-				minHalfWidths,
-			},
-			point,
-			minHitRadiusPx,
-		);
-	}
+	const surface: RecordCorridorSurface = {
+		heights: () =>
+			heightScale <= 0
+				? []
+				: ordered.map(({ maxHeight }) => ({
+						height: maxHeight,
+						fraction: recordCorridorHeightFraction(maxHeight),
+					})),
+		pick: (point, minHitRadiusPx = 0) => {
+			const canvas = map.getCanvas();
+			return pickCorridorAt(
+				{
+					vertices,
+					indices,
+					ranges,
+					matrix,
+					width: canvas.clientWidth,
+					height: canvas.clientHeight,
+					heightScale,
+					worldScale,
+					minHalfWidths,
+					grid,
+					stamp,
+				},
+				point,
+				minHitRadiusPx,
+			);
+		},
+	};
 	const layer: CustomLayerInterface = {
 		id: layerId,
 		type: 'custom',
 		renderingMode: '3d',
 		onAdd(_instance, gl) {
-			const program = compileProgram(
+			const program = acquireProgram(
 				gl,
+				'record-corridor-mesh',
 				CORRIDOR_MESH_VERTEX_SOURCE,
 				CORRIDOR_MESH_FRAGMENT_SOURCE,
 			);
@@ -459,7 +622,6 @@ export function attachCorridorMesh(
 			const vertex = gl.createBuffer(),
 				element = gl.createBuffer();
 			if (!program || !vao || !vertex || !element) {
-				gl.deleteProgram(program);
 				gl.deleteVertexArray(vao);
 				gl.deleteBuffer(vertex);
 				gl.deleteBuffer(element);
@@ -529,10 +691,12 @@ export function attachCorridorMesh(
 			gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_INT, 0);
 			gl.disable(gl.POLYGON_OFFSET_FILL);
 			gl.bindVertexArray(null);
-			if (indices.length > 0 && !rendered.has(map)) {
-				rendered.set(map, readHeights);
-				registerCorridorHeightReader(map, readHeights);
-				pickers.set(map, pick);
+			if (indices.length > 0 && getCorridorSurface(map) !== surface) {
+				setCorridorSurface(map, surface);
+			}
+			if (!firstFrameReported) {
+				firstFrameReported = true;
+				options?.onFirstFrame?.();
 			}
 		},
 		onRemove(_instance, gl) {
@@ -540,12 +704,9 @@ export function attachCorridorMesh(
 				gl.deleteBuffer(gpu.vertexBuffer);
 				gl.deleteBuffer(gpu.elementBuffer);
 				gl.deleteVertexArray(gpu.vao);
-				gl.deleteProgram(gpu.program);
 			}
 			gpu = undefined;
-			rendered.delete(map);
-			registerCorridorHeightReader(map, null);
-			pickers.delete(map);
+			clearCorridorSurface(map, surface);
 		},
 	};
 	const draw = () => {
@@ -557,10 +718,8 @@ export function attachCorridorMesh(
 	return () => {
 		map.off('style.load', draw);
 		map.off('idle', draw);
-		if (colourUpdaters.get(map) === updateColours) colourUpdaters.delete(map);
+		clearCorridorColourUpdater(map, updateColours);
 		if (map.getLayer(layerId)) map.removeLayer(layerId);
-		rendered.delete(map);
-		registerCorridorHeightReader(map, null);
-		pickers.delete(map);
+		clearCorridorSurface(map, surface);
 	};
 }

@@ -5,21 +5,26 @@ import type {
 	MapMouseEvent,
 } from 'maplibre-gl';
 import { recordCorridorWidths, recordStopRadii, recordUnmeasuredLine } from './recordMarkSizes';
-import type { RecordFeatures, RecordUnderlay } from './recordMap';
+import type { RecordFeatures } from './recordMap';
 import { MAP_RECORD_STATE } from './recordMapAnswer';
-import { pickCorridorMesh } from './corridorMeshLayer';
 import {
+	clearHiddenMeasuredLines,
+	clearRecordMapPaint,
+	getHiddenMeasuredLines,
+	getRecordMapPaint,
+	pickRecordMesh,
 	POINT_COLUMN_LAYER_ID,
 	RECORD_CORRIDOR_DETAIL_LAYER,
 	RECORD_CORRIDOR_DETAIL_SOURCE,
+	setHiddenMeasuredLines,
+	setRecordMapPaint,
+	type RecordMapPaintPalette,
 } from './recordLayerIds';
 
 export { RECORD_CORRIDOR_DETAIL_LAYER, RECORD_CORRIDOR_DETAIL_SOURCE };
+export type { RecordMapPaintPalette };
 
 const sourceId = 'record-map';
-const underlaySourceId = 'record-map-underlay';
-const underlayLineId = 'record-map-underlay-lines';
-const underlayPointId = 'record-map-underlay-points';
 const pointsId = 'record-map-stops';
 const pointDetailId = 'record-map-stop-centres';
 const outlineId = 'record-map-corridor-outline';
@@ -55,11 +60,9 @@ function measuredLineFilter(hideShapedMeasuredLines: boolean): ExpressionSpecifi
 			];
 }
 
-const hiddenMeasuredLines = new WeakMap<MapLibreMap, boolean>();
-
 /** Toggle shaped 2D measured lines in-place so 3D transitions never tear down GeoJSON sources. */
 export function setRecordMeasuredLinesHidden(map: MapLibreMap, hide: boolean): void {
-	hiddenMeasuredLines.set(map, hide);
+	setHiddenMeasuredLines(map, hide);
 	if (typeof map.setFilter !== 'function') return;
 	const filter = measuredLineFilter(hide);
 	for (const id of [
@@ -69,6 +72,50 @@ export function setRecordMeasuredLinesHidden(map: MapLibreMap, hide: boolean): v
 		`${outlineId}-detail`,
 	]) {
 		if (map.getLayer(id)) map.setFilter(id, filter);
+	}
+}
+
+function stepColourExpression(css: readonly string[], mutedInk: string): ExpressionSpecification {
+	return [
+		'match',
+		['coalesce', ['get', 'step'], -1],
+		0,
+		css[0] ?? mutedInk,
+		1,
+		css[1] ?? mutedInk,
+		2,
+		css[2] ?? mutedInk,
+		3,
+		css[3] ?? mutedInk,
+		4,
+		css[4] ?? mutedInk,
+		mutedInk,
+	];
+}
+
+/** Retint 2D Record layers in-place on theme changes without rebuilding or re-uploading GeoJSON. */
+export function updateRecordMapPaint(map: MapLibreMap, paint: RecordMapPaintPalette): void {
+	setRecordMapPaint(map, paint);
+	if (typeof map.setPaintProperty !== 'function') return;
+	const colourExpr = stepColourExpression(paint.css, paint.mutedInk);
+	for (const id of [...segmentIds, ...detailSegmentIds]) {
+		if (map.getLayer(id)) map.setPaintProperty(id, 'line-color', colourExpr);
+	}
+	for (const id of [outlineId, `${outlineId}-detail`, approximateId, `${approximateId}-detail`]) {
+		if (map.getLayer(id)) map.setPaintProperty(id, 'line-color', paint.outline);
+	}
+	if (map.getLayer(pointsId)) {
+		map.setPaintProperty(pointsId, 'circle-color', colourExpr);
+		map.setPaintProperty(pointsId, 'circle-stroke-color', [
+			'match',
+			['get', 'state'],
+			MAP_RECORD_STATE.measured,
+			paint.outline,
+			paint.mutedInk,
+		]);
+	}
+	if (map.getLayer(pointDetailId)) {
+		map.setPaintProperty(pointDetailId, 'circle-color', paint.mutedInk);
 	}
 }
 
@@ -119,9 +166,8 @@ export function attachRecordMap(
 		network,
 		waits,
 		outline,
+		paint,
 		corridorOverview,
-		underlay,
-		underlayColour,
 		hideMeasuredPoints = false,
 		hideShapedMeasuredLines = false,
 		pinOnClick,
@@ -131,10 +177,9 @@ export function attachRecordMap(
 		network: boolean;
 		waits: boolean;
 		outline: string;
+		/** Optional palette enabling in-place step-driven theme retinting via `updateRecordMapPaint`. */
+		paint?: RecordMapPaintPalette;
 		corridorOverview?: boolean;
-		/** The rest of a capped overview, drawn thin and neutral under the coloured worst. */
-		underlay?: RecordUnderlay;
-		underlayColour?: string;
 		/** Exclude measured points when owned by the unified 3D column layer. */
 		hideMeasuredPoints?: boolean;
 		/** Exclude shaped measured lines when owned by the 3D mesh. */
@@ -146,14 +191,32 @@ export function attachRecordMap(
 		onhover?: (hit: RecordHoverHit | null) => void;
 	},
 ) {
-	hiddenMeasuredLines.set(map, hideShapedMeasuredLines);
+	setHiddenMeasuredLines(map, hideShapedMeasuredLines);
+	if (paint) setRecordMapPaint(map, paint);
+	else clearRecordMapPaint(map);
+	// Omit measured Point features from MapLibre's GeoJSON worker when drawn by the 3D column layer.
+	const visibleFeatures = hideMeasuredPoints
+		? features.features.filter(
+				(feature) =>
+					feature.geometry.type !== 'Point' ||
+					feature.properties.state !== MAP_RECORD_STATE.measured,
+			)
+		: features.features;
 	const overview = corridorOverview
-		? { ...features, features: features.features.filter(({ properties }) => properties.overview) }
-		: features;
+		? { ...features, features: visibleFeatures.filter(({ properties }) => properties.overview) }
+		: visibleFeatures === features.features
+			? features
+			: { ...features, features: visibleFeatures };
+	const activePaint = () => getRecordMapPaint(map);
 	function drawLineLayers(source: string, detail = false) {
 		const suffix = detail ? '-detail' : '';
 		const before = detail ? segmentIds[0] : undefined;
-		const hideMeasured = hiddenMeasuredLines.get(map) ?? hideShapedMeasuredLines;
+		const hideMeasured = getHiddenMeasuredLines(map) ?? hideShapedMeasuredLines;
+		const palette = activePaint();
+		const lineColour: ExpressionSpecification = palette
+			? stepColourExpression(palette.css, palette.mutedInk)
+			: ['get', 'colour'];
+		const lineOutline = palette?.outline ?? outline;
 		for (const [state, id] of segmentIds.entries()) {
 			const dash = recordUnmeasuredLine.dashes[state];
 			const lineFilter: ExpressionSpecification =
@@ -167,7 +230,7 @@ export function attachRecordMap(
 				filter: lineFilter,
 				layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': recordOrder },
 				paint: {
-					'line-color': ['get', 'colour'],
+					'line-color': lineColour,
 					'line-opacity': 1,
 					'line-width': dash
 						? ['interpolate', ['linear'], ['zoom'], 6, 2.5, 16, recordUnmeasuredLine.width]
@@ -185,7 +248,7 @@ export function attachRecordMap(
 						id: outlineId + suffix,
 						paint: {
 							...layer.paint,
-							'line-color': outline,
+							'line-color': lineOutline,
 							'line-width': corridorWidth(network, 2),
 						},
 					},
@@ -201,7 +264,7 @@ export function attachRecordMap(
 				source,
 				filter: ['==', ['get', 'approximate'], true],
 				paint: {
-					'line-color': outline,
+					'line-color': lineOutline,
 					'line-opacity': 1,
 					'line-width': 1.5,
 					'line-offset': network
@@ -226,7 +289,7 @@ export function attachRecordMap(
 			type: 'geojson',
 			data: {
 				...features,
-				features: features.features.filter(({ properties }) => !properties.overview),
+				features: visibleFeatures.filter(({ properties }) => !properties.overview),
 			},
 		});
 		drawLineLayers(RECORD_CORRIDOR_DETAIL_SOURCE, true);
@@ -234,30 +297,14 @@ export function attachRecordMap(
 	function draw() {
 		if (map.getSource(sourceId)) return;
 		const beforeColumns = map.getLayer(POINT_COLUMN_LAYER_ID) ? POINT_COLUMN_LAYER_ID : undefined;
-		if (underlay?.features.length && underlayColour && !map.getSource(underlaySourceId)) {
-			map.addSource(underlaySourceId, { type: 'geojson', data: underlay });
-			map.addLayer(
-				{
-					id: underlayLineId,
-					type: 'line',
-					source: underlaySourceId,
-					filter: ['==', ['geometry-type'], 'LineString'],
-					layout: { 'line-cap': 'round', 'line-join': 'round' },
-					paint: { 'line-color': underlayColour, 'line-width': 0.75, 'line-opacity': 0.55 },
-				},
-				beforeColumns,
-			);
-			map.addLayer(
-				{
-					id: underlayPointId,
-					type: 'circle',
-					source: underlaySourceId,
-					filter: ['==', ['geometry-type'], 'Point'],
-					paint: { 'circle-color': underlayColour, 'circle-radius': 1.25, 'circle-opacity': 0.55 },
-				},
-				beforeColumns,
-			);
-		}
+		const palette = activePaint();
+		const circleColour: ExpressionSpecification = palette
+			? stepColourExpression(palette.css, palette.mutedInk)
+			: ['get', 'colour'];
+		const circleOutline = palette?.outline ?? outline;
+		const circleMuted: string | ExpressionSpecification = palette
+			? palette.mutedInk
+			: ['get', 'colour'];
 		map.addSource(sourceId, { type: 'geojson', data: overview });
 		drawLineLayers(sourceId);
 		map.addLayer(
@@ -296,7 +343,7 @@ export function attachRecordMap(
 								15,
 								['case', measured, rampSize(recordStopRadii.detail), 5],
 							],
-					'circle-color': ['get', 'colour'],
+					'circle-color': circleColour,
 					'circle-opacity': [
 						'match',
 						['get', 'state'],
@@ -310,8 +357,8 @@ export function attachRecordMap(
 						'match',
 						['get', 'state'],
 						MAP_RECORD_STATE.measured,
-						outline,
-						['get', 'colour'],
+						circleOutline,
+						circleMuted,
 					],
 					'circle-stroke-width': [
 						'interpolate',
@@ -353,7 +400,7 @@ export function attachRecordMap(
 					['==', ['get', 'state'], MAP_RECORD_STATE.noLiveData],
 				],
 				paint: {
-					'circle-color': ['get', 'colour'],
+					'circle-color': circleMuted,
 					'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, 1.5, 15, 2.25],
 				},
 			},
@@ -361,7 +408,7 @@ export function attachRecordMap(
 		);
 	}
 	function hitIdAt(point: { x: number; y: number }, radius = 5): string | undefined {
-		const raised = pickCorridorMesh(map, point, radius);
+		const raised = pickRecordMesh(map, point, radius);
 		if (raised !== undefined) return raised;
 		const candidates = [...allIds, ...detailSegmentIds];
 		const layers = candidates.filter((id) => map.getLayer(id));
@@ -495,7 +542,8 @@ export function attachRecordMap(
 		canvas?.removeEventListener('pointermove', onPointerType);
 		canvas?.removeEventListener('mouseleave', onCanvasLeave);
 		clearHover();
-		hiddenMeasuredLines.delete(map);
+		clearHiddenMeasuredLines(map);
+		clearRecordMapPaint(map);
 		for (const id of [
 			...allIds,
 			...detailSegmentIds,
@@ -503,11 +551,9 @@ export function attachRecordMap(
 			approximateId,
 			`${outlineId}-detail`,
 			`${approximateId}-detail`,
-			underlayLineId,
-			underlayPointId,
 		])
 			if (map.getLayer(id)) map.removeLayer(id);
-		for (const id of [sourceId, RECORD_CORRIDOR_DETAIL_SOURCE, underlaySourceId])
+		for (const id of [sourceId, RECORD_CORRIDOR_DETAIL_SOURCE])
 			if (map.getSource(id)) map.removeSource(id);
 	};
 }

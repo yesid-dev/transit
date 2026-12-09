@@ -52,7 +52,7 @@ it('keeps the selected line stop list visible while geometry is pending', async 
 		directions: [{ dir: 0, headsign: 'Terminal', stops: [{ id: 'stop-1', seq: 1 }] }],
 	});
 	h.filters.addRoute('24');
-	h.session.select({ kind: 'route', id: '24' }, 'pick');
+	h.session.select({ kind: 'route', id: '24' });
 	flushSync();
 	await settled();
 	expect(getScheduleShapes).toHaveBeenCalledExactlyOnceWith(['24']);
@@ -199,12 +199,12 @@ describe('map selection session', () => {
 					finish = () => resolve(route);
 				}),
 		);
-		h.session.select({ kind: 'route', id: 'pending' }, 'detail');
+		h.session.select({ kind: 'route', id: 'pending' });
 		flushSync();
 		const signal = h.repositories.getRoute.mock.lastCall?.[1]?.signal;
 		expect(signal?.aborted).toBe(false);
 		const next = { kind: 'stop', id: 'stop-1' } as const;
-		h.session.select(next, 'detail');
+		h.session.select(next);
 		flushSync();
 		expect(signal?.aborted).toBe(true);
 		finish();
@@ -221,7 +221,7 @@ describe('map selection session', () => {
 		async ({ kind, id, family }) => {
 			const h = setup();
 			await settled();
-			h.session.select({ kind, id }, 'detail');
+			h.session.select({ kind, id });
 			await settled();
 			expect(h.session.detailOpen).toBe(true);
 			expect(h.live.subscribeFamilies).toHaveBeenCalledExactlyOnceWith([family]);
@@ -234,7 +234,7 @@ describe('map selection session', () => {
 	it('opens a picked vehicle without adding filters, keeps its grace, then auto-closes', async () => {
 		const h = setup('route=pinned');
 		await settled();
-		h.session.select({ kind: 'vehicle', id: 'bus-1' }, 'pick');
+		h.session.select({ kind: 'vehicle', id: 'bus-1' });
 		flushSync();
 		// Selection is detail only: no vehicle or route restriction is written.
 		expect(h.filters.vehicles.has('bus-1')).toBe(false);
@@ -256,7 +256,7 @@ describe('map selection session', () => {
 	it('retains detail through failures and resets grace after the vehicle reappears', async () => {
 		const h = setup();
 		await settled();
-		h.session.select({ kind: 'vehicle', id: 'bus-1' }, 'pick');
+		h.session.select({ kind: 'vehicle', id: 'bus-1' });
 		flushSync();
 		h.omit();
 		h.fail();
@@ -275,9 +275,9 @@ describe('map selection session', () => {
 		await settled();
 		const first = { kind: 'stop', id: 'stop-1' } as const;
 		const next = { kind: 'route', id: '24', direction: 0, variantKey: 'east' } as const;
-		h.session.select(first, 'pick');
+		h.session.select(first);
 		expect(h.session.selected).toEqual(first);
-		h.session.select(next, 'detail');
+		h.session.select(next);
 		expect(h.session.selected).toEqual(next);
 		h.session.close();
 		expect(h.session.selected).toBeNull();
@@ -288,14 +288,14 @@ describe('map selection session', () => {
 		const h = setup();
 		await settled();
 		// The picked vehicle is not restricted out of the map, so other vehicles stay matched.
-		h.session.select({ kind: 'vehicle', id: 'bus-1' }, 'pick');
+		h.session.select({ kind: 'vehicle', id: 'bus-1' });
 		expect(h.filters.isEmpty).toBe(true);
 		h.filters.addRoute('24');
 		expect([...h.filters.routes]).toEqual(['24']);
 		h.session.close();
 		expect([...h.filters.routes]).toEqual(['24']);
 		expect([...h.filters.vehicles]).toEqual([]);
-		h.session.select({ kind: 'vehicle', id: 'bus-1' }, 'pick');
+		h.session.select({ kind: 'vehicle', id: 'bus-1' });
 		expect([...h.filters.routes]).toEqual(['24']);
 		h.filters.replaceFromUrl(
 			fromSearchParams(new URLSearchParams('route=24&vehicle=bus-1')),
@@ -313,11 +313,11 @@ describe('map selection session', () => {
 		flushSync();
 		expect(h.live.subscribeFamilies).not.toHaveBeenCalled();
 		expect(h.repositories.getRoute).not.toHaveBeenCalled();
-		h.session.select({ kind: 'vehicle', id: 'bus-1' }, 'detail');
+		h.session.select({ kind: 'vehicle', id: 'bus-1' });
 		await settled();
 		expect(h.live.subscribeFamilies).toHaveBeenCalledExactlyOnceWith(['trips']);
 		expect(h.repositories.getRoute).toHaveBeenCalledWith('24', expect.anything());
-		h.session.select({ kind: 'stop', id: 'stop-1' }, 'detail');
+		h.session.select({ kind: 'stop', id: 'stop-1' });
 		await settled();
 		expect(h.release).toHaveBeenCalledOnce();
 		expect(h.live.subscribeFamilies).toHaveBeenLastCalledWith(['departures']);
@@ -336,7 +336,7 @@ describe('map selection session', () => {
 					finish = resolve;
 				}),
 		);
-		h.session.select({ kind: 'route', id: 'missing' }, 'detail');
+		h.session.select({ kind: 'route', id: 'missing' });
 		flushSync();
 		expect(h.session.focusReady({ kind: 'route', id: 'missing' })).toBe(false);
 		expect(h.session.detailOpen).toBe(true);
@@ -355,7 +355,7 @@ describe('map selection session', () => {
 				resolve = done;
 			}),
 		);
-		h.session.select({ kind: 'stop', id: 'missing' }, 'detail');
+		h.session.select({ kind: 'stop', id: 'missing' });
 		flushSync();
 		expect(h.session.focusReady({ kind: 'stop', id: 'missing' })).toBe(false);
 		expect(h.session.detailOpen).toBe(true);
@@ -370,7 +370,7 @@ describe('map selection session', () => {
 	it('recomputes the selected vehicle fix absence as the clock advances without polling', async () => {
 		const h = setup();
 		await settled();
-		h.session.select({ kind: 'vehicle', id: 'bus-1' }, 'pick');
+		h.session.select({ kind: 'vehicle', id: 'bus-1' });
 		flushSync();
 		expect(h.session.vehicleAbsence).toBeNull();
 		h.advance(180);

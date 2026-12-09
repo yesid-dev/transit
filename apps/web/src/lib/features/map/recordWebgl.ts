@@ -1,6 +1,8 @@
 export type RGB = readonly [number, number, number];
 export type ScreenPoint = { x: number; y: number };
 
+const programCache = new WeakMap<WebGL2RenderingContext, Map<string, WebGLProgram>>();
+
 export function compileProgram(
 	gl: WebGL2RenderingContext,
 	vertexSource: string,
@@ -26,6 +28,32 @@ export function compileProgram(
 	if (gl.getProgramParameter(program, gl.LINK_STATUS)) return program;
 	gl.deleteProgram(program);
 	return null;
+}
+
+/**
+ * Reuse one compiled WebGL2 program per context and key so toggling 3D or switching
+ * Record layers never stalls the main thread recompiling identical GLSL shaders.
+ */
+export function acquireProgram(
+	gl: WebGL2RenderingContext,
+	key: string,
+	vertexSource: string,
+	fragmentSource: string,
+): WebGLProgram | null {
+	if (typeof gl.isContextLost === 'function' && gl.isContextLost()) return null;
+	let byKey = programCache.get(gl);
+	const cached = byKey?.get(key);
+	if (cached && (typeof gl.isProgram !== 'function' || gl.isProgram(cached))) {
+		return cached;
+	}
+	const compiled = compileProgram(gl, vertexSource, fragmentSource);
+	if (!compiled) return null;
+	if (!byKey) {
+		byKey = new Map();
+		programCache.set(gl, byKey);
+	}
+	byKey.set(key, compiled);
+	return compiled;
 }
 
 /** Translate a world projection matrix to a city-local Mercator origin so street vertices keep precision. */

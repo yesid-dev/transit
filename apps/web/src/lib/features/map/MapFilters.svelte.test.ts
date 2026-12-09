@@ -1,15 +1,168 @@
-import { fireEvent, render, waitFor, within } from '@testing-library/svelte';
-import { createRawSnippet } from 'svelte';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { prefersReducedMotion } from '@yesid/motion/stores/reducedMotion';
+import type { Writable } from 'svelte/store';
+
+vi.mock('@yesid/motion/stores/reducedMotion', async () => {
+	const { writable } = await import('svelte/store');
+	return { prefersReducedMotion: writable(false) };
+});
+
+import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/svelte';
 import { STATUS_GLYPH, occupancyGlyph } from '#lib/components/dataviz/index.ts';
-import { createFilterStore, emptyFilterState } from '#lib/filters/index.ts';
-import { type OccupancyCode, type StatusCode } from '#lib/schemas/index.ts';
+import type { Locale } from '#lib/i18n/index.ts';
+import type { PublicCity } from '#lib/schemas/providers.ts';
+import type { RouteIndexEntry, StopIndexEntry, Vehicle } from '#lib/schemas/index.ts';
+import type { OccupancyCode, StatusCode } from '#lib/schemas/types.ts';
+import { motionMode } from '#lib/stores/index.ts';
+import { copy } from './map.copy';
+import { createMapFilterController } from './mapFilterController.svelte';
+import { createMapUrlCoordinator } from './mapUrlCoordinator';
 import MapFilters from './MapFilters.svelte';
 
+const routeFixtures: readonly RouteIndexEntry[] = [
+	{ id: '161', short: '161', long: 'Van Horne', type: 3 },
+	{ id: '24', short: '24', long: 'Sherbrooke', type: 3 },
+	{ id: '55', short: '55', long: 'Édouard-Montpetit', type: 3 },
+];
+
+const stopFixtures: readonly StopIndexEntry[] = [
+	{ id: '53355', code: '53355', name: 'Van Horne / Rockland', lat: 45.52, lon: -73.62 },
+];
+
+const statusMappings = [
+	{ code: 'early', en: 'Early', fr: 'En avance' },
+	{ code: 'on_time', en: 'On time', fr: 'À l’heure' },
+	{ code: 'late', en: 'Late', fr: 'En retard' },
+	{ code: 'unknown', en: 'Delay unknown', fr: 'Retard inconnu' },
+] as const;
+
+const occupancyMappings = [
+	{ code: 'empty', en: 'Empty', fr: 'Vide' },
+	{ code: 'many_seats', en: 'Many seats', fr: 'Plusieurs places' },
+	{ code: 'few_seats', en: 'Few seats', fr: 'Peu de places' },
+	{ code: 'standing', en: 'Standing', fr: 'Debout' },
+	{ code: 'full', en: 'Full', fr: 'Plein' },
+] as const;
+
+function makeFilterHarness(
+	options: {
+		href?: string;
+		locale?: Locale;
+		alertsAvailable?: boolean;
+		routes?: readonly RouteIndexEntry[];
+		stops?: readonly StopIndexEntry[];
+	} = {},
+) {
+	let href = options.href ?? 'https://transit.example/map?provider=stm';
+	const locale = options.locale ?? 'en';
+	const routes = options.routes ?? routeFixtures;
+	const stops = options.stops ?? [];
+	const navigations: string[] = [];
+
+	const urlCoordinator = createMapUrlCoordinator(new URL(href), async (target) => {
+		const next = new URL(target, 'https://transit.example');
+		href = next.href;
+		navigations.push(next.search.slice(1));
+		controller.syncFromUrl(next, urlCoordinator.settle(next));
+	});
+
+	const controller = createMapFilterController({
+		currentHref: () => href,
+		urlCoordinator,
+		alertsAvailable: options.alertsAvailable ?? true,
+		locale,
+		timeZone: 'America/Toronto',
+		provider: null,
+		selection: () => ({
+			routesIndex: routes,
+			stops,
+			routeLineRoutes: [],
+			selected: null,
+			close: () => {},
+		}),
+		routeDirections: () => undefined,
+		directionLabel: (dir) => `Dir ${dir}`,
+	});
+
+	return {
+		controller,
+		navigations,
+		getHref: () => href,
+	};
+}
+
+function renderFilters(
+	options: {
+		href?: string;
+		locale?: Locale;
+		open?: boolean;
+		alertsAvailable?: boolean;
+		occupancyAvailable?: boolean;
+		routes?: readonly RouteIndexEntry[];
+		stops?: readonly StopIndexEntry[];
+		vehicles?: readonly Vehicle[];
+		v1Provider?: PublicCity | null;
+		providerName?: string;
+	} = {},
+) {
+	const locale = options.locale ?? 'en';
+	const harness = makeFilterHarness(options);
+	const view = render(MapFilters, {
+		props: {
+			filters: harness.controller,
+			open: options.open ?? true,
+			locale,
+			copy: copy[locale],
+			occupancyAvailable: options.occupancyAvailable ?? true,
+			v1Provider: options.v1Provider,
+			providerName: options.providerName,
+			routesIndex: options.routes ?? routeFixtures,
+			stops: options.stops ?? [],
+			vehicles: options.vehicles ?? [],
+			onLocateMe: () => {},
+			onOpenAddress: () => {},
+		},
+	});
+	return { ...view, ...harness };
+}
+
+function expectGlyphMappings(
+	container: HTMLElement,
+	kind: 'status' | 'crowding',
+	mappings: typeof statusMappings | typeof occupancyMappings,
+	locale: Locale,
+): void {
+	const group = container.querySelector<HTMLElement>(`[data-filter-group="${kind}"]`)!;
+	for (const mapping of mappings) {
+		const label = mapping[locale];
+		const expectedGlyph =
+			kind === 'crowding'
+				? occupancyGlyph(mapping.code as OccupancyCode)
+				: STATUS_GLYPH[mapping.code as StatusCode];
+		const chip = within(group).getByRole('checkbox', { name: label });
+		const glyph = chip.querySelector(
+			`[data-m6d-glyph-kind="${kind}"][data-m6d-glyph-code="${mapping.code}"]`,
+		);
+		expect(glyph).toHaveTextContent(expectedGlyph);
+		expect(glyph).toHaveAttribute('aria-hidden', 'true');
+		expect(chip.querySelector('.mf-chip-text')).toHaveTextContent(label);
+		expect(chip).toHaveAccessibleName(label);
+	}
+}
+
+afterEach(() => {
+	cleanup();
+});
+
+beforeEach(() => {
+	localStorage.clear();
+	motionMode.set('raw');
+	(prefersReducedMotion as Writable<boolean>).set(false);
+});
+
 describe('MapFilters', () => {
-	it('exposes marker and status settings as checked rows', async () => {
-		const store = createFilterStore(emptyFilterState(), () => {});
-		const view = render(MapFilters, { props: { store, locale: 'en' } });
+	it('exposes marker and status settings as checked rows and clears them', async () => {
+		const view = renderFilters();
 		const vehicle = view.getByRole('checkbox', { name: /^Vehicle$/ });
 		const stop = view.getByRole('checkbox', { name: 'Stop' });
 		expect(vehicle).toBeChecked();
@@ -26,321 +179,167 @@ describe('MapFilters', () => {
 		const late = view.getByRole('checkbox', { name: 'Late' });
 		await fireEvent.click(late);
 		expect(late).toHaveAttribute('aria-checked', 'true');
-		expect(store.status).toContain('late');
+		expect(view.controller.store.status).toContain('late');
 	});
 
-	const routeFixtures = [
-		{ id: '161', short: '161', long: 'Van Horne', type: 3 },
-		{ id: '24', short: '24', long: 'Sherbrooke', type: 3 },
-		{ id: '55', short: '55', long: 'Saint-Laurent', type: 3 },
-	];
-	const stopFixtures = [
-		{ id: '53355', code: '53355', name: 'Van Horne / Rockland', lat: 45.52, lon: -73.62 },
-	];
-	const statusMappings = [
-		{ code: 'early', en: 'Early', fr: 'En avance' },
-		{ code: 'on_time', en: 'On time', fr: 'À l’heure' },
-		{ code: 'late', en: 'Late', fr: 'En retard' },
-		{ code: 'unknown', en: 'Delay unknown', fr: 'Retard inconnu' },
-	] as const;
-	const occupancyMappings = [
-		{ code: 'empty', en: 'Empty', fr: 'Vide' },
-		{ code: 'many_seats', en: 'Many seats', fr: 'Plusieurs places' },
-		{ code: 'few_seats', en: 'Few seats', fr: 'Peu de places' },
-		{ code: 'standing', en: 'Standing', fr: 'Debout' },
-		{ code: 'full', en: 'Full', fr: 'Plein' },
-	] as const;
+	it('opens the in-flow line picker on direct input tap/click without portaling to document.body', async () => {
+		const view = renderFilters();
+		const pickerWrap = view.container.querySelector<HTMLElement>('[data-map-reading-line-picker]')!;
+		const input = within(pickerWrap).getByRole('combobox', { name: 'Add a line filter' });
 
-	function expectGlyphMappings(
-		container: HTMLElement,
-		kind: 'status' | 'crowding',
-		mappings: typeof statusMappings | typeof occupancyMappings,
-		locale: 'en' | 'fr',
-	): void {
-		const group = container.querySelector<HTMLElement>(`[data-filter-group="${kind}"]`)!;
-		for (const mapping of mappings) {
-			const label = mapping[locale];
-			const expectedGlyph =
-				kind === 'crowding'
-					? occupancyGlyph(mapping.code as OccupancyCode)
-					: STATUS_GLYPH[mapping.code as StatusCode];
-			const chip = within(group).getByRole('checkbox', { name: label });
-			const glyph = chip.querySelector(
-				`[data-m6d-glyph-kind="${kind}"][data-m6d-glyph-code="${mapping.code}"]`,
-			);
-			expect(glyph).toHaveTextContent(expectedGlyph);
-			expect(glyph).toHaveAttribute('aria-hidden', 'true');
-			expect(chip.querySelector('.mf-chip-text')).toHaveTextContent(label);
-			expect(chip).toHaveAccessibleName(label);
-		}
-	}
+		expect(within(pickerWrap).queryByRole('listbox')).not.toBeInTheDocument();
 
-	it.each(['en', 'fr'] as const)('hides unavailable alert filtering (%s)', async (locale) => {
-		const store = createFilterStore(emptyFilterState(), () => {});
+		await fireEvent.click(input);
+		const listbox = within(pickerWrap).getByRole('listbox', { name: 'Add a line filter' });
+		expect(pickerWrap.contains(listbox)).toBe(true);
+		expect(within(listbox).getAllByRole('option')).toHaveLength(3);
+
+		// Diacritics-insensitive search matches Édouard-Montpetit from "edouard".
+		await fireEvent.input(input, { target: { value: 'edouard' } });
+		const matches = within(listbox).getAllByRole('option');
+		expect(matches).toHaveLength(1);
+		expect(matches[0]).toHaveTextContent('55');
+
+		await fireEvent.click(matches[0]!);
+		expect(new URL(view.getHref()).searchParams.get('line')).toBe('55');
+		expect(within(pickerWrap).queryByRole('listbox')).not.toBeInTheDocument();
+		expect(input).toHaveValue('');
+	});
+
+	it('supports keyboard navigation and chevron toggle on the line picker', async () => {
+		const view = renderFilters();
+		const trigger = view.getByRole('button', { name: 'Add a line filter' });
+		await fireEvent.click(trigger);
+		expect(view.getByRole('listbox', { name: 'Add a line filter' })).toBeVisible();
+
+		const input = view.getByRole('combobox', { name: 'Add a line filter' });
+		await fireEvent.keyDown(input, { key: 'Escape' });
+		expect(view.queryByRole('listbox', { name: 'Add a line filter' })).not.toBeInTheDocument();
+
+		await fireEvent.keyDown(input, { key: 'ArrowDown' });
+		expect(view.getByRole('listbox', { name: 'Add a line filter' })).toBeVisible();
+		await fireEvent.keyDown(input, { key: 'Enter' });
+		// Ascending numeric order places line 24 first.
+		expect(new URL(view.getHref()).searchParams.get('line')).toBe('24');
+	});
+
+	it.each(['en', 'fr'] as const)('hides unavailable alert filtering (%s)', (locale) => {
 		const officialAlertsUrl = 'https://transport.example/notices';
-		const view = render(MapFilters, {
-			props: { store, locale, alertsAvailable: false, officialAlertsUrl },
+		const view = renderFilters({
+			locale,
+			alertsAvailable: false,
+			v1Provider: {
+				alert_links: { en: officialAlertsUrl, fr: officialAlertsUrl },
+				labels: {
+					en: { city: 'Test', operator: 'Agency' },
+					fr: { city: 'Test', operator: 'Agence' },
+				},
+			} as unknown as PublicCity,
+			providerName: 'Agency',
 		});
 		expect(view.container.querySelector('[data-filter-group="alerts"]')).toBeNull();
-		expect(
-			view.getByText(locale === 'en' ? 'No notices to filter.' : 'Aucun avis à filtrer.'),
-		).toBeVisible();
 		expect(
 			view.getByRole('link', {
 				name: locale === 'fr' ? 'Consulter les avis officiels' : 'Check the official notices',
 			}),
 		).toHaveAttribute('href', officialAlertsUrl);
-		expect(store.alerts).toEqual([]);
+		expect(view.controller.store.alerts).toEqual([]);
 	});
 
-	it('renders ordered disclosures and applies their filters', async () => {
-		let pushed = '';
-		const store = createFilterStore(emptyFilterState(), (search) => {
-			pushed = search;
-		});
-
-		const { container, getByText, getByRole, getAllByText, queryByRole } = render(MapFilters, {
-			props: { store, locale: 'en', routes: routeFixtures },
-		});
-
-		expect(getByText('Status')).toBeTruthy();
-		expect(getByText('Room on board')).toBeTruthy();
-		expect(getByText('Show')).toBeTruthy();
-		expect(getAllByText('Notices').length).toBeGreaterThan(0);
+	it('renders ordered disclosures and surfaces single-source active count on the trigger', async () => {
+		const view = renderFilters();
 		expect(
-			getByRole('checkbox', { name: 'With notices Show markers with notices' }),
-		).not.toBeDisabled();
-		expect(container.querySelectorAll('.mf-group-badge[data-icon]').length).toBeGreaterThanOrEqual(
-			4,
-		);
-
-		expect(queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument();
-		expect(
-			Array.from(container.querySelectorAll('[data-filter-group]'), (group) =>
+			Array.from(view.container.querySelectorAll('[data-filter-group]'), (group) =>
 				group.getAttribute('data-filter-group'),
 			),
 		).toEqual(['markers', 'alerts', 'status', 'crowding']);
-		for (const name of ['Show', 'Notices', 'Status', 'Room on board']) {
-			expect(getByRole('button', { name })).toHaveAttribute('aria-expanded', 'true');
-		}
-		expect(queryByRole('button', { name: /^Active/ })).not.toBeInTheDocument();
+		expect(view.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument();
+		expect(view.container.querySelector('[data-slot="map-filter-active-count"]')).toBeNull();
 
-		const vehicle = getByRole('checkbox', { name: /^Vehicle$/ });
-		await fireEvent.click(vehicle);
-
-		expect(pushed).toBe('entity=stop');
-		expect(store.entities).toEqual(['stop']);
-		expect(getByRole('button', { name: 'Clear' })).toBeInTheDocument();
-
-		store.addRoute('161');
-		await waitFor(() =>
-			expect(getByRole('button', { name: 'Remove line 161, Van Horne' })).toBeVisible(),
+		await fireEvent.click(view.getByRole('checkbox', { name: /^Vehicle$/ }));
+		expect(view.controller.store.entities).toEqual(['stop']);
+		expect(view.getByRole('button', { name: 'Clear' })).toBeInTheDocument();
+		expect(view.container.querySelector('[data-slot="map-filter-active-count"]')).toHaveTextContent(
+			'1',
 		);
-		expect(queryByRole('button', { name: /^Active/ })).not.toBeInTheDocument();
 	});
 
 	it.each(['en', 'fr'] as const)(
 		'renders canonical glyphs without changing %s chip names',
 		(locale) => {
-			const store = createFilterStore(emptyFilterState());
-			const { container } = render(MapFilters, { props: { store, locale } });
+			const { container } = renderFilters({ locale });
 			expectGlyphMappings(container, 'status', statusMappings, locale);
 			expectGlyphMappings(container, 'crowding', occupancyMappings, locale);
 		},
 	);
 
-	it('renders line tags and active stop and vehicle picks as removable filters', async () => {
-		let pushed = '';
-		const store = createFilterStore(emptyFilterState(), (search) => {
-			pushed = search;
+	it('renders removable line, stop, vehicle display label, and trip chips', async () => {
+		const view = renderFilters({
+			href: 'https://transit.example/map?provider=stm&route=161&stop=53355&vehicle=veh-uuid-1&trip=296851600',
+			stops: stopFixtures,
+			vehicles: [
+				{
+					id: 'veh-uuid-1',
+					label: '2204',
+					lat: 45.5,
+					lon: -73.6,
+					status: 'on_time',
+					updated_utc: '2026-11-25T00:00:00Z' as never,
+				},
+			],
 		});
-		store.addRoute('161');
-		store.addStop('53355');
-		store.addVehicle('40061');
 
-		const { getByRole, queryByRole, queryByText } = render(MapFilters, {
-			props: { store, locale: 'en', routes: routeFixtures, stops: stopFixtures },
-		});
-
-		expect(queryByRole('searchbox', { name: 'Search routes' })).not.toBeInTheDocument();
-		expect(queryByText('Drilldown')).not.toBeInTheDocument();
-		expect(getByRole('button', { name: 'Remove line 161, Van Horne' })).toBeVisible();
+		const lineChip = view.getByRole('button', { name: 'Remove line 161, Van Horne' });
+		expect(lineChip).toBeVisible();
 		expect(
-			getByRole('button', { name: 'Remove filter: Van Horne / Rockland · 53355' }),
-		).toHaveTextContent('Van Horne / Rockland');
-		expect(getByRole('button', { name: 'Remove filter: Vehicle 40061' })).toHaveTextContent(
-			'Vehicle 40061',
+			view.getByRole('button', { name: 'Remove filter: Van Horne / Rockland · 53355' }),
+		).toBeVisible();
+		expect(view.getByRole('button', { name: 'Remove filter: Vehicle 2204' })).toBeVisible();
+		expect(view.getByRole('button', { name: 'Remove filter: Trip 296851600' })).toBeVisible();
+
+		await fireEvent.click(lineChip);
+		expect([...view.controller.store.routes]).toEqual([]);
+		await waitFor(() =>
+			expect(view.getByRole('combobox', { name: 'Add a line filter' })).toHaveFocus(),
 		);
 
-		await fireEvent.click(getByRole('button', { name: 'Remove line 161, Van Horne' }));
-
-		expect(pushed).toBe('stop=53355&vehicle=40061');
-		expect([...store.routes]).toEqual([]);
-		expect(queryByRole('button', { name: 'Remove line 161, Van Horne' })).not.toBeInTheDocument();
-
-		await fireEvent.click(getByRole('button', { name: 'Clear' }));
-
-		expect(pushed).toBe('');
-		expect(store.isEmpty).toBe(true);
-	});
-
-	it('renders vehicle display labels on active filter chips while removing by internal id', async () => {
-		const store = createFilterStore(emptyFilterState());
-		store.addVehicle('veh-uuid-1');
-
-		const { getByRole } = render(MapFilters, {
-			props: {
-				store,
-				locale: 'en',
-				vehicles: [
-					{
-						id: 'veh-uuid-1',
-						label: '2204',
-						lat: 45.5,
-						lon: -73.6,
-						status: 'on_time',
-						updated_utc: '2026-11-25T00:00:00Z' as never,
-					},
-				],
-			},
-		});
-
-		const chip = getByRole('button', { name: 'Remove filter: Vehicle 2204' });
-		expect(chip).toHaveTextContent('Vehicle 2204');
-		await fireEvent.click(chip);
-		expect([...store.vehicles]).toEqual([]);
-	});
-
-	it('counts line tags and other filters in the header while Active counts other selected IDs', () => {
-		const store = createFilterStore(emptyFilterState());
-		store.addRoute('161');
-		store.addStop('53355');
-		store.toggleMarker('vehicle');
-		store.toggleStatus('late');
-
-		const { container, getByRole } = render(MapFilters, {
-			props: {
-				store,
-				locale: 'en',
-
-				routes: routeFixtures,
-			},
-		});
-
-		expect(container.querySelector('.mf-head-count')).toHaveTextContent('4');
-		expect(getByRole('button', { name: /^Active/ })).toHaveTextContent('1');
-	});
-
-	it('renders removable trip chips without the old drilldown bucket', async () => {
-		let pushed = '';
-		const store = createFilterStore(emptyFilterState(), (search) => {
-			pushed = search;
-		});
-		store.addTrip('296851600');
-
-		const { getByRole, getByText, queryByText, queryByRole } = render(MapFilters, {
-			props: { store, locale: 'en' },
-		});
-
-		expect(queryByText('Drilldown')).not.toBeInTheDocument();
-		expect(getByText('Trips')).toBeInTheDocument();
-		expect(getByRole('button', { name: 'Remove filter: Trip 296851600' })).toBeInTheDocument();
-
-		await fireEvent.click(getByRole('button', { name: 'Remove filter: Trip 296851600' }));
-
-		expect([...store.trips]).toEqual([]);
-		expect(pushed).toBe('');
-		expect(queryByRole('button', { name: /^Active/ })).not.toBeInTheDocument();
-		expect(getByRole('button', { name: 'Show' })).toHaveFocus();
+		await fireEvent.click(view.getByRole('button', { name: 'Remove filter: Vehicle 2204' }));
+		expect([...view.controller.store.vehicles]).toEqual([]);
 	});
 
 	it.each(['en', 'fr'] as const)(
-		'names removable line tags in %s when multiple routes are active',
+		'toggles Estimated positions and respects reduced motion in %s',
 		async (locale) => {
-			let pushed = '';
-			const store = createFilterStore(emptyFilterState(), (search) => {
-				pushed = search;
-			});
-			store.addRoute('161');
-			store.addRoute('24');
-
-			const { getByRole } = render(MapFilters, {
-				props: { store, locale, routes: routeFixtures },
-			});
-
-			const prefix = locale === 'fr' ? 'Retirer la ligne' : 'Remove line';
-			const first = getByRole('button', { name: `${prefix} 161, Van Horne` });
-			expect(first).toBeVisible();
-			expect(first).toHaveAccessibleName(`${prefix} 161, Van Horne`);
-			expect(getByRole('button', { name: `${prefix} 24, Sherbrooke` })).toHaveAccessibleName(
-				`${prefix} 24, Sherbrooke`,
+			motionMode.set('smooth');
+			(prefersReducedMotion as Writable<boolean>).set(true);
+			const view = renderFilters({ locale });
+			const sw = view.getByTestId('map-motion-switch');
+			expect(sw).toHaveAttribute('role', 'switch');
+			expect(sw).toBeDisabled();
+			expect(sw).toHaveAttribute('aria-checked', 'false');
+			expect(view.getByText(copy[locale].motion.unavailable)).toBeVisible();
+			expect(motionMode.current).toBe('smooth');
+			expect(view.getByRole('link', { name: copy[locale].motion.explain })).toHaveAttribute(
+				'href',
+				locale === 'fr' ? '/fr/metrics#live-positions' : '/metrics#live-positions',
 			);
 
-			await fireEvent.click(first);
-
-			expect(pushed).toBe('route=24');
-			expect([...store.routes]).toEqual(['24']);
+			(prefersReducedMotion as Writable<boolean>).set(false);
+			await waitFor(() => expect(sw).toBeEnabled());
+			expect(sw).toHaveAttribute('aria-checked', 'true');
+			expect(view.getByText(copy[locale].motion.hintSmooth)).toBeInTheDocument();
+			await fireEvent.click(sw);
+			expect(motionMode.current).toBe('raw');
 		},
 	);
 
-	it('renders the filter title above the motion header', () => {
-		const store = createFilterStore(emptyFilterState(), () => {});
-		const header = createRawSnippet(() => ({
-			render: () => `<div data-testid="motion-slot">motion</div>`,
-		}));
-
-		const { container, getByTestId } = render(MapFilters, {
-			props: { store, locale: 'en', header },
-		});
-
-		const slot = getByTestId('motion-slot');
-		expect(slot).toBeInTheDocument();
-
-		const head = container.querySelector('.mf-head')!;
-		const headerWrap = container.querySelector('[data-testid="map-filter-header"]')!;
-		expect(
-			head.compareDocumentPosition(headerWrap) & Node.DOCUMENT_POSITION_FOLLOWING,
-		).toBeTruthy();
-		expect(headerWrap.contains(slot)).toBe(true);
-	});
-
-	it('renders the filter title and omits a missing header', () => {
-		const store = createFilterStore(emptyFilterState(), () => {});
-
-		const { container } = render(MapFilters, {
-			props: { store, locale: 'en' },
-		});
-
-		expect(container.querySelector('.mf-title')).toHaveTextContent('Filter');
-
-		expect(container.querySelector('[data-testid="map-filter-header"]')).not.toBeInTheDocument();
-	});
-
-	it('keeps the legend out of controls', () => {
-		const view = render(MapFilters, {
-			props: { store: createFilterStore(emptyFilterState()), locale: 'fr' },
-		});
-		expect(view.container.querySelector('[data-filter-group]')).toHaveAttribute(
-			'data-filter-group',
-			'markers',
-		);
-		expect(view.queryByRole('button', { name: 'Légende' })).toBeNull();
-		expect(view.queryByRole('list', { name: 'Légende' })).toBeNull();
-	});
-});
-
-describe.each(['en', 'fr'] as const)('out-of-service filter %s', (locale) => {
-	it('starts off, persists its toggle, and clears', async () => {
-		const writes: string[] = [];
-		const store = createFilterStore(emptyFilterState(), (value) => writes.push(value));
-		const view = render(MapFilters, { store, locale });
+	it.each(['en', 'fr'] as const)('toggles out-of-service filter (%s)', async (locale) => {
+		const view = renderFilters({ locale });
 		const name = locale === 'en' ? 'Out-of-service vehicles' : 'Véhicules hors service';
-		const button = view.getByRole('checkbox', { name });
-		expect(button).toHaveAttribute('aria-checked', 'false');
-		await fireEvent.click(button);
-		expect(button).toHaveAttribute('aria-checked', 'true');
-		expect(writes.at(-1)).toContain('out_of_service=1');
-		store.clear();
-		await waitFor(() => expect(button).toHaveAttribute('aria-checked', 'false'));
+		const checkbox = view.getByRole('checkbox', { name });
+		expect(checkbox).toHaveAttribute('aria-checked', 'false');
+		await fireEvent.click(checkbox);
+		expect(checkbox).toHaveAttribute('aria-checked', 'true');
+		expect(view.navigations.at(-1)).toContain('out_of_service=1');
 	});
 });

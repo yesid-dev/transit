@@ -468,3 +468,50 @@ test('an old Reports address preserves the city, period, layer and active line',
 	expect(response.status()).toBe(308);
 	expect(response.headers().location).toBe(`/fr/map?${query}`);
 });
+
+test('mobile map shows a calm on-canvas loading indicator while fetching a Record layer and uses a square whole-network icon', async ({
+	page,
+}) => {
+	const phone = page.viewportSize()!.width < 1024;
+	await recordMapFixture(page, true);
+	let releaseRecord!: () => void;
+	const holdRecord = new Promise<void>((resolve) => {
+		releaseRecord = resolve;
+	});
+	await page.route('**/api/map-record*', async (route) => {
+		const url = new URL(route.request().url());
+		if (url.searchParams.get('layer') === 'speed') {
+			await holdRecord;
+		}
+		return route.fallback();
+	});
+
+	await page.goto(`/map?${recordMapPeriod}&mapLayer=corridors`);
+	const resetBtn = page.locator('[data-slot="map-reset-view"]');
+	await expect(resetBtn).toBeVisible();
+	await expect(resetBtn.locator('svg.lucide-maximize')).toHaveCount(1);
+	await expect(resetBtn.locator('svg.lucide-rotate-ccw')).toHaveCount(0);
+
+	await openMapControls(page);
+	await page.getByRole('radio', { name: 'Speed', exact: true }).click();
+	await closeMapControls(page);
+
+	if (phone) {
+		const notice = page.locator('[data-slot="map-record-status"][data-busy="true"]');
+		await expect(notice).toBeVisible({ timeout: 10_000 });
+		await expect(notice.locator('[data-slot="loading-spinner"]')).toHaveCount(1);
+		await expect(notice.getByRole('status')).toContainText(/Loading speed/i);
+		const noticeBox = await notice.boundingBox();
+		const peekBox = await page.locator('[data-slot="map-mobile-peek"]').boundingBox();
+		expect(noticeBox).not.toBeNull();
+		expect(peekBox).not.toBeNull();
+		expect(noticeBox!.y + noticeBox!.height).toBeLessThanOrEqual(peekBox!.y + 1);
+	}
+
+	releaseRecord();
+	if (phone) {
+		await expect(page.locator('[data-slot="map-record-status"]')).toHaveCount(0, {
+			timeout: 15_000,
+		});
+	}
+});

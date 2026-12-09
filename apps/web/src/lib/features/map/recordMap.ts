@@ -366,11 +366,6 @@ export function recordLayerMarks(
 	return marks;
 }
 
-export type RecordUnderlay = {
-	type: 'FeatureCollection';
-	features: { type: 'Feature'; geometry: Geometry; properties: Record<string, never> }[];
-};
-
 /** Each stop gets one mark. The list keeps all the individual line and direction readings. */
 export function highestWaitsByStop(marks: readonly RecordMark[]) {
 	const byStop = new Map<string, RecordMark>();

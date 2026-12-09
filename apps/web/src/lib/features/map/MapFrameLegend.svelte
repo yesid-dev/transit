@@ -1,15 +1,10 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import { ChartDetails } from '@yesid/ui/chart';
-	import { createRawSnippet } from 'svelte';
 	import { RoutePlate } from '@yesid/ui/brand';
 	import { Card } from '@yesid/ui/card';
 	import RailCard from '#lib/components/shell/RailCard.svelte';
 	import { mapRailCardStyle } from '#lib/components/shell/railCard.ts';
-	import {
-		MapLegend,
-		type MapLegendItem,
-		type MapLegendProps,
-	} from '#lib/components/map/chrome/index.ts';
 	import { statusVar } from '#lib/components/dataviz/tokens.ts';
 	import { mapOccupancyColour } from '#lib/components/map/vehicleSprites.ts';
 	import { OCCUPANCY_CODES } from '#lib/schemas/types.ts';
@@ -21,6 +16,16 @@
 	import { copy } from './map.copy';
 	import { recordColours, recordUnmeasuredLine, type RecordMapLayer } from './recordMap';
 	import { MAP_RECORD_STATE, type MapRecordUnmeasuredState } from './recordMapAnswer';
+
+	type LegendRow =
+		| { readonly label: string; readonly kind: 'snippet'; readonly symbol: Snippet }
+		| { readonly label: string; readonly kind: 'status'; readonly code: StatusCode }
+		| { readonly label: string; readonly kind: 'swatch'; readonly swatch: string };
+
+	interface LegendGroup {
+		readonly title: string;
+		readonly items: readonly LegendRow[];
+	}
 
 	let {
 		locale,
@@ -80,73 +85,8 @@
 		),
 	});
 
-	function statusSymbol(code: StatusCode) {
-		return createRawSnippet(() => ({
-			render: () =>
-				`<svg width="16" height="16" viewBox="0 0 26 26" aria-hidden="true" style="color:${statusVar(code)}"><path fill="currentColor" fill-rule="evenodd" d="M10.5 3.5h5a4 4 0 0 1 4 4v11a4 4 0 0 1-4 4h-5a4 4 0 0 1-4-4v-11a4 4 0 0 1 4-4Zm0.4 2.4a2 2 0 0 0-2 2v1.6a2 2 0 0 0 2 2h4.2a2 2 0 0 0 2-2V7.9a2 2 0 0 0-2-2h-4.2ZM11.25 19.1a1.15 1.15 0 1 0-2.3 0 1.15 1.15 0 0 0 2.3 0Zm5.8 0a1.15 1.15 0 1 0-2.3 0 1.15 1.15 0 0 0 2.3 0Z"/></svg>`,
-		}));
-	}
-
-	const groups = $derived.by(() => {
-		if (layer !== 'live') {
-			// One swatch and its whole label per row: five labels under five narrow swatches wrap.
-			const reading = recordScale
-				? [
-						{
-							title: recordScale.title,
-							items: [
-								...recordScale.steps.map(
-									({ label, swatch }): MapLegendItem => ({ label, symbol: stepMark(swatch) }),
-								),
-								...recordScale.states,
-							],
-						},
-					]
-				: [];
-			return reading;
-		}
-		const network = {
-			title: tr('The network', 'Le réseau'),
-			items: [
-				{ label: tr('Line with live data', 'Ligne avec données en direct'), symbol: lineMark },
-				{ label: tr('Line number', 'Numéro de ligne'), symbol: numberMark },
-				...(scheduleOnlyLines
-					? [
-							{
-								label: tr(
-									`Rail${railName ? ` (${railName})` : ''}: schedule only, no live data`,
-									`Rail${railName ? ` (${railName})` : ''}\u00a0: horaire seulement, aucune donnée en direct`,
-								),
-								symbol: railMark,
-							},
-						]
-					: []),
-				{ label: tr('Selected', 'Sélection'), symbol: selectedMark },
-				{ label: copy[locale].legend.stop, symbol: stopMark },
-				{ label: copy[locale].legend.heading, symbol: headingMark },
-				// The mark a vehicle takes when it stops reporting, at the map's own cutoff.
-				{ label: staleLabel, symbol: staleMark },
-			] satisfies MapLegendItem[],
-		};
-		if (colourBy === 'occupancy') return [network];
-		return [
-			{
-				title: tr(
-					'Vehicles, by their delay at the last report',
-					'Véhicules, selon le retard au dernier signalement',
-				),
-				items: live.rows.map(
-					({ code, label }): MapLegendItem => ({
-						label: `${label}${code === 'early' ? ' (violet)' : ''}${locale === 'fr' ? '\u00a0: ' : ': '}${detail[code]}`,
-						symbol: statusSymbol(code),
-					}),
-				),
-			},
-			network,
-		];
-	});
-	const scale = $derived.by((): MapLegendProps['scale'] => {
-		if (layer !== 'live' || colourBy !== 'occupancy') return undefined;
+	const occupancyScale = $derived.by(() => {
+		if (layer !== 'live' || colourBy !== 'occupancy') return null;
 		return {
 			title: tr('Room on board', 'Places à bord'),
 			steps: OCCUPANCY_CODES.map((code) => ({
@@ -155,6 +95,7 @@
 			})),
 		};
 	});
+
 	const recordScale = $derived.by(() => {
 		if (layer === 'live') return null;
 		const labels =
@@ -187,29 +128,95 @@
 			title: recordLayerTitle(layer, locale),
 			steps: labels.map((label, index) => ({ label, swatch: recordColours[index] ?? '' })),
 			states: [
-				{ label: tr('Too few to judge', 'Trop peu pour juger'), symbol: lowSampleMark },
-				{ label: tr('Not measured', 'Non mesuré'), symbol: noSampleMark },
-				{ label: tr('No live data', 'Aucune donnée en direct'), symbol: scheduleMark },
+				{
+					kind: 'snippet',
+					label: tr('Too few to judge', 'Trop peu pour juger'),
+					symbol: lowSampleMark,
+				},
+				{ kind: 'snippet', label: tr('Not measured', 'Non mesuré'), symbol: noSampleMark },
+				{
+					kind: 'snippet',
+					label: tr('No live data', 'Aucune donnée en direct'),
+					symbol: scheduleMark,
+				},
 				...((layer === 'corridors' || layer === 'clear-run' || layer === 'speed') && approximate
 					? [
 							{
+								kind: 'snippet' as const,
 								label: tr('Straight between stops', 'Tracé direct entre les arrêts'),
 								symbol: approximateMark,
 							},
 						]
 					: []),
-			] satisfies MapLegendItem[],
+			] satisfies LegendRow[],
 		};
 	});
-	const steps = $derived(recordScale?.steps ?? scale?.steps ?? []);
-	const stepsTitle = $derived(recordScale?.title ?? scale?.title ?? copy[locale].legend.title);
-	/** A step's swatch, as wide as the state marks beside it. */
-	function stepMark(swatch: string) {
-		return createRawSnippet(() => ({
-			render: () =>
-				`<span data-record-step style="display:block;inline-size:2rem;block-size:0.75rem;border-radius:2px;background-color:${swatch}"></span>`,
-		}));
-	}
+
+	const groups = $derived.by((): readonly LegendGroup[] => {
+		if (layer !== 'live') {
+			if (!recordScale) return [];
+			return [
+				{
+					title: recordScale.title,
+					items: [
+						...recordScale.steps.map(
+							({ label, swatch }): LegendRow => ({ kind: 'swatch', label, swatch }),
+						),
+						...recordScale.states,
+					],
+				},
+			];
+		}
+		const network: LegendGroup = {
+			title: tr('The network', 'Le réseau'),
+			items: [
+				{
+					kind: 'snippet',
+					label: tr('Line with live data', 'Ligne avec données en direct'),
+					symbol: lineMark,
+				},
+				{ kind: 'snippet', label: tr('Line number', 'Numéro de ligne'), symbol: numberMark },
+				...(scheduleOnlyLines
+					? [
+							{
+								kind: 'snippet' as const,
+								label: tr(
+									`Rail${railName ? ` (${railName})` : ''}: schedule only, no live data`,
+									`Rail${railName ? ` (${railName})` : ''}\u00a0: horaire seulement, aucune donnée en direct`,
+								),
+								symbol: railMark,
+							},
+						]
+					: []),
+				{ kind: 'snippet', label: tr('Selected', 'Sélection'), symbol: selectedMark },
+				{ kind: 'snippet', label: copy[locale].legend.stop, symbol: stopMark },
+				{ kind: 'snippet', label: copy[locale].legend.heading, symbol: headingMark },
+				{ kind: 'snippet', label: staleLabel, symbol: staleMark },
+			],
+		};
+		if (colourBy === 'occupancy') return [network];
+		return [
+			{
+				title: tr(
+					'Vehicles, by their delay at the last report',
+					'Véhicules, selon le retard au dernier signalement',
+				),
+				items: live.rows.map(
+					({ code, label }): LegendRow => ({
+						kind: 'status',
+						code,
+						label: `${label}${code === 'early' ? ' (violet)' : ''}${locale === 'fr' ? '\u00a0: ' : ': '}${detail[code]}`,
+					}),
+				),
+			},
+			network,
+		];
+	});
+
+	const steps = $derived(recordScale?.steps ?? occupancyScale?.steps ?? []);
+	const stepsTitle = $derived(
+		recordScale?.title ?? occupancyScale?.title ?? copy[locale].legend.title,
+	);
 </script>
 
 {#snippet networkLine(ink: string, dash?: string)}
@@ -277,7 +284,57 @@
 {#snippet scheduleMark()}{@render unmeasuredMark(MAP_RECORD_STATE.noLiveData)}{/snippet}
 {#snippet approximateMark()}{@render networkLine('var(--foreground)', '1 3')}{/snippet}
 
-{#snippet notes()}
+{#snippet legendBody(showTitle: boolean)}
+	{#if showTitle}
+		<p class="map-legend-title">{copy[locale].legend.title}</p>
+	{/if}
+	<div>
+		{#if occupancyScale}
+			<p class="group-title">{occupancyScale.title}</p>
+			<ol
+				class="ramp"
+				role="list"
+				aria-label={occupancyScale.title}
+				style:--legend-steps={occupancyScale.steps.length}
+			>
+				{#each occupancyScale.steps as step, index (`${step.label}-${index}`)}
+					<li>
+						<span class="step" style:background-color={step.swatch} aria-hidden="true"
+						></span>{step.label}
+					</li>
+				{/each}
+			</ol>
+		{/if}
+		{#each groups as group, index (`${group.title}-${index}`)}
+			<p class="group-title">{group.title}</p>
+			<ul class="items" role="list" aria-label={group.title} data-slot="map-legend">
+				{#each group.items as item, itemIndex (`${item.label}-${itemIndex}`)}
+					<li>
+						<span class="map-legend-symbol" aria-hidden="true">
+							{#if item.kind === 'status'}
+								<svg width="16" height="16" viewBox="0 0 26 26" style:color={statusVar(item.code)}>
+									<path
+										fill="currentColor"
+										fill-rule="evenodd"
+										d="M10.5 3.5h5a4 4 0 0 1 4 4v11a4 4 0 0 1-4 4h-5a4 4 0 0 1-4-4v-11a4 4 0 0 1 4-4Zm0.4 2.4a2 2 0 0 0-2 2v1.6a2 2 0 0 0 2 2h4.2a2 2 0 0 0 2-2V7.9a2 2 0 0 0-2-2h-4.2ZM11.25 19.1a1.15 1.15 0 1 0-2.3 0 1.15 1.15 0 0 0 2.3 0Zm5.8 0a1.15 1.15 0 1 0-2.3 0 1.15 1.15 0 0 0 2.3 0Z"
+									/>
+								</svg>
+							{:else if item.kind === 'swatch'}
+								<span
+									class="record-step-swatch"
+									data-record-step
+									style:background-color={item.swatch}
+								></span>
+							{:else}
+								{@render item.symbol()}
+							{/if}
+						</span>
+						<span>{item.label}</span>
+					</li>
+				{/each}
+			</ul>
+		{/each}
+	</div>
 	{#if open && recordScale}
 		<div class="severity-ramp mt-1.5" aria-hidden="true"></div>
 	{/if}
@@ -316,7 +373,6 @@
 
 {#snippet legendCard()}
 	{#if collapsible}
-		<!-- The map rail's Legend card: the same collapsible card as every control above it. -->
 		<RailCard
 			label={copy[locale].legend.title}
 			bind:open
@@ -326,15 +382,7 @@
 			data-map-legend="desktop"
 			data-record-legend={layer !== 'live' ? '' : undefined}
 		>
-			<MapLegend
-				class="contents"
-				title={copy[locale].legend.title}
-				titleHidden
-				{groups}
-				{scale}
-				scalePlacement="before-groups"
-			/>
-			{@render notes()}
+			{@render legendBody(false)}
 		</RailCard>
 	{:else}
 		<Card
@@ -343,14 +391,7 @@
 			data-map-legend="phone"
 			data-record-legend={layer !== 'live' ? '' : undefined}
 		>
-			<MapLegend
-				class="contents"
-				title={copy[locale].legend.title}
-				{groups}
-				{scale}
-				scalePlacement="before-groups"
-			/>
-			{@render notes()}
+			{@render legendBody(true)}
 		</Card>
 	{/if}
 {/snippet}
@@ -384,37 +425,111 @@
 		display: block;
 	}
 
-	:global([data-map-legend] :is(button, p, li, ol[role='list'])) {
+	.map-legend-title {
+		margin: 0;
+		font-size: var(--text-control);
+		font-weight: 600;
+	}
+
+	.group-title {
+		margin-block: 0.75rem 0.375rem;
+		font-weight: 600;
 		overflow-wrap: normal;
 		word-break: normal;
 		hyphens: none;
 	}
 
-	/* Give each swatch and its label room for the longest word in that label. */
-	:global([data-map-legend] ol[role='list']) {
-		grid-template-columns: repeat(var(--legend-steps), minmax(min-content, 1fr));
-	}
-
-	:global([data-record-legend] .group-title) {
+	:global([data-record-legend]) .group-title {
 		margin-block: 0.375rem 0.25rem;
 	}
 
-	:global([data-record-legend] .items) {
+	.items {
+		display: grid;
+		gap: 0.25rem;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+		font-size: var(--text-small);
+	}
+
+	:global([data-record-legend]) .items {
 		gap: 0.125rem;
+	}
+
+	.items li {
+		display: grid;
+		grid-template-columns: 2rem minmax(0, 1fr);
+		align-items: start;
+		gap: 0.5em;
+		overflow-wrap: normal;
+		word-break: normal;
+		hyphens: none;
+	}
+
+	.map-legend-symbol {
+		display: inline-grid;
+		place-items: center;
+		min-inline-size: 0;
+	}
+
+	.record-step-swatch {
+		display: block;
+		inline-size: 2rem;
+		block-size: 0.75rem;
+		border-radius: 2px;
+	}
+
+	.ramp {
+		display: grid;
+		grid-template-columns: repeat(var(--legend-steps), minmax(min-content, 1fr));
+		margin: 0 0 0.625rem;
+		padding: 0;
+		list-style: none;
+		font-size: var(--text-small);
+		text-align: center;
+		overflow-wrap: normal;
+		word-break: normal;
+		hyphens: none;
+	}
+
+	.step {
+		display: block;
+		block-size: 0.65rem;
+		margin-block-end: 0.375rem;
+	}
+
+	.ramp li:first-child .step {
+		border-start-start-radius: var(--radius-sm);
+		border-end-start-radius: var(--radius-sm);
+	}
+
+	.ramp li:last-child .step {
+		border-start-end-radius: var(--radius-sm);
+		border-end-end-radius: var(--radius-sm);
+	}
+
+	@media (forced-colors: active) {
+		.step,
+		.record-step-swatch {
+			border: 1px solid CanvasText;
+		}
 	}
 
 	.legend-note {
 		font-size: var(--text-caption);
 		line-height: 1.3;
+		overflow-wrap: normal;
+		word-break: normal;
+		hyphens: none;
 	}
 
 	@media (max-height: 58rem) {
-		:global([data-map-legend='desktop'][data-record-legend] .group-title) {
+		:global([data-map-legend='desktop'][data-record-legend]) .group-title {
 			margin-block: 0 0.0625rem;
 			font-size: var(--text-caption);
 			line-height: 1.15;
 		}
-		:global([data-map-legend='desktop'][data-record-legend] .items) {
+		:global([data-map-legend='desktop'][data-record-legend]) .items {
 			gap: 0;
 			font-size: var(--text-caption);
 			line-height: 1.14;
@@ -427,20 +542,20 @@
 	}
 
 	@container map-legend (inline-size < 14rem) {
-		:global([data-map-legend] ol[role='list']) {
+		.ramp {
 			grid-template-columns: minmax(0, 1fr);
 			gap: 0.25rem;
 			text-align: start;
 		}
 
-		:global([data-map-legend] ol[role='list'] > li) {
+		.ramp > li {
 			display: grid;
 			grid-template-columns: 1.5em minmax(0, 1fr);
 			align-items: center;
 			gap: 0.5em;
 		}
 
-		:global([data-map-legend] ol[role='list'] > li > [aria-hidden='true']) {
+		.ramp > li > .step {
 			margin-block-end: 0;
 			border-radius: var(--radius-sm);
 		}
@@ -451,6 +566,7 @@
 		block-size: 0.75rem;
 		margin-block-start: 0.15em;
 	}
+
 	.map-key-line {
 		inline-size: 100%;
 		block-size: 0.75rem;

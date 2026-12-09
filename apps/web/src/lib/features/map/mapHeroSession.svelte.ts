@@ -17,7 +17,6 @@ import type { Manifest, RouteIndexEntry } from '#lib/schemas/index.ts';
 import type { PublicCity } from '#lib/schemas/providers.ts';
 import { parseMapFocus } from '#lib/search/mapFocus.ts';
 import { nearTargetFromSearchParams } from '#lib/search/mapNear.ts';
-import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 import { resolveCityRouteType } from '#lib/site/frameState.ts';
 import { cityAgency } from '#lib/site/presenter.ts';
 import { lineIsScheduleOnly, liveModeUnavailableNotice } from '#lib/site/providerCapabilities.ts';
@@ -32,6 +31,7 @@ import { peekRepeatsDetail, type MapHoverPoint, type RecordHoverPeek } from './m
 import { railLegendName } from './mapLegend';
 import { nearTargetKey } from './mapNearMe';
 import { createMapNearMeController, type NearMeOrigin } from './mapNearMeController.svelte';
+import { createMapReferenceData } from './mapReferenceData.svelte';
 import { createMapReportState } from './mapReportState.svelte';
 import { createMapSelectionSession, type MapSelection } from './mapSelectionSession.svelte';
 import {
@@ -40,6 +40,7 @@ import {
 	type MapSessionFeed,
 	type MapSessionLivePort,
 	type MapSessionMapPort,
+	type MapSessionStateSnapshot,
 } from './mapSession';
 import {
 	buildFocusClearSearch,
@@ -138,7 +139,42 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- initial URL snapshot for coordinator
 	const urlCoordinator = createMapUrlCoordinator(new URL(options.currentHref()), options.goto);
-	let mapDirections = $state.raw<ScheduleEdition['route_directions']>();
+
+	const initialRuntime: MapSessionStateSnapshot = {
+		map: null,
+		recovering: false,
+		hasFirstIdle: false,
+		referenceReady: false,
+		processedMotion: null,
+		layerRevision: 0,
+		orientation: { bearing: 0, pitch: 0 },
+		recordThreeD: false,
+		northStatus: '',
+		vehicleBounds: null,
+	};
+	let runtime = $state.raw<MapSessionStateSnapshot>(initialRuntime);
+	// Svelte 5 memoizes $derived with Object.is so per-frame orientation updates never re-trigger map/revision effects.
+	const map = $derived(runtime.map);
+	const recovering = $derived(runtime.recovering);
+	const hasFirstIdle = $derived(runtime.hasFirstIdle);
+	const referenceReady = $derived(runtime.referenceReady);
+	const processedMotion = $derived(runtime.processedMotion);
+	const layerRevision = $derived(runtime.layerRevision);
+	const orientation = $derived(runtime.orientation);
+	const recordThreeD = $derived(runtime.recordThreeD);
+	const northStatus = $derived(runtime.northStatus);
+	const vehicleBounds = $derived(runtime.vehicleBounds);
+	let mapFailure = $state<MapStageFailure | null>(null);
+
+	const referenceData = createMapReferenceData({
+		enabled: () => referenceReady,
+		initialRoutes: options.initialRoutes,
+		getStopsIndexSlim: repositories.getStopsIndexSlim,
+		getRoutesIndex: repositories.getRoutesIndex,
+		getMapRouteDirections: repositories.getMapRouteDirections,
+		directionsEpoch: () => scheduleCache,
+		scheduleOnly: (id, type) => lineIsScheduleOnly(options.pageProvider(), id, type),
+	});
 
 	const filterController = createMapFilterController({
 		currentHref: options.currentHref,
@@ -147,32 +183,21 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 		locale,
 		timeZone,
 		provider,
-		selection: () => selectionSession,
-		routeDirections: () => mapDirections,
+		selection: () => ({
+			routesIndex: referenceData.routesIndex,
+			stops: referenceData.stops,
+			routeLineRoutes: selectionSession.routeLineRoutes,
+			selected: selectionSession.selected,
+			close: selectionSession.close,
+		}),
+		routeDirections: () => referenceData.routeDirections,
 		directionLabel: options.directionLabel,
 	});
 
-	let map = $state.raw<MapLibreMap | null>(null);
-	let recovering = $state(false);
-	let hasFirstIdle = $state(false);
-	let referenceReady = $state(false);
-	let processedMotion = $state.raw<{
-		readonly tickKey: string;
-		readonly vehicleCount: number;
-	} | null>(null);
-	let layerRevision = $state(0);
-	let orientation = $state.raw<{ readonly bearing: number; readonly pitch: number }>({
-		bearing: 0,
-		pitch: 0,
-	});
-	let recordThreeD = $state(false);
-	let northStatus = $state('');
-	let vehicleBounds = $state.raw<[number, number, number, number] | null>(null);
-	let mapFailure = $state<MapStageFailure | null>(null);
-
+	let filtersOpen = $state(false);
 	let showingLookup = $state(false);
 	let inViewOpen = $state(false);
-	let mobilePanel = $state<'list' | 'legend'>('list');
+	let mobileTab = $state<'list' | 'legend'>('list');
 	let pendingMobileLookup = $state(false);
 	let liveHoverPoint = $state.raw<MapHoverPoint | null>(null);
 	let recordHover = $state.raw<{
@@ -186,7 +211,7 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 
 	function showNearbyPanel(): void {
 		showingLookup = true;
-		if (options.wide() || !hasFirstIdle) pendingMobileLookup = true;
+		if (options.wide() || !runtime.hasFirstIdle) pendingMobileLookup = true;
 		else options.callbacks.onOpenMobilePanel?.('list');
 	}
 
@@ -194,6 +219,43 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 		nearMeController.open = true;
 		showNearbyPanel();
 	}
+
+	const panels = {
+		get filtersOpen() {
+			return filtersOpen;
+		},
+		set filtersOpen(value: boolean) {
+			filtersOpen = value;
+		},
+		get inViewOpen() {
+			return inViewOpen;
+		},
+		set inViewOpen(value: boolean) {
+			inViewOpen = value;
+		},
+		get mobileTab() {
+			return mobileTab;
+		},
+		set mobileTab(value: 'list' | 'legend') {
+			mobileTab = value;
+		},
+		get showingLookup() {
+			return showingLookup;
+		},
+		set showingLookup(value: boolean) {
+			showingLookup = value;
+		},
+		openNearby: showNearbyPanel,
+		openAddress,
+		closeLookup() {
+			nearMeController.open = false;
+			showingLookup = nearMeController.origin !== null;
+		},
+		clearNearby() {
+			nearMeController.clear();
+			showingLookup = false;
+		},
+	};
 
 	const nearMeController = createMapNearMeController({
 		providerId: manifest.provider,
@@ -236,8 +298,7 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 	});
 
 	const selectionSession = createMapSelectionSession({
-		referenceReady: () => referenceReady,
-		initialRoutes: options.initialRoutes,
+		referenceData,
 		get nameSeparators() {
 			return provider?.name_separators;
 		},
@@ -271,7 +332,7 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 		filters: filterController,
 		selection: selectionSession,
 		nearMe: nearMeController,
-		routeDirections: () => mapDirections,
+		routeDirections: () => referenceData.routeDirections,
 	});
 
 	const core = createMapSession({
@@ -280,34 +341,15 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 		onpick: selectPickedFeature,
 		onhoverpoint: (point) => (liveHoverPoint = point),
 		mapPort: options.mapPort,
-		onStateChange(next) {
-			if (map !== next.map) map = next.map;
-			if (recovering !== next.recovering) recovering = next.recovering;
-			if (hasFirstIdle !== next.hasFirstIdle) hasFirstIdle = next.hasFirstIdle;
-			if (referenceReady !== next.referenceReady) referenceReady = next.referenceReady;
-			if (
-				processedMotion?.tickKey !== next.processedMotion?.tickKey ||
-				processedMotion?.vehicleCount !== next.processedMotion?.vehicleCount
-			) {
-				processedMotion = next.processedMotion;
-			}
-			if (layerRevision !== next.layerRevision) layerRevision = next.layerRevision;
-			if (
-				orientation.bearing !== next.orientation.bearing ||
-				orientation.pitch !== next.orientation.pitch
-			) {
-				orientation = next.orientation;
-			}
-			if (recordThreeD !== next.recordThreeD) recordThreeD = next.recordThreeD;
-			if (northStatus !== next.northStatus) northStatus = next.northStatus;
-			if (vehicleBounds !== next.vehicleBounds) vehicleBounds = next.vehicleBounds;
+		onStateChange: (next) => {
+			runtime = next;
 		},
 	});
 
 	const recordLayer = $derived(filterController.recordLayer);
 	const isRecordLayer = $derived(filterController.isRecordLayer);
 	const detailOpen = $derived(selectionSession.detailOpen && !isRecordLayer && !showingLookup);
-	const stopList = $derived(selectionSession.stops);
+	const stopList = $derived(referenceData.stops);
 	const routeList = $derived(selectionSession.routeList);
 
 	const framing = $derived(
@@ -315,16 +357,13 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 	);
 	const fitFraming = $derived.by(() => {
 		if (provider?.fit_bounds || !stopList.length) return framing;
-		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local lookup map inside $derived
-		const routeTypes = new Map(
-			selectionSession.routesIndex.map(({ id, type }) => [id, type ?? null]),
-		);
+		const routeTypes = referenceData.routeTypes;
 		return initialCamera(
 			{
 				manifest,
 				provider,
 				stops: stopList,
-				routeDirections: mapDirections,
+				routeDirections: referenceData.routeDirections,
 				hasLiveLine: (id) => !lineIsScheduleOnly(provider, id, routeTypes.get(id) ?? null),
 			},
 			options.mapWidthPx(),
@@ -360,7 +399,7 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 				),
 	);
 	const railName = $derived(
-		railLegendName(locale, options.pageProvider(), selectionSession.routesIndex),
+		railLegendName(locale, options.pageProvider(), referenceData.routesIndex),
 	);
 	const presentation = $derived(
 		livePresentation({
@@ -446,8 +485,9 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 		const filter = filterController.effectiveFilter;
 		return {
 			routes: {
-				items: isRecordLayer ? [] : filterController.routeLineRoutes,
+				items: filterController.routeLineRoutes,
 				selected: selectionSession.selectedRouteLine,
+				hidden: isRecordLayer,
 			},
 			vehicles: {
 				...motionFrame,
@@ -457,10 +497,11 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 				selectedId: selectionSession.selectedVehicleId,
 			},
 			stops: {
-				items: isRecordLayer ? [] : filterController.scopedStops,
+				items: filterController.scopedStops,
 				filter,
 				alertIds: selectionSession.alertStopIds,
 				selectedId: selectionSession.selectedStopId,
+				hidden: isRecordLayer,
 				upcomingStops:
 					!isRecordLayer && selectionSession.detail?.kind === 'vehicle'
 						? // eslint-disable-next-line svelte/prefer-svelte-reactivity -- ephemeral snapshot set for map feed
@@ -475,7 +516,7 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 
 	function commitPickedSelection(next: MapSelection): void {
 		showingLookup = false;
-		selectionSession.select(next, 'pick');
+		selectionSession.select(next);
 		if (next.kind === 'vehicle') {
 			const choice = { kind: 'vehicle', id: next.id } as const;
 			core.markPickedVehicle(next.id, live.index.byVehicleId.get(next.id));
@@ -563,7 +604,7 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 		const m = map;
 		void layerRevision;
 		if (m) core.syncFeed();
-		else processedMotion = null;
+		else if (untrack(() => processedMotion !== null)) core.syncFeed();
 	});
 	$effect(() => {
 		const m = map;
@@ -599,7 +640,7 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 				choice,
 				tripVehicle,
 				followedVehicle: followed,
-				select: (next) => selectionSession.select(next, 'pick'),
+				select: (next) => selectionSession.select(next),
 			}),
 		);
 	});
@@ -625,7 +666,7 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 			phase === 'ready' || phase === 'failed' || lastGoodAt !== null || Boolean(error);
 		options.callbacks.oninitialdata?.(
 			isRecordLayer
-				? selectionSession.stopsSettled && reportState.recordDataSettled
+				? referenceData.stopsSettled && reportState.recordDataSettled
 				: liveReadingSettled,
 		);
 	});
@@ -648,20 +689,6 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 				vehicles,
 			}),
 		);
-	});
-	$effect(() => {
-		if (!referenceReady) return;
-		void scheduleCache;
-		let active = true;
-		void repositories.getMapRouteDirections().then(
-			(directions) => {
-				if (active) mapDirections = directions;
-			},
-			() => {},
-		);
-		return () => {
-			active = false;
-		};
 	});
 	$effect(() => {
 		if (!options.wide() && (inViewOpen || detailOpen || options.controlsSheetOpen())) {
@@ -712,9 +739,11 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 		core,
 		camera: core.camera,
 		live,
+		panels,
 		filterController,
 		nearMeController,
 		focusController,
+		referenceData,
 		selection: selectionSession,
 		reportState,
 		staleCutoffS,
@@ -722,7 +751,7 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 			return scheduleCache;
 		},
 		get mapDirections() {
-			return mapDirections;
+			return referenceData.routeDirections;
 		},
 		get map() {
 			return map;
@@ -756,24 +785,6 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 		},
 		get detailOpen() {
 			return detailOpen;
-		},
-		get showingLookup() {
-			return showingLookup;
-		},
-		set showingLookup(value: boolean) {
-			showingLookup = value;
-		},
-		get inViewOpen() {
-			return inViewOpen;
-		},
-		set inViewOpen(value: boolean) {
-			inViewOpen = value;
-		},
-		get mobilePanel() {
-			return mobilePanel;
-		},
-		set mobilePanel(value: 'list' | 'legend') {
-			mobilePanel = value;
 		},
 		get recordHover() {
 			return recordHover;
@@ -860,8 +871,6 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 		selectPickedFeature,
 		selectNearbyStop,
 		closeDetail,
-		openAddress,
-		showNearbyPanel,
 		resetRecordState,
 		clearLiveHover() {
 			selectionSession.setHovered(null);

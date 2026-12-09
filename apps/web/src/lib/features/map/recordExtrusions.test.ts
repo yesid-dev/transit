@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { setRecordPerspective } from './mapCamera';
 import { corridorProfiles, pointColumns, speedExtrusionHeight } from './recordExtrusions';
+import { acquireProgram } from './recordWebgl';
 import { indexCorridorPaths } from './corridorMap';
 import { recordCorridors, type RecordMark } from './recordMap';
 import {
@@ -500,4 +501,129 @@ it('expands 3D corridor ribbons to screen-space minimum width at far zooms and s
 			{ x: screenX, y: screenY + 2 },
 		),
 	).toBeUndefined();
+});
+
+it('skips redundant colinear plateau knots while preserving ramps and dead-end tapers', () => {
+	// Three equal-height joined segments: the middle segment is flat end-to-end and needs only 2 endpoints.
+	const mid: [number, number] = [-73.59, 45.5];
+	const profiles = corridorProfiles([
+		corridor('a', 'b', 30, [a, mid]),
+		corridor('b', 'c', 30, [mid, b]),
+		corridor('c', 'd', 30, [b, c]),
+	]);
+	const middle = defined(profiles[1], 'middle flat-joined corridor');
+	expect(middle.stations).toHaveLength(2);
+	expect(middle.stations[0]!.height).toBe(30);
+	expect(middle.stations[1]!.height).toBe(30);
+});
+
+it('caches compiled WebGL2 programs per context so 3D toggles avoid redundant shader compilation', () => {
+	const createProgram = vi.fn(() => ({ id: 'prog' }) as unknown as WebGLProgram);
+	const gl = {
+		VERTEX_SHADER: 0x8b31,
+		FRAGMENT_SHADER: 0x8b30,
+		LINK_STATUS: 0x8b82,
+		isContextLost: () => false,
+		isProgram: () => true,
+		createProgram,
+		createShader: vi.fn(() => ({}) as WebGLShader),
+		shaderSource: vi.fn(),
+		compileShader: vi.fn(),
+		attachShader: vi.fn(),
+		deleteShader: vi.fn(),
+		linkProgram: vi.fn(),
+		getProgramParameter: vi.fn(() => true),
+		deleteProgram: vi.fn(),
+	} as unknown as WebGL2RenderingContext;
+
+	const first = acquireProgram(gl, 'test-key', 'vert', 'frag');
+	const second = acquireProgram(gl, 'test-key', 'vert', 'frag');
+	expect(first).toBe(second);
+	expect(createProgram).toHaveBeenCalledTimes(1);
+});
+
+it('builds a corridor spatial grid above 32 ranges and matches linear pickCorridorAt results', () => {
+	const marks = Array.from({ length: 48 }, (_, i) => {
+		const row = Math.floor(i / 8);
+		const col = i % 8;
+		const lon = -73.6 + col * 0.006;
+		const lat = 45.5 + row * 0.004;
+		return corridor(`a${i}`, `b${i}`, 10 + (i % 5) * 40, [
+			[lon, lat],
+			[lon + 0.004, lat + 0.0005],
+		]);
+	});
+	const profiles = corridorProfiles(marks);
+	const colours = new Map<string, readonly [number, number, number]>(
+		profiles.map(({ id }) => [id, [0.9, 0.3, 0.2]]),
+	);
+	const mesh = buildCorridorMesh(profiles, colours);
+	expect(mesh.grid).toBeDefined();
+	const zoom = 12;
+	const worldScale = 512 * 2 ** zoom;
+	const width = 1000;
+	const height = 800;
+	const matrix = new Float32Array([
+		(2 * worldScale) / width,
+		0,
+		0,
+		0,
+		0,
+		(-2 * worldScale) / height,
+		0,
+		0,
+		0,
+		0,
+		-1,
+		0,
+		0,
+		0,
+		0,
+		1,
+	]);
+	const minHalfWidths = [0, 1, 2, 3, 4].map(
+		(step) => recordCorridorMinHalfWidthPixels(step) / worldScale,
+	);
+	const stamp = { marks: new Uint32Array(mesh.ranges.length), generation: 0 };
+	for (const point of [
+		{ x: 500, y: 400 },
+		{ x: 505, y: 400 },
+		{ x: 560, y: 380 },
+		{ x: 20, y: 20 },
+	]) {
+		const withGrid = pickCorridorAt(
+			{
+				vertices: mesh.vertices,
+				indices: mesh.indices,
+				ranges: mesh.ranges,
+				matrix,
+				width,
+				height,
+				heightScale: 0.0003,
+				worldScale,
+				minHalfWidths,
+				grid: mesh.grid,
+				stamp,
+			},
+			point,
+			5,
+		);
+		const linear = pickCorridorAt(
+			{
+				vertices: mesh.vertices,
+				indices: mesh.indices,
+				ranges: mesh.ranges,
+				matrix,
+				width,
+				height,
+				heightScale: 0.0003,
+				worldScale,
+				minHalfWidths,
+			},
+			point,
+			5,
+		);
+		expect(withGrid).toBe(linear);
+	}
+	expect(stamp.generation).toBeGreaterThan(0);
 });

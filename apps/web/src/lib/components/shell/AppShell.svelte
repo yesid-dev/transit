@@ -749,6 +749,8 @@
 	}
 	.app-shell-root[data-full-viewport='true']
 		:global(.app-frame-controls-rail[data-slot='surface-rail']:not(.surface-rail--mobile)) {
+		--scrollbar-thumb: var(--muted-foreground);
+		--scrollbar-track: transparent;
 		max-block-size: max(
 			0px,
 			calc(
@@ -757,6 +759,53 @@
 			)
 		);
 		overscroll-behavior: contain;
+		scrollbar-gutter: stable;
+		scrollbar-width: thin;
+		scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+	}
+	.app-shell-root[data-full-viewport='true'] :global(.surface-rail-sheet .surface-rail-body) {
+		--scrollbar-thumb: var(--muted-foreground);
+		--scrollbar-track: transparent;
+		scrollbar-width: thin;
+		scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+	}
+	@supports not (scrollbar-color: auto) {
+		.app-shell-root[data-full-viewport='true']
+			:global(.app-frame-controls-rail[data-slot='surface-rail']:not(.surface-rail--mobile)),
+		.app-shell-root[data-full-viewport='true'] :global(.surface-rail-sheet .surface-rail-body) {
+			scrollbar-width: auto;
+		}
+		.app-shell-root[data-full-viewport='true']
+			:global(
+				.app-frame-controls-rail[data-slot='surface-rail']:not(
+						.surface-rail--mobile
+					)::-webkit-scrollbar
+			),
+		.app-shell-root[data-full-viewport='true']
+			:global(.surface-rail-sheet .surface-rail-body::-webkit-scrollbar) {
+			inline-size: 6px;
+		}
+		.app-shell-root[data-full-viewport='true']
+			:global(
+				.app-frame-controls-rail[data-slot='surface-rail']:not(
+						.surface-rail--mobile
+					)::-webkit-scrollbar-thumb
+			),
+		.app-shell-root[data-full-viewport='true']
+			:global(.surface-rail-sheet .surface-rail-body::-webkit-scrollbar-thumb) {
+			background: var(--scrollbar-thumb);
+			border-radius: var(--radius-pill);
+		}
+		.app-shell-root[data-full-viewport='true']
+			:global(
+				.app-frame-controls-rail[data-slot='surface-rail']:not(
+						.surface-rail--mobile
+					)::-webkit-scrollbar-track
+			),
+		.app-shell-root[data-full-viewport='true']
+			:global(.surface-rail-sheet .surface-rail-body::-webkit-scrollbar-track) {
+			background: var(--scrollbar-track);
+		}
 	}
 	@media (max-height: 58rem) {
 		.app-shell-root[data-full-viewport='true']
