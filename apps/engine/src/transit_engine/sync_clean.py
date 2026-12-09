@@ -32,9 +32,10 @@ REMOTE = "clean:transit-clean"
 DATE = r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
 MIB = 1024**2
 # Pruning is opt-in in code so a code-only deploy never removes local days before
-# the engine unit enables ENGINE_COLD_R2_ROOT. The systemd sync unit sets 180d / 12 GiB.
+# the engine unit enables ENGINE_COLD_R2_ROOT. The systemd sync unit sets 180d / 12 GiB / 64 GiB.
 DEFAULT_HOT_DAYS_MAX = 0
 DEFAULT_HOT_CITY_MAX_MIB = 0
+DEFAULT_HOT_TOTAL_MAX_MIB = 0
 SCHEDULE_FILE_PREFIXES = (
     "search/v1",
     "maps/v1",
@@ -393,30 +394,53 @@ def select_hot_days(
     *,
     hot_days_max: int,
     hot_city_max_bytes: int,
+    hot_total_max_bytes: int = 0,
 ) -> set[str]:
     if hot_days_max < 0:
         raise ValueError("hot_days_max must be at least 0")
     if hot_city_max_bytes < 0:
         raise ValueError("hot_city_max_bytes must be at least 0")
+    if hot_total_max_bytes < 0:
+        raise ValueError("hot_total_max_bytes must be at least 0")
     by_city: dict[str, list[tuple[str, str]]] = {}
     for key, (city, day) in days.items():
         by_city.setdefault(city, []).append((day, key))
     hot: set[str] = set()
-    for city_days in by_city.values():
+    total_used = 0
+    candidates: list[tuple[str, str, str, int]] = []
+    for city, city_days in by_city.items():
         city_days.sort(key=lambda item: item[0], reverse=True)
         used_bytes = 0
-        for index, (_day, key) in enumerate(city_days):
+        for index, (day, key) in enumerate(city_days):
             size = day_parquet_bytes.get(key, 0)
             if index == 0:
                 hot.add(key)
                 used_bytes += size
+                total_used += size
                 continue
             if hot_days_max > 0 and index >= hot_days_max:
                 break
             if hot_city_max_bytes > 0 and used_bytes + size > hot_city_max_bytes:
                 break
-            hot.add(key)
             used_bytes += size
+            if hot_total_max_bytes > 0:
+                candidates.append((day, city, key, size))
+            else:
+                hot.add(key)
+    if hot_total_max_bytes > 0:
+        candidates.sort(key=lambda item: item[1])
+        candidates.sort(key=lambda item: item[0], reverse=True)
+        # Once a city fails the remaining global budget, stop admitting older days for it so
+        # smaller weekend days cannot sneak in behind an evicted weekday and open a cold hole.
+        stopped_cities: set[str] = set()
+        for _day, city, key, size in candidates:
+            if city in stopped_cities:
+                continue
+            if total_used + size > hot_total_max_bytes:
+                stopped_cities.add(city)
+                continue
+            hot.add(key)
+            total_used += size
     return hot
 
 
@@ -428,6 +452,7 @@ def sync(
     *,
     hot_days_max: int = DEFAULT_HOT_DAYS_MAX,
     hot_city_max_bytes: int = DEFAULT_HOT_CITY_MAX_MIB * MIB,
+    hot_total_max_bytes: int = DEFAULT_HOT_TOTAL_MAX_MIB * MIB,
     check: bool = False,
 ) -> None:
     entries = remote.inventory_hashes(version)
@@ -472,6 +497,7 @@ def sync(
         day_parquet_bytes,
         hot_days_max=hot_days_max,
         hot_city_max_bytes=hot_city_max_bytes,
+        hot_total_max_bytes=hot_total_max_bytes,
     )
 
     schedule_files = [key for key in sorted(inventory) if SCHEDULE_FILE_PATTERN.fullmatch(key)]
@@ -822,6 +848,9 @@ def main() -> None:
         hot_city_max_bytes = (
             env_int("ENGINE_HOT_CITY_MAX_MIB", DEFAULT_HOT_CITY_MAX_MIB, minimum=0) * MIB
         )
+        hot_total_max_bytes = (
+            env_int("ENGINE_HOT_TOTAL_MAX_MIB", DEFAULT_HOT_TOTAL_MAX_MIB, minimum=0) * MIB
+        )
         sync(
             remote,
             root,
@@ -829,6 +858,7 @@ def main() -> None:
             reserve,
             hot_days_max=hot_days_max,
             hot_city_max_bytes=hot_city_max_bytes,
+            hot_total_max_bytes=hot_total_max_bytes,
             check=args.check,
         )
         sync_stretches(remote, root, reserve, datetime.now(UTC).date(), check=args.check)

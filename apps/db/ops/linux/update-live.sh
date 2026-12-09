@@ -214,7 +214,7 @@ prune_releases() {
 cleanup() {
   local result=$?
   trap - EXIT
-  if (( result == 0 )); then return; fi
+  if (( result == 0 )); then rm -rf -- "$unit_backup"; return; fi
   if $switch_attempted; then
     restore_live_units || echo "Could not restore the previous live units" >&2
     if [[ -n $previous ]]; then

@@ -311,13 +311,25 @@ def test_r2_inventory_fails_clearly_when_provider_directory_is_empty(
 
 
 def test_linux_sync_service_sets_provider_declarations() -> None:
-    unit = (
-        Path(__file__).resolve().parents[1] / "ops/linux/transit-engine-sync.service"
-    ).read_text(encoding="utf-8")
+    ops_dir = Path(__file__).resolve().parents[1] / "ops/linux"
+    unit = (ops_dir / "transit-engine-sync.service").read_text(encoding="utf-8")
+    unit_lines = unit.splitlines()
     assert (
         "Environment=ENGINE_PROVIDER_DECLARATIONS=/opt/transit-engine/current/apps/db/config/providers"
-        in unit
+        in unit_lines
     )
+    assert (
+        "Environment=ENGINE_HOT_DAYS_MAX=180 ENGINE_HOT_CITY_MAX_MIB=12288 "
+        "ENGINE_HOT_TOTAL_MAX_MIB=65536"
+    ) in unit_lines
+    assert "PrivateTmp=yes" in unit_lines
+
+    warm_build = (ops_dir / "build-warm-runner.sh").read_text(encoding="utf-8")
+    assert 'build=$(mktemp -d "${TMPDIR:-/tmp}/transit-warm-build.XXXXXX")' in warm_build
+    assert "trap 'rm -rf -- \"$build\"' EXIT" in warm_build
+    assert "trap 'exit 130' INT" in warm_build
+    assert "trap 'exit 143' TERM" in warm_build
+    assert "trap 'exit 129' HUP" in warm_build
 
 
 def _clean_day_objects(
@@ -416,6 +428,161 @@ def test_select_hot_days_enforces_per_city_day_and_byte_caps_and_keeps_newest_da
         "octranspo/2026-11-02/v3/manifest.json",
         "octranspo/2026-11-01/v3/manifest.json",
     }
+    with pytest.raises(ValueError, match="hot_total_max_bytes must be at least 0"):
+        select_hot_days(days, sizes, hot_days_max=0, hot_city_max_bytes=0, hot_total_max_bytes=-1)
+
+
+def test_select_hot_days_enforces_global_cap_across_cities_and_pins_newest_per_city() -> None:
+    days = {
+        "stm/2026-11-01/v3/manifest.json": ("stm", "2026-11-01"),
+        "stm/2026-11-02/v3/manifest.json": ("stm", "2026-11-02"),
+        "stm/2026-11-03/v3/manifest.json": ("stm", "2026-11-03"),
+        "octranspo/2026-11-01/v3/manifest.json": ("octranspo", "2026-11-01"),
+        "octranspo/2026-11-02/v3/manifest.json": ("octranspo", "2026-11-02"),
+        "octranspo/2026-11-03/v3/manifest.json": ("octranspo", "2026-11-03"),
+        "ttc/2026-11-02/v3/manifest.json": ("ttc", "2026-11-02"),
+        "ttc/2026-11-03/v3/manifest.json": ("ttc", "2026-11-03"),
+    }
+    sizes = {
+        "stm/2026-11-01/v3/manifest.json": 50,
+        "stm/2026-11-02/v3/manifest.json": 50,
+        "stm/2026-11-03/v3/manifest.json": 50,
+        "octranspo/2026-11-01/v3/manifest.json": 30,
+        "octranspo/2026-11-02/v3/manifest.json": 30,
+        "octranspo/2026-11-03/v3/manifest.json": 30,
+        "ttc/2026-11-02/v3/manifest.json": 70,
+        "ttc/2026-11-03/v3/manifest.json": 70,
+    }
+    # Pinned newest days total 50 + 30 + 70 = 150.
+    # Even when budget (100) is below the pinned total, every city keeps its newest day hot.
+    assert select_hot_days(
+        days, sizes, hot_days_max=0, hot_city_max_bytes=0, hot_total_max_bytes=100
+    ) == {
+        "stm/2026-11-03/v3/manifest.json",
+        "octranspo/2026-11-03/v3/manifest.json",
+        "ttc/2026-11-03/v3/manifest.json",
+    }
+    # With budget 240 (90 remaining after pinned 150), 2026-11-02 is checked in city order:
+    # octranspo (30 -> 180) and stm (50 -> 230) fit; ttc (70 -> 300) does not.
+    # On 2026-11-01, octranspo (30 -> 260) and stm (50 -> 280) do not fit.
+    assert select_hot_days(
+        days, sizes, hot_days_max=0, hot_city_max_bytes=0, hot_total_max_bytes=240
+    ) == {
+        "stm/2026-11-03/v3/manifest.json",
+        "stm/2026-11-02/v3/manifest.json",
+        "octranspo/2026-11-03/v3/manifest.json",
+        "octranspo/2026-11-02/v3/manifest.json",
+        "ttc/2026-11-03/v3/manifest.json",
+    }
+    # Stage 1 per-city cap runs first: capping stm at 90 bytes drops stm/2026-11-02 (100 > 90),
+    # leaving global budget for octranspo/2026-11-01 (total 150 + 30 + 30 = 210 <= 250).
+    assert select_hot_days(
+        days, sizes, hot_days_max=0, hot_city_max_bytes=90, hot_total_max_bytes=250
+    ) == {
+        "stm/2026-11-03/v3/manifest.json",
+        "octranspo/2026-11-03/v3/manifest.json",
+        "octranspo/2026-11-02/v3/manifest.json",
+        "octranspo/2026-11-01/v3/manifest.json",
+        "ttc/2026-11-03/v3/manifest.json",
+    }
+
+
+def test_select_hot_days_contiguity_guard_prevents_cold_holes_while_keeping_small_cities_hot() -> (
+    None
+):
+    days = {
+        "big/2026-11-10/v3/manifest.json": ("big", "2026-11-10"),
+        "big/2026-11-09/v3/manifest.json": ("big", "2026-11-09"),
+        "big/2026-11-08/v3/manifest.json": ("big", "2026-11-08"),
+        "big/2026-11-07/v3/manifest.json": ("big", "2026-11-07"),
+        "small/2026-11-10/v3/manifest.json": ("small", "2026-11-10"),
+        "small/2026-11-09/v3/manifest.json": ("small", "2026-11-09"),
+        "small/2026-11-08/v3/manifest.json": ("small", "2026-11-08"),
+        "small/2026-11-07/v3/manifest.json": ("small", "2026-11-07"),
+    }
+    # big alternates large weekdays (100) and tiny weekend days (15); small is 20 per day.
+    sizes = {
+        "big/2026-11-10/v3/manifest.json": 100,
+        "big/2026-11-09/v3/manifest.json": 100,
+        "big/2026-11-08/v3/manifest.json": 15,
+        "big/2026-11-07/v3/manifest.json": 15,
+        "small/2026-11-10/v3/manifest.json": 20,
+        "small/2026-11-09/v3/manifest.json": 20,
+        "small/2026-11-08/v3/manifest.json": 20,
+        "small/2026-11-07/v3/manifest.json": 20,
+    }
+    # Pinned 11-10 totals 120; remaining budget is 50 (total cap 170).
+    # 11-09: big (100) fails and stops big; small (20 -> 140) is admitted.
+    # 11-08: big (15) would fit in remaining 30, but big is stopped so no cold hole opens;
+    # small (20 -> 160) is still admitted.
+    # 11-07: big (15) stays stopped; small (20 -> 180) fails and stops small.
+    hot = select_hot_days(
+        days, sizes, hot_days_max=0, hot_city_max_bytes=0, hot_total_max_bytes=170
+    )
+    assert hot == {
+        "big/2026-11-10/v3/manifest.json",
+        "small/2026-11-10/v3/manifest.json",
+        "small/2026-11-09/v3/manifest.json",
+        "small/2026-11-08/v3/manifest.json",
+    }
+
+
+def test_sync_global_hot_cap_prunes_oldest_preserves_rollups_and_frees_space_for_new_days(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    objects: dict[str, bytes] = {}
+    for city in ("stm", "octranspo"):
+        for day in ("2026-11-01", "2026-11-02"):
+            objects.update(_clean_day_objects(city, day, payload_size=5_000))
+            objects[f"rollups/v1/{city}/{day}/v3.json"] = (
+                json.dumps({"schema_version": 1, "city": city, "day": day}).encode() + b"\n"
+            )
+    remote = MultiDayCleanBucket(objects)
+    # Start with all 4 days hot on disk (~40_000 Parquet bytes + manifests + rollups).
+    sync(remote, tmp_path, 3, reserve=0, hot_total_max_bytes=0)
+    for city in ("stm", "octranspo"):
+        for day in ("2026-11-01", "2026-11-02"):
+            assert (tmp_path / city / day / "v3" / "stop_events.parquet").is_file()
+
+    # Publish a new day while disk free space is below reserve + needed before pruning.
+    remote.objects.update(_clean_day_objects("stm", "2026-11-03", payload_size=5_000))
+    remote.objects["rollups/v1/stm/2026-11-03/v3.json"] = (
+        b'{"schema_version": 1, "city": "stm", "day": "2026-11-03"}\n'
+    )
+    reserve = 10_000
+    capacity = 58_000
+
+    def fake_disk_usage(_path: Path) -> shutil._ntuple_diskusage:
+        used = sum(p.stat().st_size for p in tmp_path.rglob("*") if p.is_file())
+        free = max(0, capacity - used)
+        return shutil._ntuple_diskusage(capacity, used, free)
+
+    monkeypatch.setattr(shutil, "disk_usage", fake_disk_usage)
+    # Before pruning, used is ~42_000 so free (~16_000) < reserve (10_000) + needed (~10_500).
+    # Global cap of 32_000 bytes keeps 3 newest days (stm/11-03, stm/11-02, octranspo/11-02 =
+    # 30_000) and prunes both 2026-11-01 days (~20_000 bytes freed), letting stm/2026-11-03 sync.
+    sync(remote, tmp_path, 3, reserve=reserve, hot_total_max_bytes=32_000)
+
+    for city in ("stm", "octranspo"):
+        cold_dir = tmp_path / city / "2026-11-01" / "v3"
+        manifest_bytes = (cold_dir / "manifest.json").read_bytes()
+        assert manifest_bytes == remote.objects[f"{city}/2026-11-01/v3/manifest.json"]
+        assert parse_cold_marker(
+            (cold_dir / COLD_MARKER).read_bytes(), hashlib.sha256(manifest_bytes).hexdigest()
+        )
+        assert list(cold_dir.glob("*.parquet")) == []
+        assert (tmp_path / f"rollups/v1/{city}/2026-11-01/v3.json").read_bytes() == remote.objects[
+            f"rollups/v1/{city}/2026-11-01/v3.json"
+        ]
+
+    for city, day in (("stm", "2026-11-03"), ("stm", "2026-11-02"), ("octranspo", "2026-11-02")):
+        hot_dir = tmp_path / city / day / "v3"
+        assert (hot_dir / "stop_events.parquet").is_file()
+        assert (hot_dir / "trip_days.parquet").is_file()
+        assert not (hot_dir / COLD_MARKER).exists()
+        assert (tmp_path / f"rollups/v1/{city}/{day}/v3.json").read_bytes() == remote.objects[
+            f"rollups/v1/{city}/{day}/v3.json"
+        ]
 
 
 def test_initial_sync_of_cold_days_skips_parquet_and_counts_only_hot_bytes(
@@ -559,6 +726,7 @@ def test_sync_main_reads_hot_tier_limits_from_env(
     monkeypatch.setenv("ENGINE_CLEAN_ROOT", str(tmp_path))
     monkeypatch.delenv("ENGINE_HOT_DAYS_MAX", raising=False)
     monkeypatch.delenv("ENGINE_HOT_CITY_MAX_MIB", raising=False)
+    monkeypatch.delenv("ENGINE_HOT_TOTAL_MAX_MIB", raising=False)
 
     def fake_sync(
         _remote: object,
@@ -568,34 +736,44 @@ def test_sync_main_reads_hot_tier_limits_from_env(
         *,
         hot_days_max: int,
         hot_city_max_bytes: int,
+        hot_total_max_bytes: int,
         check: bool,
     ) -> None:
         captured["hot_days_max"] = hot_days_max
         captured["hot_city_max_bytes"] = hot_city_max_bytes
+        captured["hot_total_max_bytes"] = hot_total_max_bytes
         captured["check"] = int(check)
 
     monkeypatch.setattr("transit_engine.sync_clean.sync", fake_sync)
     monkeypatch.setattr("transit_engine.sync_clean.sync_stretches", lambda *_a, **_kw: None)
     monkeypatch.setattr("transit_engine.sync_clean.sync_validation", lambda *_a, **_kw: None)
-    # Unset env vars default to 0/0 (pruning opt-in so a code-only deploy never drops hot days).
+    # Unset env vars default to 0/0/0 (pruning opt-in so a code-only deploy never drops hot days).
     sync_main()
     assert captured == {
         "hot_days_max": 0,
         "hot_city_max_bytes": 0,
+        "hot_total_max_bytes": 0,
         "check": 1,
     }
 
     monkeypatch.setenv("ENGINE_HOT_DAYS_MAX", "0")
     monkeypatch.setenv("ENGINE_HOT_CITY_MAX_MIB", "64")
+    monkeypatch.setenv("ENGINE_HOT_TOTAL_MAX_MIB", "65536")
     sync_main()
     assert captured == {
         "hot_days_max": 0,
         "hot_city_max_bytes": 64 * 1024**2,
+        "hot_total_max_bytes": 65536 * 1024**2,
         "check": 1,
     }
 
     monkeypatch.setenv("ENGINE_HOT_DAYS_MAX", "-1")
     with pytest.raises(SystemExit, match="ENGINE_HOT_DAYS_MAX must be at least 0"):
+        sync_main()
+
+    monkeypatch.setenv("ENGINE_HOT_DAYS_MAX", "0")
+    monkeypatch.setenv("ENGINE_HOT_TOTAL_MAX_MIB", "-1")
+    with pytest.raises(SystemExit, match="ENGINE_HOT_TOTAL_MAX_MIB must be at least 0"):
         sync_main()
 
 

@@ -131,12 +131,62 @@ def test_update_live_prunes_only_after_verified_switch_and_never_in_cleanup() ->
     text = SCRIPT.read_text(encoding="utf-8")
     cleanup_fn = _extract_function(text, "cleanup")
     assert "prune_releases" not in cleanup_fn
+    assert 'if (( result == 0 )); then rm -rf -- "$unit_backup"; return; fi' in cleanup_fn
 
     playback_pos = text.index("-m transit_ops.live.playback")
     switch_done_pos = text.index("switch_attempted=false", playback_pos)
     units_done_pos = text.index("systemctl daemon-reload", switch_done_pos)
     prune_call_pos = text.index("prune_releases ||", units_done_pos)
     assert playback_pos < switch_done_pos < units_done_pos < prune_call_pos
+
+
+def test_update_live_cleanup_removes_unit_backup_on_zero_exit(tmp_path: Path) -> None:
+    text = SCRIPT.read_text(encoding="utf-8")
+    cleanup_fn = _extract_function(text, "cleanup")
+    harness = (
+        "set -euo pipefail\n"
+        'if command -v cygpath >/dev/null 2>&1; then\n'
+        '  work=$(cygpath -u "$WORK_DIR")\n'
+        "else\n"
+        '  work=$WORK_DIR\n'
+        "fi\n"
+        'unit_backup="$work/unit_backup"\n'
+        'mkdir -p "$unit_backup"\n'
+        'printf "backup\\n" >"$unit_backup/transit-live@.service"\n'
+        "switch_attempted=false\n"
+        'previous=""\n'
+        'release=""\n'
+        'next=""\n'
+        f"{cleanup_fn}\n"
+        "trap cleanup EXIT\n"
+        "exit 0\n"
+    )
+    result = subprocess.run(
+        [_find_bash(), "-c", harness],
+        env={**os.environ, "WORK_DIR": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert not (tmp_path / "unit_backup").exists()
+
+
+def test_host_hygiene_dropins_set_bounded_journald_and_transit_tmpfiles() -> None:
+    ops_dir = SCRIPT.parent
+    journald = (ops_dir / "journald-transit.conf").read_text(encoding="utf-8")
+    assert "/etc/systemd/journald.conf.d/transit.conf" in journald
+    for line in (
+        "[Journal]",
+        "SystemMaxUse=1G",
+        "SystemKeepFree=4G",
+        "MaxRetentionSec=30day",
+    ):
+        assert line in journald.splitlines()
+
+    tmpfiles = (ops_dir / "tmpfiles-transit.conf").read_text(encoding="utf-8")
+    assert "/etc/tmpfiles.d/transit.conf" in tmpfiles
+    assert "e /tmp/transit-* - - - 3d" in tmpfiles.splitlines()
 
 
 def test_update_live_prune_keeps_three_newest_releases(tmp_path: Path) -> None:

@@ -7,7 +7,7 @@ OnSuccess=transit-engine-warm.service
 [Service]
 Type=oneshot
 User=transit-engine-sync
-Environment=ENGINE_HOT_DAYS_MAX=180 ENGINE_HOT_CITY_MAX_MIB=12288
+Environment=ENGINE_HOT_DAYS_MAX=180 ENGINE_HOT_CITY_MAX_MIB=12288 ENGINE_HOT_TOTAL_MAX_MIB=65536
 EnvironmentFile=/etc/transit-engine/engine.env
 EnvironmentFile=/etc/transit-engine/r2.env
 Environment=ENGINE_PROVIDER_DECLARATIONS=/opt/transit-engine/current/apps/db/config/providers
@@ -20,6 +20,7 @@ CPUQuota=50%
 Nice=15
 IOWeight=10
 NoNewPrivileges=yes
+PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
 ReadWritePaths=/var/lib/transit-engine/clean
