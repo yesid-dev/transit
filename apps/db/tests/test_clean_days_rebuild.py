@@ -552,9 +552,12 @@ def test_rebuild_holds_each_day_lease_from_delete_to_build_and_stops_at_a_failur
     events: list[tuple[str, str]] = []
     busy = {f"demo/{DAY2.isoformat()}"}
 
+    stretch_keys = {stretch_key_prefix("demo", day) for day in (DAY1, DAY2, DAY3)}
+
     @contextmanager
     def recording_claim(_storage: object, provider_day: str) -> Iterator[bool]:
-        name = provider_day.rsplit("/", 1)[-1]
+        tail = provider_day.rsplit("/", 1)[-1]
+        name = f"stretch:{tail}" if provider_day in stretch_keys else tail
         if provider_day.endswith(tuple(busy)):
             events.append(("busy", name))
             yield False
@@ -584,15 +587,19 @@ def test_rebuild_holds_each_day_lease_from_delete_to_build_and_stops_at_a_failur
         )
 
     d1, d2, d3 = DAY1.isoformat(), DAY2.isoformat(), DAY3.isoformat()
-    # Each day is claimed, deleted and rebuilt before its lease is released; a busy day is
+    # Each day's clean-day and stretch leases are held from delete through build; a busy day is
     # left alone and the next day still goes.
     assert events == [
         ("claim", d1),
+        ("claim", f"stretch:{d1}"),
         ("build", d1),
+        ("release", f"stretch:{d1}"),
         ("release", d1),
         ("busy", d2),
         ("claim", d3),
+        ("claim", f"stretch:{d3}"),
         ("build", d3),
+        ("release", f"stretch:{d3}"),
         ("release", d3),
     ]
     plan = failed.value.plan
@@ -601,6 +608,34 @@ def test_rebuild_holds_each_day_lease_from_delete_to_build_and_stops_at_a_failur
     assert plan.missing_after_rebuild == [d3]
     assert (clean_root / version_key("demo", DAY2) / "stop_events.parquet").exists()
     assert f"{d3}: run_clean_days exited with code 1" in str(failed.value)
+
+
+def test_rebuild_skips_day_without_deleting_when_stretch_lease_is_busy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raw_root = tmp_path / "raw"
+    raw_root.mkdir()
+    clean_root = tmp_path / "clean"
+    _seed_clean_day(clean_root, "demo", DAY1)
+    monkeypatch.setattr(clean_days_rebuild, "declaration_for", _manifest)
+    monkeypatch.setattr(clean_days_rebuild, "_preflight_rebuild_days", lambda *_a, **_kw: [])
+    stretch_prefix = stretch_key_prefix("demo", DAY1)
+
+    @contextmanager
+    def stretch_busy(_storage: object, provider_day: str) -> Iterator[bool]:
+        yield not provider_day.endswith(stretch_prefix)
+
+    monkeypatch.setattr(clean_days_rebuild, "claim_clean_day", stretch_busy)
+
+    with pytest.raises(clean_days_rebuild.RebuildFailed) as failed:
+        clean_days_rebuild.rebuild_clean_days(
+            "demo", str(raw_root), str(clean_root), first=DAY1.isoformat(), last=DAY1.isoformat()
+        )
+
+    assert failed.value.plan.busy_days == [DAY1.isoformat()]
+    assert failed.value.plan.deleted_by_day == {}
+    assert (clean_root / version_key("demo", DAY1) / "manifest.json").exists()
+    assert (clean_root / stretch_prefix / "manifest.json").exists()
 
 
 def test_rebuild_stops_before_deleting_later_days_after_a_failed_day(

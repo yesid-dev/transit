@@ -265,7 +265,7 @@ def test_alert_issue_cooldown_holds_back_a_reopen_soon_after_a_close(
     closed_query = [ln for ln in lines if ln.startswith("gh|issue list") and "--state closed" in ln]
     assert len(closed_query) == 1
     assert "--label alert:vm-disk-warn" in closed_query[0]
-    assert "--limit 1" in closed_query[0] and "closedAt" in closed_query[0]
+    assert "--limit 20" in closed_query[0] and "closedAt" in closed_query[0]
     assert any(ln.startswith("gh|issue create") for ln in lines) is opens
     if not opens:
         assert "inside its 3600s cooldown" in result.stdout
@@ -291,6 +291,14 @@ def test_alert_issue_without_cooldown_never_reads_closed_issues(tmp_path) -> Non
     lines = _read_log(log)
     assert not any("--state closed" in ln for ln in lines)
     assert sum(ln.startswith("gh|issue create") for ln in lines) == 1
+
+
+    result = _run(
+        ALERT_ISSUE,
+        ["--cooldown-seconds", "08", "fire", "vm-disk-warn", "[alert] disk", "details"],
+        env,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 @pytest.mark.parametrize("args", [["--cooldown-seconds", "soon"], ["--cooldown-seconds"], ["--x"]])

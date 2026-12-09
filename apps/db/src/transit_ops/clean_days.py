@@ -494,9 +494,12 @@ def run_clean_days(
         try:
             if clean.exists(stretch_marker):
                 continue
-            with claim_clean_day(
-                clean, f"{clean_prefix}{stretch_key_prefix(provider, day)}"
-            ) as acquired:
+            stretch_claim = (
+                nullcontext(True)
+                if lease_held
+                else claim_clean_day(clean, f"{clean_prefix}{stretch_key_prefix(provider, day)}")
+            )
+            with stretch_claim as acquired:
                 if not acquired:
                     stretch_busy.append(day)
                     continue

@@ -52,6 +52,7 @@ if [[ ! "$cooldown_seconds" =~ ^[0-9]+$ ]]; then
   echo "alert-issue: --cooldown-seconds needs a whole number of seconds" >&2
   exit 2
 fi
+cooldown_seconds=$((10#$cooldown_seconds))
 
 action="${1:-}"
 slug="${2:-}"
@@ -76,18 +77,18 @@ open_issue_number() {
     --jq '.[0].number // empty'
 }
 
-# Seconds since the newest closed issue for this slug closed; empty when unknown.
+# Seconds since the most recently closed issue for this slug closed; empty when unknown.
 seconds_since_last_close() {
   local closed_at closed_epoch
   closed_at="$(gh issue list \
     --repo "$GH_REPO" \
     --label "$slug_label" \
     --state closed \
-    --limit 1 \
-    --json number,closedAt \
-    --jq '.[0].closedAt // empty' 2>/dev/null)" || return 0
+    --limit 20 \
+    --json closedAt \
+    --jq '[.[] | select(.closedAt != null) | .closedAt] | max // empty' 2>/dev/null)" || return 0
   [[ -n "$closed_at" ]] || return 0
-  closed_epoch="$(date -u -d "$closed_at" +%s 2>/dev/null)" || return 0
+  closed_epoch="$(date -u -d "$closed_at" +%s 2>/dev/null || date -ju -f "%Y-%m-%dT%H:%M:%SZ" "$closed_at" +%s 2>/dev/null)" || return 0
   printf '%s\n' "$(( $(date -u +%s) - closed_epoch ))"
 }
 

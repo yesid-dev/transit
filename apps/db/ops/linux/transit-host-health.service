@@ -3,11 +3,13 @@ Description=Write the Transit VM host-health snapshot for the Engine's /ops-heal
 
 [Service]
 Type=oneshot
-DynamicUser=yes
+# A fixed account (provisioned by update-live.sh) keeps /run/transit-host-health
+# directly under /run (0755) rather than /run/private (0700 root:root), which
+# systemd creates when DynamicUser=yes is combined with RuntimeDirectoryPreserve=yes.
+User=transit-live
+Group=transit-live
 WorkingDirectory=/opt/transit-live/current/apps/db
 ExecStart=/opt/transit-live/current/apps/db/.venv/bin/python -m transit_ops.host_health --output /run/transit-host-health/status.json --disk-path / --spool-root /var/lib/transit-capture/spool
-# The Engine reads status.json from here. A runtime directory is not hidden under
-# /run/private for a DynamicUser, and it is kept between runs.
 RuntimeDirectory=transit-host-health
 RuntimeDirectoryMode=0755
 RuntimeDirectoryPreserve=yes

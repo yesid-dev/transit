@@ -83,7 +83,15 @@ def unpacked_spool_hours(spool_root: Path, now: datetime) -> dict[str, Any]:
 def _spool_bytes(spool_root: Path) -> int:
     if not spool_root.is_dir():
         return 0
-    return sum(path.stat().st_size for path in spool_root.rglob("*") if path.is_file())
+    total = 0
+    for path in spool_root.rglob("*"):
+        try:
+            if path.is_file():
+                total += path.stat().st_size
+        except FileNotFoundError:
+            # Capture workers rename .tmp files and prune verified hours concurrently.
+            continue
+    return total
 
 
 def host_snapshot(

@@ -99,8 +99,8 @@ def _outage_seconds(reading: CaptureReading) -> int:
 def judge_freshness(readings: list[CaptureReading]) -> FreshnessVerdict:
     cities = {reading.city for reading in readings}
     agency = [reading for reading in readings if whose_gap(reading) == "agency"]
-    blamed = {reading.city for reading in agency}
-    systemic = len(blamed) >= SYSTEMIC_MIN_CITIES and 2 * len(blamed) > len(cities)
+    agency_cities = {reading.city for reading in agency}
+    systemic = len(agency_cities) >= SYSTEMIC_MIN_CITIES and 2 * len(agency_cities) > len(cities)
     transit = [reading for reading in readings if whose_gap(reading) == "transit"]
     if systemic:
         return FreshnessVerdict([*transit, *agency], [], True)
@@ -375,8 +375,8 @@ def main(argv: list[str] | None = None) -> int:
             else ""
         )
         gap = whose_gap(reading)
-        owner = f" [{gap} gap{f': {reading.failure}' if reading.failure else ''}]" if gap else ""
-        print(f"{reading.city}/{reading.feed}: {reading.status}{details}{owner}")
+        gap_note = f" [{gap} gap{f': {reading.failure}' if reading.failure else ''}]" if gap else ""
+        print(f"{reading.city}/{reading.feed}: {reading.status}{details}{gap_note}")
     if verdict.systemic:
         print("Source failures in most cities at once: treated as a gap on Transit's side.")
     if args.digest is not None:

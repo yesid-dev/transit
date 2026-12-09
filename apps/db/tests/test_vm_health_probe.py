@@ -165,6 +165,43 @@ def test_cli_probes_the_origin_directly_and_writes_every_decision(
     assert "secret-token" not in capsys.readouterr().out
 
 
+def test_fetch_health_refuses_non_https_urls_and_redirects() -> None:
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from threading import Thread
+    from urllib.error import HTTPError
+
+    with pytest.raises(ValueError, match="https"):
+        vm_health_probe.fetch_health("http://engine-origin.example/ops-healthz", "secret")
+    with pytest.raises(ValueError, match="https"):
+        vm_health_probe.fetch_health("file:///etc/passwd", "secret")
+
+    seen_paths: list[str] = []
+
+    class RedirectingHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            seen_paths.append(self.path)
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{server.server_port}/stolen")
+            self.end_headers()
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    server = HTTPServer(("127.0.0.1", 0), RedirectingHandler)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with pytest.raises(HTTPError) as error:
+            vm_health_probe.fetch_health(
+                f"http://127.0.0.1:{server.server_port}/ops-healthz", "secret"
+            )
+        assert error.value.code == 302
+        assert seen_paths == ["/ops-healthz"]
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 class _FrozenDatetime(datetime):
     @classmethod
     def now(cls, tz: Any = None) -> "_FrozenDatetime":

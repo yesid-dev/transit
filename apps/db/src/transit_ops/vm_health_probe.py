@@ -22,7 +22,8 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
-from urllib.request import Request, urlopen
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from transit_ops.host_health import FAILED_UNIT
 
@@ -64,12 +65,31 @@ class Decision:
 FetchHealth = Callable[[str, str], dict[str, Any]]
 
 
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args: object, **kwargs: object) -> None:
+        return None
+
+
+_OPENER = build_opener(_NoRedirect)
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def _validate_health_url(url: str) -> None:
+    parsed = urlsplit(url)
+    if parsed.scheme == "https" and parsed.hostname:
+        return
+    if parsed.scheme == "http" and parsed.hostname in _LOOPBACK_HOSTS:
+        return
+    raise ValueError("health probe URL must use https (or loopback http)")
+
+
 def fetch_health(url: str, token: str) -> dict[str, Any]:
+    _validate_health_url(url)
     request = Request(
         url,
         headers={"Authorization": f"Bearer {token}", "User-Agent": "transit-vm-health-probe"},
     )
-    with urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:  # noqa: S310
+    with _OPENER.open(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
         payload = json.loads(response.read(MAX_BODY_BYTES))
     if not isinstance(payload, dict) or payload.get("status") != "ok":
         raise ValueError("unexpected /ops-healthz answer")

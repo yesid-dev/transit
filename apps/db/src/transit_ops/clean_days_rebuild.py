@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -334,8 +335,18 @@ def rebuild_clean_days(
             # Nothing to delete: build a missing day under the usual lease.
             failure = _build_one_day(plan, source, dest, day_iso, summary, include_stretch, False)
         else:
-            with claim_clean_day(clean, f"{clean_prefix}{plan.provider}/{day_iso}") as acquired:
-                if not acquired:
+            day_date = parse_date(day_iso)
+            stretch_prefix = f"{clean_prefix}{stretch_key_prefix(plan.provider, day_date)}"
+            with ExitStack() as stack:
+                acquired = stack.enter_context(
+                    claim_clean_day(clean, f"{clean_prefix}{plan.provider}/{day_iso}")
+                )
+                stretch_acquired = (
+                    stack.enter_context(claim_clean_day(clean, stretch_prefix))
+                    if acquired and include_stretch
+                    else True
+                )
+                if not acquired or not stretch_acquired:
                     plan.busy_days.append(day_iso)
                     continue
                 deleted = plan.deleted_by_day.setdefault(day_iso, [])

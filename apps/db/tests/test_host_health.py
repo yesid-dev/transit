@@ -127,7 +127,8 @@ def test_units_sandbox_the_snapshot_and_share_it_with_the_engine() -> None:
     service = (OPS / "transit-host-health.service").read_text(encoding="utf-8")
     for line in (
         "Type=oneshot",
-        "DynamicUser=yes",
+        "User=transit-live",
+        "Group=transit-live",
         "RuntimeDirectory=transit-host-health",
         "RuntimeDirectoryMode=0755",
         "RuntimeDirectoryPreserve=yes",
@@ -139,6 +140,7 @@ def test_units_sandbox_the_snapshot_and_share_it_with_the_engine() -> None:
         "PrivateTmp=yes",
     ):
         assert line in service.splitlines(), line
+    assert "DynamicUser=yes" not in service.splitlines()
     assert "--output /run/transit-host-health/status.json" in service
     timer = (OPS / "transit-host-health.timer").read_text(encoding="utf-8").splitlines()
     assert {"OnBootSec=1min", "OnUnitActiveSec=5min", "AccuracySec=30s"} <= set(timer)
@@ -154,6 +156,27 @@ def test_units_sandbox_the_snapshot_and_share_it_with_the_engine() -> None:
     assert "systemctl enable --quiet --now transit-host-health.timer" in script
     # Installed after the live release switch, so a failure cannot roll the release back.
     assert script.index("switch_attempted=false") < script.index("host_units=(")
+
+
+def test_spool_bytes_ignores_files_renamed_or_pruned_mid_walk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "spool"
+    kept = root / "stm" / "kept.pb"
+    vanished = root / "stm" / "vanished.tmp"
+    kept.parent.mkdir(parents=True)
+    kept.write_bytes(b"12345")
+    vanished.write_bytes(b"transient")
+
+    real_stat = Path.stat
+
+    def flaky_stat(self: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+        if self == vanished:
+            raise FileNotFoundError(self)
+        return real_stat(self, follow_symlinks=follow_symlinks)
+
+    monkeypatch.setattr(Path, "stat", flaky_stat)
+    assert host_health._spool_bytes(root) == 5
 
 
 def test_zram_cushion_is_two_gib_of_zstd_with_low_swappiness() -> None:
