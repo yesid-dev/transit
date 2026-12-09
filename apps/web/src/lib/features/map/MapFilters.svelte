@@ -956,9 +956,7 @@
 		font-family: var(--font-sans);
 		font-size: var(--text-caption);
 		color: var(--foreground);
-		transition:
-			background-color var(--duration-fast) var(--ease-default),
-			box-shadow var(--duration-fast) var(--ease-default);
+		transition: background-color var(--duration-fast) var(--ease-default);
 	}
 
 	.map-filters :global(.mf-row[role='checkbox']:hover) {
@@ -968,7 +966,6 @@
 	.map-filters :global(.mf-row[role='checkbox'][data-on='true']) {
 		font-weight: 600;
 		background: color-mix(in oklab, var(--row-accent, var(--primary)) 11%, transparent);
-		box-shadow: inset 2px 0 0 var(--row-accent, var(--primary));
 	}
 
 	.map-filters :global(.mf-row-shape[role='checkbox']) {

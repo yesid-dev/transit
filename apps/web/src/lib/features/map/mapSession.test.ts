@@ -1095,23 +1095,40 @@ describe('mapSession focus intent precedence, recovery, and camera rules', () =>
 		session.syncFittedLine({ isRecordLayer: false, chosenLine: { kind: 'line', id: '24' }, route });
 		expect(state.fittedRouteIds).toEqual(['24']);
 
-		// 3D perspective toggles in Record and resets flat when returning to Live.
-		session.toggleRecordPerspective(false);
-		expect(session.recordThreeD).toBe(true);
-		session.leaveRecordPerspective(false);
-		expect(session.recordThreeD).toBe(false);
+		// 3D perspective toggles cleanly, derives state from settled pitch, preserves pitch across Live <-> Record, and clears on north reset.
+		session.toggleThreeD(false);
+		expect(session.threeD).toBe(true);
+		session.handleOrientation({ bearing: 0, pitch: 50 }, 'Map aligned north');
+		expect(session.threeD).toBe(true);
+		// Switching Record <-> Live keeps pitched perspective intact (never forces pitch flat).
+		session.syncRecordLayerChange(true);
+		session.syncRecordLayerChange(false);
+		expect(session.threeD).toBe(true);
+		// Manual drag back flat turns the switch off automatically.
+		session.handleOrientation({ bearing: 0, pitch: 0 }, 'Map aligned north');
+		expect(session.threeD).toBe(false);
+		// Manual drag-pitch above 0.5 deg turns the switch on automatically.
+		session.handleOrientation({ bearing: 0, pitch: 25 }, 'Map aligned north');
+		expect(session.threeD).toBe(true);
+		// Clicking 3D off while pitched lowers perspective and holds false intent until pitch settles.
+		session.toggleThreeD(true);
+		expect(session.threeD).toBe(false);
 		expect(state.perspectives).toEqual([
 			{ raised: true, reducedMotion: false },
 			{ raised: false, reducedMotion: true },
 		]);
 
 		// Reset north clears status until bearing and pitch return to zero.
+		session.handleOrientation({ bearing: 10, pitch: 30 }, 'Map aligned north');
+		expect(session.threeD).toBe(true);
 		expect(session.turnNorth()).toBe(true);
+		expect(session.threeD).toBe(false);
 		expect(state.northResets).toBe(1);
 		session.handleOrientation({ bearing: 10, pitch: 0 }, 'Map aligned north');
 		expect(session.northStatus).toBe('');
 		session.handleOrientation({ bearing: 0, pitch: 0 }, 'Map aligned north');
 		expect(session.northStatus).toBe('Map aligned north');
+		expect(session.threeD).toBe(false);
 	});
 
 	it('keeps stop emphasis independent of vehicle and route selections, preserves selected state on unhover, and clears across replacement or retry', () => {

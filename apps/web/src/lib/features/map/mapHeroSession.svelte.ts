@@ -148,7 +148,7 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 		processedMotion: null,
 		layerRevision: 0,
 		orientation: { bearing: 0, pitch: 0 },
-		recordThreeD: false,
+		threeD: false,
 		northStatus: '',
 		vehicleBounds: null,
 	};
@@ -161,7 +161,7 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 	const processedMotion = $derived(runtime.processedMotion);
 	const layerRevision = $derived(runtime.layerRevision);
 	const orientation = $derived(runtime.orientation);
-	const recordThreeD = $derived(runtime.recordThreeD);
+	const threeD = $derived(runtime.threeD);
 	const northStatus = $derived(runtime.northStatus);
 	const vehicleBounds = $derived(runtime.vehicleBounds);
 	let mapFailure = $state<MapStageFailure | null>(null);
@@ -339,6 +339,9 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 		selection: selectionSession,
 		readFeed: readMapFeed,
 		onpick: selectPickedFeature,
+		onclearpick: () => {
+			if (!isRecordLayer && selectionSession.selected) closeDetail();
+		},
 		onhoverpoint: (point) => (liveHoverPoint = point),
 		mapPort: options.mapPort,
 		onStateChange: (next) => {
@@ -450,7 +453,7 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 
 	const activeHover = $derived.by(() => {
 		const wide = options.wide();
-		if (!wide && (inViewOpen || detailOpen || options.controlsSheetOpen())) return null;
+		if (!wide && (inViewOpen || options.controlsSheetOpen())) return null;
 		if (isRecordLayer) {
 			if (
 				wide &&
@@ -534,12 +537,14 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 		if (isRecordLayer) return;
 		if (next.kind === 'vehicle') core.camera.interact();
 		commitPickedSelection(next);
+		if (!options.wide()) options.callbacks.onOpenMobilePanel?.('list');
 		// A vehicle pick opens its detail in place; only route and stop picks move the camera.
 		if (next.kind !== 'vehicle') core.focusSelection(next, resolveTargets());
 	}
 
 	function selectNearbyStop(stop: WithDistance<SlimStopEntry>): void {
 		commitPickedSelection({ kind: 'stop', id: stop.id });
+		if (!options.wide()) options.callbacks.onOpenMobilePanel?.('list');
 		core.focusPoint([stop.lon, stop.lat], 15);
 	}
 
@@ -624,11 +629,6 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 	});
 	$effect(() => {
 		const record = isRecordLayer;
-		void recordThreeD;
-		untrack(() => core.leaveRecordPerspective(record));
-	});
-	$effect(() => {
-		const record = isRecordLayer;
 		const choice = filterController.liveChoice;
 		const tripVehicle = chosenTripVehicle;
 		const followed = followedVehicle;
@@ -640,7 +640,10 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 				choice,
 				tripVehicle,
 				followedVehicle: followed,
-				select: (next) => selectionSession.select(next),
+				select: (next) => {
+					selectionSession.select(next);
+					if (!options.wide()) options.callbacks.onOpenMobilePanel?.('list');
+				},
 			}),
 		);
 	});
@@ -691,14 +694,14 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 		);
 	});
 	$effect(() => {
-		if (!options.wide() && (inViewOpen || detailOpen || options.controlsSheetOpen())) {
+		if (!options.wide() && (inViewOpen || options.controlsSheetOpen())) {
 			recordHover = null;
 			selectionSession.setHovered(null);
 			liveHoverPoint = null;
 		}
 	});
 	$effect(() => {
-		if ((detailOpen || options.wide()) && options.controlsSheetOpen()) {
+		if (options.wide() && options.controlsSheetOpen()) {
 			options.closeControlsSheet();
 		}
 	});
@@ -768,8 +771,8 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 		get orientation() {
 			return orientation;
 		},
-		get recordThreeD() {
-			return recordThreeD;
+		get threeD() {
+			return threeD;
 		},
 		get northStatus() {
 			return northStatus;
@@ -882,8 +885,8 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 		turnNorth() {
 			return core.turnNorth();
 		},
-		toggleRecordPerspective() {
-			core.toggleRecordPerspective(options.reducedMotion());
+		toggleThreeD() {
+			core.toggleThreeD(options.reducedMotion());
 		},
 		wholeNetwork() {
 			core.wholeNetwork(fitFraming);

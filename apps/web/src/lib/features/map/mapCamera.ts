@@ -16,6 +16,7 @@ import {
 	POINT_COLUMN_LAYER_ID,
 	RECORD_CORRIDOR_DETAIL_LAYER,
 	RECORD_CORRIDOR_DETAIL_SOURCE,
+	readLiveVehicle3dReceipt,
 	readRenderedPointColumnMarks,
 	readRenderedRecordHeights,
 } from './recordLayerIds';
@@ -96,6 +97,7 @@ export function attachMapRenderReceipt(root: HTMLElement, instance: MapLibreMap)
 				}
 			: {}),
 		raisedCorridors: readRenderedRecordHeights(instance),
+		liveVehicles3d: readLiveVehicle3dReceipt(instance),
 		routeLines: instance.getSource('route-lines')
 			? instance.querySourceFeatures('route-lines').map(featureProperties)
 			: [],

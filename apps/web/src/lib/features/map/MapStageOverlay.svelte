@@ -217,40 +217,48 @@
 		gap: var(--record-status-gap);
 		position: absolute;
 		z-index: var(--z-map-overlay);
-		/* Centred in the band between the top chrome and the bottom dock, clear of the zoom
-		   column on the right (its own gutter plus the button), at any text size. */
+		/* Centred in the open map band between the top chrome and bottom dock. */
 		inset-block: calc(var(--map-frame-top, 0px) + var(--record-status-gap))
 			calc(var(--map-peek-bottom, 0.75rem) + var(--map-peek-height, 0px) + var(--record-status-gap));
-		inset-inline: min(0.75rem, 12px) calc(var(--size-tap-min) + 0.75rem + var(--record-status-gap));
+		inset-inline: min(0.75rem, 12px);
+		inline-size: fit-content;
 		block-size: fit-content;
 		/* Never taller than the band: very large text scrolls inside the words instead. */
 		max-block-size: calc(
 			100% - var(--map-frame-top, 0px) - var(--map-peek-bottom, 0.75rem) -
 				var(--map-peek-height, 0px) - 2 * var(--record-status-gap)
 		);
-		max-inline-size: var(--measure-lede);
+		max-inline-size: min(var(--measure-lede), calc(100% - 2 * min(0.75rem, 12px)));
 		margin: auto;
 		/* Only the words scroll; the button is never clipped, even when the band is shorter
 		   than the button itself (a landscape phone at very large text). */
 		overflow: visible;
-		padding: var(--record-status-gap) min(0.875rem, 14px);
+		padding: 0.5625rem min(1rem, 16px);
 		text-align: center;
 		font-size: var(--text-caption);
+		font-weight: 500;
 		line-height: 1.4;
 		color: var(--foreground);
-		background: color-mix(in srgb, var(--card) 88%, transparent);
-		border: 1px solid var(--border-hairline);
-		border-radius: var(--radius-md);
-		box-shadow: var(--shadow-card);
+		background: color-mix(in srgb, var(--card) 92%, transparent);
+		border: 1px solid color-mix(in srgb, var(--border-strong, var(--border)) 45%, var(--border));
+		border-radius: 1.125rem;
+		box-shadow:
+			0 8px 24px rgb(0 0 0 / 0.24),
+			0 1px 2px rgb(0 0 0 / 0.14);
 		-webkit-backdrop-filter: blur(var(--glass-blur-sm));
 		backdrop-filter: blur(var(--glass-blur-sm));
 		pointer-events: none;
+	}
+	:global(:is([data-theme='light'], .theme-light)) .map-record-status {
+		box-shadow:
+			0 8px 24px rgb(19 25 35 / 0.12),
+			0 1px 2px rgb(19 25 35 / 0.08);
 	}
 	.map-record-status p {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		gap: 0.45rem;
+		gap: 0.5rem;
 		min-block-size: 0;
 		max-block-size: 100%;
 		overflow-y: auto;

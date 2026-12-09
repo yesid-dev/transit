@@ -784,6 +784,7 @@ export function createRecordMapSession(input: RecordMapSessionInput) {
 			pinOnClick: () => input.pinOnClick,
 			pinnedId: () => input.pinnedId,
 			onhover: emitRecordHover,
+			onclearpick: clearSelection,
 		});
 	});
 	$effect(() => {

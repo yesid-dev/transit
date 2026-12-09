@@ -8,9 +8,18 @@ import {
 	VEHICLE_MARKER_GEOMETRY,
 	resolveColor,
 	spriteCanvasesFor,
+	spritePaletteFor,
 	statusBodyIconId,
 	type VehicleSpriteReceipt,
 } from './vehicleSprites';
+import type { LiveVehicle3dLayer } from './vehicleMesh3d';
+import {
+	LIVE_VEHICLES_3D_LAYER_ID,
+	MAP_3D_PITCH_START,
+	map3dBlendFactor,
+} from '#lib/features/map/recordLayerIds.ts';
+
+type VehicleMesh3dModule = typeof import('./vehicleMesh3d');
 
 export const VEHICLE_OVERLAY_RECEIPT = Symbol.for('transit.map.vehicleOverlayReceipt');
 export const CROWDING_BADGE_MIN_ZOOM = 13;
@@ -28,6 +37,8 @@ export interface VehicleOverlayReceipt {
 	readonly transform: string;
 	readonly drawable: boolean;
 	readonly destroyed: boolean;
+	readonly bodyRenderer?: '2d' | '3d';
+	readonly threeDReady?: boolean;
 }
 
 export interface VehicleOverlay {
@@ -42,6 +53,7 @@ export interface VehicleOverlay {
 	): boolean;
 	setSprites(sprites: VehicleSpriteReceipt, pin: ImageData): void;
 	pick(point: PointLike): string | null;
+	warm3d?(): void;
 	hold(): void;
 	resume(): void;
 	destroy(): void;
@@ -120,7 +132,11 @@ export function createVehicleOverlay(
 	pin: ImageData,
 	onPaint?: (receipt: VehicleOverlayReceipt) => void,
 	onUnavailable?: () => void,
-	options: { minimumBodySize?: number } = {},
+	options: {
+		minimumBodySize?: number;
+		enable3d?: boolean;
+		load3d?: () => Promise<VehicleMesh3dModule>;
+	} = {},
 ): VehicleOverlay {
 	const glCanvas = map.getCanvas();
 	const forcedColors = window.matchMedia('(forced-colors: active)');
@@ -169,6 +185,10 @@ export function createVehicleOverlay(
 	let snapPadBottom: number | undefined;
 	let snapPadLeft: number | undefined;
 	let currentAlpha = 1;
+	let mesh3d: LiveVehicle3dLayer | null = null;
+	let mesh3dLoading: Promise<void> | null = null;
+	let mesh3dLoadFailed = false;
+	let renderDirty = false;
 	const visible: ProjectedVehicle[] = [];
 	let hits: BodyHit[] = [];
 	const generation = ++nextGeneration;
@@ -180,8 +200,58 @@ export function createVehicleOverlay(
 		transform: '',
 		drawable: false,
 		destroyed: false,
+		bodyRenderer: '2d',
+		threeDReady: false,
 	};
 	Object.defineProperty(canvas, VEHICLE_OVERLAY_RECEIPT, { get: () => receipt });
+
+	function is3dBodiesActive(): boolean {
+		return Boolean(
+			mesh3d && mesh3d.active && !forcedColors.matches && map.getPitch() > MAP_3D_PITCH_START,
+		);
+	}
+
+	function ensure3dLoaded(): void {
+		if (
+			!options.enable3d ||
+			destroyed ||
+			stopping ||
+			mesh3d ||
+			mesh3dLoading ||
+			mesh3dLoadFailed ||
+			forcedColors.matches
+		) {
+			return;
+		}
+		const load = options.load3d ?? (() => import('./vehicleMesh3d'));
+		mesh3dLoading = load()
+			.then((module) => {
+				mesh3dLoading = null;
+				if (destroyed || stopping) return;
+				const layer3d = module.createLiveVehicle3dLayer(map, {
+					minimumBodySize: options.minimumBodySize,
+					onReady: () => {
+						if (destroyed || stopping) return;
+						renderDirty = true;
+						map.triggerRepaint?.();
+					},
+				});
+				mesh3d = layer3d;
+				layer3d.setForcedColors(forcedColors.matches);
+				layer3d.setPalette(spritePaletteFor(spriteBytes));
+				layer3d.setScene(stale, hoveredId, selectedId);
+				layer3d.setFeatures(features);
+				layer3d.ensureAttached();
+				if (map.getPitch() > MAP_3D_PITCH_START) {
+					renderDirty = true;
+					map.triggerRepaint?.();
+				}
+			})
+			.catch(() => {
+				mesh3dLoading = null;
+				mesh3dLoadFailed = true;
+			});
+	}
 
 	function readCameraChanged(): boolean {
 		const center = map.getCenter();
@@ -322,11 +392,19 @@ export function createVehicleOverlay(
 			suspend();
 			return;
 		}
+		renderDirty = false;
 		const { width, height, scaleX, scaleY } = sizeCanvas();
 		if (!width || !height) return;
 		transform = commitTransformKey();
 		ctx.clearRect(0, 0, width, height);
 		hits.length = 0;
+		const pitchDeg = map.getPitch();
+		if (options.enable3d && pitchDeg > MAP_3D_PITCH_START && !forcedColors.matches) {
+			ensure3dLoaded();
+		}
+		const using3d = Boolean(
+			mesh3d && mesh3d.active && !forcedColors.matches && pitchDeg > MAP_3D_PITCH_START,
+		);
 		const list = features.features;
 		if (list.length === 0 && !nearTarget) {
 			receipt = {
@@ -337,12 +415,16 @@ export function createVehicleOverlay(
 				transform,
 				drawable: true,
 				destroyed: false,
+				bodyRenderer: using3d ? '3d' : '2d',
+				threeDReady: Boolean(mesh3d?.ready),
 			};
 			onPaint?.(receipt);
 			return;
 		}
 		const zoom = map.getZoom();
-		const pitchDeg = map.getPitch();
+		const fade3d = using3d ? map3dBlendFactor(pitchDeg) : 0;
+		const body2dAlpha = 1 - fade3d;
+		const draw2dBodies = body2dAlpha > 0.01;
 		const pitchRad = pitchDeg * RAD;
 		const tanPitch = pitchDeg === 0 ? 0 : Math.tan(pitchRad);
 		const cosPitch = pitchDeg === 0 ? 1 : Math.cos(pitchRad);
@@ -416,7 +498,7 @@ export function createVehicleOverlay(
 			});
 		}
 
-		if (hasHighlight) {
+		if (hasHighlight && !using3d) {
 			for (let i = 0; i < visible.length; i++) {
 				const { feature, x, y } = visible[i]!;
 				const hovered = feature.properties.id === hoveredId;
@@ -449,36 +531,52 @@ export function createVehicleOverlay(
 		}
 
 		visible.sort((a, b) => delayPriority(a) - delayPriority(b) || a.y - b.y || b.index - a.index);
-		for (let i = 0; i < visible.length; i++) {
-			const { feature, x, y, bodySizeFactor } = visible[i]!;
-			const bodySize = BOX * bodySizeFactor;
-			if (!drawSprite(feature.properties.body || VEHICLE_ICON, x, y, bodySize, opacityFor(feature)))
-				continue;
-			const halfBox = collisionHalfBoxAt(y);
-			if (halfBox > 0)
-				hits.push({
-					id: feature.properties.id,
-					left: x - halfBox,
-					top: y - halfBox,
-					right: x + halfBox,
-					bottom: y + halfBox,
-				});
-		}
-		const headingOx = VEHICLE_MARKER_GEOMETRY.headingOffset[0] * baseSize;
-		const headingOy = VEHICLE_MARKER_GEOMETRY.headingOffset[1] * baseSize;
-		const headingBox = BOX * baseSize;
-		let rotatedAny = false;
-		for (let i = 0; i < visible.length; i++) {
-			const { feature, x, y } = visible[i]!;
-			if (feature.properties.hasHeading !== 1) continue;
-			rotatedAny = true;
-			const angle = headingAngleAt(feature, x, y);
-			ctx.setTransform(scaleX, 0, 0, scaleY, x * scaleX, y * scaleY);
-			ctx.rotate(angle);
-			drawSprite(HEADING_ICON, headingOx, headingOy, headingBox, opacityFor(feature));
-		}
-		if (rotatedAny) {
-			ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+		if (draw2dBodies) {
+			for (let i = 0; i < visible.length; i++) {
+				const { feature, x, y, bodySizeFactor } = visible[i]!;
+				const bodySize = BOX * bodySizeFactor;
+				if (
+					!drawSprite(
+						feature.properties.body || VEHICLE_ICON,
+						x,
+						y,
+						bodySize,
+						opacityFor(feature) * body2dAlpha,
+					)
+				)
+					continue;
+				const halfBox = collisionHalfBoxAt(y);
+				if (halfBox > 0)
+					hits.push({
+						id: feature.properties.id,
+						left: x - halfBox,
+						top: y - halfBox,
+						right: x + halfBox,
+						bottom: y + halfBox,
+					});
+			}
+			const headingOx = VEHICLE_MARKER_GEOMETRY.headingOffset[0] * baseSize;
+			const headingOy = VEHICLE_MARKER_GEOMETRY.headingOffset[1] * baseSize;
+			const headingBox = BOX * baseSize;
+			let rotatedAny = false;
+			for (let i = 0; i < visible.length; i++) {
+				const { feature, x, y } = visible[i]!;
+				if (feature.properties.hasHeading !== 1) continue;
+				rotatedAny = true;
+				const angle = headingAngleAt(feature, x, y);
+				ctx.setTransform(scaleX, 0, 0, scaleY, x * scaleX, y * scaleY);
+				ctx.rotate(angle);
+				drawSprite(
+					HEADING_ICON,
+					headingOx,
+					headingOy,
+					headingBox,
+					opacityFor(feature) * body2dAlpha,
+				);
+			}
+			if (rotatedAny) {
+				ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+			}
 		}
 		if (zoom >= CROWDING_BADGE_MIN_ZOOM) {
 			const stateScale = BOX * baseSize * VEHICLE_MARKER_GEOMETRY.stateBadge.scale;
@@ -525,10 +623,12 @@ export function createVehicleOverlay(
 			generation,
 			drawSequence: receipt.drawSequence + 1,
 			projectedCount: list.length,
-			paintedBodyCount: hits.length,
+			paintedBodyCount: using3d ? mesh3d!.drawnCount : hits.length,
 			transform,
 			drawable: true,
 			destroyed: false,
+			bodyRenderer: using3d ? '3d' : '2d',
+			threeDReady: Boolean(mesh3d?.ready),
 		};
 		onPaint?.(receipt);
 	}
@@ -541,10 +641,24 @@ export function createVehicleOverlay(
 	}
 
 	const onRender = () => {
-		if (!mapLost && !canvasLost && !stopping && readCameraChanged()) paint();
+		if (mapLost || canvasLost || stopping) return;
+		if (options.enable3d && !forcedColors.matches && map.getPitch() > MAP_3D_PITCH_START) {
+			ensure3dLoaded();
+			if (
+				mesh3d &&
+				!mesh3d.ready &&
+				!mesh3d.unavailable &&
+				typeof map.getLayer === 'function' &&
+				!map.getLayer(LIVE_VEHICLES_3D_LAYER_ID)
+			) {
+				mesh3d.ensureAttached();
+			}
+		}
+		if (readCameraChanged() || renderDirty) paint();
 	};
 	const onLost = () => {
 		mapLost = true;
+		mesh3d?.handleContextLost();
 		suspend();
 	};
 	const onCanvasLost = () => {
@@ -564,10 +678,44 @@ export function createVehicleOverlay(
 			return receipt;
 		},
 		draw(next) {
+			const hadFeatures = features.features.length > 0;
 			features = next;
+			mesh3d?.setFeatures(next);
+			if (
+				!hadFeatures &&
+				next.features.length > 0 &&
+				mesh3d &&
+				!forcedColors.matches &&
+				map.getPitch() > MAP_3D_PITCH_START
+			) {
+				mesh3d.ensureAttached();
+			}
+			if (is3dBodiesActive()) {
+				// Keep 3D bodies and 2D badges locked to the exact same MapLibre compositor frame.
+				renderDirty = true;
+				map.triggerRepaint?.();
+				return;
+			}
 			paint();
+			if (mesh3d && !forcedColors.matches && map.getPitch() > MAP_3D_PITCH_START) {
+				renderDirty = true;
+				map.triggerRepaint?.();
+			}
 		},
-		redraw: paint,
+		redraw() {
+			if (is3dBodiesActive()) {
+				mesh3d?.ensureAttached();
+				renderDirty = true;
+				map.triggerRepaint?.();
+				return;
+			}
+			paint();
+			if (mesh3d && !forcedColors.matches && map.getPitch() > MAP_3D_PITCH_START) {
+				mesh3d.ensureAttached();
+				renderDirty = true;
+				map.triggerRepaint?.();
+			}
+		},
 		setScene(nextStale, target, hovered, selected) {
 			const changed =
 				stale !== nextStale ||
@@ -578,6 +726,7 @@ export function createVehicleOverlay(
 			nearTarget = target;
 			hoveredId = hovered;
 			selectedId = selected;
+			mesh3d?.setScene(stale, hoveredId, selectedId);
 			return changed;
 		},
 		setSprites(next, nextPin) {
@@ -587,16 +736,35 @@ export function createVehicleOverlay(
 			pinCanvas = imageCanvas(pinBytes);
 			highlightCasing = resolveColor(VEHICLE_HIGHLIGHT_STYLE.casingToken, 'rgb(20, 20, 20)');
 			highlightRing = resolveColor(VEHICLE_HIGHLIGHT_STYLE.ringToken, 'rgb(255, 95, 87)');
+			if (mesh3d) {
+				mesh3d.setForcedColors(forcedColors.matches);
+				mesh3d.setPalette(spritePaletteFor(next));
+				mesh3d.ensureAttached();
+			}
 		},
 		pick(point) {
 			if (mapLost || canvasLost || stopping || destroyed) return null;
 			const [x, y] = Array.isArray(point) ? point : [point.x, point.y];
+			if (is3dBodiesActive()) {
+				return mesh3d!.pick({ x, y });
+			}
 			for (let index = hits.length - 1; index >= 0; index--) {
 				const hit = hits[index];
 				if (hit && x >= hit.left && x <= hit.right && y >= hit.top && y <= hit.bottom)
 					return hit.id;
 			}
 			return null;
+		},
+		warm3d() {
+			ensure3dLoaded();
+			if (mesh3d) {
+				mesh3d.setForcedColors(forcedColors.matches);
+				mesh3d.ensureAttached();
+				if (!forcedColors.matches && map.getPitch() > MAP_3D_PITCH_START) {
+					renderDirty = true;
+					map.triggerRepaint?.();
+				}
+			}
 		},
 		hold() {
 			mapLost = true;
@@ -606,12 +774,21 @@ export function createVehicleOverlay(
 			if (stopping) return;
 			mapLost = false;
 			if (!canvasLost) canvas.style.visibility = '';
+			mesh3d?.ensureAttached();
 		},
 		destroy() {
 			if (destroyed) return;
 			stopping = true;
 			hits = [];
 			const errors: unknown[] = [];
+			if (mesh3d) {
+				try {
+					mesh3d.destroy();
+					mesh3d = null;
+				} catch (error) {
+					errors.push(error);
+				}
+			}
 			if (renderListenerPending) {
 				try {
 					map.off('render', onRender);
@@ -653,6 +830,7 @@ export function createVehicleOverlay(
 				}
 			}
 			destroyed =
+				!mesh3d &&
 				!renderListenerPending &&
 				!lossListenerPending &&
 				!canvasLossListenerPending &&

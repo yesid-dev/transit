@@ -44,17 +44,54 @@ html {
 	--chart-severity-ink-3: light-dark(#fff, #000);
 	--chart-severity-ink-4: light-dark(#fff, #000);
 	--chart-severity-grid-edge: light-dark(#818181, #757575);
+	--scrollbar-thumb: color-mix(in srgb, var(--primary) 70%, transparent);
+	--scrollbar-track: transparent;
 }
 
 :is([data-theme='light'], .theme-light) {
 	--transit-skeleton-base: color-mix(in srgb, var(--skeleton) 74%, var(--border) 26%);
 	--transit-skeleton-sheen: color-mix(in srgb, var(--skeleton) 40%, var(--card) 60%);
+	--scrollbar-thumb: color-mix(in srgb, var(--primary) 75%, transparent);
 }
 
 @media (prefers-color-scheme: light) {
 	:root:not([data-theme='dark']) {
 		--transit-skeleton-base: color-mix(in srgb, var(--skeleton) 74%, var(--border) 26%);
 		--transit-skeleton-sheen: color-mix(in srgb, var(--skeleton) 40%, var(--card) 60%);
+		--scrollbar-thumb: color-mix(in srgb, var(--primary) 75%, transparent);
+	}
+}
+
+@media (prefers-contrast: more) {
+	:root {
+		--scrollbar-thumb: var(--primary);
+	}
+}
+
+:root,
+* {
+	scrollbar-width: thin;
+	scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+@supports not (scrollbar-color: auto) {
+	:root,
+	* {
+		scrollbar-width: auto;
+	}
+	*::-webkit-scrollbar {
+		width: 6px;
+		height: 6px;
+	}
+	*::-webkit-scrollbar-track {
+		background: var(--scrollbar-track);
+	}
+	*::-webkit-scrollbar-thumb {
+		background: var(--scrollbar-thumb);
+		border-radius: 3px;
+	}
+	*::-webkit-scrollbar-thumb:hover {
+		background: var(--primary);
 	}
 }
 
@@ -240,6 +277,10 @@ html {
    ink, as vehicle bodies on the map do. Shape, dash, position and the legend glyphs carry the
    status. Separators and bands drawn in the card colour take Canvas. */
 @media (forced-colors: active) {
+	:root,
+	* {
+		scrollbar-color: auto;
+	}
 	:root [aria-busy='true'] [data-slot='skeleton'].skeleton-pulse,
 	:root [data-slot='skeleton'].skeleton-pulse[data-skeleton-busy] {
 		background-image: none;

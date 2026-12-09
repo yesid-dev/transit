@@ -35,16 +35,16 @@
 	<p class="record-layer-title text-sm text-muted-foreground" data-record-layer-title>
 		{recordLayerTitle(layer, locale)}
 	</p>
-	<SwitchRow
-		type="button"
-		class="w-full min-h-11 justify-between"
-		checked={threeD}
-		{disabled}
-		onclick={onToggleThreeD}
-	>
-		{tr('3D view', 'Vue 3D')}
-	</SwitchRow>
 {/if}
+<SwitchRow
+	type="button"
+	class="w-full min-h-11 justify-between"
+	checked={threeD}
+	{disabled}
+	onclick={onToggleThreeD}
+>
+	{tr('3D view', 'Vue 3D')}
+</SwitchRow>
 
 <style>
 	/* The desktop rail shows the legend, titled with the same words, right under the choice. */
