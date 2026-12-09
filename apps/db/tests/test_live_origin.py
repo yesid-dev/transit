@@ -692,6 +692,16 @@ def test_origin_silences_2xx_3xx_info_logs_and_keeps_client_and_server_errors_vi
         assert any(record.levelno == logging.WARNING for record in caplog.records)
         assert not any(record.levelno >= logging.ERROR for record in caplog.records)
 
+        # Unknown-method scanner probes (501, e.g. PROPFIND) also stay at WARNING, not ERROR.
+        caplog.clear()
+        propfind_response = _raw_exchange(server, b"PROPFIND / HTTP/1.1\r\nHost: x\r\n\r\n")
+        assert b"501" in propfind_response
+        assert any(
+            record.levelno == logging.WARNING and "501" in record.getMessage()
+            for record in caplog.records
+        )
+        assert not any(record.levelno >= logging.ERROR for record in caplog.records)
+
         # 5xx / protocol errors remain visible at ERROR.
         caplog.clear()
         bad_version_response = _raw_exchange(server, b"GET /healthz HTTP/2.0\r\nHost: x\r\n\r\n")

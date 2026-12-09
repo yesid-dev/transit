@@ -137,7 +137,9 @@ class LiveOriginHandler(BaseHTTPRequestHandler):
             if isinstance(code, int)
             else (int(code) if isinstance(code, str) and code.isdigit() else 0)
         )
-        if numeric >= 500:
+        # 501 (unknown HTTP method, e.g. PROPFIND probes) is client-driven, so keep it
+        # at WARNING with 4xx while other 5xx responses (including 505) stay at ERROR.
+        if numeric >= 500 and numeric != HTTPStatus.NOT_IMPLEMENTED:
             level = logging.ERROR
         elif numeric >= 400:
             level = logging.WARNING
@@ -154,8 +156,8 @@ class LiveOriginHandler(BaseHTTPRequestHandler):
             )
 
     def log_error(self, format: str, *args: object) -> None:  # noqa: A002
-        # send_error invokes both log_error and log_request; keep stdlib 4xx probes at WARNING
-        # while log_request promotes 5xx responses to ERROR.
+        # send_error invokes both log_error and log_request; keep stdlib probe errors at WARNING
+        # and let log_request promote server 5xx responses to ERROR.
         LOGGER.warning("%s %s", self.address_string(), format % args)
 
     def log_message(self, format: str, *args: object) -> None:  # noqa: A002
