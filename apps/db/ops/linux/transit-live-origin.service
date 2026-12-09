@@ -9,7 +9,7 @@ DynamicUser=yes
 # TRANSIT_LIVE_ORIGIN_TOKEN, shared with the data proxy as TRANSIT1_LIVE_ORIGIN_TOKEN.
 EnvironmentFile=/etc/transit-live/live-origin.env
 WorkingDirectory=/opt/transit-live/current/apps/db
-ExecStart=/opt/transit-live/current/apps/db/.venv/bin/python -m transit_ops.live.origin_server --root /var/lib/transit-live/public --host 127.0.0.1 --port 8082 --require-token
+ExecStart=/opt/transit-live/current/apps/db/.venv/bin/python -m transit_ops.live.origin_server --root /var/lib/transit-live/public --provider-dir /opt/transit-live/current/apps/db/config/providers --host 127.0.0.1 --port 8082 --require-token
 Restart=on-failure
 RestartSec=5s
 MemoryMax=256M

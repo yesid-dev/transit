@@ -449,12 +449,17 @@ class LiveTripSchedule:
                 )
                 # This is the same ZIP already read and verified to build the index.
                 size = (self.workspace / f"{edition.sha256}.zip").stat().st_size
+                excluded = self.manifest.realtime.excluded_route_ids(schedule.route_types)
+                routes_total = sum(
+                    1 for route_id in schedule.route_types if route_id not in excluded
+                )
                 schedule = replace(
                     schedule,
                     evidence=ScheduleEvidence(
                         captured_at=captured.isoformat() if captured else None,
                         effective_date=effective.isoformat(),
                         bytes=size,
+                        routes_total=routes_total,
                     ),
                 )
             days[day] = schedule
