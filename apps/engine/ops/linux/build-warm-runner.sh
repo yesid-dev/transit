@@ -5,8 +5,11 @@ set -euo pipefail
 commit=$1
 bun=$2
 output=$3
-build=$(mktemp -d)
+build=$(mktemp -d "${TMPDIR:-/tmp}/transit-warm-build.XXXXXX")
 trap 'rm -rf -- "$build"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 
 git archive "$commit" .bun-version .npmrc bun.lock package.json patches contracts \
   'apps/*/package.json' apps/web/scripts/warm-default-views.ts apps/web/src/lib |

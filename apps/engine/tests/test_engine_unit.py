@@ -60,10 +60,12 @@ def test_units_configure_cold_r2_fallback_and_overridable_hot_mirror_caps() -> N
 
     sync_lines = SYNC_UNIT.read_text(encoding="utf-8").splitlines()
     defaults_idx = sync_lines.index(
-        "Environment=ENGINE_HOT_DAYS_MAX=180 ENGINE_HOT_CITY_MAX_MIB=12288"
+        "Environment=ENGINE_HOT_DAYS_MAX=180 ENGINE_HOT_CITY_MAX_MIB=12288 "
+        "ENGINE_HOT_TOTAL_MAX_MIB=65536"
     )
     env_file_idx = sync_lines.index("EnvironmentFile=/etc/transit-engine/engine.env")
     assert defaults_idx < env_file_idx
+    assert "PrivateTmp=yes" in sync_lines
 
 
 def test_sync_and_warm_units_set_12_city_defaults_staggering_and_guardrails() -> None:
