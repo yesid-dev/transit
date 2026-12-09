@@ -284,4 +284,92 @@ describe('map layer feed invariants', () => {
 		expect(PICKABLE_MAP_LAYERS).toEqual([STOPS_LAYER, 'route-lines-hit']);
 		expect(PICKABLE_MAP_LAYERS).not.toContain('stops-overview');
 	});
+
+	it('hides and shows resident route and stop layers without re-feeding, and repopulates after a revision bump while hidden', () => {
+		const filter: FilterState = {
+			routes: new Set(),
+			stops: new Set(),
+			trips: new Set(),
+			vehicles: new Set(),
+		};
+		const visibility = new Map<string, string>();
+		const layerIds = new Set([
+			STOP_HIGHLIGHT_LAYER,
+			STOPS_LAYER,
+			'route-lines-casing',
+			'route-lines',
+			'route-lines-rail',
+			'route-lines-hit',
+		]);
+		const map = {
+			getLayer: (id: string) => (layerIds.has(id) ? { id } : undefined),
+			setLayoutProperty: vi.fn((id: string, prop: string, value: string) => {
+				if (prop === 'visibility') visibility.set(id, value);
+			}),
+		} as unknown as MapLibreMap;
+		const feeds = Object.fromEntries(
+			MAP_LAYER_MODULES.map((module) => [
+				module.id,
+				vi.spyOn(module, 'feed').mockImplementation(() => {}),
+			]),
+		);
+		const liveContext = {
+			routes: { items: [], selected: null, hidden: false },
+			vehicles: {
+				motion: null,
+				items: [],
+				filter,
+				alertIds: new Set(),
+				selectedId: null,
+				tickKey: 'tick-1',
+				stale: false,
+				motionKey: false,
+				draw: vi.fn(),
+			},
+			stops: {
+				items: [{ id: 's1' }],
+				filter,
+				alertIds: new Set(),
+				selectedId: null,
+				hidden: false,
+			},
+			nearTarget: { target: null },
+		} as unknown as MapLayerFeedContext;
+		const recordContext = {
+			...liveContext,
+			routes: { ...liveContext.routes, hidden: true },
+			stops: { ...liveContext.stops, hidden: true },
+		} as unknown as MapLayerFeedContext;
+
+		const controller = createMapLayerFeedController();
+		controller.feed(map, liveContext, 1);
+		expect(feeds.routes).toHaveBeenCalledTimes(1);
+		expect(feeds.stops).toHaveBeenCalledTimes(1);
+
+		// Switch Live -> Record: hides in place without re-feeding sources.
+		controller.feed(map, recordContext, 1);
+		expect(visibility.get(STOPS_LAYER)).toBe('none');
+		expect(visibility.get('route-lines')).toBe('none');
+		expect(feeds.routes).toHaveBeenCalledTimes(1);
+		expect(feeds.stops).toHaveBeenCalledTimes(1);
+
+		// Switch Record -> Live with unchanged data: flips visibility back, still 1 feed call.
+		controller.feed(map, liveContext, 1);
+		expect(visibility.get(STOPS_LAYER)).toBe('visible');
+		expect(visibility.get('route-lines')).toBe('visible');
+		expect(feeds.routes).toHaveBeenCalledTimes(1);
+		expect(feeds.stops).toHaveBeenCalledTimes(1);
+
+		// Hide again, then bump layerRevision (simulating style.load in Record mode).
+		controller.feed(map, recordContext, 1);
+		controller.feed(map, recordContext, 2);
+		expect(visibility.get(STOPS_LAYER)).toBe('none');
+		expect(feeds.stops).toHaveBeenCalledTimes(1);
+
+		// Returning to Live repopulates both sources because style.load rebuilt them empty.
+		controller.feed(map, liveContext, 2);
+		expect(visibility.get(STOPS_LAYER)).toBe('visible');
+		expect(feeds.routes).toHaveBeenCalledTimes(2);
+		expect(feeds.stops).toHaveBeenCalledTimes(2);
+	});
 });

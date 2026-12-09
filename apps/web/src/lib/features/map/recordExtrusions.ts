@@ -100,8 +100,21 @@ function crossSection(point: Point, height: number, before: Point, after: Point)
 	};
 }
 
-function endpointKey([x, y]: Point) {
-	return `${x.toFixed(8)}:${y.toFixed(8)}`;
+// Quantize normalized Web Mercator [0, 1] endpoints to integer keys (~0.44 m at equator,
+// matching toFixed(8) without string allocation). Max key 8.1e15 < Number.MAX_SAFE_INTEGER.
+const ENDPOINT_KEY_SCALE = 90_000_000;
+const ENDPOINT_KEY_STRIDE = ENDPOINT_KEY_SCALE + 1;
+
+function endpointKey([x, y]: Point): number {
+	return (
+		Math.round(x * ENDPOINT_KEY_SCALE) * ENDPOINT_KEY_STRIDE + Math.round(y * ENDPOINT_KEY_SCALE)
+	);
+}
+
+function pushIndexed(index: Map<number, Corridor[]>, key: number, corridor: Corridor): void {
+	const existing = index.get(key);
+	if (existing) existing.push(corridor);
+	else index.set(key, [corridor]);
 }
 
 function continuation(before: Corridor, after: Corridor): boolean {
@@ -127,8 +140,8 @@ export function corridorProfiles(
 	},
 ): CorridorProfile[] {
 	const corridors: Corridor[] = [];
-	const starts = new Map<string, Corridor[]>();
-	const ends = new Map<string, Corridor[]>();
+	const starts = new Map<number, Corridor[]>();
+	const ends = new Map<number, Corridor[]>();
 	const heightOf = options?.heightValue ?? ((mark: RecordMark) => Math.max(0, mark.value!));
 	const rampMode: RecordRampMode = options?.rampMode ?? false;
 	for (const mark of marks) {
@@ -143,14 +156,21 @@ export function corridorProfiles(
 			!to
 		)
 			continue;
-		const points = geometry.coordinates
-			.filter(([x, y], i, path) => {
-				const previous = path[i - 1];
-				return !previous || x !== previous[0] || y !== previous[1];
-			})
-			.map(mercator);
+		const coords = geometry.coordinates;
+		const points: Point[] = [];
+		let prevLon = NaN;
+		let prevLat = NaN;
+		for (let i = 0; i < coords.length; i++) {
+			const coord = coords[i]!;
+			const lon = coord[0];
+			const lat = coord[1];
+			if (i > 0 && lon === prevLon && lat === prevLat) continue;
+			prevLon = lon;
+			prevLat = lat;
+			points.push(mercator(coord));
+		}
 		const first = points[0];
-		const last = points.at(-1);
+		const last = points[points.length - 1];
 		if (points.length < 2 || !first || !last) continue;
 		const rawHeight = heightOf(mark);
 		if (!Number.isFinite(rawHeight)) continue;
@@ -171,14 +191,8 @@ export function corridorProfiles(
 			points,
 		};
 		corridors.push(corridor);
-		for (const [index, key] of [
-			[starts, endpointKey(first)],
-			[ends, endpointKey(last)],
-		] as const) {
-			const existing = index.get(key);
-			if (existing) existing.push(corridor);
-			else index.set(key, [corridor]);
-		}
+		pushIndexed(starts, endpointKey(first), corridor);
+		pushIndexed(ends, endpointKey(last), corridor);
 	}
 	const next = new Map<Corridor, Corridor>();
 	const previous = new Map<Corridor, Corridor>();
@@ -188,14 +202,23 @@ export function corridorProfiles(
 		const outgoing = starts.get(key);
 		if (!outgoing) continue;
 		for (const before of incoming) {
-			const candidates = outgoing.filter((after) => continuation(before, after));
-			const after = candidates[0];
-			if (
-				candidates.length !== 1 ||
-				!after ||
-				incoming.filter((other) => continuation(other, after)).length !== 1
-			)
-				continue;
+			let after: Corridor | undefined;
+			let outCount = 0;
+			for (let i = 0; i < outgoing.length; i++) {
+				const candidate = outgoing[i]!;
+				if (!continuation(before, candidate)) continue;
+				after = candidate;
+				outCount += 1;
+				if (outCount > 1) break;
+			}
+			if (outCount !== 1 || !after) continue;
+			let inCount = 0;
+			for (let i = 0; i < incoming.length; i++) {
+				if (!continuation(incoming[i]!, after)) continue;
+				inCount += 1;
+				if (inCount > 1) break;
+			}
+			if (inCount !== 1) continue;
 			next.set(before, after);
 			previous.set(after, before);
 		}
@@ -211,8 +234,8 @@ export function corridorProfiles(
 				{ side: 'in', corridor: seed },
 			];
 			seenIn.add(seed);
-			while (queue.length) {
-				const item = queue.shift()!;
+			for (let head = 0; head < queue.length; head++) {
+				const item = queue[head]!;
 				if (item.side === 'in') {
 					compIn.push(item.corridor);
 					for (const out of outgoing) {
@@ -248,16 +271,16 @@ export function corridorProfiles(
 		const hasEnd = endHeight.has(corridor);
 		const start = startHeight.get(corridor) ?? value * DEAD_END_TIP_SCALE;
 		const end = endHeight.get(corridor) ?? value * DEAD_END_TIP_SCALE;
-		const distances = [0];
+		const distances = new Float64Array(points.length);
 		const normals: Point[] = [];
-		// `distances` gains one entry per point, so both neighbours of a loop index exist.
+		// `distances` has one entry per point, so both neighbours of a loop index exist.
 		for (let i = 1; i < points.length; i++) {
 			const a = points[i - 1]!,
 				b = points[i]!;
-			distances.push(distances[i - 1]! + Math.hypot(b[0] - a[0], b[1] - a[1]));
+			distances[i] = distances[i - 1]! + Math.hypot(b[0] - a[0], b[1] - a[1]);
 			normals.push(normal(a, b));
 		}
-		const total = distances.at(-1) ?? 0;
+		const total = distances[points.length - 1] ?? 0;
 		if (total <= 0) continue;
 		const heightAt = (t: number) => {
 			if (t <= 0.5) {
@@ -273,6 +296,13 @@ export function corridorProfiles(
 		};
 		const stations: CorridorStation[] = [];
 		const sectionSteps = 10;
+		const stepMargin = 1 / sectionSteps;
+		const startRamps = start !== value;
+		const endRamps = end !== value;
+		const needsKnot = (t: number) =>
+			t <= 0.5
+				? startRamps && (hasStart || t <= DEAD_END_TAPER_FRACTION + stepMargin + 1e-8)
+				: endRamps && (hasEnd || t >= 1 - DEAD_END_TAPER_FRACTION - stepMargin - 1e-8);
 		// `distances` has one entry per point, every corridor keeps at least two points (checked when
 		// it was built), and `i - 1` is read only once the first section has passed (i > 0).
 		for (let i = 0, step = 1; i < points.length; i++) {
@@ -282,6 +312,7 @@ export function corridorProfiles(
 			const fraction = distances[i]! / total;
 			while (step / sectionSteps < fraction - 1e-8) {
 				const t = step++ / sectionSteps;
+				if (!needsKnot(t)) continue;
 				const along = (t * total - distances[i - 1]!) / (distances[i]! - distances[i - 1]!);
 				const a = points[i - 1]!;
 				const knot: Point = [a[0] + along * (point[0] - a[0]), a[1] + along * (point[1] - a[1])];

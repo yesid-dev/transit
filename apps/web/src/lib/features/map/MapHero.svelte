@@ -11,7 +11,9 @@
 		mapSourceCreditContext,
 	} from '#lib/site/mapRecordSourceDate.ts';
 	import { page } from '$app/state';
+	import { Button } from '@yesid/ui/button';
 	import { Stamp } from '@yesid/ui/brand';
+	import { lineLabel } from '#lib/site/transitDisplay.ts';
 	import { MapFrame, MapMobileDock } from '#lib/components/map/chrome/index.ts';
 	import type { SheetDetent } from '@yesid/ui/sheet';
 	import { frameCopy } from '#lib/components/shell/frameControlsState.ts';
@@ -32,7 +34,7 @@
 	import { trackEvent } from '#lib/site/analytics.ts';
 	import { isReadingsLayer } from '#lib/site/mapFrame.ts';
 	import { MAP_RECORD } from '#lib/seo/routeSeo.ts';
-	import { goto } from '$app/navigation';
+	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
 	import type { MapStageFailure } from '#lib/components/map/MapStage.svelte';
 	import { getLocale, type Locale } from '#lib/i18n/index.ts';
 	import { desktop, theme } from '@yesid/ui/state';
@@ -45,12 +47,13 @@
 	import MapCameraActions from './MapCameraActions.svelte';
 	import MapDesktopDetails from './MapDesktopDetails.svelte';
 	import MapDetailOverlay from './MapDetailOverlay.svelte';
-	import MapFilterControls from './MapFilterControls.svelte';
-	import MapInViewPanel from './MapInViewPanel.svelte';
+	import MapFilters from './MapFilters.svelte';
+	import MapInView from './MapInView.svelte';
 	import MapLiveStamp from './MapLiveStamp.svelte';
+	import MapNearbyStops from './MapNearbyStops.svelte';
+	import MapNearMeControl from './MapNearMeControl.svelte';
 	import MapRecordLayerChoice from './MapRecordLayerChoice.svelte';
 	import MapStageOverlay from './MapStageOverlay.svelte';
-	import MapSurfaceCanvasLayer from './MapSurfaceCanvasLayer.svelte';
 	import { mapCopy } from './map.copy';
 	import { createMapHeroSession } from './mapHeroSession.svelte';
 	import type { MapSessionLivePort, MapSessionMapPort } from './mapSession';
@@ -109,8 +112,13 @@
 	);
 
 	let heroEl = $state<HTMLDivElement | null>(null);
-	let mapFiltersOpen = $state(false);
 	let peekHeight = $state(48);
+	let stageBounds = $state.raw<{
+		readonly x: number;
+		readonly y: number;
+		readonly width: number;
+		readonly height: number;
+	} | null>(null);
 	let inViewDetent = $state('half');
 	let liveListLimit = $state(12);
 	let mobileScrollTop = 0;
@@ -189,7 +197,7 @@
 				if (!focused) return;
 				void tick().then(() => {
 					if (
-						!hero.recovering &&
+						!hero.core.recovering &&
 						focused.isConnected &&
 						ownsMapFocus(focused) &&
 						document.activeElement === document.body &&
@@ -237,39 +245,141 @@
 
 	type MapRecordPanelComponent = typeof import('./MapRecordPanel.svelte').default;
 	let RecordPanel = $state.raw<MapRecordPanelComponent | null>(null);
+	let recordPanelLoadFailed = $state(false);
+	let recordPanelAttempt = $state(0);
 	let recordContent = $state.raw<Snippet<[Snippet | undefined]> | undefined>(undefined);
 	let recordHeadline = $state<string | null>(null);
-	/** What the Record says while it has nothing to draw: waiting for a turn, or unavailable. */
-	let recordStatus = $state.raw<{ text: string; retry: (() => void) | null } | null>(null);
+	/** What the Record says while loading, waiting, building 3D geometry, or unavailable. */
+	let recordStatus = $state.raw<{
+		text: string;
+		retry: (() => void) | null;
+		busy?: boolean;
+		threeD?: boolean;
+	} | null>(null);
+	let routeSwitching = $state(false);
+	let navSeq = 0;
+	beforeNavigate((nav) => {
+		if (nav.willUnload || !nav.to?.url) return;
+		const fromUrl = nav.from?.url;
+		const cityChanged = nav.to.url.searchParams.get('city') !== fromUrl?.searchParams.get('city');
+		const pathChanged = nav.to.url.pathname !== fromUrl?.pathname;
+		if (cityChanged || pathChanged) {
+			const seq = ++navSeq;
+			routeSwitching = true;
+			void nav.complete?.then(
+				() => {
+					if (seq === navSeq) routeSwitching = false;
+				},
+				() => {
+					if (seq === navSeq) routeSwitching = false;
+				},
+			);
+		}
+	});
+	afterNavigate(() => {
+		navSeq += 1;
+		routeSwitching = false;
+	});
 	$effect(() => {
+		void recordPanelAttempt;
 		if (!hero.isRecordLayer) {
+			recordPanelLoadFailed = false;
 			recordContent = undefined;
 			recordHeadline = null;
+			recordStatus = null;
 			hero.resetRecordState();
 			return;
 		}
 		if (RecordPanel) return;
+		recordPanelLoadFailed = false;
 		let active = true;
-		void import('./MapRecordPanel.svelte').then((module) => {
-			if (active) RecordPanel = module.default;
-		});
+		void import('./MapRecordPanel.svelte').then(
+			(module) => {
+				if (active) RecordPanel = module.default;
+			},
+			() => {
+				if (active) recordPanelLoadFailed = true;
+			},
+		);
 		return () => {
 			active = false;
 		};
 	});
+	const mobileSheetClosed = $derived(!wide && !hero.panels.inViewOpen && !hero.detailOpen);
+	const stageRecordStatus = $derived.by(() => {
+		if (!hero.isRecordLayer || routeSwitching) return null;
+		if (recordStatus?.threeD) return recordStatus;
+		if (!mobileSheetClosed) return null;
+		if (!RecordPanel) {
+			return recordPanelLoadFailed
+				? {
+						text: tr(
+							'The record is temporarily unavailable.',
+							'Le bilan est temporairement indisponible.',
+						),
+						retry: () => {
+							recordPanelAttempt += 1;
+						},
+						busy: false,
+					}
+				: { text: t.recordLoading, retry: null, busy: true };
+		}
+		return recordStatus;
+	});
+	const stageMapLoading = $derived.by(() => {
+		if (!mobileSheetClosed) return null;
+		if (routeSwitching) return t.switchingCity;
+		if (!hero.isRecordLayer) {
+			const vehiclesState = hero.live.familyStates.vehicles;
+			if (
+				hero.recovering ||
+				(vehiclesState.phase === 'loading' && vehiclesState.lastGoodAt === null)
+			) {
+				return t.liveLoading;
+			}
+		}
+		return null;
+	});
 
-	// Opening/resizing detail surfaces refits only while the camera is fit-owned.
+	function insetToBounds(inset: ReturnType<typeof measureMapFocusInset>) {
+		if (!inset.containerWidth || !inset.containerHeight) return null;
+		const left = inset.fitPadding.left;
+		const top = inset.fitPadding.top;
+		const right = Math.max(left, inset.containerWidth - inset.fitPadding.right);
+		const bottom = Math.max(top, inset.containerHeight - inset.fitPadding.bottom);
+		return { x: left, y: top, width: right - left, height: bottom - top };
+	}
+
+	// Opening/resizing detail surfaces updates safe hover bounds and refits fit-owned cameras.
 	$effect(() => {
 		const instance = hero.map;
 		const target = hero.cameraFraming;
 		void hero.detailOpen;
+		void hero.isRecordLayer;
+		void hero.panels.inViewOpen;
+		void controlsSheetOpen;
 		void wide;
-		if (!instance) return;
+		void peekHeight;
+		if (!instance) {
+			stageBounds = null;
+			return;
+		}
 		let disposed = false;
 		const update = () => {
 			if (disposed || !heroEl) return;
 			const inset = measureMapFocusInset(instance);
 			if (!inset.containerWidth || !inset.containerHeight) return;
+			const nextBounds = insetToBounds(inset);
+			if (
+				nextBounds &&
+				(!stageBounds ||
+					stageBounds.x !== nextBounds.x ||
+					stageBounds.y !== nextBounds.y ||
+					stageBounds.width !== nextBounds.width ||
+					stageBounds.height !== nextBounds.height)
+			) {
+				stageBounds = nextBounds;
+			}
 			if (import.meta.env.MODE === 'e2e')
 				heroEl.dataset.cameraPadding = JSON.stringify(inset.fitPadding);
 			if (!target) return;
@@ -307,31 +417,9 @@
 		}),
 	);
 
-	const hoverActive = $derived(Boolean(hero.activeHover?.point));
 	const hoverPeekBounds = $derived.by(() => {
-		const instance = hero.map;
-		// Measure only on hover activation or layout/panel transitions, never on every mousemove pixel.
-		void wide;
-		void mapWidthPx;
-		void remWidth;
-		void peekHeight;
-		void hero.detailOpen;
-		void hero.inViewOpen;
-		void controlsSheetOpen;
-		void mapFiltersOpen;
-		void hero.nearMeController.open;
-		void hero.nearMeController.origin;
-		void hero.isRecordLayer;
-		void hero.reportState.camera?.width;
-		void hero.reportState.camera?.height;
-		if (!hoverActive || !instance) return null;
-		const inset = measureMapFocusInset(instance);
-		if (!inset.containerWidth || !inset.containerHeight) return null;
-		const left = inset.fitPadding.left;
-		const top = inset.fitPadding.top;
-		const right = Math.max(left, inset.containerWidth - inset.fitPadding.right);
-		const bottom = Math.max(top, inset.containerHeight - inset.fitPadding.bottom);
-		return { x: left, y: top, width: right - left, height: bottom - top };
+		if (!hero.activeHover?.point || !hero.map) return null;
+		return stageBounds ?? insetToBounds(measureMapFocusInset(hero.map));
 	});
 
 	const title = $derived(
@@ -406,19 +494,19 @@
 		if (hero.detailOpen) closeDetail();
 		if (wide) return;
 		if (mapControlsSheet?.open()) mapControlsSheet.setOpen(false);
-		if (trigger || !hero.inViewOpen) sheetTrigger = trigger;
-		hero.mobilePanel = panel;
-		if (!hero.inViewOpen) inViewDetent = 'half';
-		hero.inViewOpen = true;
+		if (trigger || !hero.panels.inViewOpen) sheetTrigger = trigger;
+		hero.panels.mobileTab = panel;
+		if (!hero.panels.inViewOpen) inViewDetent = 'half';
+		hero.panels.inViewOpen = true;
 	}
 	function openMapControlsSheet(trigger: HTMLButtonElement | null = controlsTrigger): void {
 		if (hero.detailOpen) closeDetail();
 		if (wide) return;
-		if (hero.inViewOpen) {
+		if (hero.panels.inViewOpen) {
 			restoreListTrigger = false;
 			sheetTrigger = null;
 			flushSync(() => {
-				hero.inViewOpen = false;
+				hero.panels.inViewOpen = false;
 			});
 		}
 		if (trigger && document.activeElement !== trigger) {
@@ -427,13 +515,16 @@
 		mapControlsSheet?.setOpen(true);
 	}
 	function showLineFilters(): void {
-		mapFiltersOpen = true;
+		hero.panels.filtersOpen = true;
 		if (!wide) openMapControlsSheet();
 		void tick()
 			.then(() => tick())
 			.then(() => {
 				if (!wide && !controlsSheetOpen) return;
-				document.querySelector<HTMLElement>('[data-map-reading-line-picker] button')?.focus();
+				(
+					document.querySelector<HTMLElement>('[data-map-reading-line-picker] input') ??
+					document.querySelector<HTMLElement>('[data-map-reading-line-picker] button')
+				)?.focus();
 			});
 	}
 	function turnNorth(): void {
@@ -498,9 +589,9 @@
 
 {#snippet mapControls()}
 	{#if !hero.mapFailure}
-		<MapFilterControls
+		<MapFilters
 			filters={hero.filterController}
-			bind:open={mapFiltersOpen}
+			bind:open={hero.panels.filtersOpen}
 			{locale}
 			copy={t}
 			occupancyAvailable={hero.occupancyAvailable}
@@ -511,10 +602,10 @@
 			vehicles={hero.live.vehicles?.vehicles ?? []}
 			onLocateMe={() => {
 				trackEvent('Locate Me');
-				hero.showNearbyPanel();
+				hero.panels.openNearby();
 				hero.nearMeController.useLocation();
 			}}
-			onOpenAddress={hero.openAddress}
+			onOpenAddress={hero.panels.openAddress}
 		/>
 	{/if}
 {/snippet}
@@ -583,39 +674,69 @@
 {/snippet}
 
 {#snippet inViewPanel(recordContent: Snippet<[Snippet | undefined]> | undefined)}
-	<MapInViewPanel
-		bind:bodyEl={inViewBody}
-		bind:limit={liveListLimit}
-		isRecordLayer={hero.isRecordLayer}
-		{wide}
-		detailOpen={hero.detailOpen}
-		{locale}
-		city={manifest.provider}
-		copy={t}
-		presentation={hero.presentation}
-		nearMeController={hero.nearMeController}
-		reportState={hero.reportState}
-		routesIndex={hero.selection.routesIndex}
-		modeNotice={hero.liveModeNotice}
-		{recordContent}
-		{stamp}
-		{detailPanel}
-		onCloseLookup={() => {
-			hero.nearMeController.open = false;
-			hero.showingLookup = hero.nearMeController.origin !== null;
-		}}
-		onClearNearby={() => {
-			hero.nearMeController.clear();
-			hero.showingLookup = false;
-		}}
-		onSelectNearbyStop={hero.selectNearbyStop}
-		onSelectReportVehicle={selectReportVehicle}
-	/>
+	<div
+		class="grid grid-cols-1 gap-4 [min-inline-size:0] [&>*]:[min-inline-size:0]"
+		bind:this={inViewBody}
+	>
+		{#if hero.nearMeController.open}
+			<div class="flex items-start justify-between gap-2">
+				<h2 class="text-lg font-semibold">
+					{tr('Find nearby stops', 'Trouver des arrêts à proximité')}
+				</h2>
+				<Button variant="ghost" size="sm" class="min-h-11" onclick={hero.panels.closeLookup}>
+					{tr('Back', 'Retour')}
+				</Button>
+			</div>
+			<MapNearMeControl
+				bind:query={hero.nearMeController.query}
+				{locale}
+				copy={t}
+				loading={hero.nearMeController.loading}
+				error={hero.nearMeController.error}
+				onsearch={hero.nearMeController.search}
+				onsuggestion={hero.nearMeController.selectSuggestion}
+			/>
+		{:else if hero.isRecordLayer}
+			{@render recordContent?.(stamp)}
+		{:else if hero.detailOpen && hero.nearMeController.origin}
+			{@render detailPanel()}
+		{:else if hero.nearMeController.origin}
+			<MapNearbyStops
+				{locale}
+				city={manifest.provider}
+				copy={t}
+				heading={hero.nearMeController.usingDeviceLocation
+					? tr('Stops near you', 'Arrêts près de vous')
+					: tr('Stops near', 'Arrêts près de') + ' ' + hero.nearMeController.origin.label}
+				stops={hero.reportState.nearbyStops}
+				details={hero.reportState.nearbyDetails}
+				onselect={hero.selectNearbyStop}
+				onclear={hero.panels.clearNearby}
+			/>
+		{:else}
+			{#if !wide}<MapFeedStallBanner presentation={hero.presentation} inline />{/if}
+			<MapInView
+				view={hero.reportState.reportView}
+				sortedRows={hero.reportState.sortedRows}
+				statusCounts={hero.reportState.statusCounts}
+				{locale}
+				line={(id) => lineLabel(id, hero.selection.routesIndex)}
+				headsign={hero.reportState.headsign}
+				onselect={selectReportVehicle}
+				stamp={wide ? stamp : undefined}
+				detail={hero.detailOpen ? detailPanel : undefined}
+				bind:limit={liveListLimit}
+				liveViewHref={hero.reportState.liveViewHref}
+				modeNotice={hero.liveModeNotice}
+			/>
+		{/if}
+	</div>
 {/snippet}
 
 {#snippet stage()}
 	<div class="map-surface" data-slot="map-surface">
-		<MapSurfaceCanvasLayer {mapBody} />
+		{@render mapBody()}
+		<div class="map-vignette" aria-hidden="true"></div>
 		<MapStageOverlay
 			mapFailure={hero.mapFailure}
 			vehicleMissing={hero.vehicleMissing}
@@ -627,8 +748,10 @@
 			activeHover={hero.activeHover}
 			{hoverPeekBounds}
 			feedGap={hero.reportState.nextStopFeedGap}
-			recordStatus={hero.isRecordLayer && !wide ? (recordStatus?.text ?? null) : null}
-			onRecordRetry={hero.isRecordLayer && !wide ? (recordStatus?.retry ?? undefined) : undefined}
+			recordStatus={stageRecordStatus?.text ?? null}
+			recordStatusBusy={Boolean(stageRecordStatus?.busy)}
+			mapLoading={stageMapLoading}
+			onRecordRetry={stageRecordStatus?.retry ?? undefined}
 			onCloseDetail={closeDetail}
 			onDismissHover={() => (hero.recordHover = null)}
 			onOpenRecordDetail={() => {
@@ -690,7 +813,7 @@
 						/></RefreshButton
 					>
 				{/if}
-				{#if !hero.inViewOpen && !hero.detailOpen && !controlsSheetOpen}
+				{#if !hero.panels.inViewOpen && !hero.detailOpen && !controlsSheetOpen}
 					<MapFeedStallBanner presentation={hero.presentation} inline announcedOnly />
 				{/if}
 			</div>
@@ -719,8 +842,8 @@
 	{#if !wide}
 		<MapMobileDock
 			sheetVisible={controlsVisible}
-			open={hero.inViewOpen || hero.detailOpen}
-			activePanel={hero.mobilePanel === 'legend' ? 'secondary' : 'primary'}
+			open={hero.panels.inViewOpen || hero.detailOpen}
+			activePanel={hero.panels.mobileTab === 'legend' ? 'secondary' : 'primary'}
 			lockPrimary={hero.detailOpen}
 			controlsExpanded={controlsSheetOpen}
 			{detents}
@@ -745,16 +868,16 @@
 			onOpenControls={() => openMapControlsSheet(controlsTrigger)}
 			onOpenChange={(open) => {
 				if (open && mapControlsSheet?.open()) mapControlsSheet.setOpen(false);
-				restoreListTrigger = !open && hero.inViewOpen;
-				hero.inViewOpen = open;
+				restoreListTrigger = !open && hero.panels.inViewOpen;
+				hero.panels.inViewOpen = open;
 				if (!open && hero.detailOpen) closeDetail();
 			}}
 			onPanelChange={(panel) => {
 				if (panel !== 'primary' && hero.detailOpen) closeDetail();
-				hero.mobilePanel = panel === 'secondary' ? 'legend' : 'list';
+				hero.panels.mobileTab = panel === 'secondary' ? 'legend' : 'list';
 			}}
 			onEscapeKeydown={(event) => {
-				if (hero.inViewOpen && hero.detailOpen) {
+				if (hero.panels.inViewOpen && hero.detailOpen) {
 					event.preventDefault();
 					closeDetail();
 				}
@@ -814,10 +937,7 @@
 			nearbyDetails={hero.reportState.nearbyDetails}
 			nearMeClearLabel={t.nearMeClear}
 			nearMeNoResultsLabel={t.nearMeNoResults}
-			onClearNearby={() => {
-				hero.nearMeController.clear();
-				hero.showingLookup = false;
-			}}
+			onClearNearby={hero.panels.clearNearby}
 			reportCamera={hero.reportState.camera}
 			map={hero.map}
 			layer={hero.recordLayer}
@@ -853,6 +973,7 @@
 		--map-north-clearance: calc(var(--map-mobile-control-bottom) + 10.25rem);
 		--map-controls-width: 0px;
 		--z-map-canvas: 1;
+		--z-map-scrim: 1;
 		--z-map-overlay: 2;
 		--z-map-banner-content: 2;
 		--z-map-detail: 3;
@@ -866,6 +987,31 @@
 		/* The frame keeps its panels above the credit. The canvas keeps its original viewport. */
 		inset: calc(0px - var(--map-frame-top)) 0 calc(0px - var(--map-frame-bottom));
 		overflow: hidden;
+	}
+	.map-surface :global(.map-hero-stage) {
+		position: absolute;
+		inset: 0;
+		z-index: var(--z-map-canvas);
+		border-radius: 0;
+	}
+	.map-vignette {
+		position: absolute;
+		inset: 0;
+		z-index: var(--z-map-scrim);
+		pointer-events: none;
+		background:
+			linear-gradient(
+				to bottom,
+				color-mix(in srgb, var(--background) 34%, transparent) 0%,
+				transparent 18%,
+				transparent 86%,
+				color-mix(in srgb, var(--background) 24%, transparent) 100%
+			),
+			radial-gradient(
+				120% 90% at 50% 42%,
+				transparent 58%,
+				color-mix(in srgb, var(--foreground) 7%, transparent) 100%
+			);
 	}
 	.map-hero[data-record-layer]:not([data-record-layer='live']):not([data-has-near-target='true'])
 		:global([data-slot='vehicle-overlay']) {

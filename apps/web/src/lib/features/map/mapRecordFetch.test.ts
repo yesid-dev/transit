@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { busyRetryDelay } from '#lib/features/record/recordRetrySteps.ts';
-import { RETRY_JITTER_MS, readMapRecordPatiently } from './mapRecordFetch';
+import {
+	RETRY_JITTER_MS,
+	clearMapRecordCache,
+	peekMapRecordCache,
+	readMapRecordPatiently,
+} from './mapRecordFetch';
 
 const schema = z.object({ measure: z.literal('late') });
 const busy = (retryAfter?: string) =>
@@ -15,6 +20,7 @@ const read = (signal = new AbortController().signal, onwaiting = vi.fn(), random
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
+	clearMapRecordCache();
 	vi.useRealTimers();
 	vi.unstubAllGlobals();
 });
@@ -122,4 +128,63 @@ it('stops waiting when the map leaves the reading', async () => {
 	await expect(reading).rejects.toBeDefined();
 	await vi.advanceTimersByTimeAsync(60_000);
 	expect(fetch).toHaveBeenCalledOnce();
+});
+
+it('caches successful answers with identical object identity and supports skipCache bypass', async () => {
+	const fetch = vi
+		.fn()
+		.mockResolvedValueOnce(Response.json({ measure: 'late' }))
+		.mockResolvedValueOnce(Response.json({ measure: 'late' }));
+	vi.stubGlobal('fetch', fetch);
+
+	const first = await read();
+	expect(first.kind).toBe('answer');
+	const peeked = peekMapRecordCache('city=demo', schema);
+	expect(peeked).toBe(first.kind === 'answer' ? first.answer : null);
+
+	const second = await read();
+	expect(second.kind === 'answer' ? second.answer : null).toBe(peeked);
+	expect(fetch).toHaveBeenCalledTimes(1);
+
+	const refreshed = await readMapRecordPatiently(
+		'city=demo',
+		schema,
+		new AbortController().signal,
+		vi.fn(),
+		noJitter,
+		{ skipCache: true },
+	);
+	expect(refreshed.kind).toBe('answer');
+	expect(fetch).toHaveBeenCalledTimes(2);
+	expect(refreshed.kind === 'answer' ? refreshed.answer : null).not.toBe(peeked);
+});
+
+it('never caches stale fallback answers so Engine recovery surfaces immediately', async () => {
+	const staleSchema = z.object({ measure: z.literal('late'), stale: z.boolean().optional() });
+	const fetch = vi
+		.fn()
+		.mockResolvedValueOnce(Response.json({ measure: 'late', stale: true }))
+		.mockResolvedValueOnce(Response.json({ measure: 'late', stale: false }));
+	vi.stubGlobal('fetch', fetch);
+
+	const first = await readMapRecordPatiently(
+		'city=demo',
+		staleSchema,
+		new AbortController().signal,
+		vi.fn(),
+		noJitter,
+	);
+	expect(first).toEqual({ kind: 'answer', answer: { measure: 'late', stale: true } });
+	expect(peekMapRecordCache('city=demo', staleSchema)).toBeNull();
+
+	const second = await readMapRecordPatiently(
+		'city=demo',
+		staleSchema,
+		new AbortController().signal,
+		vi.fn(),
+		noJitter,
+	);
+	expect(second).toEqual({ kind: 'answer', answer: { measure: 'late', stale: false } });
+	expect(fetch).toHaveBeenCalledTimes(2);
+	expect(peekMapRecordCache('city=demo', staleSchema)).toEqual({ measure: 'late', stale: false });
 });

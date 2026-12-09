@@ -8,9 +8,13 @@ import {
 	addStopsSource,
 	bakeLocationPinImage,
 	bakeVehicleSprites,
+	ROUTE_LINE_CASING_LAYER,
 	ROUTE_LINE_HIT_LAYER,
+	ROUTE_LINE_LAYER,
+	ROUTE_LINE_RAIL_LAYER,
 	setRouteLines,
 	setStops,
+	STOP_HIGHLIGHT_LAYER,
 	STOPS_LAYER,
 	toVehicleFeatures,
 	type VehicleSpriteReceipt,
@@ -22,6 +26,8 @@ export type MapLayerFeedContext = Readonly<{
 	routes: Readonly<{
 		items: Parameters<typeof setRouteLines>[1];
 		selected: Parameters<typeof setRouteLines>[2];
+		/** When true, hide route layers in place without clearing the resident GeoJSON source. */
+		hidden?: boolean;
 	}>;
 	vehicles: Readonly<
 		VehicleMotionFrame & {
@@ -38,17 +44,45 @@ export type MapLayerFeedContext = Readonly<{
 		alertIds: Parameters<typeof setStops>[3];
 		selectedId: Parameters<typeof setStops>[4];
 		upcomingStops?: Parameters<typeof setStops>[5];
+		/** When true, hide stop layers in place without clearing/re-indexing the GeoJSON source. */
+		hidden?: boolean;
 	}>;
 	nearTarget: Readonly<{
 		target: NearTarget | null;
 	}>;
 }>;
 
+const ROUTE_LAYER_IDS = [
+	ROUTE_LINE_CASING_LAYER,
+	ROUTE_LINE_LAYER,
+	ROUTE_LINE_RAIL_LAYER,
+	ROUTE_LINE_HIT_LAYER,
+] as const;
+const STOP_LAYER_IDS = [STOP_HIGHLIGHT_LAYER, STOPS_LAYER] as const;
+
+function applyLayerVisibility(
+	map: MapLibreMap,
+	layerIds: readonly string[],
+	hidden: boolean,
+): boolean {
+	if (typeof map.setLayoutProperty !== 'function' || typeof map.getLayer !== 'function') {
+		return false;
+	}
+	const value = hidden ? 'none' : 'visible';
+	for (const id of layerIds) {
+		if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', value);
+	}
+	return true;
+}
+
 export interface LayerModule {
 	readonly id: string;
 	install?(map: MapLibreMap, beforeId?: string): void;
 	invalidationKey(ctx: MapLayerFeedContext): readonly unknown[];
+	isHidden?(ctx: MapLayerFeedContext): boolean;
+	setHidden?(map: MapLibreMap, hidden: boolean): boolean;
 	feed(map: MapLibreMap, ctx: MapLayerFeedContext): void;
+	clear?(map: MapLibreMap): void;
 	readonly pick?: {
 		readonly layerIds: readonly string[];
 		readonly priority: number;
@@ -65,8 +99,13 @@ const routesModule: LayerModule = {
 		const selected = ctx.routes.selected;
 		return [...ctx.routes.items, selected?.id, selected?.direction, selected?.variantKey];
 	},
+	isHidden: (ctx) => Boolean(ctx.routes.hidden),
+	setHidden: (map, hidden) => applyLayerVisibility(map, ROUTE_LAYER_IDS, hidden),
 	feed(map, ctx) {
 		setRouteLines(map, ctx.routes.items, ctx.routes.selected);
+	},
+	clear(map) {
+		setRouteLines(map, [], null);
 	},
 	pick: { layerIds: [ROUTE_LINE_HIT_LAYER], priority: 10 },
 };
@@ -89,9 +128,14 @@ const stopsModule: LayerModule = {
 			[...(upcomingStops ?? [])].sort().join('\u0000'),
 		];
 	},
+	isHidden: (ctx) => Boolean(ctx.stops.hidden),
+	setHidden: (map, hidden) => applyLayerVisibility(map, STOP_LAYER_IDS, hidden),
 	feed(map, ctx) {
 		const stops = ctx.stops;
 		setStops(map, stops.items, stops.filter, stops.alertIds, null, stops.upcomingStops);
+	},
+	clear(map) {
+		setStops(map, [], undefined, undefined, null, undefined);
 	},
 	pick: { layerIds: [STOPS_LAYER], priority: 20 },
 };
@@ -149,11 +193,30 @@ export function createMapLayerFeedController(): MapLayerFeedController {
 	let previousMap: MapLibreMap | null = null;
 	let previousRevision = -1;
 	const previousKeys = new Map<string, readonly unknown[]>();
+	const previousHidden = new Map<string, boolean>();
 
 	return {
 		feed(map, ctx, layerRevision) {
 			const force = map !== previousMap || layerRevision !== previousRevision;
 			for (const module of MAP_LAYER_MODULES) {
+				const hidden = module.isHidden?.(ctx) ?? false;
+				const wasHidden = previousHidden.get(module.id);
+				if (hidden) {
+					if (force) previousKeys.delete(module.id);
+					if (force || wasHidden !== true) {
+						const toggled = module.setHidden?.(map, true) ?? false;
+						if (!toggled && module.clear) {
+							module.clear(map);
+							previousKeys.delete(module.id);
+						}
+						previousHidden.set(module.id, true);
+					}
+					continue;
+				}
+				if (wasHidden === true) {
+					module.setHidden?.(map, false);
+				}
+				previousHidden.set(module.id, false);
 				const nextKey = module.invalidationKey(ctx);
 				const previousKey = previousKeys.get(module.id);
 				if (force || !previousKey || !sameInvalidationKey(previousKey, nextKey)) {

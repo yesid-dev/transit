@@ -152,6 +152,24 @@ export function createVehicleOverlay(
 	let canvasRestoreListenerPending = false;
 	let canvasPending = false;
 	let transform = '';
+	let hasTransformSnapshot = false;
+	let snapGlWidth = 0;
+	let snapGlHeight = 0;
+	let snapStyleWidth = '';
+	let snapStyleHeight = '';
+	let snapLng = NaN;
+	let snapLat = NaN;
+	let snapZoom = NaN;
+	let snapBearing = NaN;
+	let snapPitch = NaN;
+	let snapRoll = NaN;
+	let snapFov = NaN;
+	let snapPadTop: number | undefined;
+	let snapPadRight: number | undefined;
+	let snapPadBottom: number | undefined;
+	let snapPadLeft: number | undefined;
+	let currentAlpha = 1;
+	const visible: ProjectedVehicle[] = [];
 	let hits: BodyHit[] = [];
 	const generation = ++nextGeneration;
 	let receipt: VehicleOverlayReceipt = {
@@ -165,33 +183,99 @@ export function createVehicleOverlay(
 	};
 	Object.defineProperty(canvas, VEHICLE_OVERLAY_RECEIPT, { get: () => receipt });
 
-	function transformKey(): string {
+	function readCameraChanged(): boolean {
 		const center = map.getCenter();
 		const padding = map.getPadding();
-		return [
-			glCanvas.width,
-			glCanvas.height,
-			glCanvas.style.width,
-			glCanvas.style.height,
-			center.lng,
-			center.lat,
-			map.getZoom(),
-			map.getBearing(),
-			map.getPitch(),
-			map.getRoll(),
-			map.getVerticalFieldOfView(),
-			padding.top,
-			padding.right,
-			padding.bottom,
-			padding.left,
-		].join('|');
+		const glW = glCanvas.width;
+		const glH = glCanvas.height;
+		const styleW = glCanvas.style.width;
+		const styleH = glCanvas.style.height;
+		const lng = center.lng;
+		const lat = center.lat;
+		const zoom = map.getZoom();
+		const bearing = map.getBearing();
+		const pitch = map.getPitch();
+		const roll = map.getRoll();
+		const fov = map.getVerticalFieldOfView();
+		return (
+			!hasTransformSnapshot ||
+			glW !== snapGlWidth ||
+			glH !== snapGlHeight ||
+			styleW !== snapStyleWidth ||
+			styleH !== snapStyleHeight ||
+			lng !== snapLng ||
+			lat !== snapLat ||
+			zoom !== snapZoom ||
+			bearing !== snapBearing ||
+			pitch !== snapPitch ||
+			roll !== snapRoll ||
+			fov !== snapFov ||
+			padding.top !== snapPadTop ||
+			padding.right !== snapPadRight ||
+			padding.bottom !== snapPadBottom ||
+			padding.left !== snapPadLeft
+		);
 	}
 
-	function sizeCanvas(): { width: number; height: number } {
+	function commitTransformKey(): string {
+		const center = map.getCenter();
+		const padding = map.getPadding();
+		const glW = glCanvas.width;
+		const glH = glCanvas.height;
+		const styleW = glCanvas.style.width;
+		const styleH = glCanvas.style.height;
+		const lng = center.lng;
+		const lat = center.lat;
+		const zoom = map.getZoom();
+		const bearing = map.getBearing();
+		const pitch = map.getPitch();
+		const roll = map.getRoll();
+		const fov = map.getVerticalFieldOfView();
+		if (
+			hasTransformSnapshot &&
+			glW === snapGlWidth &&
+			glH === snapGlHeight &&
+			styleW === snapStyleWidth &&
+			styleH === snapStyleHeight &&
+			lng === snapLng &&
+			lat === snapLat &&
+			zoom === snapZoom &&
+			bearing === snapBearing &&
+			pitch === snapPitch &&
+			roll === snapRoll &&
+			fov === snapFov &&
+			padding.top === snapPadTop &&
+			padding.right === snapPadRight &&
+			padding.bottom === snapPadBottom &&
+			padding.left === snapPadLeft
+		) {
+			return transform;
+		}
+		hasTransformSnapshot = true;
+		snapGlWidth = glW;
+		snapGlHeight = glH;
+		snapStyleWidth = styleW;
+		snapStyleHeight = styleH;
+		snapLng = lng;
+		snapLat = lat;
+		snapZoom = zoom;
+		snapBearing = bearing;
+		snapPitch = pitch;
+		snapRoll = roll;
+		snapFov = fov;
+		snapPadTop = padding.top;
+		snapPadRight = padding.right;
+		snapPadBottom = padding.bottom;
+		snapPadLeft = padding.left;
+		transform = `${glW}|${glH}|${styleW}|${styleH}|${lng}|${lat}|${zoom}|${bearing}|${pitch}|${roll}|${fov}|${padding.top ?? ''}|${padding.right ?? ''}|${padding.bottom ?? ''}|${padding.left ?? ''}`;
+		return transform;
+	}
+
+	function sizeCanvas(): { width: number; height: number; scaleX: number; scaleY: number } {
 		const width = Number.parseFloat(glCanvas.style.width) || glCanvas.getBoundingClientRect().width;
 		const height =
 			Number.parseFloat(glCanvas.style.height) || glCanvas.getBoundingClientRect().height;
-		if (!(width > 0 && height > 0)) return { width: 0, height: 0 };
+		if (!(width > 0 && height > 0)) return { width: 0, height: 0, scaleX: 1, scaleY: 1 };
 		if (canvas.width !== glCanvas.width || canvas.height !== glCanvas.height) {
 			canvas.width = glCanvas.width;
 			canvas.height = glCanvas.height;
@@ -200,15 +284,22 @@ export function createVehicleOverlay(
 		const cssHeight = `${height}px`;
 		if (canvas.style.width !== cssWidth) canvas.style.width = cssWidth;
 		if (canvas.style.height !== cssHeight) canvas.style.height = cssHeight;
-		ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
+		const scaleX = canvas.width / width;
+		const scaleY = canvas.height / height;
+		ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
 		ctx.imageSmoothingEnabled = true;
-		return { width, height };
+		currentAlpha = 1;
+		ctx.globalAlpha = 1;
+		return { width, height, scaleX, scaleY };
 	}
 
 	function drawSprite(id: string, x: number, y: number, size: number, opacity: number): boolean {
 		const image = atlas.get(id);
 		if (!image) return false;
-		ctx.globalAlpha = opacity;
+		if (currentAlpha !== opacity) {
+			ctx.globalAlpha = opacity;
+			currentAlpha = opacity;
+		}
 		ctx.drawImage(image, x - size / 2, y - size / 2, size, size);
 		return true;
 	}
@@ -231,11 +322,25 @@ export function createVehicleOverlay(
 			suspend();
 			return;
 		}
-		const { width, height } = sizeCanvas();
+		const { width, height, scaleX, scaleY } = sizeCanvas();
 		if (!width || !height) return;
-		transform = transformKey();
+		transform = commitTransformKey();
 		ctx.clearRect(0, 0, width, height);
-		hits = [];
+		hits.length = 0;
+		const list = features.features;
+		if (list.length === 0 && !nearTarget) {
+			receipt = {
+				generation,
+				drawSequence: receipt.drawSequence + 1,
+				projectedCount: 0,
+				paintedBodyCount: 0,
+				transform,
+				drawable: true,
+				destroyed: false,
+			};
+			onPaint?.(receipt);
+			return;
+		}
 		const zoom = map.getZoom();
 		const pitchDeg = map.getPitch();
 		const pitchRad = pitchDeg * RAD;
@@ -280,18 +385,17 @@ export function createVehicleOverlay(
 			minimum,
 			forcedColors.matches ? detailScale : vehicleScale(zoom, detailScale),
 		);
-		const list = features.features;
-		const visible: ProjectedVehicle[] = [];
+		visible.length = 0;
 		const minX = -BOX * 4;
 		const minY = -BOX * 4;
 		const maxX = width + BOX * 4;
 		const maxY = height + BOX * 4;
-		// The loop index stays inside `list`.
+		const hasHighlight = hoveredId !== null || selectedId !== null;
+		// Project without copying coordinate tuples; reuse `visible` across frames.
 		for (let index = 0; index < list.length; index++) {
 			const feature = list[index]!;
 			if (feature.properties.matched !== 1) continue;
-			const [lon, lat] = feature.geometry.coordinates;
-			const point = map.project([lon, lat]);
+			const point = map.project(feature.geometry.coordinates as [number, number]);
 			const { x, y } = point;
 			if (
 				!Number.isFinite(x) ||
@@ -311,38 +415,42 @@ export function createVehicleOverlay(
 				bodySizeFactor: Math.max(minimum, baseSize * viewportPitchScaleAt(y)),
 			});
 		}
-		const symbols = [...visible].sort(
-			(a, b) => delayPriority(a) - delayPriority(b) || a.y - b.y || b.index - a.index,
-		);
 
-		for (const { feature, x, y } of visible) {
-			const hovered = feature.properties.id === hoveredId;
-			const selected = feature.properties.id === selectedId;
-			if (!hovered && !selected) continue;
-			const circleScale = Math.max(0, depthRatioAt(y));
-			const radius = Math.max(
-				lerp(zoom, 11, 15, hovered ? 15 : 13, hovered ? 22 : 19) * circleScale,
-				(options.minimumBodySize ?? 0) / 2,
-			);
-			const strokeWidth =
-				(hovered
-					? VEHICLE_HIGHLIGHT_STYLE.hoverStrokeWidth
-					: VEHICLE_HIGHLIGHT_STYLE.selectedStrokeWidth) * circleScale;
-			ctx.globalAlpha = hovered
-				? VEHICLE_HIGHLIGHT_STYLE.hoverOpacity
-				: VEHICLE_HIGHLIGHT_STYLE.selectedOpacity;
-			ctx.beginPath();
-			ctx.arc(x, y, radius, 0, Math.PI * 2);
-			ctx.fillStyle = highlightCasing;
-			ctx.fill();
-			ctx.globalAlpha = 1;
-			ctx.beginPath();
-			ctx.arc(x, y, radius + strokeWidth / 2, 0, Math.PI * 2);
-			ctx.lineWidth = strokeWidth;
-			ctx.strokeStyle = highlightRing;
-			ctx.stroke();
+		if (hasHighlight) {
+			for (let i = 0; i < visible.length; i++) {
+				const { feature, x, y } = visible[i]!;
+				const hovered = feature.properties.id === hoveredId;
+				const selected = feature.properties.id === selectedId;
+				if (!hovered && !selected) continue;
+				const circleScale = Math.max(0, depthRatioAt(y));
+				const radius = Math.max(
+					lerp(zoom, 11, 15, hovered ? 15 : 13, hovered ? 22 : 19) * circleScale,
+					(options.minimumBodySize ?? 0) / 2,
+				);
+				const strokeWidth =
+					(hovered
+						? VEHICLE_HIGHLIGHT_STYLE.hoverStrokeWidth
+						: VEHICLE_HIGHLIGHT_STYLE.selectedStrokeWidth) * circleScale;
+				ctx.globalAlpha = hovered
+					? VEHICLE_HIGHLIGHT_STYLE.hoverOpacity
+					: VEHICLE_HIGHLIGHT_STYLE.selectedOpacity;
+				ctx.beginPath();
+				ctx.arc(x, y, radius, 0, Math.PI * 2);
+				ctx.fillStyle = highlightCasing;
+				ctx.fill();
+				ctx.globalAlpha = 1;
+				currentAlpha = 1;
+				ctx.beginPath();
+				ctx.arc(x, y, radius + strokeWidth / 2, 0, Math.PI * 2);
+				ctx.lineWidth = strokeWidth;
+				ctx.strokeStyle = highlightRing;
+				ctx.stroke();
+			}
 		}
-		for (const { feature, x, y, bodySizeFactor } of symbols) {
+
+		visible.sort((a, b) => delayPriority(a) - delayPriority(b) || a.y - b.y || b.index - a.index);
+		for (let i = 0; i < visible.length; i++) {
+			const { feature, x, y, bodySizeFactor } = visible[i]!;
 			const bodySize = BOX * bodySizeFactor;
 			if (!drawSprite(feature.properties.body || VEHICLE_ICON, x, y, bodySize, opacityFor(feature)))
 				continue;
@@ -356,49 +464,50 @@ export function createVehicleOverlay(
 					bottom: y + halfBox,
 				});
 		}
-		for (const { feature, x, y, baseSize } of symbols) {
+		const headingOx = VEHICLE_MARKER_GEOMETRY.headingOffset[0] * baseSize;
+		const headingOy = VEHICLE_MARKER_GEOMETRY.headingOffset[1] * baseSize;
+		const headingBox = BOX * baseSize;
+		let rotatedAny = false;
+		for (let i = 0; i < visible.length; i++) {
+			const { feature, x, y } = visible[i]!;
 			if (feature.properties.hasHeading !== 1) continue;
+			rotatedAny = true;
 			const angle = headingAngleAt(feature, x, y);
-			ctx.save();
-			ctx.translate(x, y);
+			ctx.setTransform(scaleX, 0, 0, scaleY, x * scaleX, y * scaleY);
 			ctx.rotate(angle);
-			drawSprite(
-				HEADING_ICON,
-				VEHICLE_MARKER_GEOMETRY.headingOffset[0] * baseSize,
-				VEHICLE_MARKER_GEOMETRY.headingOffset[1] * baseSize,
-				BOX * baseSize,
-				opacityFor(feature),
-			);
-			ctx.restore();
+			drawSprite(HEADING_ICON, headingOx, headingOy, headingBox, opacityFor(feature));
 		}
-		for (const { feature, x, y, baseSize } of symbols) {
-			const mark = visibleBadge(feature.properties.mark, zoom);
-			if (!mark) continue;
-			const offset =
-				!stale && feature.properties.stale
-					? VEHICLE_MARKER_GEOMETRY.stateBadge.pairedOffset
-					: VEHICLE_MARKER_GEOMETRY.stateBadge.offset;
-			drawSprite(
-				mark,
-				x + offset[0] * baseSize,
-				y + offset[1] * baseSize,
-				BOX * baseSize * VEHICLE_MARKER_GEOMETRY.stateBadge.scale,
-				opacityFor(feature),
-			);
+		if (rotatedAny) {
+			ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+		}
+		if (zoom >= CROWDING_BADGE_MIN_ZOOM) {
+			const stateScale = BOX * baseSize * VEHICLE_MARKER_GEOMETRY.stateBadge.scale;
+			for (let i = 0; i < visible.length; i++) {
+				const { feature, x, y } = visible[i]!;
+				const mark = feature.properties.mark;
+				if (!mark) continue;
+				const offset =
+					!stale && feature.properties.stale
+						? VEHICLE_MARKER_GEOMETRY.stateBadge.pairedOffset
+						: VEHICLE_MARKER_GEOMETRY.stateBadge.offset;
+				drawSprite(
+					mark,
+					x + offset[0] * baseSize,
+					y + offset[1] * baseSize,
+					stateScale,
+					opacityFor(feature),
+				);
+			}
 		}
 		if (!stale) {
-			for (const { feature, x, y, baseSize } of symbols) {
+			const silentScale = BOX * baseSize * VEHICLE_MARKER_GEOMETRY.silentBadge.scale;
+			for (let i = 0; i < visible.length; i++) {
+				const { feature, x, y } = visible[i]!;
 				if (feature.properties.stale !== 1) continue;
 				const offset = visibleBadge(feature.properties.mark, zoom)
 					? VEHICLE_MARKER_GEOMETRY.silentBadge.pairedOffset
 					: VEHICLE_MARKER_GEOMETRY.silentBadge.offset;
-				drawSprite(
-					SILENT_ICON,
-					x + offset[0] * baseSize,
-					y + offset[1] * baseSize,
-					BOX * baseSize * VEHICLE_MARKER_GEOMETRY.silentBadge.scale,
-					1,
-				);
+				drawSprite(SILENT_ICON, x + offset[0] * baseSize, y + offset[1] * baseSize, silentScale, 1);
 			}
 		}
 		if (nearTarget) {
@@ -432,7 +541,7 @@ export function createVehicleOverlay(
 	}
 
 	const onRender = () => {
-		if (!mapLost && !canvasLost && !stopping && transformKey() !== transform) paint();
+		if (!mapLost && !canvasLost && !stopping && readCameraChanged()) paint();
 	};
 	const onLost = () => {
 		mapLost = true;

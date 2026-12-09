@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { Button } from '@yesid/ui/button';
-	import {
-		MapStageOverlay as UiMapStageOverlay,
-		type FloatingRect,
-	} from '#lib/components/map/chrome/index.ts';
+	import { Card } from '@yesid/ui/card';
+	import { LoadingSpinner } from '@yesid/ui/dashboard';
+	import { StateNotice } from '@yesid/ui/feedback';
+	import type { FloatingRect } from '@yesid/ui/tooltip';
 	import type { MapStageFailure } from '#lib/components/map/MapStage.svelte';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import type { livePresentation } from '#lib/live/livePresentation.ts';
@@ -35,6 +35,10 @@
 		feedGap: string | null;
 		/** On a phone the results sit in a closed sheet: the map itself says why it is empty. */
 		recordStatus?: string | null;
+		/** Marks the on-map Record status as actively loading so a calm spinner paints beside it. */
+		recordStatusBusy?: boolean;
+		/** Calm on-map loading notice for Live / city-switch transitions on mobile. */
+		mapLoading?: string | null;
 		/** Asks the Record again from the phone map once retries are spent. */
 		onRecordRetry?: () => void;
 		onCloseDetail: () => void;
@@ -54,6 +58,8 @@
 		hoverPeekBounds,
 		feedGap,
 		recordStatus = null,
+		recordStatusBusy = false,
+		mapLoading = null,
 		onRecordRetry,
 		onCloseDetail,
 		onDismissHover,
@@ -64,15 +70,31 @@
 	let overflowing = $state(false);
 </script>
 
+{#snippet retryMapAction()}
+	<Button
+		type="button"
+		size="sm"
+		class="min-h-11 min-w-11"
+		onclick={() => void mapFailure?.retry()}
+	>
+		{copy.mapRetry}
+	</Button>
+{/snippet}
+
 {#if mapFailure}
-	<UiMapStageOverlay
-		state="error"
-		title={copy.mapErrorTitle}
-		body={copy.mapErrorBody}
-		actionLabel={copy.mapRetry}
-		onAction={() => void mapFailure?.retry()}
-		class="map-stage-error"
-	/>
+	<div class="map-stage-overlay map-stage-error" data-slot="map-stage-overlay" data-state="error">
+		<Card edge="neutral" textSize="inherit" class="map-stage-overlay-card gap-3 p-4">
+			<StateNotice
+				title={copy.mapErrorTitle}
+				body={copy.mapErrorBody}
+				glyph="!"
+				tone="error"
+				presentation="frameless"
+				role="alert"
+				action={retryMapAction}
+			/>
+		</Card>
+	</div>
 {:else}
 	{#if vehicleMissing}
 		<div class="map-missing-vehicle" role="status">
@@ -94,15 +116,18 @@
 		<div
 			class="map-record-status"
 			data-slot="map-record-status"
+			data-busy={recordStatusBusy ? 'true' : undefined}
 			data-with-retry={onRecordRetry ? '' : undefined}
 		>
 			<!-- The words scroll when very large text fills the notice; the button always shows. -->
 			<p
 				role="status"
+				aria-live="polite"
 				data-overflowing={overflowing || undefined}
 				{@attach (element) => {
 					// Measured again when the words change or the button comes or goes.
 					void recordStatus;
+					void recordStatusBusy;
 					void onRecordRetry;
 					const measure = () => (overflowing = element.scrollHeight > element.clientHeight + 1);
 					measure();
@@ -113,7 +138,10 @@
 					return () => observer.disconnect();
 				}}
 			>
-				{recordStatus}
+				{#if recordStatusBusy}
+					<LoadingSpinner />
+				{/if}
+				<span>{recordStatus}</span>
 			</p>
 			{#if onRecordRetry}
 				<Button
@@ -123,6 +151,13 @@
 					onclick={onRecordRetry}>{tr('Try again', 'Réessayer')}</Button
 				>
 			{/if}
+		</div>
+	{:else if mapLoading}
+		<div class="map-record-status" data-slot="map-loading-status" data-busy="true">
+			<p role="status" aria-live="polite">
+				<LoadingSpinner />
+				<span>{mapLoading}</span>
+			</p>
 		</div>
 	{/if}
 	{#if activeHover}
@@ -145,6 +180,21 @@
 {/if}
 
 <style>
+	.map-stage-overlay {
+		position: absolute;
+		inset: 0;
+		z-index: var(--z-map-detail);
+		display: grid;
+		place-items: center;
+		padding: 1rem;
+		pointer-events: none;
+	}
+	.map-stage-overlay :global(.map-stage-overlay-card) {
+		pointer-events: auto;
+		inline-size: min(var(--measure-notice), 100%);
+		max-inline-size: 100%;
+		box-shadow: var(--shadow-card);
+	}
 	.map-missing-vehicle {
 		position: absolute;
 		z-index: var(--z-map-detail);
@@ -197,6 +247,10 @@
 		pointer-events: none;
 	}
 	.map-record-status p {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.45rem;
 		min-block-size: 0;
 		max-block-size: 100%;
 		overflow-y: auto;
@@ -204,6 +258,9 @@
 		margin: 0;
 		/* Long words hyphenate rather than break anywhere on a narrow phone at large text. */
 		hyphens: auto;
+	}
+	.map-record-status p :global([data-slot='loading-spinner']) {
+		flex-shrink: 0;
 	}
 	/* A short landscape phone puts the zoom buttons in a row at the top right: the notice keeps
 	   to their left, with its words and button side by side. */
@@ -245,8 +302,5 @@
 	}
 	:global(.map-hero[data-map-wide='false'] .map-surface .map-peek) {
 		max-width: min(20rem, calc(100% - 1.5rem));
-	}
-	:global(.map-surface .map-stage-error) {
-		z-index: var(--z-map-detail);
 	}
 </style>

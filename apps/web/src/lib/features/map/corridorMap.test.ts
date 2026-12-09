@@ -1,5 +1,11 @@
-import { expect, it } from 'vitest';
-import { corridorMapAnswer, indexCorridorPaths } from './corridorMap';
+import { afterEach, expect, it, vi } from 'vitest';
+import {
+	clearCorridorPathCache,
+	corridorMapAnswer,
+	fetchCorridorPaths,
+	indexCorridorPaths,
+	peekCorridorPaths,
+} from './corridorMap';
 import { recordCorridors } from './recordMap';
 
 it('uses a serving line and direction’s cut path and marks missing paths', () => {
@@ -60,4 +66,53 @@ it('uses a serving line and direction’s cut path and marks missing paths', () 
 		recordCorridors(stops, [], { ...answer, state: [...answer.state] }, '0', false, paths)[0]!
 			.approximate,
 	).toBe(true);
+});
+
+afterEach(() => {
+	clearCorridorPathCache();
+	vi.unstubAllGlobals();
+});
+
+it('caches corridor paths per city and shares in-flight fetches even when one caller aborts', async () => {
+	let resolveFetch!: (response: Response) => void;
+	const fetchSpy = vi.fn(
+		() =>
+			new Promise<Response>((resolve) => {
+				resolveFetch = resolve;
+			}),
+	);
+	vi.stubGlobal('fetch', fetchSpy);
+
+	const aborted = new AbortController();
+	const first = fetchCorridorPaths('demo', aborted.signal);
+	const second = fetchCorridorPaths('demo');
+	expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+	aborted.abort();
+	await expect(first).resolves.toBeNull();
+
+	resolveFetch(
+		Response.json({
+			schedule: {
+				date: '2026-11-26',
+				paths: [
+					[
+						'24',
+						0,
+						'a',
+						'b',
+						[
+							[-73.6, 45.5],
+							[-73.59, 45.51],
+						],
+					],
+				],
+			},
+		}),
+	);
+	const indexed = await second;
+	expect(indexed).not.toBeNull();
+	expect(peekCorridorPaths('demo')).toBe(indexed);
+	await expect(fetchCorridorPaths('demo')).resolves.toBe(indexed);
+	expect(fetchSpy).toHaveBeenCalledTimes(1);
 });

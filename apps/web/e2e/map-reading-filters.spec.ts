@@ -482,3 +482,42 @@ for (const locale of ['en', 'fr'] as const) {
 		}
 	});
 }
+
+test('tapping the line filter input on phone opens an in-flow list inside the sheet and selects without dismissing', async ({
+	page,
+}) => {
+	test.skip(page.viewportSize()!.width >= 1024, 'Mobile modal controls sheet test');
+	const provider = providers[0];
+	const [first, second] = provider.lines;
+	await page.route(`**/api/schedule-edition?city=${provider.id}`, (route) =>
+		route.fulfill({
+			json: {
+				schedule: {
+					date: '2026-11-21',
+					routes: provider.lines,
+					stops: [],
+					route_directions: {},
+				},
+			},
+		}),
+	);
+	await page.goto(`/map?provider=${provider.id}&route=${first.id}`);
+	await openMapControls(page);
+	const carrier = page.locator('[data-slot="surface-rail-mobile"]');
+	await expect(carrier).toHaveAttribute('data-open', 'true');
+	const sheet = carrier.locator('[data-frame-controls="mobile"]');
+	await expect(sheet).toBeVisible();
+	await sheet.locator('[data-map-filter-trigger]').click();
+	const picker = sheet.locator('[data-map-reading-line-picker]');
+	const input = picker.locator('input');
+	await input.click();
+	const listbox = picker.getByRole('listbox');
+	await expect(listbox).toBeVisible();
+	await listbox.getByRole('option', { name: new RegExp(`^${second.short}\\b`, 'u') }).click();
+	await expect(carrier).toHaveAttribute('data-open', 'true');
+	await expect(sheet).toBeVisible();
+	await expect
+		.poll(() => new URL(page.url()).searchParams.get('route'))
+		.toBe(`${first.id},${second.id}`);
+	await expect(sheet.locator('[data-map-selected-lines]')).toContainText(second.short);
+});

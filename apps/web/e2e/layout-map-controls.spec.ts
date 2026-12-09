@@ -227,3 +227,20 @@ for (const locale of ['en', 'fr'])
 			expect((await card.boundingBox())!.height).toBeLessThan(geometry.bottom - geometry.top);
 		}
 	});
+
+test('expanding desktop map filters keeps the rail card width stable and renders the square whole-network icon @layout', async ({
+	page,
+}) => {
+	await page.goto('/map', { waitUntil: 'networkidle' });
+	const wholeNetwork = page.getByRole('button', { name: /Whole network/i });
+	await expect(wholeNetwork).toBeVisible();
+	await expect(wholeNetwork.locator('svg.lucide-maximize')).toHaveCount(1);
+	if (page.viewportSize()!.width >= 1024) {
+		const card = page.locator('[data-frame-controls="desktop"]');
+		const before = (await card.boundingBox())!;
+		await card.locator('[data-map-filter-trigger]').click();
+		await expect(card.locator('.map-filters')).toBeVisible();
+		const after = (await card.boundingBox())!;
+		expect(Math.abs(after.width - before.width)).toBeLessThan(1);
+	}
+});

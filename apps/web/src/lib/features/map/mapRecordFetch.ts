@@ -19,6 +19,68 @@ export type MapRecordOutcome<T> =
 /** Up to this much is added to each wait, so open tabs do not ask again in step. */
 export const RETRY_JITTER_MS = 1_000;
 
+const MAX_CACHE_ENTRIES = 16;
+const CACHE_TTL_MS = 5 * 60_000;
+
+interface CachedRecordEntry {
+	readonly answer: unknown;
+	readonly schema: unknown;
+	readonly expiresAt: number;
+}
+
+// Scope in-memory answers to the active `fetch` transport so production tabs share one cache
+// across layer switches while test suites that stub `globalThis.fetch` stay isolated automatically.
+const cachesByFetch = new WeakMap<typeof fetch, Map<string, CachedRecordEntry>>();
+
+function activeCache(): Map<string, CachedRecordEntry> {
+	let cache = cachesByFetch.get(globalThis.fetch);
+	if (!cache) {
+		cache = new Map();
+		cachesByFetch.set(globalThis.fetch, cache);
+	}
+	return cache;
+}
+
+function readCachedAnswer<T>(query: string, schema: z.ZodType<T>): T | null {
+	const cache = cachesByFetch.get(globalThis.fetch);
+	const entry = cache?.get(query);
+	if (!cache || !entry) return null;
+	if (performance.now() >= entry.expiresAt) {
+		cache.delete(query);
+		return null;
+	}
+	if (entry.schema !== schema && !schema.safeParse(entry.answer).success) {
+		cache.delete(query);
+		return null;
+	}
+	// Refresh insertion order for LRU eviction.
+	cache.delete(query);
+	cache.set(query, entry);
+	// Preserve the original validated object identity so downstream WeakMap mark/mesh caches hit.
+	return entry.answer as T;
+}
+
+function writeCachedAnswer(query: string, schema: unknown, answer: unknown): void {
+	const cache = activeCache();
+	cache.delete(query);
+	while (cache.size >= MAX_CACHE_ENTRIES) {
+		const oldest = cache.keys().next().value;
+		if (oldest === undefined) break;
+		cache.delete(oldest);
+	}
+	cache.set(query, { answer, schema, expiresAt: performance.now() + CACHE_TTL_MS });
+}
+
+/** Return a fresh in-memory Record answer synchronously when previously loaded, preserving reference identity. */
+export function peekMapRecordCache<T>(query: string, schema: z.ZodType<T>): T | null {
+	return readCachedAnswer(query, schema);
+}
+
+/** Drop cached `/api/map-record` answers for the active `fetch` implementation. */
+export function clearMapRecordCache(): void {
+	cachesByFetch.get(globalThis.fetch)?.clear();
+}
+
 async function bodyState(response: Response): Promise<unknown> {
 	const body: unknown = await response.json().catch(() => null);
 	return typeof body === 'object' && body !== null ? Reflect.get(body, 'state') : undefined;
@@ -62,11 +124,17 @@ function whenVisible(signal: AbortSignal): Promise<void> {
 	});
 }
 
+function isStaleAnswer(answer: unknown): boolean {
+	return typeof answer === 'object' && answer !== null && Reflect.get(answer, 'stale') === true;
+}
+
 /**
  * Reads the map's Record answer and, while the Record is busy, waits for a turn and asks again
  * on the same steps as Record pages, never before the `Retry-After` window, with a little jitter,
  * and only while the page is visible. `onwaiting` runs each time it starts waiting. After the
  * last step a busy answer ends as unavailable, with the time its last window closes.
+ * Fresh successful answers are cached in memory briefly so switching layers round-trips instantly;
+ * stale fallback answers (`stale: true`) are never cached so Engine recovery surfaces immediately.
  */
 export async function readMapRecordPatiently<T>(
 	query: string,
@@ -74,9 +142,19 @@ export async function readMapRecordPatiently<T>(
 	signal: AbortSignal,
 	onwaiting: () => void,
 	random: () => number = Math.random,
+	options?: { readonly skipCache?: boolean },
 ): Promise<MapRecordOutcome<T>> {
+	if (!options?.skipCache) {
+		const cached = readCachedAnswer(query, schema);
+		if (cached !== null) return { kind: 'answer', answer: cached };
+	}
 	for (let attempt = 0; ; attempt += 1) {
 		const reading = await readMapRecord(query, schema, signal);
+		if (reading.kind === 'answer') {
+			if (isStaleAnswer(reading.answer)) cachesByFetch.get(globalThis.fetch)?.delete(query);
+			else writeCachedAnswer(query, schema, reading.answer);
+			return reading;
+		}
 		if (reading.kind !== 'busy') return reading;
 		const delay = busyRetryDelay(attempt, reading.retryAfterMs);
 		if (delay === null) {

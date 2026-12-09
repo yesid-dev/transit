@@ -125,6 +125,6 @@ export const TRANSIT_FORBIDDEN: ForbiddenPattern[] = [
 // Structural widths that skip only the prose-measure rule.
 export const TRANSIT_STYLE_EXEMPTIONS = {
 	everyPattern: [] as string[],
-	proseMeasure: ['src/lib/features/map/MapMotionControl.svelte'],
+	proseMeasure: [] as string[],
 	measurePattern: BARE_PROSE_MEASURE,
 };

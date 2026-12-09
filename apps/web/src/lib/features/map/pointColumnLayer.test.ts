@@ -406,4 +406,62 @@ describe('pointColumnLayer', () => {
 			),
 		).toBe('stop-0');
 	});
+
+	it('builds a spatial grid above 64 columns and matches linear picking in both flat 2D and pitched 3D', () => {
+		const columns: PointColumn[] = Array.from({ length: 120 }, (_, i) => {
+			const row = Math.floor(i / 12);
+			const col = i % 12;
+			return {
+				id: `stop-${i}`,
+				center: [0.3 + col * 0.00015, 0.35 + row * 0.00015] as const,
+				step: (i % 5) as 0 | 1 | 2 | 3 | 4,
+				height: 15 + (i % 7) * 20,
+				fraction: 0.1 + (i % 7) * 0.12,
+			};
+		});
+		const colours = new Map<string, readonly [number, number, number]>(
+			columns.map(({ id }) => [id, [0.4, 0.6, 0.9]]),
+		);
+		const { pickItems, grid } = buildPointColumnInstances(columns, colours);
+		expect(grid).toBeDefined();
+		const matrix = orthoMatrix(1000, 800, 12);
+		const probePoints = [
+			{ x: 500, y: 400 },
+			{ x: 525, y: 418 },
+			{ x: 640, y: 510 },
+			{ x: 10, y: 10 },
+		];
+		for (const heightScale of [0, 0.0004]) {
+			for (const point of probePoints) {
+				const withGrid = pickPointColumnAt(
+					{
+						items: pickItems,
+						matrix,
+						width: 1000,
+						height: 800,
+						zoom: 12,
+						waits: false,
+						heightScale,
+						detail: 1,
+						grid,
+					},
+					point,
+				);
+				const linear = pickPointColumnAt(
+					{
+						items: pickItems,
+						matrix,
+						width: 1000,
+						height: 800,
+						zoom: 12,
+						waits: false,
+						heightScale,
+						detail: 1,
+					},
+					point,
+				);
+				expect(withGrid).toBe(linear);
+			}
+		}
+	});
 });

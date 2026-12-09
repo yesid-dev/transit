@@ -6,6 +6,7 @@ import {
 	RECORD_CORRIDOR_DETAIL_LAYER,
 	RECORD_CORRIDOR_DETAIL_SOURCE,
 	setRecordMeasuredLinesHidden,
+	updateRecordMapPaint,
 } from './recordMapLayers';
 
 it('lets the overview paint before attaching the full detail at full colour for every zoom', () => {
@@ -421,5 +422,77 @@ it('applies the latest setRecordMeasuredLinesHidden state to deferred style.load
 	];
 	expect(layers.get('record-map-measured')?.filter).toEqual(hiddenFilter);
 	expect(layers.get(RECORD_CORRIDOR_DETAIL_LAYER)?.filter).toEqual(hiddenFilter);
+	detach();
+});
+
+it('omits measured Point features from GeoJSON when owned by 3D columns and retints in-place via updateRecordMapPaint', () => {
+	const sources = new Map<string, { data: RecordFeatures }>();
+	const layers = new Map<string, { id: string; paint?: Record<string, unknown> }>();
+	const setPaintProperty = vi.fn((id: string, prop: string, value: unknown) => {
+		const layer = layers.get(id);
+		if (layer) layer.paint = { ...layer.paint, [prop]: value };
+	});
+	const map = {
+		isStyleLoaded: () => true,
+		isSourceLoaded: () => true,
+		getZoom: () => 13,
+		getSource: (id: string) => sources.get(id),
+		getLayer: (id: string) => layers.get(id),
+		addSource: vi.fn((id: string, source: { data: RecordFeatures }) => sources.set(id, source)),
+		addLayer: (layer: { id: string; paint?: Record<string, unknown> }) =>
+			layers.set(layer.id, layer),
+		setPaintProperty,
+		removeSource: (id: string) => sources.delete(id),
+		removeLayer: (id: string) => layers.delete(id),
+		on: vi.fn(),
+		off: vi.fn(),
+	};
+	const features: RecordFeatures = {
+		type: 'FeatureCollection',
+		features: [
+			{
+				type: 'Feature',
+				geometry: { type: 'Point', coordinates: [-73.6, 45.5] },
+				properties: { id: 'measured-stop', state: 3, step: 2, offset: 0, colour: 'rgb(1,1,1)' },
+			},
+			{
+				type: 'Feature',
+				geometry: { type: 'Point', coordinates: [-73.59, 45.5] },
+				properties: { id: 'unmeasured-stop', state: 0, step: null, offset: 0, colour: '#555' },
+			},
+		],
+	};
+	const lightPaint = {
+		css: ['rgb(1,1,1)', 'rgb(2,2,2)', 'rgb(3,3,3)', 'rgb(4,4,4)', 'rgb(5,5,5)'],
+		mutedInk: '#555',
+		outline: '#111',
+	};
+	const darkPaint = {
+		css: ['rgb(10,10,10)', 'rgb(20,20,20)', 'rgb(30,30,30)', 'rgb(40,40,40)', 'rgb(50,50,50)'],
+		mutedInk: '#aaa',
+		outline: '#eee',
+	};
+	const detach = attachRecordMap(map as unknown as MapLibreMap, features, vi.fn(), {
+		network: false,
+		waits: false,
+		outline: lightPaint.outline,
+		paint: lightPaint,
+		hideMeasuredPoints: true,
+	});
+	// Measured stop was stripped before uploading to MapLibre's GeoJSON worker.
+	expect(sources.get('record-map')?.data.features.map((f) => f.properties.id)).toEqual([
+		'unmeasured-stop',
+	]);
+	expect(map.addSource).toHaveBeenCalledTimes(1);
+
+	updateRecordMapPaint(map as unknown as MapLibreMap, darkPaint);
+	expect(map.addSource).toHaveBeenCalledTimes(1);
+	expect(setPaintProperty).toHaveBeenCalledWith(
+		'record-map-corridor-outline',
+		'line-color',
+		'#eee',
+	);
+	expect(setPaintProperty).toHaveBeenCalledWith('record-map-stop-centres', 'circle-color', '#aaa');
+	expect(layers.get('record-map-measured')?.paint?.['line-color']).toContain('rgb(30,30,30)');
 	detach();
 });

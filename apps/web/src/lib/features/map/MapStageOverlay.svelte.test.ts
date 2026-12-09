@@ -92,3 +92,31 @@ it('lays out a second track only when the button is there, so the waiting notice
 	});
 	expect(status()).toHaveAttribute('data-with-retry');
 });
+
+it('renders a calm spinner beside busy Record and mobile map loading indicators', () => {
+	const recordView = render(MapStageOverlay, {
+		...props,
+		locale: 'fr',
+		recordStatus: 'Préparation de la vue 3D…',
+		recordStatusBusy: true,
+	});
+	const recordStatus = recordView.container.querySelector<HTMLElement>(
+		'[data-slot="map-record-status"]',
+	)!;
+	expect(recordStatus).toHaveAttribute('data-busy', 'true');
+	expect(within(recordStatus).getByRole('status')).toHaveTextContent('Préparation de la vue 3D…');
+	expect(recordStatus.querySelector('[data-slot="loading-spinner"]')).not.toBeNull();
+
+	const liveView = render(MapStageOverlay, {
+		...props,
+		isRecordLayer: false,
+		locale: 'en',
+		mapLoading: 'Loading live vehicles…',
+	});
+	const liveStatus = liveView.container.querySelector<HTMLElement>(
+		'[data-slot="map-loading-status"]',
+	)!;
+	expect(liveStatus).toHaveAttribute('data-busy', 'true');
+	expect(within(liveStatus).getByRole('status')).toHaveTextContent('Loading live vehicles…');
+	expect(liveStatus.querySelector('[data-slot="loading-spinner"]')).not.toBeNull();
+});

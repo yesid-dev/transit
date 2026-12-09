@@ -1,6 +1,12 @@
 import type { CustomLayerInterface, Map as MapLibreMap } from 'maplibre-gl';
 import type { PointColumn } from './recordExtrusions';
-import { POINT_COLUMN_LAYER_ID, registerPointColumnReaders } from './recordLayerIds';
+import {
+	clearPointColumnSurface,
+	getPointColumnSurface,
+	POINT_COLUMN_LAYER_ID,
+	setPointColumnSurface,
+	type RecordPointColumnSurface,
+} from './recordLayerIds';
 import { MAP_RECORD_STATE } from './recordMapAnswer';
 import {
 	RECORD_CORRIDOR_BLEND_ZOOM,
@@ -11,8 +17,8 @@ import {
 	recordStopStrokePixels,
 } from './recordMarkSizes';
 import {
+	acquireProgram,
 	applyLocalOriginMatrix,
-	compileProgram,
 	solveHorizontalRay,
 	type RGB,
 	type ScreenPoint,
@@ -25,6 +31,8 @@ const INSTANCE_STRIDE = 9;
 const COLUMN_RANK_WORLD_LIFT = 0.006;
 const COLUMN_DEPTH_BIAS_FLAT = 0.002;
 const COLUMN_DEPTH_BIAS_PITCHED = 0.0005;
+const COLUMN_GRID_DIM = 32;
+const COLUMN_GRID_THRESHOLD = 64;
 
 export const POINT_COLUMN_VERTEX_SOURCE = `#version 300 es
 	layout(location = 0) in vec2 unitDir;
@@ -144,6 +152,12 @@ export function buildCylinderGeometry(sides = CYLINDER_SIDES): CylinderGeometry 
 	return { vertices, indices, capIndexCount, totalIndexCount };
 }
 
+let defaultCylinderGeometry: CylinderGeometry | undefined;
+
+function sharedCylinderGeometry(): CylinderGeometry {
+	return (defaultCylinderGeometry ??= buildCylinderGeometry(CYLINDER_SIDES));
+}
+
 interface DrawData {
 	program: WebGLProgram;
 	vao: WebGLVertexArrayObject;
@@ -177,6 +191,16 @@ export interface PointColumnPickItem {
 	rank?: number;
 }
 
+export interface PointColumnSpatialGrid {
+	readonly minX: number;
+	readonly maxX: number;
+	readonly minY: number;
+	readonly maxY: number;
+	readonly invCellW: number;
+	readonly invCellH: number;
+	readonly cells: readonly (readonly number[] | undefined)[];
+}
+
 export interface PointColumnPickState {
 	items: readonly PointColumnPickItem[];
 	matrix: ArrayLike<number>;
@@ -187,6 +211,70 @@ export interface PointColumnPickState {
 	heightScale: number;
 	pitchFactor?: number;
 	detail: number;
+	grid?: PointColumnSpatialGrid;
+}
+
+function clampColumnCell(value: number): number {
+	return value <= 0 ? 0 : value >= COLUMN_GRID_DIM ? COLUMN_GRID_DIM - 1 : value | 0;
+}
+
+function buildPointColumnGrid(
+	items: readonly PointColumnPickItem[],
+): PointColumnSpatialGrid | undefined {
+	if (items.length <= COLUMN_GRID_THRESHOLD) return undefined;
+	let minX = Infinity;
+	let maxX = -Infinity;
+	let minY = Infinity;
+	let maxY = -Infinity;
+	for (let i = 0; i < items.length; i++) {
+		const item = items[i]!;
+		if (item.x < minX) minX = item.x;
+		if (item.x > maxX) maxX = item.x;
+		if (item.y < minY) minY = item.y;
+		if (item.y > maxY) maxY = item.y;
+	}
+	if (!Number.isFinite(minX) || !Number.isFinite(minY)) return undefined;
+	const spanX = maxX - minX;
+	const spanY = maxY - minY;
+	const invCellW = spanX > 0 ? COLUMN_GRID_DIM / spanX : 0;
+	const invCellH = spanY > 0 ? COLUMN_GRID_DIM / spanY : 0;
+	const cells: (number[] | undefined)[] = new Array(COLUMN_GRID_DIM * COLUMN_GRID_DIM);
+	for (let i = 0; i < items.length; i++) {
+		const item = items[i]!;
+		const cx = clampColumnCell((item.x - minX) * invCellW);
+		const cy = clampColumnCell((item.y - minY) * invCellH);
+		const cellIndex = cy * COLUMN_GRID_DIM + cx;
+		const bucket = cells[cellIndex];
+		if (bucket) bucket.push(i);
+		else cells[cellIndex] = [i];
+	}
+	return { minX, maxX, minY, maxY, invCellW, invCellH, cells };
+}
+
+function visitColumnGrid(
+	grid: PointColumnSpatialGrid,
+	items: readonly PointColumnPickItem[],
+	minX: number,
+	maxX: number,
+	minY: number,
+	maxY: number,
+	visit: (item: PointColumnPickItem) => void,
+): void {
+	if (maxX < grid.minX || minX > grid.maxX || maxY < grid.minY || minY > grid.maxY) return;
+	const cx0 = clampColumnCell((minX - grid.minX) * grid.invCellW);
+	const cx1 = clampColumnCell((maxX - grid.minX) * grid.invCellW);
+	const cy0 = clampColumnCell((minY - grid.minY) * grid.invCellH);
+	const cy1 = clampColumnCell((maxY - grid.minY) * grid.invCellH);
+	for (let cy = cy0; cy <= cy1; cy++) {
+		const rowOffset = cy * COLUMN_GRID_DIM;
+		for (let cx = cx0; cx <= cx1; cx++) {
+			const bucket = grid.cells[rowOffset + cx];
+			if (!bucket) continue;
+			for (let b = 0; b < bucket.length; b++) {
+				visit(items[bucket[b]!]!);
+			}
+		}
+	}
 }
 
 const MIN_HIT_RADIUS_PX = 5;
@@ -265,13 +353,13 @@ export function pickPointColumnAt(
 		let comfortRank = -Infinity;
 		let comfortDist = Infinity;
 
-		for (const item of items) {
+		const visitFlatItem = (item: PointColumnPickItem) => {
 			const visible = item.overview ? 1 : detail;
-			if (visible <= 0) continue;
+			if (visible <= 0) return;
 			const ix = item.x;
 			const iy = item.y;
 			const w = m3 * ix + m7 * iy + m15;
-			if (w <= 0) continue;
+			if (w <= 0) return;
 			const invW = 1 / w;
 			const sx = ((m0 * ix + m4 * iy + m12) * invW + 1) * halfW;
 			const sy = (1 - (m1 * ix + m5 * iy + m13) * invW) * halfH;
@@ -290,7 +378,7 @@ export function pickPointColumnAt(
 			const outerPx = baseOuter * visible;
 			const comfortPx = outerPx > minHitRadiusPx ? outerPx : minHitRadiusPx;
 			const distSq = dx * dx + dy * dy;
-			if (distSq > comfortPx * comfortPx) continue;
+			if (distSq > comfortPx * comfortPx) return;
 			const dist = Math.sqrt(distSq);
 			const rank = item.rank ?? 0;
 			const exactPx = outerPx > 2.5 ? outerPx : 2.5;
@@ -333,7 +421,33 @@ export function pickPointColumnAt(
 				comfortRank = rank;
 				comfortDist = dist;
 			}
+		};
+
+		const grid = state.grid;
+		if (grid) {
+			const px = (2 * point.x) / width - 1;
+			const py = 1 - (2 * point.y) / height;
+			const maxPx = Math.max(o0, o1, o2, o3, o4, minHitRadiusPx, 2.5);
+			const cRay = solveHorizontalRay(matrix, px, py);
+			const xRay = cRay ? solveHorizontalRay(matrix, px + (2 * maxPx) / width, py) : undefined;
+			const yRay = cRay ? solveHorizontalRay(matrix, px, py - (2 * maxPx) / height) : undefined;
+			if (cRay && xRay && yRay) {
+				const padX = Math.abs(xRay.groundX - cRay.groundX) + Math.abs(yRay.groundX - cRay.groundX);
+				const padY = Math.abs(xRay.groundY - cRay.groundY) + Math.abs(yRay.groundY - cRay.groundY);
+				visitColumnGrid(
+					grid,
+					items,
+					cRay.groundX - padX,
+					cRay.groundX + padX,
+					cRay.groundY - padY,
+					cRay.groundY + padY,
+					visitFlatItem,
+				);
+				return exactId ?? comfortId;
+			}
 		}
+
+		for (const item of items) visitFlatItem(item);
 		return exactId ?? comfortId;
 	}
 
@@ -363,12 +477,12 @@ export function pickPointColumnAt(
 	const biasScale =
 		COLUMN_DEPTH_BIAS_FLAT + (COLUMN_DEPTH_BIAS_PITCHED - COLUMN_DEPTH_BIAS_FLAT) * pitchFactor;
 
-	for (const item of items) {
+	const visitPitchedItem = (item: PointColumnPickItem) => {
 		const visible = item.overview ? 1 : detail;
-		if (visible <= 0) continue;
+		if (visible <= 0) return;
 		const ix = item.x;
 		const iy = item.y;
-		if (ix < minX || ix > maxX || iy < minY || iy > maxY) continue;
+		if (ix < minX || ix > maxX || iy < minY || iy > maxY) return;
 		const baseR =
 			item.step === 0
 				? r0
@@ -451,21 +565,18 @@ export function pickPointColumnAt(
 				}
 			}
 		}
+	};
+
+	if (state.grid) {
+		visitColumnGrid(state.grid, items, minX, maxX, minY, maxY, visitPitchedItem);
+	} else {
+		for (const item of items) visitPitchedItem(item);
 	}
 	return bestId;
 }
 
-interface PointColumnEntry {
-	heights: () => { height: number; fraction: number }[];
-	marks: () => PointColumnRenderMark[];
-	pick: (point: ScreenPoint, minHitRadiusPx?: number) => string | undefined;
-	updatePaint: (colours: ReadonlyMap<string, RGB>, outline: RGB) => void;
-}
-
-const activeColumns = new WeakMap<MapLibreMap, PointColumnEntry>();
-
 export function renderedPointColumnHeights(map: MapLibreMap) {
-	return activeColumns.get(map)?.heights() ?? [];
+	return getPointColumnSurface(map)?.heights() ?? [];
 }
 
 export function pickPointColumnMesh(
@@ -473,7 +584,7 @@ export function pickPointColumnMesh(
 	point: ScreenPoint,
 	minHitRadiusPx?: number,
 ): string | undefined {
-	return activeColumns.get(map)?.pick(point, minHitRadiusPx);
+	return getPointColumnSurface(map)?.pick(point, minHitRadiusPx);
 }
 
 /** Update column RGB slots and outline uniform in-place without recompiling WebGL2 shaders. */
@@ -482,7 +593,7 @@ export function updatePointColumnPaint(
 	colours: ReadonlyMap<string, RGB>,
 	outline: RGB,
 ): boolean {
-	const entry = activeColumns.get(map);
+	const entry = getPointColumnSurface(map);
 	if (!entry) return false;
 	entry.updatePaint(colours, outline);
 	return true;
@@ -521,16 +632,28 @@ export function buildPointColumnInstances(
 	const instanceData = new Float32Array(ordered.length * INSTANCE_STRIDE);
 	const pickItems: PointColumnPickItem[] = [];
 
-	for (const [index, col] of ordered.entries()) {
-		const [r, g, b] = colours.get(col.id) ?? [0, 0, 0];
+	const originX = origin[0];
+	const originY = origin[1];
+	for (let index = 0; index < ordered.length; index++) {
+		const col = ordered[index]!;
+		const colour = colours.get(col.id);
+		const r = colour ? colour[0] : 0;
+		const g = colour ? colour[1] : 0;
+		const b = colour ? colour[2] : 0;
 		const isOverview = !overview || overview.has(col.id);
-		const x = col.center[0] - origin[0];
-		const y = col.center[1] - origin[1];
+		const x = col.center[0] - originX;
+		const y = col.center[1] - originY;
 		const rank = rankById.get(col.id) ?? 0;
-		instanceData.set(
-			[x, y, r, g, b, col.fraction, col.step, isOverview ? 1 : 0, rank],
-			index * INSTANCE_STRIDE,
-		);
+		const o = index * INSTANCE_STRIDE;
+		instanceData[o] = x;
+		instanceData[o + 1] = y;
+		instanceData[o + 2] = r;
+		instanceData[o + 3] = g;
+		instanceData[o + 4] = b;
+		instanceData[o + 5] = col.fraction;
+		instanceData[o + 6] = col.step;
+		instanceData[o + 7] = isOverview ? 1 : 0;
+		instanceData[o + 8] = rank;
 		pickItems.push({
 			id: col.id,
 			x,
@@ -543,7 +666,35 @@ export function buildPointColumnInstances(
 		});
 	}
 
-	return { origin, ordered, overviewCount, instanceData, pickItems };
+	return {
+		origin,
+		ordered,
+		overviewCount,
+		instanceData,
+		pickItems,
+		grid: buildPointColumnGrid(pickItems),
+	};
+}
+
+type PointColumnInstances = ReturnType<typeof buildPointColumnInstances>;
+
+const columnInstancesCache = new WeakMap<
+	readonly PointColumn[],
+	{ overview: ReadonlySet<string> | undefined; data: PointColumnInstances }
+>();
+
+function writeColumnColours(
+	ordered: readonly PointColumn[],
+	instanceData: Float32Array,
+	colours: ReadonlyMap<string, RGB>,
+): void {
+	for (let i = 0; i < ordered.length; i++) {
+		const colour = colours.get(ordered[i]!.id);
+		const base = i * INSTANCE_STRIDE;
+		instanceData[base + 2] = colour ? colour[0] : 0;
+		instanceData[base + 3] = colour ? colour[1] : 0;
+		instanceData[base + 4] = colour ? colour[2] : 0;
+	}
 }
 
 export function attachPointColumnMesh(
@@ -554,20 +705,27 @@ export function attachPointColumnMesh(
 		waits,
 		outline,
 		overview,
+		onFirstFrame,
 	}: {
 		waits: boolean;
 		outline: RGB;
 		overview?: ReadonlySet<string>;
+		onFirstFrame?: () => void;
 	},
 ) {
 	if (!columns.length) return () => {};
-	const { origin, ordered, overviewCount, instanceData, pickItems } = buildPointColumnInstances(
-		columns,
-		colours,
-		overview,
-	);
+	const cached = columnInstancesCache.get(columns);
+	let built: PointColumnInstances;
+	if (cached && cached.overview === overview) {
+		built = cached.data;
+		writeColumnColours(built.ordered, built.instanceData, colours);
+	} else {
+		built = buildPointColumnInstances(columns, colours, overview);
+		columnInstancesCache.set(columns, { overview, data: built });
+	}
+	const { origin, ordered, overviewCount, instanceData, pickItems, grid } = built;
 
-	const geometry = buildCylinderGeometry(CYLINDER_SIDES);
+	const geometry = sharedCylinderGeometry();
 	const matrix = new Float32Array(16);
 	const outerRadii = new Float32Array(5);
 	const innerRatios = new Float32Array(5);
@@ -580,7 +738,7 @@ export function attachPointColumnMesh(
 	let lastZoom = 11;
 	let hasFrame = false;
 
-	const entry: PointColumnEntry = {
+	const entry: RecordPointColumnSurface = {
 		heights: () =>
 			!hasFrame || heightScale <= 0
 				? []
@@ -595,7 +753,8 @@ export function attachPointColumnMesh(
 			const visibleCount = detail > 0 ? ordered.length : overviewCount;
 			const strokePx = recordStopStrokePixels(lastZoom, waits);
 			const result: PointColumnRenderMark[] = [];
-			for (const item of pickItems.slice(0, visibleCount)) {
+			for (let i = 0; i < visibleCount; i++) {
+				const item = pickItems[i]!;
 				const visible = item.overview ? 1 : detail;
 				if (visible <= 0) continue;
 				// `matrix` is the Float32Array(16) above.
@@ -633,19 +792,14 @@ export function attachPointColumnMesh(
 					heightScale,
 					pitchFactor: lastPitchFactor,
 					detail,
+					grid,
 				},
 				point,
 				minHitRadiusPx,
 			);
 		},
 		updatePaint: (nextColours, nextOutline) => {
-			for (const [i, column] of ordered.entries()) {
-				const [r, g, b] = nextColours.get(column.id) ?? [0, 0, 0];
-				const base = i * INSTANCE_STRIDE;
-				instanceData[base + 2] = r;
-				instanceData[base + 3] = g;
-				instanceData[base + 4] = b;
-			}
+			writeColumnColours(ordered, instanceData, nextColours);
 			currentOutline = nextOutline;
 			coloursDirty = true;
 			map.triggerRepaint?.();
@@ -664,14 +818,18 @@ export function attachPointColumnMesh(
 			) {
 				return;
 			}
-			const program = compileProgram(gl, POINT_COLUMN_VERTEX_SOURCE, POINT_COLUMN_FRAGMENT_SOURCE);
+			const program = acquireProgram(
+				gl,
+				'record-point-column',
+				POINT_COLUMN_VERTEX_SOURCE,
+				POINT_COLUMN_FRAGMENT_SOURCE,
+			);
 			if (!program) return;
 			const vao = gl.createVertexArray();
 			const unitBuffer = gl.createBuffer();
 			const indexBuffer = gl.createBuffer();
 			const instanceBuffer = gl.createBuffer();
 			if (!vao || !unitBuffer || !indexBuffer || !instanceBuffer) {
-				gl.deleteProgram(program);
 				if (vao) gl.deleteVertexArray(vao);
 				if (unitBuffer) gl.deleteBuffer(unitBuffer);
 				if (indexBuffer) gl.deleteBuffer(indexBuffer);
@@ -773,11 +931,12 @@ export function attachPointColumnMesh(
 			}
 			gl.disable(gl.POLYGON_OFFSET_FILL);
 			gl.bindVertexArray(null);
+			const wasFirst = !hasFrame;
 			hasFrame = true;
-			if (!activeColumns.has(map)) {
-				activeColumns.set(map, entry);
-				registerPointColumnReaders(map, { heights: entry.heights, marks: entry.marks });
+			if (getPointColumnSurface(map) !== entry) {
+				setPointColumnSurface(map, entry);
 			}
+			if (wasFirst) onFirstFrame?.();
 		},
 		onRemove(_instance, gl) {
 			if (gpu) {
@@ -785,14 +944,10 @@ export function attachPointColumnMesh(
 				gl.deleteBuffer(gpu.indexBuffer);
 				gl.deleteBuffer(gpu.instanceBuffer);
 				gl.deleteVertexArray(gpu.vao);
-				gl.deleteProgram(gpu.program);
 			}
 			gpu = undefined;
 			hasFrame = false;
-			if (activeColumns.get(map) === entry) {
-				activeColumns.delete(map);
-				registerPointColumnReaders(map, null);
-			}
+			clearPointColumnSurface(map, entry);
 		},
 	};
 
@@ -807,9 +962,6 @@ export function attachPointColumnMesh(
 		map.off('style.load', draw);
 		map.off('idle', draw);
 		if (map.getLayer(POINT_COLUMN_LAYER_ID)) map.removeLayer(POINT_COLUMN_LAYER_ID);
-		if (activeColumns.get(map) === entry) {
-			activeColumns.delete(map);
-			registerPointColumnReaders(map, null);
-		}
+		clearPointColumnSurface(map, entry);
 	};
 }

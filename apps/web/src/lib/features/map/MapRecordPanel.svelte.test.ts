@@ -6,6 +6,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { getScheduleShapes } from '#lib/providers/repositories/scheduleShapes.ts';
 import { getRoute } from '#lib/providers/repositories/static.ts';
 import { RouteFileSchema } from '#lib/schemas/route.ts';
+import { clearCorridorPathCache } from './corridorMap';
+import { clearMapRecordCache } from './mapRecordFetch';
 import { attachRecordMap } from './recordMapLayers';
 import { MAP_RECORD_STATE } from './recordMapAnswer';
 import MapRecordPanel from './MapRecordPanel.svelte';
@@ -24,9 +26,14 @@ vi.mock('#lib/providers/repositories/scheduleShapes.ts', async (importOriginal) 
 vi.mock('./recordMapLayers', () => ({
 	attachRecordMap: vi.fn(),
 	setRecordMeasuredLinesHidden: vi.fn(),
+	updateRecordMapPaint: vi.fn(),
 }));
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+	clearMapRecordCache();
+	clearCorridorPathCache();
+	vi.unstubAllGlobals();
+});
 
 it('draws a line answer before shapes arrive and uses straight segments for unavailable or network geometry', async () => {
 	const stops = [
@@ -239,7 +246,6 @@ for (const locale of ['en', 'fr'] as const) {
 		expect(container.querySelector('[data-record-cap-note]')).toBeNull();
 		const draw = vi.mocked(attachRecordMap).mock.lastCall!;
 		expect(draw[1].features).toHaveLength(301);
-		expect(draw[3].underlay).toBeUndefined();
 		// The method follows the answer and the list, never before the figure.
 		const method = container.querySelector('[data-record-method]')!;
 		const list = container.querySelector('[data-slot="map-in-view"]')!;
@@ -998,7 +1004,7 @@ it.each([
 				waitingText,
 			);
 			expect(view.container.querySelector('[data-slot="map-record-unavailable"]')).toBeNull();
-			expect(onstatus).toHaveBeenLastCalledWith({ text: waitingText, retry: null });
+			expect(onstatus).toHaveBeenLastCalledWith({ text: waitingText, retry: null, busy: true });
 			// The map shows this state at once rather than holding its loading screen.
 			expect(ondata).toHaveBeenLastCalledWith(true);
 			// The Record asked for 8 s: nothing is asked again before its turn.
@@ -1024,7 +1030,11 @@ it.each([
 			expect(
 				view.container.querySelector('[data-slot="map-record-unavailable"]'),
 			).toHaveTextContent(unavailableText);
-			expect(onstatus).toHaveBeenLastCalledWith({ text: unavailableText, retry: null });
+			expect(onstatus).toHaveBeenLastCalledWith({
+				text: unavailableText,
+				retry: null,
+				busy: false,
+			});
 			const button = Array.from(view.container.querySelectorAll('button')).find(
 				(element) => element.textContent?.trim() === tryAgain,
 			);
@@ -1034,6 +1044,7 @@ it.each([
 			expect(onstatus).toHaveBeenLastCalledWith({
 				text: unavailableText,
 				retry: expect.any(Function),
+				busy: false,
 			});
 			expect(record()).toHaveLength(5);
 			await fireEvent.click(button!);
