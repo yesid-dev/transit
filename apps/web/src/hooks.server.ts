@@ -51,6 +51,13 @@ function isTrackingQueryParam(name: string): boolean {
 	return normalized.startsWith('utm_') || TRACKING_QUERY_PARAMS.has(normalized);
 }
 
+function hasTrackingQueryParams(url: URL): boolean {
+	for (const key of url.searchParams.keys()) {
+		if (isTrackingQueryParam(key)) return true;
+	}
+	return false;
+}
+
 function cacheKey(url: URL): Request {
 	const normalized = new URL(url.href);
 	normalized.hash = '';
@@ -223,7 +230,12 @@ export const handle: Handle = async ({ event, resolve }) => {
 	if (timing) response.headers.append('server-timing', timing);
 
 	if (cache != null) {
-		if (key != null && event.request.method === 'GET' && responseCanEnterHtmlCache(response)) {
+		if (
+			key != null &&
+			!hasTrackingQueryParams(event.url) &&
+			event.request.method === 'GET' &&
+			responseCanEnterHtmlCache(response)
+		) {
 			const stored = response.clone();
 			stored.headers.set('cache-control', HTML_EDGE_CACHE_CONTROL);
 			stored.headers.delete(EDGE_CACHE_STATUS);

@@ -9,7 +9,7 @@ import {
 import type { Authorize, EdgeCache, WaitUntil } from "./types.ts";
 
 export const LIVE_TTL = 5;
-export const LIVE_STALE_MS = 30_000;
+export const LIVE_STALE_MS = 15_000;
 export const MAX_LIVE_BYTES = 8 * 1024 * 1024;
 
 const DEFAULT_MAX_ENTRIES = 64;
@@ -63,11 +63,10 @@ export interface CreateLivePublicationCacheOptions {
 }
 
 interface CachedLiveEntry {
-  body: string;
-  bytes: number;
-  freshUntil: number;
-  staleUntil: number;
-  retryAfter: number;
+  readonly body: string;
+  readonly bytes: number;
+  readonly freshUntil: number;
+  readonly staleUntil: number;
 }
 
 /**
@@ -105,10 +104,12 @@ export function createLivePublicationCache({
   const entries = new Map<string, CachedLiveEntry>();
   const inFlight = new Map<string, Promise<LiveLoadedPayload | null>>();
   const refreshing = new Set<string>();
+  const retryAfterByKey = new Map<string, number>();
   let totalBytes = 0;
 
   function deleteEntry(key: string): void {
     const existing = entries.get(key);
+    retryAfterByKey.delete(key);
     if (!existing) return;
     entries.delete(key);
     totalBytes = Math.max(0, totalBytes - existing.bytes);
@@ -155,7 +156,6 @@ export function createLivePublicationCache({
             bytes: loaded.body.length * 2,
             freshUntil: completedAt + freshMs,
             staleUntil: completedAt + Math.max(freshMs, staleMs),
-            retryAfter: 0,
           });
           if (edgeCache && edgeKey) {
             scheduleCachePut(edgeCache, edgeKey, loaded.body, {
@@ -211,12 +211,17 @@ export function createLivePublicationCache({
         entries.delete(memoKey);
         entries.set(memoKey, entry);
         const stale = current >= entry.freshUntil;
-        if (stale && current >= entry.retryAfter && !refreshing.has(memoKey) && !inFlight.has(memoKey)) {
+        const retryAfter = retryAfterByKey.get(memoKey) ?? 0;
+        if (stale && current >= retryAfter && !refreshing.has(memoKey) && !inFlight.has(memoKey)) {
           refreshing.add(memoKey);
+          const backoffMs = Math.min(freshMs, MAX_REFRESH_BACKOFF_MS);
           const refresh = (async (): Promise<void> => {
             const denied = authorize ? await authorize() : null;
             if (denied) {
               await denied.body?.cancel?.().catch(() => {});
+              if (entries.get(memoKey) === entry) {
+                retryAfterByKey.set(memoKey, now() + backoffMs);
+              }
               return;
             }
             const refreshed = await startFetch(memoKey, {
@@ -234,7 +239,7 @@ export function createLivePublicationCache({
           })()
             .catch(() => {
               if (entries.get(memoKey) === entry) {
-                entry.retryAfter = now() + Math.min(freshMs, MAX_REFRESH_BACKOFF_MS);
+                retryAfterByKey.set(memoKey, now() + backoffMs);
               }
             })
             .finally(() => {
@@ -268,6 +273,7 @@ export function createLivePublicationCache({
       entries.clear();
       inFlight.clear();
       refreshing.clear();
+      retryAfterByKey.clear();
       totalBytes = 0;
     },
   };

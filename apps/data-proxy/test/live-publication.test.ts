@@ -124,7 +124,7 @@ test("stale /v2/{city}/live returns immediately while deduplicating background r
     },
   });
 
-  // Cold miss populates Edge Cache (5s) and in-memory SWR copy (30s).
+  // Cold miss populates Edge Cache (5s) and in-memory SWR copy (15s).
   const initial = await worker.fetch(new Request("https://data.yesid.dev/v2/demo/live"), harness.ctx);
   await harness.flush();
   assert.equal(initial.status, 200);
@@ -132,7 +132,7 @@ test("stale /v2/{city}/live returns immediately while deduplicating background r
   assert.equal(initial.headers.get("x-transit-cache"), null);
   assert.equal(tunnelCalls, 1);
 
-  // Advance past the 5s Edge Cache TTL while staying inside the 30s SWR window.
+  // Advance past the 5s Edge Cache TTL while staying inside the 15s SWR window.
   t.mock.timers.tick(LIVE_TTL * 1000);
   v2 = snapshotBody(new Date(Date.now() - 2_000).toISOString(), 7);
   refreshGate = deferred<Response>();
@@ -166,7 +166,7 @@ test("stale /v2/{city}/live returns immediately while deduplicating background r
   assert.equal(refreshed.headers.get("cache-status"), "Transit; hit");
   assert.equal(tunnelCalls, 2);
 
-  // Advancing past the full stale window (30s) drops the stale entry and performs a blocking refresh.
+  // Advancing past the full stale window (15s) drops the stale entry and performs a blocking refresh.
   t.mock.timers.tick(LIVE_STALE_MS);
   const v3 = snapshotBody(new Date(Date.now() - 1_000).toISOString(), 9);
   refreshGate = deferred<Response>();
