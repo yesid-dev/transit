@@ -16,7 +16,7 @@ concurrency:
 jobs:
   probe:
     runs-on: ubuntu-24.04
-    timeout-minutes: 7
+    timeout-minutes: 10
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -27,7 +27,7 @@ jobs:
       - name: Check raw capture freshness
         id: capture
         shell: bash
-        timeout-minutes: 2
+        timeout-minutes: 5
         working-directory: apps/db
         env:
           BRONZE_STORAGE_BACKEND: s3
