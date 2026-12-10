@@ -236,7 +236,7 @@ function checkFeed(feed, family, requireFresh, now) {
   const deliveryGrace = 5_000;
   const limit = feed?.fresh_for_seconds * 1_000;
   if (feed.captured_at == null && feed.source_at == null) {
-    if (requireFresh && sourceGap(feed, limit, deliveryGrace, now)) return "source";
+    if (sourceGap(feed, limit, deliveryGrace, now)) return "source";
     return "shape";
   }
   const captured = Date.parse(feed.captured_at);
