@@ -1015,7 +1015,7 @@ def test_ops_health_needs_the_bearer_and_reads_the_host_snapshot(
         # /healthz keeps its contract for the data proxy and the Container ping.
         status, _, body = await http(app, "/healthz", authorization=(good,))
         assert status == 200
-        assert set(json.loads(body)) == {"boot_id", "peak_rss_bytes"}
+        assert set(json.loads(body)) == {"boot_id", "peak_rss_bytes", "partials"}
 
     asyncio.run(run())
 
@@ -1027,7 +1027,7 @@ def test_ops_health_is_not_served_without_a_bearer_token(store: Store) -> None:
         status, _, _ = await http(app, "/ops-healthz")
         assert status == 404
         status, _, body = await http(app, "/healthz")
-        assert status == 200 and set(json.loads(body)) == {"boot_id", "peak_rss_bytes"}
+        assert status == 200 and set(json.loads(body)) == {"boot_id", "peak_rss_bytes", "partials"}
 
     asyncio.run(run())
 
