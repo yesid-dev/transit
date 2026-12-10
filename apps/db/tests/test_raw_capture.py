@@ -200,6 +200,12 @@ def test_capture_restart_partial_failure_and_private_consumers(
     heartbeat_doc = json.loads(heartbeat.read_text())
     assert heartbeat_doc["feeds"]["service_alerts"]["error"] == "HTTP 401"
     assert heartbeat_doc["feeds"]["service_alerts"]["key"] is None
+    # The remote heartbeat says whose side the failure is on, without request data.
+    remote = runner.remote_heartbeat(NOW)["feeds"]
+    assert remote["service_alerts"]["failure"] == "capture"
+    assert remote["service_alerts"]["error"] == "HTTP 401"
+    assert remote["vehicle_positions"]["failure"] is None
+    assert all(value not in json.dumps(remote) for value in (PUBLIC, PRIVATE, base))
     vp_heartbeat = heartbeat_doc["feeds"]["vehicle_positions"]
     assert vp_heartbeat["key"] is not None
     assert vp_heartbeat["sha256"] == sha256(paths["/vehicle_positions"]).hexdigest()

@@ -6,7 +6,13 @@ import pytest
 import yaml
 from capture_fixtures import CONFIG
 
-from transit_ops.capture_freshness import check_capture_freshness
+from transit_ops.capture_freshness import (
+    CaptureReading,
+    check_capture_freshness,
+    judge_freshness,
+    outage_digest,
+    whose_gap,
+)
 from transit_ops.ingestion.common import (
     build_bronze_object_storage_path,
     build_realtime_object_storage_path,
@@ -244,3 +250,128 @@ def test_not_scheduled_is_fresh_only_inside_a_declared_pause(
     _heartbeat(storage, now, updated_age, {"status": "not_scheduled", "last_capture_at_utc": None})
     readings = {r.feed: r for r in check_capture_freshness(registry, storage, now=now)}
     assert readings["trip_updates"].status == expected
+
+
+def _reading(city, status="late", age=1800, failure=None, realtime=True, feed="trip_updates"):
+    return CaptureReading(city, feed, status, age, 900, realtime, failure)
+
+
+def test_a_current_heartbeat_names_whose_gap_a_late_feed_is(tmp_path):
+    registry, storage = _demo_city(tmp_path)
+    now = datetime(2026, 11, 25, 15, 0, tzinfo=UTC)
+
+    def reading(beat_age, failure, last_age=2000):
+        last = (now - timedelta(seconds=last_age)).isoformat()
+        feed = {"status": "error", "last_capture_at_utc": last, "failure": failure}
+        _heartbeat(storage, now, beat_age, feed)
+        return {r.feed: r for r in check_capture_freshness(registry, storage, now=now)}[
+            "trip_updates"
+        ]
+
+    # The agency's feed did not answer: the gap is the agency's, and short.
+    unreachable = reading(300, "source_unreachable")
+    assert (unreachable.status, unreachable.failure) == ("late", "source_unreachable")
+    assert whose_gap(unreachable) == "agency"
+    verdict = judge_freshness([unreachable])
+    assert not verdict.raw_capture_alert and verdict.source_outages == []
+    # Past six hours it reaches the digest, still without the immediate alert.
+    long = reading(300, "source_unreadable", last_age=6 * 3600)
+    verdict = judge_freshness([long])
+    assert not verdict.raw_capture_alert and verdict.source_outages == [long]
+    # A failure on this side is Transit's gap.
+    assert whose_gap(reading(300, "capture")) == "transit"
+    # A stopped worker's heartbeat cannot blame the agency.
+    stopped = reading(7200, "source_unreachable")
+    assert stopped.failure is None and whose_gap(stopped) == "transit"
+    assert judge_freshness([stopped]).raw_capture_alert
+
+
+def test_unknown_or_unreadable_gaps_are_transit_side():
+    assert whose_gap(_reading("a", status="fresh")) is None
+    assert whose_gap(_reading("a", failure=None)) == "transit"
+    assert whose_gap(_reading("a", status="missing", age=None)) == "transit"
+    assert whose_gap(_reading("a", status="unavailable", failure="source_unreachable")) == (
+        "transit"
+    )
+
+
+def test_source_failures_in_most_cities_at_once_are_systemic():
+    blamed = [_reading(city, failure="source_unreachable") for city in ("a", "b", "c")]
+    fresh = [_reading(city, status="fresh") for city in ("d", "e", "f")]
+    # Three of four cities: systemic, so Transit's side.
+    verdict = judge_freshness([*blamed, fresh[0]])
+    assert verdict.systemic and verdict.raw_capture_alert
+    assert verdict.source_outages == [] and len(verdict.transit_gaps) == 3
+    # Three of six is not most cities; two of two is too few cities.
+    assert not judge_freshness([*blamed, *fresh]).systemic
+    assert not judge_freshness(blamed[:2]).systemic
+
+
+def test_outage_digest_lists_only_prolonged_agency_gaps():
+    now = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
+    readings = [
+        _reading("stm", age=6 * 3600, failure="source_unreachable"),
+        _reading("sto", age=6 * 3600 - 1, failure="source_unreachable"),
+        _reading(
+            "sto",
+            age=47 * 3600,
+            failure="source_unreachable",
+            realtime=False,
+            feed="static_schedule",
+        ),
+        _reading("octranspo", age=None, status="missing", failure="source_unreadable"),
+        _reading(
+            "ttc",
+            age=50 * 3600,
+            failure="source_unreachable",
+            realtime=False,
+            feed="static_schedule",
+        ),
+    ]
+    # Healthy cities keep four blamed cities from being most cities, which is systemic.
+    healthy = [_reading(city, status="fresh") for city in ("a", "b", "c", "d", "e")]
+    digest = outage_digest(judge_freshness([*readings, *healthy]), now)
+    assert [(o["city"], o["feed"]) for o in digest["outages"]] == [
+        ("stm", "trip_updates"),
+        ("octranspo", "trip_updates"),
+        ("ttc", "static_schedule"),
+    ]
+    assert digest["text"].splitlines() == [
+        "stm/trip_updates: the agency's feed did not answer for 6.0 h",
+        "octranspo/trip_updates: the agency's feed published a file that could not be read "
+        "with no capture on record",
+        "ttc/static_schedule: the agency's feed did not answer for 50.0 h",
+    ]
+
+
+def test_cli_exits_1_only_for_transit_side_gaps_and_writes_the_digest(
+    tmp_path, monkeypatch, capsys
+):
+    import transit_ops.capture_freshness as freshness
+
+    class Scope:
+        def resolve(self, _backend):
+            return None
+
+        def close(self):
+            pass
+
+    readings: list[CaptureReading] = []
+    monkeypatch.setattr(
+        freshness, "Settings", lambda **_: type("S", (), {"BRONZE_STORAGE_BACKEND": "local"})()
+    )
+    monkeypatch.setattr(freshness, "ProviderRegistry", lambda *_a, **_k: None)
+    monkeypatch.setattr(freshness, "BronzeStorageScope", lambda *_a, **_k: Scope())
+    monkeypatch.setattr(freshness, "check_capture_freshness", lambda *_a, **_k: readings)
+    digest = tmp_path / "digest.json"
+
+    readings[:] = [_reading("stm", age=7 * 3600, failure="source_unreachable")]
+    assert freshness.main(["--digest", str(digest)]) == 0
+    assert "stm/trip_updates: late (age 25200s, limit 900s) [agency gap: source_unreachable]" in (
+        capsys.readouterr().out
+    )
+    assert json.loads(digest.read_text(encoding="utf-8"))["outages"][0]["city"] == "stm"
+
+    readings[:] = [_reading("stm", failure="capture"), _reading("sto", status="fresh")]
+    assert freshness.main([]) == 1
+    assert "[transit gap: capture]" in capsys.readouterr().out

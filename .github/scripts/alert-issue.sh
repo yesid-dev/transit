@@ -9,11 +9,15 @@
 # An open issue is the "alerting" state; closing it is the "recovered" state.
 #
 # Usage:
-#   alert-issue.sh fire    <slug> <title> <body>
+#   alert-issue.sh [--cooldown-seconds N] fire <slug> <title> <body>
 #   alert-issue.sh resolve <slug> <body>
 #
 # fire:    create a labeled issue ONLY if none is open for this slug. An issue
 #          already open is left untouched (no comment spam during an outage).
+#          With --cooldown-seconds N (default 0, off), an issue for this slug
+#          closed less than N seconds ago also holds the new one back, so a
+#          flapping check does not open an issue at every recovery. A cooldown
+#          that cannot be read never holds an alert back.
 # resolve: comment + close the open issue for this slug, if any. No-op when
 #          nothing is open.
 #
@@ -26,6 +30,29 @@ set -euo pipefail
 export GH_TOKEN GH_REPO
 
 ALERT_LABEL="${ALERT_LABEL:-pipeline-alert}"
+
+cooldown_seconds=0
+while [[ "${1:-}" == --* ]]; do
+  case "$1" in
+    --cooldown-seconds)
+      cooldown_seconds="${2:-}"
+      shift 2 || shift
+      ;;
+    --cooldown-seconds=*)
+      cooldown_seconds="${1#*=}"
+      shift
+      ;;
+    *)
+      echo "alert-issue: unknown option '$1'" >&2
+      exit 2
+      ;;
+  esac
+done
+if [[ ! "$cooldown_seconds" =~ ^[0-9]+$ ]]; then
+  echo "alert-issue: --cooldown-seconds needs a whole number of seconds" >&2
+  exit 2
+fi
+cooldown_seconds=$((10#$cooldown_seconds))
 
 action="${1:-}"
 slug="${2:-}"
@@ -50,6 +77,21 @@ open_issue_number() {
     --jq '.[0].number // empty'
 }
 
+# Seconds since the most recently closed issue for this slug closed; empty when unknown.
+seconds_since_last_close() {
+  local closed_at closed_epoch
+  closed_at="$(gh issue list \
+    --repo "$GH_REPO" \
+    --label "$slug_label" \
+    --state closed \
+    --limit 20 \
+    --json closedAt \
+    --jq '[.[] | select(.closedAt != null) | .closedAt] | max // empty' 2>/dev/null)" || return 0
+  [[ -n "$closed_at" ]] || return 0
+  closed_epoch="$(date -u -d "$closed_at" +%s 2>/dev/null || date -ju -f "%Y-%m-%dT%H:%M:%SZ" "$closed_at" +%s 2>/dev/null)" || return 0
+  printf '%s\n' "$(( $(date -u +%s) - closed_epoch ))"
+}
+
 case "$action" in
   fire)
     title="${3:?fire requires a title}"
@@ -58,6 +100,13 @@ case "$action" in
     if [[ -n "$existing" ]]; then
       echo "alert-issue: issue #${existing} already open for ${slug_label}; leaving as-is."
       exit 0
+    fi
+    if (( cooldown_seconds > 0 )); then
+      since="$(seconds_since_last_close)"
+      if [[ -n "$since" ]] && (( since < cooldown_seconds )); then
+        echo "alert-issue: ${slug_label} closed ${since}s ago, inside its ${cooldown_seconds}s cooldown; not opening a new issue."
+        exit 0
+      fi
     fi
     # Keep the mention in the initial body, independent of assignment success.
     body="@mgkdante"$'\n\n'"${body}"

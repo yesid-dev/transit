@@ -24,7 +24,7 @@ ExecStart=/opt/transit-engine/current/apps/engine/.venv/bin/transit-engine
 Restart=on-failure
 RestartSec=3s
 # Record and heavy lanes at ENGINE_QUERY_MEMORY_MIB each (with bounded disk spill), catalogue and alert lanes at 256, plus Python.
-# No soft limit: the host has no swap, so one would throttle an overshoot into a hang. At the hard limit the unit is stopped and restarts.
+# No soft limit: the host has only a small zram swap, so one would throttle an overshoot into a hang. At the hard limit the unit is stopped and restarts.
 MemoryMax=10G
 CPUWeight=25
 CPUQuota=200%
@@ -32,6 +32,8 @@ Nice=10
 IOWeight=25
 ProtectSystem=strict
 ProtectHome=yes
+# The VM host-health snapshot that /ops-healthz returns (transit-host-health.service).
+ReadOnlyPaths=-/run/transit-host-health
 
 [Install]
 WantedBy=multi-user.target

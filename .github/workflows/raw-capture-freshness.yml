@@ -16,7 +16,7 @@ concurrency:
 jobs:
   probe:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 7
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -36,7 +36,9 @@ jobs:
           BRONZE_S3_REGION: auto
           BRONZE_S3_ACCESS_KEY: ${{ secrets.TRANSIT1_R2_READ_ACCESS_KEY_ID }}
           BRONZE_S3_SECRET_KEY: ${{ secrets.TRANSIT1_R2_READ_SECRET_ACCESS_KEY }}
-        run: uv run --locked python -m transit_ops.capture_freshness | tee "$RUNNER_TEMP/raw-capture-freshness.txt"
+        run: |
+          uv run --locked python -m transit_ops.capture_freshness \
+            --digest "$RUNNER_TEMP/feed-outage-digest.json" | tee "$RUNNER_TEMP/raw-capture-freshness.txt"
 
       - name: Report capture status
         if: ${{ !cancelled() }}
@@ -46,7 +48,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           if [[ "$CAPTURE_OUTCOME" == success ]]; then
-            .github/scripts/alert-issue.sh resolve raw-capture "recovered: all declared raw capture feeds are fresh"
+            .github/scripts/alert-issue.sh resolve raw-capture "recovered: no raw capture gap on Transit's side"
           else
             readings="The raw capture probe did not produce readings. Check the workflow run."
             report="$RUNNER_TEMP/raw-capture-freshness.txt"
@@ -54,5 +56,57 @@ jobs:
               readings=$(cat "$report")
             fi
             body=$(printf '%s\n\nRun: %s/%s/actions/runs/%s' "$readings" "$GITHUB_SERVER_URL" "$GH_REPO" "$GITHUB_RUN_ID")
-            .github/scripts/alert-issue.sh fire raw-capture "[alert] Raw capture stale, missing or unavailable" "$body"
+            .github/scripts/alert-issue.sh fire raw-capture "[alert] Raw capture gap on Transit's side" "$body"
           fi
+
+      - name: Report agency feed outages
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          digest="$RUNNER_TEMP/feed-outage-digest.json"
+          if [[ ! -s "$digest" ]]; then
+            echo "::notice::No feed outage digest: the capture probe produced no readings."
+            exit 0
+          fi
+          if (( $(jq '.outages | length' "$digest") > 0 )); then
+            body=$(printf '%s\n\n%s\n\nRun: %s/%s/actions/runs/%s' \
+              "Agency feeds whose source has failed for 6 h (realtime) or 48 h (schedule). These gaps are the agency's." \
+              "$(jq -r '.text' "$digest")" "$GITHUB_SERVER_URL" "$GH_REPO" "$GITHUB_RUN_ID")
+            .github/scripts/alert-issue.sh --cooldown-seconds 86400 fire feed-outage-digest "[digest] Agency feed outages" "$body"
+          else
+            .github/scripts/alert-issue.sh resolve feed-outage-digest "recovered: no agency feed outage lasts past its limit"
+          fi
+
+      - name: Probe VM host health
+        id: vm
+        if: ${{ !cancelled() }}
+        shell: bash
+        timeout-minutes: 2
+        working-directory: apps/db
+        env:
+          ENGINE_ORIGIN: ${{ vars.TRANSIT1_ENGINE_ORIGIN }}
+          ENGINE_ACCESS_TOKEN: ${{ secrets.TRANSIT1_ENGINE_ACCESS_TOKEN }}
+        run: uv run --locked python -m transit_ops.vm_health_probe --decisions "$RUNNER_TEMP/vm-health.json"
+
+      - name: Report VM host health
+        if: ${{ !cancelled() && steps.vm.outcome == 'success' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          run_url="$GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID"
+          jq -c '.[] | select(.action != "hold")' "$RUNNER_TEMP/vm-health.json" |
+            while IFS= read -r decision; do
+              slug=$(jq -r '.slug' <<<"$decision")
+              body=$(printf '%s\n\nRun: %s' "$(jq -r '.body' <<<"$decision")" "$run_url")
+              if [[ $(jq -r '.action' <<<"$decision") == fire ]]; then
+                .github/scripts/alert-issue.sh --cooldown-seconds "$(jq -r '.cooldown_seconds' <<<"$decision")" \
+                  fire "$slug" "$(jq -r '.title' <<<"$decision")" "$body"
+              else
+                .github/scripts/alert-issue.sh resolve "$slug" "$body"
+              fi
+            done

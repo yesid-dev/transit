@@ -42,3 +42,23 @@ def test_raw_capture_uses_the_private_clean_day_read_credentials() -> None:
     assert capture["env"]["BRONZE_S3_ACCESS_KEY"] == source["CLEAN_SOURCE_S3_ACCESS_KEY_ID"]
     assert capture["env"]["BRONZE_S3_SECRET_KEY"] == source["CLEAN_SOURCE_S3_SECRET_ACCESS_KEY"]
     assert capture["env"]["BRONZE_S3_ENDPOINT"] == source["CLEAN_SOURCE_S3_ENDPOINT"]
+
+
+def test_raw_capture_workflow_probes_the_vm_origin_and_the_agency_digest() -> None:
+    workflow = _load(WORKFLOWS / "raw-capture-freshness.yml")
+    steps = {step["name"]: step for step in workflow["jobs"]["probe"]["steps"]}
+    capture = steps["Check raw capture freshness"]
+    assert '--digest "$RUNNER_TEMP/feed-outage-digest.json"' in capture["run"]
+    digest = steps["Report agency feed outages"]["run"]
+    assert "--cooldown-seconds 86400 fire feed-outage-digest" in digest
+    assert "resolve feed-outage-digest" in digest
+    vm = steps["Probe VM host health"]
+    # The origin, not the Cloudflare front, so the fallback Container never answers for the VM.
+    assert vm["env"] == {
+        "ENGINE_ORIGIN": "${{ vars.TRANSIT1_ENGINE_ORIGIN }}",
+        "ENGINE_ACCESS_TOKEN": "${{ secrets.TRANSIT1_ENGINE_ACCESS_TOKEN }}",
+    }
+    assert "transit_ops.vm_health_probe" in vm["run"]
+    report = steps["Report VM host health"]
+    assert "steps.vm.outcome == 'success'" in report["if"]
+    assert '--cooldown-seconds "$(jq -r \'.cooldown_seconds\'' in report["run"]

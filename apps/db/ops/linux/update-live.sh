@@ -294,4 +294,14 @@ if $update_clean_days; then
   printf 'Pin GitHub backup clean-day builder: gh variable set BACKEND_RELEASE_SHA -R yesid-dev/transit --body %s\n' "$commit"
 fi
 
+# The host-health snapshot runs from this release; the Engine serves it on /ops-healthz.
+host_units=(transit-host-health.service transit-host-health.timer)
+host_ops=$release/apps/db/ops/linux
+if ! { systemd-analyze verify "${host_units[@]/#/$host_ops/}" &&
+  install -m 0644 "${host_units[@]/#/$host_ops/}" "$unit_dir/" &&
+  systemctl daemon-reload &&
+  systemctl enable --quiet --now transit-host-health.timer; }; then
+  echo "Warning: could not install the host-health snapshot units" >&2
+fi
+
 prune_releases || echo "Warning: could not prune old releases" >&2

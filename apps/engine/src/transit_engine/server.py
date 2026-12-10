@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -53,6 +54,8 @@ from transit_engine.stretches import STRETCH_ANSWER_TTL_S, stretch_stamp
 BUSY_MESSAGE = "busy, try again"
 OOM_RETRY_AFTER_S = 5
 WARM_RETRY_AFTER_S = 2
+# The VM's host-health snapshot is small; a larger file is not one.
+MAX_HOST_SNAPSHOT_BYTES = 256 * 1024
 # Cheap visitor routes that read manifests only and do not contend with heavy warm-up queries.
 _CHEAP_VISITOR_ROUTES = frozenset(("data-health",))
 # The origin deadline is 25 s. A stretch question still running after this says busy and
@@ -213,8 +216,10 @@ class Engine:
         *,
         access_token: bytes | None = None,
         preempt_warm: bool = False,
+        host_health_file: Path | None = None,
     ):
         self.store = store
+        self.host_health_file = host_health_file
         self.record = QueryLane(concurrency, queue_size, queue_wait_ms / 1000)
         # Period scans take their own lane, so a cheap question never waits behind one.
         self.heavy = QueryLane(concurrency, queue_size, queue_wait_ms / 1000)
@@ -553,6 +558,26 @@ class Engine:
             self._cities_refresh_at = monotonic() + 30
         return self._cities
 
+    def _ops_health(self) -> dict[str, Any]:
+        """Live disk usage of the clean root and the VM's last host-health snapshot."""
+        health: dict[str, Any] = {"status": "ok", "boot_id": self.boot_id, "disk": None}
+        if not self.store.root.startswith("s3://"):
+            try:
+                usage = shutil.disk_usage(self.store.root)
+            except OSError:
+                pass
+            else:
+                health["disk"] = {
+                    "total_bytes": usage.total,
+                    "free_bytes": usage.free,
+                    "used_bytes": usage.used,
+                }
+        snapshot, error = read_host_snapshot(self.host_health_file)
+        health["host_snapshot"] = snapshot
+        if error is not None:
+            health["host_snapshot_error"] = error
+        return health
+
     def _published_receipts_revision(self) -> str | None:
         if self._cities is None or "record_receipts_revision" not in self._cities:
             return None
@@ -612,6 +637,13 @@ class Engine:
     async def _get(self, scope: HTTPScope, send: ASGISendCallable) -> None:
         if scope["path"] == "/healthz":
             await respond(send, 200, {"boot_id": self.boot_id, "peak_rss_bytes": peak_rss_bytes()})
+            return
+        if scope["path"] == "/ops-healthz":
+            # Host details are served only behind the bearer token checked in __call__.
+            if self.authorization is None:
+                await respond(send, 404, {"message": "not found"})
+            else:
+                await respond(send, 200, await asyncio.to_thread(self._ops_health))
             return
         if scope["path"] == "/cities":
             if scope["query_string"]:
@@ -832,6 +864,28 @@ class Engine:
         )  # fmt: skip
 
 
+def read_host_snapshot(path: Path | None) -> tuple[dict[str, Any] | None, str | None]:
+    """The snapshot object, or None and a reason code that names no path or message."""
+    if path is None:
+        return None, "not_configured"
+    try:
+        with path.open("rb") as handle:
+            data = handle.read(MAX_HOST_SNAPSHOT_BYTES + 1)
+    except FileNotFoundError:
+        return None, "missing"
+    except OSError:
+        return None, "unreadable"
+    if len(data) > MAX_HOST_SNAPSHOT_BYTES:
+        return None, "too_large"
+    try:
+        snapshot = json.loads(data)
+    except ValueError:
+        return None, "invalid"
+    if not isinstance(snapshot, dict):
+        return None, "invalid"
+    return snapshot, None
+
+
 def main() -> None:
     store = Store.from_env().with_default_partial_results()
     token_file = os.environ.get("ENGINE_ACCESS_TOKEN_FILE")
@@ -840,6 +894,7 @@ def main() -> None:
         access_token = Path(token_file).read_bytes().rstrip(b"\r\n")
         if not re.fullmatch(rb"[!-~]+", access_token):
             raise ValueError("ENGINE_ACCESS_TOKEN_FILE must hold one nonempty bearer token")
+    host_file = os.environ.get("ENGINE_HOST_HEALTH_FILE")
     app = Engine(
         store,
         concurrency=env_int("ENGINE_CONCURRENCY", 2),
@@ -847,6 +902,7 @@ def main() -> None:
         queue_wait_ms=env_int("ENGINE_QUEUE_WAIT_MS", 5000),
         access_token=access_token,
         preempt_warm=os.environ.get("ENGINE_WARM_PREEMPT") == "1",
+        host_health_file=Path(host_file) if host_file else None,
     )
     uvicorn.run(
         app,
