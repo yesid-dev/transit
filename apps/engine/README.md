@@ -96,5 +96,5 @@ Container (the `deploy-engine` workflow) from the same commit. The release scrip
 also updates the Engine's systemd units that are already installed on the VM; a
 new unit has to be installed by hand once.
 
-`ENGINE_WARM_PREEMPT=1` lets a visitor question stop a running warm-up query. It is
-off by default.
+`ENGINE_WARM_PREEMPT=1` lets a visitor question stop a running warm-up query. The VM
+service unit turns it on; outside the unit it is off unless set.

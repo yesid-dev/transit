@@ -4,12 +4,14 @@ import shutil
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml  # type: ignore[import-untyped]
 from conftest import FakeStoreIO
 from test_engine import _build_store, http
 
+from transit_engine import capture
 from transit_engine.cities import UnknownCity, city_catalog, public_declaration
 from transit_engine.health import data_health
 from transit_engine.server import Engine
@@ -375,3 +377,68 @@ def test_cities_exposes_stretch_receipts_and_local_record_through_skips_duckdb(
     stm_after = next(row for row in refreshed["providers"] if row["id"] == "stm")
     assert stm_after["stretch_receipts"]["days"]["2026-11-20"] != first_day_digest
     assert refreshed["record_receipts_revision"] != first_revision
+
+
+def test_provider_declaration_caches_by_stat_isolates_mutations_and_invalidates_on_edit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    declarations = tmp_path / "declarations"
+    declarations.mkdir()
+    (declarations / "default-city.txt").write_text("alpha\n", encoding="utf-8")
+    alpha_path = declarations / "alpha.yaml"
+    alpha_path.write_text(
+        "id: alpha\n"
+        "stage: public\n"
+        "timezone: America/Toronto\n"
+        "labels:\n"
+        "  en: {city: Alpha, operator: Alpha Transit}\n"
+        "  fr: {city: Alpha, operator: Transport Alpha}\n"
+        "overrides:\n"
+        "  bounds: [-74.0, 45.0, -73.0, 46.0]\n"
+        "feeds:\n"
+        "  - family: vehicle_positions\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("ENGINE_PROVIDER_DECLARATIONS", str(declarations))
+
+    real_load = yaml.load
+    load_calls = 0
+
+    def counting_load(*args: Any, **kwargs: Any) -> Any:
+        nonlocal load_calls
+        load_calls += 1
+        return real_load(*args, **kwargs)
+
+    monkeypatch.setattr(yaml, "load", counting_load)
+
+    first, first_overrides = public_declaration("alpha")
+    assert load_calls == 1
+    assert first_overrides["bounds"] == [-74.0, 45.0, -73.0, 46.0]
+
+    # Mutating returned dicts and nested lists never pollutes cached declarations.
+    first["stage"] = "capturing"
+    first_overrides["bounds"].append(99.0)
+    first["feeds"].clear()
+
+    second, second_overrides = public_declaration("alpha")
+    assert load_calls == 1
+    assert second["stage"] == "public"
+    assert second_overrides["bounds"] == [-74.0, 45.0, -73.0, 46.0]
+    assert len(second["feeds"]) == 1
+    assert city_catalog()["providers"][0]["id"] == "alpha"
+    assert load_calls == 1
+
+    # Editing the YAML file changes (mtime_ns, size) and invalidates immediately.
+    alpha_path.write_text(
+        alpha_path.read_text(encoding="utf-8").replace("stage: public", "stage: capturing", 1),
+        encoding="utf-8",
+    )
+    with pytest.raises(UnknownCity):
+        public_declaration("alpha")
+    assert load_calls == 2
+
+    # Deleting the file returns empty / UnknownCity immediately.
+    alpha_path.unlink()
+    assert capture.provider_declaration("alpha") == {}
+    with pytest.raises(UnknownCity):
+        public_declaration("alpha")

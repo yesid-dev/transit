@@ -129,8 +129,40 @@ class LiveOriginHandler(BaseHTTPRequestHandler):
         assert isinstance(self.server, LiveOriginServer)
         return self.server
 
+    def log_request(self, code: int | str = "-", size: int | str = "-") -> None:
+        if isinstance(code, HTTPStatus):
+            code = code.value
+        numeric = (
+            code
+            if isinstance(code, int)
+            else (int(code) if isinstance(code, str) and code.isdigit() else 0)
+        )
+        # 501 (unknown HTTP method, e.g. PROPFIND probes) is client-driven, so keep it
+        # at WARNING with 4xx while other 5xx responses (including 505) stay at ERROR.
+        if numeric >= 500 and numeric != HTTPStatus.NOT_IMPLEMENTED:
+            level = logging.ERROR
+        elif numeric >= 400:
+            level = logging.WARNING
+        else:
+            level = logging.DEBUG
+        if LOGGER.isEnabledFor(level):
+            LOGGER.log(
+                level,
+                '%s "%s" %s %s',
+                self.address_string(),
+                self.requestline,
+                code,
+                size,
+            )
+
+    def log_error(self, format: str, *args: object) -> None:  # noqa: A002
+        # send_error invokes both log_error and log_request; keep stdlib probe errors at WARNING
+        # and let log_request promote server 5xx responses to ERROR.
+        LOGGER.warning("%s %s", self.address_string(), format % args)
+
     def log_message(self, format: str, *args: object) -> None:  # noqa: A002
-        LOGGER.info("%s %s", self.address_string(), format % args)
+        if LOGGER.isEnabledFor(logging.DEBUG):
+            LOGGER.debug("%s %s", self.address_string(), format % args)
 
     def _has_request_body(self) -> bool:
         if self.headers.get("Transfer-Encoding") is not None:
