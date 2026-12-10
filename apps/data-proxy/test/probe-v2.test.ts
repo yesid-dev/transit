@@ -131,7 +131,7 @@ test("scheduled monitoring passes a stale feed only while its source is still as
   }
 });
 
-test("scheduled monitoring excuses a feed with no capture time only while its source is failing", async () => {
+test("monitoring and deploy smoke excuse a feed with no capture time only while its source is failing", async () => {
   const at = (seconds: number) => new Date(Date.parse(captured) + seconds * 1_000).toISOString();
   const shape = ["v2 fixture fresh live failed (shape)", "v2 fixture live trips failed (shape)"];
   const deployShape = ["v2 fixture live answer failed (shape)", "v2 fixture live trips failed (shape)"];
@@ -141,11 +141,11 @@ test("scheduled monitoring excuses a feed with no capture time only while its so
     attempted_at: at(110),
     attempt_failure: "source_unreachable",
   };
-  // After a restart during a long source outage, scheduled monitoring accepts the source gap.
+  // After a restart or spool age prune during a long source outage, both scheduled monitoring
+  // and deploy smoke accept a verified fresh source gap on an individual city.
   assert.deepEqual(await run(withFeed(uncaptured), 120, true), []);
-  // Deploy verification (without requireFresh) keeps failing on a missing capture time.
-  assert.deepEqual(await run(withFeed(uncaptured), 120, false), deployShape);
-  // Without a valid recent source failure, or with a corrupt timestamp, it fails with shape.
+  assert.deepEqual(await run(withFeed(uncaptured), 120, false), []);
+  // Without a valid recent source failure, or with a corrupt timestamp, both fail with shape.
   for (const changes of [
     { captured_at: null, source_at: null },
     { ...uncaptured, attempt_failure: "capture" },
@@ -154,6 +154,7 @@ test("scheduled monitoring excuses a feed with no capture time only while its so
     { ...uncaptured, captured_at: "unavailable" },
   ]) {
     assert.deepEqual(await run(withFeed(changes), 120, true), shape);
+    assert.deepEqual(await run(withFeed(changes), 120, false), deployShape);
   }
 });
 
