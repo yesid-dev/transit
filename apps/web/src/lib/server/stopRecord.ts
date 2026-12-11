@@ -1,5 +1,6 @@
 import type { StopId } from '../../../../../contracts/v2.ts';
 import {
+	getDelayDistribution,
 	getRecordAnswer,
 	type EnginePeriod,
 	type RecordOrder,
@@ -87,10 +88,14 @@ function readStopRecord(
 		networkDaily: include('networkDaily')
 			? measure({ measure: 'on_time', group: 'day' })
 			: undefined,
+		// Never with the page: asked only when a visitor opens the threshold explorer.
+		...(only?.has('delayDistribution')
+			? { delayDistribution: getDelayDistribution(scope, { stop }) }
+			: {}),
 	};
 }
 
-type StopRecord = Complete<ReturnType<typeof readStopRecord>>;
+type StopRecord = Complete<Omit<ReturnType<typeof readStopRecord>, 'delayDistribution'>>;
 
 /** The stop's readings; with `only`, just the named readings, asked again. */
 export function loadStopRecord(

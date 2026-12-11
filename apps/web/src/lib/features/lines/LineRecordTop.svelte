@@ -18,6 +18,7 @@
 	import RecordPending from '#lib/features/record/RecordPending.svelte';
 	import { pendingBlockSize, type RecordWaiting } from '../record/recordWaiting.ts';
 	import RecordUnavailable from '#lib/features/record/RecordUnavailable.svelte';
+	import ThresholdExplorer from '#lib/features/record/ThresholdExplorer.svelte';
 	import StateMark from '#lib/features/record/StateMark.svelte';
 	import { recordSectionLinks } from '#lib/features/record/recordLinks.ts';
 	import { answered } from '#lib/features/record/recordOutcome.ts';
@@ -304,7 +305,7 @@
 {#if !scheduleOnly && !timetableOnly}
 	<div class="paired-line-readings">
 		<DashboardGrid gutter={false} minTile="31rem" class="items-stretch">
-			<RecordCard title={bands} {stamp} stampRule>
+			<RecordCard title={bands} {stamp} stampRule interactive>
 				<div
 					class="reading-body"
 					data-held={heldWhileLoading(punctualityAnswer)}
@@ -389,6 +390,8 @@
 						{/if}
 					{/await}
 				</div>
+				<!-- Drawn with the card, so nothing below moves when the readings arrive. -->
+				<div class="mt-3"><ThresholdExplorer {locale} /></div>
 				{#snippet evidence()}
 					{#await punctualityAnswer}
 						<Skeleton busy class="h-5 w-48 max-w-full" />

@@ -6,9 +6,12 @@
 	import { Separator } from '@yesid/ui/separator';
 	import { Switch } from '@yesid/ui/switch';
 	import type { Locale } from '#lib/i18n/index.ts';
-	import type { DelayDistribution } from '#lib/server/engine.ts';
+	import type { DelayDistribution, EngineResult } from '#lib/server/engine.ts';
 	import { recordPercent } from '#lib/site/presenter.ts';
-	import { choose } from './recordText.ts';
+	import { onDemandReading } from './onDemandReading.svelte.ts';
+	import { recordOutcomeReader } from './recordOutcomeReader.ts';
+	import RecordPending from './RecordPending.svelte';
+	import { choose, unansweredText } from './recordText.ts';
 	import {
 		EARLY_THRESHOLD_MINUTES,
 		LATE_THRESHOLD_MINUTES,
@@ -30,14 +33,31 @@
 		selection = $bindable(defaultThresholdSelection()),
 		locale,
 	}: {
-		distribution: DelayDistribution;
+		/** The screen's delay bands when it already drew them; without them, asked for when opened. */
+		distribution?: DelayDistribution;
 		selection?: ThresholdSelection;
 		locale: Locale;
 	} = $props();
 
 	let open = $state(false);
 	const t = (en: string, fr: string) => choose(locale, en, fr);
-	const reading = $derived(evaluateThresholds(distribution, selection));
+	// Few visitors open the explorer, so a screen that does not draw the bands asks only then.
+	const asksWhenOpened = $derived(distribution === undefined);
+	const onDemand = onDemandReading<EngineResult<DelayDistribution>>('delayDistribution');
+	const readings = recordOutcomeReader();
+	const asked = $derived(asksWhenOpened ? onDemand.settled : undefined);
+	const answered = $derived(asked ? readings.answer(asked) : null);
+	const source = $derived(distribution ?? answered);
+	const reading = $derived(source ? evaluateThresholds(source, selection) : null);
+	const shown = $derived(
+		asksWhenOpened
+			? onDemand.available && readings.availability() !== 'no_record_yet'
+			: reading !== null,
+	);
+
+	$effect(() => {
+		if (open && asksWhenOpened) onDemand.ask();
+	});
 
 	const earlyOptions = $derived(
 		EARLY_THRESHOLD_MINUTES.map((minutes) => ({
@@ -77,7 +97,7 @@
 	}
 </script>
 
-{#if reading}
+{#if shown}
 	<div class="grid gap-3">
 		<Separator />
 		<Collapsible bind:open>
@@ -89,7 +109,7 @@
 						{t('Test other on-time thresholds', 'Tester d’autres seuils de ponctualité')}
 					</span>
 					<span class="text-small text-muted-foreground">
-						{#if reading.isCanonical}
+						{#if !reading || reading.isCanonical}
 							{t(
 								'Published headline stays 1 min early to 5 min late.',
 								'Le chiffre publié reste de 1 min d’avance à 5 min de retard.',
@@ -106,7 +126,35 @@
 			</CollapsibleTrigger>
 
 			<CollapsibleContent class="pt-3">
-				{#if open}
+				{#if open && !reading && asked === undefined}
+					<RecordPending {locale} shape={{ shape: 'facts', count: 3 }} />
+				{:else if open && !reading && asked}
+					{@const outcome = readings.outcome(asked)}
+					{#if answered}
+						<p class="text-small text-muted-foreground">
+							{t(
+								'Too few stop arrivals were observed in this choice to test other thresholds.',
+								'Trop peu de passages ont été observés dans ce choix pour tester d’autres seuils.',
+							)}
+						</p>
+					{:else}
+						<div class="grid gap-3">
+							<p>{unansweredText(outcome, locale)}</p>
+							{#if outcome.kind === 'busy' || outcome.kind === 'unavailable'}
+								<div>
+									<Button
+										type="button"
+										size="sm"
+										class="min-h-11 min-w-11"
+										onclick={onDemand.retry}
+									>
+										{t('Try again', 'Réessayer')}
+									</Button>
+								</div>
+							{/if}
+						</div>
+					{/if}
+				{:else if open && reading}
 					<div class="grid gap-4">
 						<div class="grid gap-3">
 							<div class="grid gap-1.5">
@@ -238,13 +286,13 @@
 						<p class="text-small text-muted-foreground">
 							{#if reading.cancelledIncluded}
 								{t(
-									'Re-grouped from the whole-minute delay bands above (custom late limits exclude the exact minute edge). Cancelled stops are added to the denominator here; missing trips stay separate under Service delivered.',
-									'Recalculé à partir des tranches d’une minute ci-dessus (les limites de retard personnalisées excluent la borne exacte). Les arrêts annulés sont ajoutés au dénominateur ici\u00a0; les trajets manquants restent distincts sous Service effectué.',
+									'Re-grouped from whole-minute delay bands (custom late limits exclude the exact minute edge). Cancelled stops are added to the denominator here; missing trips are counted separately.',
+									'Recalculé à partir des tranches de retard d’une minute (les limites de retard personnalisées excluent la borne exacte). Les arrêts annulés sont ajoutés au dénominateur ici\u00a0; les trajets manquants sont comptés à part.',
 								)}
 							{:else}
 								{t(
-									'Re-grouped from the whole-minute delay bands above (custom late limits exclude the exact minute edge). Cancelled stops and missing trips stay separate under Service delivered.',
-									'Recalculé à partir des tranches d’une minute ci-dessus (les limites de retard personnalisées excluent la borne exacte). Les arrêts annulés et les trajets manquants restent distincts sous Service effectué.',
+									'Re-grouped from whole-minute delay bands (custom late limits exclude the exact minute edge). Cancelled stops and missing trips are counted separately.',
+									'Recalculé à partir des tranches de retard d’une minute (les limites de retard personnalisées excluent la borne exacte). Les arrêts annulés et les trajets manquants sont comptés à part.',
 								)}
 							{/if}
 						</p>

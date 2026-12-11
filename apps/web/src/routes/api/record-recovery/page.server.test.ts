@@ -74,6 +74,34 @@ it('asks again on a screen that only waited before: Network health', async () =>
 	expect(engine.getDelayDistribution).toHaveBeenCalledExactlyOnceWith(scope);
 });
 
+it('asks a Line’s delay bands on demand with its direction and the page’s filters', async () => {
+	const page = 'direction=1&day_type=weekday';
+	const response = await ask(
+		`screen=line&city=demo&id=L1&from=2026-11-17&to=2026-11-23&readings=delayDistribution&page=${encodeURIComponent(page)}`,
+	);
+	expect(await response.json()).toEqual({ delayDistribution: { kind: 'busy' } });
+	expect(engine.getDelayDistribution).toHaveBeenCalledExactlyOnceWith(
+		{ ...scope, day_type: 'weekday' },
+		{ line: 'L1', direction: '1' },
+	);
+	expect(engine.getRecordAnswer).not.toHaveBeenCalled();
+});
+
+it('asks a Stop’s delay bands on demand and nothing else', async () => {
+	const response = await ask(
+		'screen=stop&city=demo&id=S1&from=2026-11-17&to=2026-11-23&readings=delayDistribution',
+	);
+	expect(await response.json()).toEqual({ delayDistribution: { kind: 'busy' } });
+	expect(engine.getDelayDistribution).toHaveBeenCalledExactlyOnceWith(scope, { stop: 'S1' });
+	expect(engine.getRecordAnswer).not.toHaveBeenCalled();
+});
+
+it('never asks the delay bands when a Line or Stop asks its other readings again', async () => {
+	await ask('screen=line&city=demo&id=L1&from=2026-11-17&to=2026-11-23&readings=sections.daily');
+	await ask('screen=stop&city=demo&id=S1&from=2026-11-17&to=2026-11-23&readings=network');
+	expect(engine.getDelayDistribution).not.toHaveBeenCalled();
+});
+
 it('keeps a Stop section in its place and asks the shared answer once', async () => {
 	const response = await ask(
 		'screen=stop&city=demo&id=S1&from=2026-11-17&to=2026-11-23&readings=sections.delay,network',

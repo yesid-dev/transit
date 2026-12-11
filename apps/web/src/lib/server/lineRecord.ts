@@ -1,6 +1,6 @@
 import type { CityId, LineId } from '../../../../../contracts/v2.ts';
 import type { FrameCuts } from '#lib/site/frameState.ts';
-import { getRecordAnswer, type EnginePeriod } from './engine.ts';
+import { getDelayDistribution, getRecordAnswer, type EnginePeriod } from './engine.ts';
 import type { DateWindow } from '#lib/record/window.ts';
 import { readingFilter } from './readingFilter.ts';
 import {
@@ -65,6 +65,15 @@ export function loadLineRecord(
 						scope,
 					)
 				: null,
+		// Never with the page: asked only when a visitor opens the threshold explorer.
+		...(!scheduleOnly && only?.has('delayDistribution')
+			? {
+					delayDistribution: getDelayDistribution(scope, {
+						line,
+						...(direction ? { direction } : {}),
+					}),
+				}
+			: {}),
 		sections: sections.filter(include).map((section) => ({
 			section,
 			answer: section === 'punctuality' && punctuality ? punctuality : ask(section),
