@@ -18,6 +18,7 @@
 	import RecordPending from '#lib/features/record/RecordPending.svelte';
 	import { pendingBlockSize, type RecordWaiting } from '../record/recordWaiting.ts';
 	import RecordUnavailable from '#lib/features/record/RecordUnavailable.svelte';
+	import ThresholdExplorer from '#lib/features/record/ThresholdExplorer.svelte';
 	import StateMark from '#lib/features/record/StateMark.svelte';
 	import { recordSectionLinks } from '#lib/features/record/recordLinks.ts';
 	import { answered } from '#lib/features/record/recordOutcome.ts';
@@ -467,6 +468,9 @@
 			</div>
 		</DashboardGrid>
 	</div>
+
+	<!-- Own collapsed card after the top pair so Day by day stays above the desktop fold. -->
+	<ThresholdExplorer {locale} card id="thresholds" />
 
 	<div id="hourly" data-slot="line-hour-grid" class="min-w-0">
 		<RecordCard

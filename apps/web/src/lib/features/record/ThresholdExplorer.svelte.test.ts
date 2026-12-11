@@ -1,7 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DelayDistribution } from '#lib/server/engine.ts';
 import ThresholdExplorer from './ThresholdExplorer.svelte';
+import ThresholdExplorerScreenHarness from './ThresholdExplorerScreenHarness.svelte';
 
 function makeDistribution(cancelled: number | null = 25): DelayDistribution {
 	const countsByEdge: Record<number, number> = {
@@ -115,5 +116,111 @@ describe('ThresholdExplorer', () => {
 			),
 		).toBeTruthy();
 		expect(screen.getByRole('button', { name: /Revenir au standard Transit/i })).toBeTruthy();
+	});
+});
+
+describe('ThresholdExplorer on a screen that does not draw the delay bands', () => {
+	const query = {
+		screen: 'line',
+		city: 'demo',
+		id: 'L1',
+		from: '2026-11-20',
+		to: '2026-11-26',
+		page: 'direction=1',
+	} as const;
+	const answer = (distribution: DelayDistribution) =>
+		Response.json({ delayDistribution: { kind: 'answer', answer: distribution } });
+	const asked = (fetcher: { mock: { calls: unknown[][] } }) =>
+		fetcher.mock.calls.map(([url]) => {
+			const { pathname, searchParams } = new URL(String(url), location.origin);
+			return `${pathname}?${searchParams}`;
+		});
+
+	afterEach(() => vi.unstubAllGlobals());
+
+	it('asks for the bands only when opened, once, with the page’s own cut', async () => {
+		const fetcher = vi.fn(async (_url: string) => answer(makeDistribution(25)));
+		vi.stubGlobal('fetch', fetcher);
+		render(ThresholdExplorerScreenHarness, { record: { period: 'week' }, query });
+
+		const trigger = screen.getByRole('button', { name: /Test other on-time thresholds/i });
+		expect(fetcher).not.toHaveBeenCalled();
+
+		await fireEvent.click(trigger);
+		expect(await screen.findByText('70.0%')).toBeTruthy();
+		expect(asked(fetcher)).toEqual([
+			'/api/record-recovery?screen=line&city=demo&from=2026-11-20&to=2026-11-26&readings=delayDistribution&id=L1&page=direction%3D1',
+		]);
+
+		await fireEvent.click(screen.getByRole('radio', { name: 'under 3 minutes late' }));
+		expect(screen.getByText('60.0%')).toBeTruthy();
+
+		// Closing and opening again keeps the answer: nothing is asked twice.
+		await fireEvent.click(trigger);
+		await fireEvent.click(trigger);
+		expect(screen.getByText('60.0%')).toBeTruthy();
+		expect(fetcher).toHaveBeenCalledTimes(1);
+	});
+
+	it('says the record is busy and asks again on Try again', async () => {
+		const fetcher = vi
+			.fn(async (_url: string) => answer(makeDistribution(25)))
+			.mockResolvedValueOnce(Response.json({ delayDistribution: { kind: 'busy' } }));
+		vi.stubGlobal('fetch', fetcher);
+		render(ThresholdExplorerScreenHarness, { record: { period: 'week' }, query });
+
+		await fireEvent.click(screen.getByRole('button', { name: /Test other on-time thresholds/i }));
+		expect(await screen.findByText('The record is busy right now.')).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+		expect(await screen.findByText('70.0%')).toBeTruthy();
+		expect(fetcher).toHaveBeenCalledTimes(2);
+	});
+
+	it('names too few arrivals instead of drawing an empty split', async () => {
+		const empty = { ...makeDistribution(null), state: 'not_measured' as const, cells: [] };
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => answer(empty)),
+		);
+		render(ThresholdExplorerScreenHarness, { record: { period: 'week' }, query, locale: 'fr' });
+
+		await fireEvent.click(
+			screen.getByRole('button', { name: /Tester d’autres seuils de ponctualité/i }),
+		);
+		expect(
+			await screen.findByText(
+				'Trop peu de passages ont été observés dans ce choix pour tester d’autres seuils.',
+			),
+		).toBeTruthy();
+		expect(screen.queryByRole('radio')).toBeNull();
+	});
+
+	it('asks again for a new cut while open', async () => {
+		const fetcher = vi.fn(async (_url: string) => answer(makeDistribution(25)));
+		vi.stubGlobal('fetch', fetcher);
+		const view = render(ThresholdExplorerScreenHarness, { record: { period: 'week' }, query });
+
+		await fireEvent.click(screen.getByRole('button', { name: /Test other on-time thresholds/i }));
+		await screen.findByText('70.0%');
+		await view.rerender({ record: { period: 'month' }, query: { ...query, from: '2026-10-27' } });
+		await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+		expect(asked(fetcher)[1]).toContain('from=2026-10-27');
+		expect(await screen.findByText('70.0%')).toBeTruthy();
+	});
+
+	it('renders as its own card without a leading divider when card is set', () => {
+		const { container } = render(ThresholdExplorer, {
+			props: { distribution: makeDistribution(25), locale: 'en', card: true, id: 'thresholds' },
+		});
+		expect(container.querySelector('#thresholds [data-slot="record-card"]')).not.toBeNull();
+		expect(container.querySelector('[data-slot="separator"]')).toBeNull();
+	});
+
+	it('is not offered off a screen that can ask for it', () => {
+		const fetcher = vi.fn();
+		vi.stubGlobal('fetch', fetcher);
+		render(ThresholdExplorer, { props: { locale: 'en' } });
+		expect(screen.queryByRole('button', { name: /Test other on-time thresholds/i })).toBeNull();
+		expect(fetcher).not.toHaveBeenCalled();
 	});
 });

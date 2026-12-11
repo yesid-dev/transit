@@ -2,10 +2,15 @@ import { WAITING_KINDS } from '#lib/site/ready.ts';
 import { z } from 'zod';
 import { untrack } from 'svelte';
 import { beforeNavigate } from '$app/navigation';
-import { SvelteMap, SvelteSet, SvelteURLSearchParams } from 'svelte/reactivity';
-import type { DateWindow } from '#lib/record/window.ts';
+import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+import { setScreenReadings } from './onDemandReading.svelte.ts';
 import { getRecordRecovered, getRecordRetry, getRecordRetryWindow } from './recordPatience.ts';
-import { readingPaths, withReadings, type RecoveryScreen } from './recordReadings.ts';
+import {
+	readingPaths,
+	readingsAddress,
+	withReadings,
+	type RecoveryQuery,
+} from './recordReadings.ts';
 import { RECOVERY_DELAYS_MS, retryWindowMs } from './recordRetrySteps.ts';
 
 /** After the page's readings settle: ask again after about 5 s, then 15 s, then stop. */
@@ -15,14 +20,7 @@ const TRY_AGAIN_DELAYS_MS = [0, ...RECOVERY_DELAYS_MS];
 const RECOVERY_REQUEST_MS = 50_000;
 const RECOVERY_READING_LIMIT = 20;
 
-export type RecoveryQuery = DateWindow & {
-	screen: RecoveryScreen;
-	city: string;
-	id?: string;
-	lang?: 'en' | 'fr';
-	/** The page's own address parameters (direction, list view, ranking choice). */
-	page?: string;
-};
+export type { RecoveryQuery };
 
 /** What recovery reads from a settled reading: its kind and, when busy, how long to wait. */
 const settledSchema = z
@@ -51,6 +49,8 @@ export function recoverReadings<T extends object>(
 	const recordRecovered = getRecordRecovered();
 	const registerRetry = getRecordRetry();
 	const showRetryWindow = getRecordRetryWindow();
+	// The same screen and cut let its cards ask readings the page never loads.
+	setScreenReadings(getRoot, getQuery);
 	let recovered = $state.raw<{
 		initial: T;
 		answers: ReadonlyMap<string, PromiseLike<unknown>>;
@@ -117,23 +117,13 @@ export function recoverReadings<T extends object>(
 		}
 
 		async function read(paths: string[]) {
-			const params = new SvelteURLSearchParams({
-				screen: query!.screen,
-				city: query!.city,
-				from: query!.from,
-				to: query!.to,
-				readings: paths.join(','),
-			});
-			if (query!.id) params.set('id', query!.id);
-			if (query!.lang) params.set('lang', query!.lang);
-			if (query!.page) params.set('page', query!.page);
 			try {
 				const signal = AbortSignal.any([
 					controller.signal,
 					flight!.signal,
 					AbortSignal.timeout(RECOVERY_REQUEST_MS),
 				]);
-				const response = await fetch(`/api/record-recovery?${params}`, { signal });
+				const response = await fetch(readingsAddress(query!, paths), { signal });
 				if (!response.ok) return;
 				const results = recoveredReadingsSchema.parse(await response.json());
 				if (signal.aborted) return;

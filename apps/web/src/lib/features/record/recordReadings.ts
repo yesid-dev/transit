@@ -1,3 +1,5 @@
+import type { DateWindow } from '#lib/record/window.ts';
+
 /**
  * A screen's readings are the promises in its page data, found by where they sit: `crowding`,
  * `sections.byLine` (a section is named by its `section`), `scorecard.poll_success`. The server
@@ -23,6 +25,31 @@ export const recoveryScreens = [
 ] as const;
 
 export type RecoveryScreen = (typeof recoveryScreens)[number];
+
+/** A screen and the cut its page was asked with: enough for the server to ask any reading again. */
+export type RecoveryQuery = DateWindow & {
+	screen: RecoveryScreen;
+	city: string;
+	id?: string;
+	lang?: 'en' | 'fr';
+	/** The page's own address parameters (direction, list view, ranking choice). */
+	page?: string;
+};
+
+/** Where the server answers the named readings of one screen, with that screen's own cut. */
+export function readingsAddress(query: RecoveryQuery, paths: readonly string[]) {
+	const params = new URLSearchParams({
+		screen: query.screen,
+		city: query.city,
+		from: query.from,
+		to: query.to,
+		readings: paths.join(','),
+	});
+	if (query.id) params.set('id', query.id);
+	if (query.lang) params.set('lang', query.lang);
+	if (query.page) params.set('page', query.page);
+	return `/api/record-recovery?${params}`;
+}
 
 export const READING_PATH = /^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)?$/;
 const MAX_DEPTH = 3;

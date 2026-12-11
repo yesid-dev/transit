@@ -15,6 +15,7 @@
 	import CiteBlock from '#lib/features/record/CiteBlock.svelte';
 	import RecordAnswer from '#lib/features/record/RecordAnswer.svelte';
 	import RecordCard from '#lib/features/record/RecordCard.svelte';
+	import ThresholdExplorer from '#lib/features/record/ThresholdExplorer.svelte';
 	import RecordEvidenceLine from '#lib/features/record/RecordEvidenceLine.svelte';
 	import RecordChart from '#lib/features/record/charts/RecordChart.svelte';
 	import RecordChartToggle from '#lib/features/record/charts/RecordChartToggle.svelte';
@@ -346,13 +347,7 @@
 
 {#snippet bandsCard(result?: EngineResult<EngineAnswer>)}
 	{@const rate = rateOf(result)}
-	<RecordCard
-		interactive={rate !== null}
-		title={bands}
-		{stamp}
-		reserve="bands"
-		reserveFor={answers.punctuality}
-	>
+	<RecordCard interactive title={bands} {stamp} reserve="bands" reserveFor={answers.punctuality}>
 		{#if result === undefined}
 			{@render pending(answers.punctuality, 'bands')}
 		{:else}
@@ -383,6 +378,8 @@
 					{@render gap(result, 'bands')}
 				</div>{/if}
 		{/if}
+		<!-- Drawn with the card, so nothing below moves when the readings arrive. -->
+		<div class="mt-3"><ThresholdExplorer {locale} /></div>
 		{#snippet evidence()}
 			{@render evidenceFooter('punctuality')}
 		{/snippet}
