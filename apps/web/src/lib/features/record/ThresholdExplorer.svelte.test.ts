@@ -208,6 +208,14 @@ describe('ThresholdExplorer on a screen that does not draw the delay bands', () 
 		expect(await screen.findByText('70.0%')).toBeTruthy();
 	});
 
+	it('renders as its own card without a leading divider when card is set', () => {
+		const { container } = render(ThresholdExplorer, {
+			props: { distribution: makeDistribution(25), locale: 'en', card: true, id: 'thresholds' },
+		});
+		expect(container.querySelector('#thresholds [data-slot="record-card"]')).not.toBeNull();
+		expect(container.querySelector('[data-slot="separator"]')).toBeNull();
+	});
+
 	it('is not offered off a screen that can ask for it', () => {
 		const fetcher = vi.fn();
 		vi.stubGlobal('fetch', fetcher);

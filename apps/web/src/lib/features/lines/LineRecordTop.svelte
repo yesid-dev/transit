@@ -305,7 +305,7 @@
 {#if !scheduleOnly && !timetableOnly}
 	<div class="paired-line-readings">
 		<DashboardGrid gutter={false} minTile="31rem" class="items-stretch">
-			<RecordCard title={bands} {stamp} stampRule interactive>
+			<RecordCard title={bands} {stamp} stampRule>
 				<div
 					class="reading-body"
 					data-held={heldWhileLoading(punctualityAnswer)}
@@ -390,8 +390,6 @@
 						{/if}
 					{/await}
 				</div>
-				<!-- Drawn with the card, so nothing below moves when the readings arrive. -->
-				<div class="mt-3"><ThresholdExplorer {locale} /></div>
 				{#snippet evidence()}
 					{#await punctualityAnswer}
 						<Skeleton busy class="h-5 w-48 max-w-full" />
@@ -470,6 +468,9 @@
 			</div>
 		</DashboardGrid>
 	</div>
+
+	<!-- Own collapsed card after the top pair so Day by day stays above the desktop fold. -->
+	<ThresholdExplorer {locale} card id="thresholds" />
 
 	<div id="hourly" data-slot="line-hour-grid" class="min-w-0">
 		<RecordCard
