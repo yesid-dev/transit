@@ -214,7 +214,6 @@
 			class="max-h-dvh overflow-hidden p-[min(1rem,16px)] data-[detent=peek]:py-[min(0.5rem,8px)] data-[detent=full]:z-[calc(var(--z-nav)+1)]"
 			data-slot="map-mobile-sheet"
 			data-map-sheet-mode={sheetMode}
-			data-ripple-exempt
 			{onEscapeKeydown}
 			{onCloseAutoFocus}
 		>

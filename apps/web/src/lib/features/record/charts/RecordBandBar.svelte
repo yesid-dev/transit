@@ -26,7 +26,7 @@
 	let narrow = $state(0);
 </script>
 
-<div class="record-bands" data-ripple-exempt>
+<div class="record-bands">
 	<div
 		class="measure"
 		aria-hidden="true"

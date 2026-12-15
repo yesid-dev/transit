@@ -59,7 +59,6 @@
 	bind:this={preview}
 	class="vehicle-map-preview"
 	data-slot="vehicle-map-preview"
-	data-ripple-exempt
 	data-ready={ready}
 >
 	{#if Canvas && !unavailable}

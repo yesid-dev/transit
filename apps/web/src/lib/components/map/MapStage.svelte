@@ -186,7 +186,6 @@
 			class:map-preview={!interactive}
 			role={landmark ? 'region' : undefined}
 			aria-label={landmark ? label : undefined}
-			data-ripple-exempt
 			data-slot="map-stage"
 		></div>
 	{/key}

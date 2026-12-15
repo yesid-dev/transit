@@ -305,7 +305,6 @@
 		<div
 			class="map-rail [&>*]:[min-inline-size:0]"
 			class:desktop={context.presentation === 'desktop'}
-			data-ripple-exempt
 			data-map-rail-visible={railVisible}
 			data-rail-scroll-more={context.presentation === 'desktop' && railVisible && mapRailScrollMore
 				? 'true'

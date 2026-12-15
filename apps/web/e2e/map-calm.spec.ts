@@ -1,12 +1,7 @@
 import { join } from 'node:path';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { captureFixture, captureUrl, captureVehicle } from './capture-fixture';
-import {
-	closeMapInView,
-	mapControlsPill,
-	openMapInView,
-	openMapLegend,
-} from './map-frame-controls';
+import { mapControlsPill } from './map-frame-controls';
 import { recordMapFixture, recordMapPeriod } from './map-record-fixture';
 
 function holdResponse(page: Page, url: string | RegExp) {
@@ -111,41 +106,4 @@ test('Live map draws its first vehicle reading while stops and timetable are pen
 		stops.release();
 		timetable.release();
 	}
-});
-
-async function expectQuietClick(page: Page, target: Locator) {
-	await target.click();
-	await expect(page.locator('.global-ripple')).toHaveCount(0);
-}
-
-test('the header, cards, charts and map do not start a click ripple', async ({ page }) => {
-	const phone = page.viewportSize()!.width < 1024;
-	await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1440, height: 900 });
-	await page.emulateMedia({ reducedMotion: 'no-preference' });
-	await page.goto('/map?provider=stm');
-	const menu = page.getByRole('button', { name: 'Open menu', exact: true });
-	await expect(page.locator('html[data-hydrated]')).toBeAttached();
-	await menu.click();
-	await expect(page.locator('.global-ripple')).toHaveCount(0);
-	await page.keyboard.press('Escape');
-	await expect(page.locator('.global-ripple')).toHaveCount(0);
-
-	await expect(page.getByTestId('map-progressive')).toHaveAttribute(
-		'data-map-progressive-state',
-		'ready',
-	);
-	await expectQuietClick(page, page.locator('.maplibregl-canvas'));
-	await openMapInView(page);
-	await expectQuietClick(page, page.locator('[data-map-in-view-title]'));
-	if (phone) await openMapLegend(page);
-	await expectQuietClick(page, page.locator(`[data-map-legend="${phone ? 'phone' : 'desktop'}"]`));
-	if (phone) await closeMapInView(page);
-
-	await page.goto(
-		'/network?provider=stm&frameMode=record&recordFrom=2026-11-20&recordTo=2026-11-22',
-	);
-	const chart = page.locator('[data-slot="chart-frame"]').first();
-	await expect(chart).toBeVisible();
-	await expectQuietClick(page, page.locator('main [data-slot="record-card"] h2').first());
-	await expectQuietClick(page, chart);
 });

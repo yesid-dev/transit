@@ -608,16 +608,12 @@ describe('MapHero UI state and DOM bindings', () => {
 		expect(screen.getByRole('button', { name: 'Réessayer la carte' })).toBeTruthy();
 	});
 
-	it('opens compact vehicle detail in place with live links and keeps click ripple off controls and sheet', async () => {
+	it('opens compact vehicle detail in place with live links', async () => {
 		envState.isDesktop = true;
 		const ports = createStubPorts();
 		render(MapHero, {
 			props: { stage: ports.stage, mapPort: ports.mapPort, livePort: ports.livePort },
 		});
-
-		expect(
-			screen.getByRole('button', { name: 'Stops near me' }).closest('[data-ripple-exempt]'),
-		).not.toBeNull();
 
 		await fireEvent.click(screen.getByTestId('map-stage-stub-pick-vehicle'));
 		const vehicleLink = await screen.findByRole('link', { name: 'Vehicle bus-1' });
