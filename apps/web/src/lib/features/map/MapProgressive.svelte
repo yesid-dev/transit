@@ -210,7 +210,6 @@
 
 <div
 	class="map-progressive"
-	data-ripple-exempt
 	data-testid="map-progressive"
 	data-map-progressive-state={phase}
 	data-map-attempt={attempt}

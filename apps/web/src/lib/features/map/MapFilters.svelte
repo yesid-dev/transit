@@ -318,7 +318,7 @@
 	</fieldset>
 {/snippet}
 
-<div class="contents" data-map-controls data-ripple-exempt>
+<div class="contents" data-map-controls>
 	<div class="grid w-full grid-cols-2 gap-1.5">
 		<Button
 			variant="outline"

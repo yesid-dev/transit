@@ -497,7 +497,6 @@
 					? 'var(--map-touch-controls-clearance)'
 					: undefined}
 				class="flex w-full flex-col {isFullBleed ? 'map-flow overflow-hidden' : 'page-flow'}"
-				data-ripple-exempt={isFullBleed ? '' : undefined}
 			>
 				{#if data.loadSnapshots && !v1 && !dataIndependentRoute}
 					<div class="mx-auto flex h-full max-w-2xl flex-col items-center justify-center gap-4 p-6">
@@ -525,7 +524,6 @@
 					class="map-source-footer bg-card px-3 py-2 text-center text-xs text-muted-foreground"
 					class:dated-map-credit={datedMapCredit}
 					data-slot="map-source-footer"
-					data-ripple-exempt
 					bind:clientHeight={mapCreditHeight}
 				>
 					<Separator decorative class="absolute inset-x-0 top-0" />

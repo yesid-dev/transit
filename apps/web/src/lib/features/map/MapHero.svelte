@@ -892,7 +892,6 @@
 
 <div
 	class="map-hero"
-	data-ripple-exempt
 	data-selection-presence={hero.selection.presence}
 	data-selection-source-health={hero.selection.sourceHealth}
 	data-motion-stale={feedIsStale(hero.live.familyStates.vehicles.health)}

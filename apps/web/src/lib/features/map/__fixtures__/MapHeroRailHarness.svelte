@@ -48,7 +48,7 @@
 	});
 </script>
 
-<div data-ripple-exempt data-harness-controls-sheet-open={controlsSheetOpen}>
+<div data-harness-controls-sheet-open={controlsSheetOpen}>
 	{#if controlsSheetOpen && !desktop.current}
 		<button
 			type="button"
