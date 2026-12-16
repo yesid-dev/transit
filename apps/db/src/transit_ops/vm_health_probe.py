@@ -8,6 +8,10 @@ its fire and resolve levels holds, so it neither opens nor closes an issue.
 One failed transit-schedule-capture@ unit on its own is not a host problem: it
 is a schedule download that failed once and is retried by its timer, and a lasting
 agency outage reaches the feed outage digest instead.
+
+The raw archive alert reads the archive job's status from the same snapshot, so
+it fires when the job has never run, stops running, falls behind or finds R2 and
+the archive in disagreement.
 """
 
 from __future__ import annotations
@@ -19,7 +23,7 @@ import re
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -30,6 +34,11 @@ from transit_ops.host_health import FAILED_UNIT
 GIB = 1024**3
 SNAPSHOT_STALE_SECONDS = 900
 HOST_HEALTH_COOLDOWN_SECONDS = 3 * 3600
+# The archive runs daily. A day still unarchived three days after it closed leaves
+# 87 of R2's 90 days to repair it; a status older than 36 h means a run was missed.
+RAW_ARCHIVE_LAG = timedelta(days=3)
+RAW_ARCHIVE_STALE = timedelta(hours=36)
+RAW_ARCHIVE_COOLDOWN_SECONDS = 6 * 3600
 ATTEMPTS = 2
 ATTEMPT_PAUSE_SECONDS = 5.0
 REQUEST_TIMEOUT_SECONDS = 15
@@ -165,6 +174,95 @@ def _snapshot_problems(health: dict[str, Any], now: datetime) -> list[str]:
     return problems
 
 
+def _archive_day(value: object) -> tuple[str, date] | None:
+    if not isinstance(value, dict):
+        return None
+    try:
+        return str(value["city"]), date.fromisoformat(str(value["utc_date"]))
+    except (KeyError, ValueError):
+        return None
+
+
+def _raw_archive_problems(status: dict[str, Any], now: datetime) -> list[str]:
+    problems = []
+    try:
+        checked = datetime.fromisoformat(str(status.get("checked_at_utc")))
+        age = now - checked
+    except (TypeError, ValueError):
+        age = None
+    if age is None:
+        problems.append("the archive status has no valid check time")
+    elif age > RAW_ARCHIVE_STALE:
+        problems.append(f"no archive run has finished for {age.total_seconds() / 3600:.0f} h")
+    oldest = status.get("oldest_missing")
+    if oldest is not None:
+        missing = _archive_day(oldest)
+        if missing is None:
+            problems.append("the archive status names an unreadable missing day")
+        else:
+            city, day = missing
+            closed = datetime.combine(day + timedelta(days=1), datetime.min.time(), UTC)
+            if now - closed > RAW_ARCHIVE_LAG:
+                count = status.get("days_missing")
+                problems.append(
+                    f"{count if isinstance(count, int) else 'some'} closed days are not archived; "
+                    f"the oldest, {city} {day}, closed {(now - closed).days} days ago "
+                    "(R2 deletes raw captures after 90 days)"
+                )
+    conflicts = status.get("conflict_count")
+    if not isinstance(conflicts, int):
+        problems.append("the archive status has no conflict count")
+    elif conflicts:
+        first = _archive_day((status.get("conflicts") or [None])[0])
+        where = f" (first: {first[0]} {first[1]})" if first else ""
+        problems.append(
+            f"{conflicts} days differ between R2 and the archive{where}; "
+            "they are not replaced, so check them by hand"
+        )
+    return problems
+
+
+def raw_archive_decision(health: dict[str, Any] | None, now: datetime) -> Decision:
+    """Fire when the raw archive is behind, stale, in conflict or has never run.
+
+    It holds when the snapshot does not report the archive: the VM is unreachable
+    (the host-health alert covers that) or the archive is not installed there.
+    """
+    title = "[alert] Raw capture archive is behind"
+
+    def decision(action: Literal["fire", "resolve", "hold"], body: str) -> Decision:
+        return Decision("raw-archive", action, title, body, RAW_ARCHIVE_COOLDOWN_SECONDS)
+
+    snapshot = health.get("host_snapshot") if health is not None else None
+    if not isinstance(snapshot, dict) or "raw_archive" not in snapshot:
+        return decision("hold", "raw archive not reported")
+    status = snapshot["raw_archive"]
+    if not isinstance(status, dict):
+        reason = snapshot.get("raw_archive_error")
+        return decision(
+            "fire",
+            "The raw archive to Google Drive has no readable status "
+            f"({reason if isinstance(reason, str) else 'unknown'}): "
+            "its timer is installed but no run has finished.",
+        )
+    problems = _raw_archive_problems(status, now)
+    if not problems:
+        return decision("resolve", "recovered: every closed day is archived on time")
+    notes = []
+    waiting = status.get("days_before_first_day")
+    if isinstance(waiting, int) and waiting:
+        notes.append(
+            f"{waiting} older days wait for the backfill (before {status.get('first_day')})"
+        )
+    failed = status.get("failed_day_count")
+    if isinstance(failed, int) and failed:
+        notes.append(f"the last run could not archive {failed} days")
+    body = "The raw archive check found:\n\n" + "\n".join(f"- {p}" for p in problems)
+    if notes:
+        body += "\n\nAlso:\n\n" + "\n".join(f"- {n}" for n in notes)
+    return decision("fire", body)
+
+
 def decide(
     health: dict[str, Any] | None, now: datetime, *, failure: str | None = None
 ) -> list[Decision]:
@@ -197,6 +295,7 @@ def decide(
                 HOST_HEALTH_COOLDOWN_SECONDS,
             )
         )
+    decisions.append(raw_archive_decision(health, now))
     return decisions
 
 

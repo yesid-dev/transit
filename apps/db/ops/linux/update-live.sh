@@ -304,4 +304,18 @@ if ! { systemd-analyze verify "${host_units[@]/#/$host_ops/}" &&
   echo "Warning: could not install the host-health snapshot units" >&2
 fi
 
+# The raw archive to Google Drive runs from this release once its root-only
+# credentials file exists.
+archive_units=(transit-raw-archive.service transit-raw-archive.timer)
+if [[ -f /etc/transit-raw-archive/archive.env ]]; then
+  if ! { systemd-analyze verify "${archive_units[@]/#/$host_ops/}" &&
+    install -m 0644 "${archive_units[@]/#/$host_ops/}" "$unit_dir/" &&
+    systemctl daemon-reload &&
+    systemctl enable --quiet --now transit-raw-archive.timer; }; then
+    echo "Warning: could not install the raw archive units" >&2
+  fi
+else
+  echo "Raw archive not installed: /etc/transit-raw-archive/archive.env is missing" >&2
+fi
+
 prune_releases || echo "Warning: could not prune old releases" >&2

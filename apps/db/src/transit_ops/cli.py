@@ -335,6 +335,21 @@ def pack_raw_spool_command(
     raise typer.Exit(pack_main(argv))
 
 
+@app.command(
+    "raw-archive",
+    context_settings={
+        "allow_extra_args": True,
+        "ignore_unknown_options": True,
+        "help_option_names": [],
+    },
+)
+def raw_archive_command(ctx: typer.Context) -> None:
+    """Copy closed raw capture days to Google Drive, verify and restore them."""
+    from transit_ops.raw_archive.__main__ import main as raw_archive_main
+
+    raise typer.Exit(raw_archive_main(list(ctx.args)))
+
+
 @app.command("publish-open-data")
 def publish_open_data_command(
     clean: Annotated[

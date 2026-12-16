@@ -1,0 +1,37 @@
+[Unit]
+Description=Copy closed Transit raw capture days from R2 to Google Drive
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# A fixed account keeps the status file under /var/lib (0755), where the
+# host-health snapshot reads it; with DynamicUser=yes it would sit in
+# /var/lib/private (0700 root).
+User=transit-live
+Group=transit-live
+EnvironmentFile=/etc/transit-live/r2-read.env
+# Root-only (0600): TRANSIT_DRIVE_* credentials and, until the backfill is
+# approved, TRANSIT_RAW_ARCHIVE_FROM.
+EnvironmentFile=/etc/transit-raw-archive/archive.env
+WorkingDirectory=/opt/transit-live/current/apps/db
+ExecStartPre=/usr/bin/rm -rf -- /var/lib/transit-raw-archive/work
+ExecStart=/opt/transit-live/current/apps/db/.venv/bin/python -m transit_ops.raw_archive run --source s3://transit-raw --work-dir /var/lib/transit-raw-archive/work --status /var/lib/transit-raw-archive/status.json --max-minutes 120
+ExecStopPost=/usr/bin/rm -rf -- /var/lib/transit-raw-archive/work
+StateDirectory=transit-raw-archive
+StateDirectoryMode=0755
+UMask=0077
+# Starts no new day after 120 minutes; this only catches a stuck run.
+TimeoutStartSec=3h
+# The archive is the first OOM victim, ahead of serving, capture and live.
+OOMScoreAdjust=500
+MemoryAccounting=yes
+MemoryMax=1G
+Nice=19
+CPUWeight=5
+CPUQuota=50%
+IOWeight=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes

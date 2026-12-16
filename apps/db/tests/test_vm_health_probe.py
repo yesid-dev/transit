@@ -62,7 +62,12 @@ def test_disk_alerts_fire_and_resolve_with_hysteresis(
 
 def test_cooldowns_escalate_critical_disk_at_once() -> None:
     cooldowns = {d.slug: d.cooldown_seconds for d in decide(_health(), NOW)}
-    assert cooldowns == {"vm-disk-warn": 21600, "vm-disk-critical": 0, "vm-host-health": 10800}
+    assert cooldowns == {
+        "vm-disk-warn": 21600,
+        "vm-disk-critical": 0,
+        "vm-host-health": 10800,
+        "raw-archive": 21600,
+    }
 
 
 def test_unreachable_engine_fires_host_health_and_holds_disk() -> None:
@@ -100,6 +105,59 @@ def test_host_health_problems_fire_one_alert(health: dict[str, Any], problem: st
     decision = {d.slug: d for d in decide(health, NOW)}["vm-host-health"]
     assert decision.action == "fire"
     assert problem in decision.body
+
+
+def _archive_status(**changes: Any) -> dict[str, Any]:
+    status: dict[str, Any] = {
+        "checked_at_utc": (NOW - timedelta(hours=3)).isoformat(),
+        "days_missing": 1,
+        "oldest_missing": {"city": "stm", "utc_date": "2026-12-08"},
+        "conflict_count": 0,
+        "conflicts": [],
+        "days_before_first_day": 0,
+        "first_day": None,
+        "failed_day_count": 0,
+    }
+    return {**status, **changes}
+
+
+def _archive_action(status: dict[str, Any] | None, error: str | None = None) -> Any:
+    health = _health()
+    health["host_snapshot"]["raw_archive"] = status
+    if error:
+        health["host_snapshot"]["raw_archive_error"] = error
+    return {d.slug: d for d in decide(health, NOW)}["raw-archive"]
+
+
+@pytest.mark.parametrize(
+    ("changes", "problem"),
+    [
+        (
+            {"oldest_missing": {"city": "stm", "utc_date": "2026-12-05"}, "days_missing": 4},
+            "4 closed days are not archived; the oldest, stm 2026-12-05, closed 3 days ago",
+        ),
+        ({"checked_at_utc": (NOW - timedelta(hours=37)).isoformat()}, "for 37 h"),
+        (
+            {"conflict_count": 1, "conflicts": [{"city": "sto", "utc_date": "2026-12-01"}]},
+            "1 days differ between R2 and the archive (first: sto 2026-12-01)",
+        ),
+        ({"checked_at_utc": "yesterday"}, "no valid check time"),
+    ],
+)
+def test_raw_archive_alert_fires_when_behind_stale_or_in_conflict(
+    changes: dict[str, Any], problem: str
+) -> None:
+    decision = _archive_action(_archive_status(**changes))
+    assert decision.action == "fire"
+    assert problem in decision.body
+
+
+def test_raw_archive_alert_resolves_on_time_and_holds_where_not_installed() -> None:
+    # A day that closed 12 hours ago is within the allowance.
+    assert _archive_action(_archive_status()).action == "resolve"
+    assert _archive_action(None, "missing").action == "fire"
+    assert {d.slug: d.action for d in decide(_health(), NOW)}["raw-archive"] == "hold"
+    assert {d.slug: d.action for d in decide(None, NOW)}["raw-archive"] == "hold"
 
 
 def test_one_transient_schedule_capture_failure_is_not_a_host_problem() -> None:
