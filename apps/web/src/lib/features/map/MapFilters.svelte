@@ -32,6 +32,7 @@
 	import { agencyName, alertsNotPublished, officialAlertsLabel } from '#lib/site/presenter.ts';
 	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
+	import { livePause } from '#lib/live/livePause.ts';
 	import { motionMode } from '#lib/stores/index.ts';
 	import { copy as MAP_COPY, type MapCopy } from './map.copy';
 	import type { MapFilterController } from './mapFilterController.svelte';
@@ -167,7 +168,8 @@
 	);
 
 	// Estimated position preference (Live mode only).
-	const smooth = $derived(motionMode.isSmooth && !$prefersReducedMotion);
+	const motionDisabled = $derived($prefersReducedMotion || livePause.paused);
+	const smooth = $derived(motionMode.isSmooth && !motionDisabled);
 	const explainHref = $derived(`${localizeHref('/metrics', locale)}#live-positions`);
 
 	const alertsUnavailableReason = $derived(
@@ -708,7 +710,7 @@
 								class="map-motion-switch"
 								aria-describedby={motionHintId}
 								checked={smooth}
-								disabled={$prefersReducedMotion}
+								disabled={motionDisabled}
 								data-testid="map-motion-switch"
 								onclick={() => motionMode.toggle()}
 							>
@@ -719,9 +721,11 @@
 							<span id={motionHintId} class="mf-hint">
 								{$prefersReducedMotion
 									? t.motion.unavailable
-									: smooth
-										? t.motion.hintSmooth
-										: t.motion.hintRaw}
+									: livePause.paused
+										? t.motion.paused
+										: smooth
+											? t.motion.hintSmooth
+											: t.motion.hintRaw}
 							</span>
 							<Button variant="ghost" size="sm" class="map-motion-explain" href={explainHref}
 								>{t.motion.explain}</Button

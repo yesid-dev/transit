@@ -13,6 +13,7 @@ import type { Locale } from '#lib/i18n/index.ts';
 import type { PublicCity } from '#lib/schemas/providers.ts';
 import type { RouteIndexEntry, StopIndexEntry, Vehicle } from '#lib/schemas/index.ts';
 import type { OccupancyCode, StatusCode } from '#lib/schemas/types.ts';
+import { livePause } from '#lib/live/livePause.ts';
 import { motionMode } from '#lib/stores/index.ts';
 import { copy } from './map.copy';
 import { createMapFilterController } from './mapFilterController.svelte';
@@ -152,10 +153,13 @@ function expectGlyphMappings(
 
 afterEach(() => {
 	cleanup();
+	livePause.reset();
 });
 
 beforeEach(() => {
 	localStorage.clear();
+	sessionStorage.clear();
+	livePause.reset();
 	motionMode.set('raw');
 	(prefersReducedMotion as Writable<boolean>).set(false);
 });
@@ -337,6 +341,34 @@ describe('MapFilters', () => {
 			expect(view.getByText(copy[locale].motion.hintSmooth)).toBeInTheDocument();
 			await fireEvent.click(sw);
 			expect(motionMode.current).toBe('raw');
+		},
+	);
+
+	it.each(['en', 'fr'] as const)(
+		'pauses Estimated positions while Pause live updates is on and restores saved choice in %s',
+		async (locale) => {
+			motionMode.set('smooth');
+			const view = renderFilters({ locale });
+			const sw = view.getByTestId('map-motion-switch');
+			expect(sw).toBeEnabled();
+			expect(sw).toHaveAttribute('aria-checked', 'true');
+
+			livePause.set(true);
+			await waitFor(() => expect(sw).toBeDisabled());
+			expect(sw).toHaveAttribute('aria-checked', 'false');
+			expect(view.getByText(copy[locale].motion.paused)).toBeVisible();
+			expect(motionMode.current).toBe('smooth');
+
+			// Reduced motion takes precedence when both are active.
+			(prefersReducedMotion as Writable<boolean>).set(true);
+			await waitFor(() => expect(view.getByText(copy[locale].motion.unavailable)).toBeVisible());
+			(prefersReducedMotion as Writable<boolean>).set(false);
+			await waitFor(() => expect(view.getByText(copy[locale].motion.paused)).toBeVisible());
+
+			livePause.set(false);
+			await waitFor(() => expect(sw).toBeEnabled());
+			expect(sw).toHaveAttribute('aria-checked', 'true');
+			expect(view.getByText(copy[locale].motion.hintSmooth)).toBeVisible();
 		},
 	);
 

@@ -70,12 +70,18 @@ it('says a vehicle file row is a run of identical reports', () => {
 });
 
 it.each(['en', 'fr'] as const)(
-	'keeps overview narrative and glance copy plain and free of forbidden wording in %s',
+	'keeps overview narrative, live positions and glance copy plain and free of forbidden wording in %s',
 	(locale) => {
-		const { intro, overview, glance } = methodCopy[locale];
-		const text = [intro, overview.title, ...overview.paragraphs, ...Object.values(glance)].join(
-			' ',
-		);
+		const { intro, overview, glance, livePositions } = methodCopy[locale];
+		const text = [
+			intro,
+			overview.title,
+			...overview.paragraphs,
+			...Object.values(glance),
+			livePositions.title,
+			livePositions.intro,
+			...livePositions.points.flatMap((point) => [point.label, point.text]),
+		].join(' ');
 		expect(text).not.toMatch(/[\u2013\u2014]|--/u);
 		expect(text).not.toMatch(/\bbus(?:es)?\b|\bautobus\b/iu);
 		expect(text).not.toMatch(/\b(?:v1|v2|duckdb|r2|snapshot|stuckin\.to)\b/iu);

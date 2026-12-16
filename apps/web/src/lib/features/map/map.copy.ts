@@ -155,6 +155,7 @@ export const copy = defineCopy({
 			toSmooth: 'Animate estimated positions between reports',
 			hintSmooth: 'Show where vehicles should be now, not where they last reported',
 			unavailable: 'Estimated positions are unavailable with reduced motion enabled.',
+			paused: 'Estimated positions are paused while live updates are paused.',
 			hintRaw: 'Show where vehicles should be now, not where they last reported',
 			explain: 'Method',
 		},
@@ -249,6 +250,7 @@ export const copy = defineCopy({
 			hintSmooth:
 				'Montrer où les véhicules devraient être maintenant, plutôt que leur dernière position transmise',
 			unavailable: 'Les positions estimées sont indisponibles avec les animations réduites.',
+			paused: 'Les positions estimées sont en pause quand les mises à jour sont suspendues.',
 			hintRaw:
 				'Montrer où les véhicules devraient être maintenant, plutôt que leur dernière position transmise',
 			explain: 'Méthode',

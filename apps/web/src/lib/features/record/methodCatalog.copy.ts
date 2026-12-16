@@ -94,6 +94,29 @@ export const methodCopy = {
 			not_tracked:
 				'The feed gives its vehicles no stable number, so a vehicle cannot be followed from one day to the next.',
 		},
+		livePositions: {
+			title: 'Live vehicle positions',
+			intro:
+				'On the live map, each vehicle comes from the agency’s live feed. Reports arrive every 20 to 60 s, not continuously, so the Position control in Map filters lets you choose how the map handles the gap between reports.',
+			points: [
+				{
+					label: 'Reported positions (default)',
+					text: 'Shows only the positions the feed actually sent. On each update, every vehicle moves directly to its latest reported location with no estimation in between.',
+				},
+				{
+					label: 'Estimated positions',
+					text: 'Projects vehicles forward along their route between reports using their last reported speed. The estimate is bounded and slows down over time, and the next real report corrects it. It is an approximation, not a GPS reading.',
+				},
+				{
+					label: 'Vehicles that stop reporting',
+					text: 'If a vehicle has not reported for more than 90 seconds, it freezes at its last known location and shows a ! mark rather than pretending it is still moving.',
+				},
+				{
+					label: 'When estimation stops',
+					text: 'Estimated positions turn off automatically when reduced motion is enabled in your device settings or while Pause live updates is on. Your preference stays saved and resumes when motion and live updates are active again.',
+				},
+			],
+		},
 		limitsTitle: 'What this record is not',
 		recordLimits: [
 			'Not a trip planner: it does not tell you which line to take.',
@@ -207,6 +230,29 @@ export const methodCopy = {
 				'Le véhicule n’a transmis aucune position depuis 90 secondes, ou au cours d’une journée donnée. Cela ne veut pas dire qu’il est hors service\u00a0: il peut être au garage ou rouler sans que son émetteur envoie de signal.',
 			not_tracked:
 				'Le flux ne fournit aucun identifiant stable pour suivre un véhicule d’un jour à l’autre.',
+		},
+		livePositions: {
+			title: 'Positions des véhicules en direct',
+			intro:
+				'Sur la carte en direct, chaque véhicule provient du flux en temps réel de la société de transport. Les relevés arrivent toutes les 20 à 60\u00a0s, pas en continu\u00a0: le réglage Position dans Filtres de la carte vous laisse choisir comment la carte gère l’intervalle entre deux relevés.',
+			points: [
+				{
+					label: 'Positions signalées (par défaut)',
+					text: 'Affiche uniquement les positions réellement transmises par le flux. À chaque mise à jour, chaque véhicule passe directement à son dernier emplacement signalé, sans estimation entre les relevés.',
+				},
+				{
+					label: 'Positions estimées',
+					text: 'Projette les véhicules vers l’avant le long de leur ligne entre deux relevés selon leur dernière vitesse signalée. L’estimation est bornée et ralentit avec le temps, puis le prochain relevé réel la corrige. C’est une approximation, pas une mesure GPS.',
+				},
+				{
+					label: 'Véhicules qui ne répondent plus',
+					text: 'Si un véhicule n’a transmis aucune position depuis plus de 90 secondes, il fige à son dernier emplacement connu et affiche un «\u00a0!\u00a0» plutôt que de faire semblant qu’il avance encore.',
+				},
+				{
+					label: 'Quand l’estimation s’arrête',
+					text: 'Les positions estimées se désactivent automatiquement avec les animations réduites de votre appareil ou lorsque Suspendre les mises à jour est activé. Votre choix reste enregistré et reprend dès que les animations et les mises à jour en direct sont de nouveau actives.',
+				},
+			],
 		},
 		limitsTitle: 'Ce que ce bilan n’est pas',
 		recordLimits: [

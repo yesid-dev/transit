@@ -64,11 +64,11 @@ for (const locale of ['en', 'fr'] as const) {
 			await expect(main.locator('[data-slot="card"][data-interactive]')).toHaveCount(0);
 			await expect(main.locator('[data-record-group]')).toHaveCount(0);
 
-			// Center numbered badges match 01..07.
+			// Center numbered badges match 01..08.
 			const centerBadges = main.locator(
 				'[data-slot="detail-shell-center"] .section-block [data-slot="badge"]',
 			);
-			await expect(centerBadges).toHaveText(['01', '02', '03', '04', '05', '06', '07']);
+			await expect(centerBadges).toHaveText(['01', '02', '03', '04', '05', '06', '07', '08']);
 
 			// Exactly one visible At a glance heading at every viewport.
 			const visibleGlanceHeadings = main
@@ -109,6 +109,7 @@ for (const locale of ['en', 'fr'] as const) {
 					'05',
 					'06',
 					'07',
+					'08',
 				]);
 				await expect(rightCard).toBeVisible();
 				await expect(rightCard).toContainText(copy.glance.onTimeValue);
