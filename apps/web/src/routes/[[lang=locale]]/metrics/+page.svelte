@@ -21,7 +21,6 @@
 		'metrics-provenance',
 		'confidence-intervals',
 		'history-depth',
-		'live-positions',
 		'structural-gaps',
 	]);
 	$effect(() => {

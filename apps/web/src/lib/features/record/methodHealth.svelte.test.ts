@@ -135,6 +135,30 @@ it.each(['en', 'fr'] as const)('uses the shared state marks in %s', async (local
 	});
 });
 
+it.each(['en', 'fr'] as const)(
+	'explains live vehicle positions under #live-positions in %s',
+	async (locale) => {
+		render(MethodCatalog, {
+			locale,
+			url: new URL(
+				locale === 'fr'
+					? 'https://transit1.yesid.dev/fr/metrics#live-positions'
+					: 'https://transit1.yesid.dev/metrics#live-positions',
+			),
+			city: 'stm',
+			period,
+			catalog: Promise.resolve<EngineResult<MethodEntry[]>>({ kind: 'answer', answer: catalog }),
+		});
+		const title = locale === 'fr' ? 'Positions des véhicules en direct' : 'Live vehicle positions';
+		const card = await screen.findByRole('region', { name: title });
+		expect(card).toBeVisible();
+		expect(document.getElementById('live-positions')).toBeVisible();
+		expect(card).toHaveTextContent(
+			locale === 'fr' ? 'Suspendre les mises à jour' : 'Pause live updates',
+		);
+	},
+);
+
 it('puts shared family prose in one reading and links to it from its siblings', async () => {
 	const first = { ...fixtureDelay, id: 'on_time' };
 	const second = { ...fixtureDelay, id: 'early' };

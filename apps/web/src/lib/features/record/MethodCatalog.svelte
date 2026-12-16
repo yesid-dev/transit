@@ -104,6 +104,7 @@
 			...(reserveMoreSlot ? [{ id: 'more-methods', title: copy.more }] : []),
 			{ id: 'ranking-range', title: copy.range.title },
 			{ id: 'reading-states', title: copy.statesTitle },
+			{ id: 'live-positions', title: copy.livePositions.title },
 			{ id: 'record-limits-heading', title: copy.limitsTitle },
 			{ id: 'about-transit', title: copy.about.title },
 		];
@@ -573,6 +574,19 @@
 					<p>{copy.statesNote}</p>
 				{/snippet}
 				{@render sectionCard('reading-states', copy.statesTitle, statesBody)}
+
+				{#snippet livePositionsBody()}
+					<p>{copy.livePositions.intro}</p>
+					<dl class="method-parts">
+						{#each copy.livePositions.points as point (point.label)}
+							<div>
+								<dt>{point.label}</dt>
+								<dd>{point.text}</dd>
+							</div>
+						{/each}
+					</dl>
+				{/snippet}
+				{@render sectionCard('live-positions', copy.livePositions.title, livePositionsBody)}
 
 				{#snippet limitsBody()}
 					<ul class="method-limits list-outside list-disc ps-5">

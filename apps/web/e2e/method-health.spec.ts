@@ -354,6 +354,7 @@ for (const locale of ['en', 'fr'] as const) {
 				methodCopy[locale].more,
 				methodCopy[locale].range.title,
 				states,
+				methodCopy[locale].livePositions.title,
 				methodCopy[locale].limitsTitle,
 				methodCopy[locale].about.title,
 			];
@@ -617,6 +618,11 @@ for (const width of [390, 1024, 1440]) {
 			);
 			expect(await main.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(width);
 			if (fr && width === 1440) {
+				await page.goto(`${path}/metrics?provider=${provider}#live-positions`);
+				await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+				await expect(page).toHaveURL(/\/fr\/metrics\?provider=octranspo#live-positions$/);
+				await expect(main.locator('#live-positions')).toBeVisible();
+
 				await page.goto(`${path}/metrics?provider=${provider}#otp`);
 				await expect(page).toHaveURL(/\/fr\/metrics\/archive\?provider=octranspo#otp$/);
 				await expect(main.locator('#otp')).toBeAttached();
