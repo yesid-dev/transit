@@ -169,7 +169,7 @@
 				<Skeleton class="h-4 w-2/3" />
 			</div>
 		{:else}
-			<div class="mt-3 grid min-w-0 gap-2">
+			<div class="mt-3 grid grid-cols-1 min-w-0 gap-2">
 				<Skeleton class="h-4 w-full" />
 				<Skeleton class="h-4 w-3/4" />
 				<Skeleton class="mt-2 h-5 w-64 max-w-full" />
@@ -374,12 +374,14 @@
 	}
 	.answer-layout .answer-evidence {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: 0.25rem;
 		font-size: var(--text-small);
 	}
 	.evidence-line {
 		display: flex;
 		align-items: center;
+		min-inline-size: 0;
 		min-block-size: 1lh;
 	}
 	.answer-layout {
@@ -428,8 +430,12 @@
 		gap: 0.375rem 1rem;
 		min-inline-size: 0;
 	}
+	.answer-stamp {
+		min-inline-size: 0;
+		max-inline-size: 100%;
+	}
 	.answer-evidence {
-		flex: 1 1 8rem;
+		flex: 1 1 min(100%, 18rem);
 		min-inline-size: 0;
 	}
 	/* As RecordAnswer: beside a short context from 36rem; under a comparison line until 52rem. */
