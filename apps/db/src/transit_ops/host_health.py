@@ -1,9 +1,10 @@
 """Write one host-health snapshot of the capture VM for the Engine's /ops-healthz.
 
 The snapshot holds the disk usage, the local raw spool's size and any completed
-spool hours still unpacked more than two hours after they ended, and the failed
-transit-* systemd units. It never holds paths, messages or secrets: a part that
-cannot be read is reported as null with a short reason code.
+spool hours still unpacked more than two hours after they ended, the failed
+transit-* systemd units and, once its timer is installed, the raw archive's last
+status. It never holds paths, messages or secrets: a part that cannot be read is
+reported as null with a short reason code.
 """
 
 from __future__ import annotations
@@ -22,6 +23,9 @@ from transit_ops.raw_spool import RawSpool, write_atomic
 
 DEFAULT_OUTPUT = Path("/run/transit-host-health/status.json")
 DEFAULT_SPOOL_ROOT = Path("/var/lib/transit-capture/spool")
+DEFAULT_ARCHIVE_STATUS = Path("/var/lib/transit-raw-archive/status.json")
+DEFAULT_ARCHIVE_TIMER = Path("/etc/systemd/system/transit-raw-archive.timer")
+MAX_ARCHIVE_STATUS_BYTES = 64 * 1024
 # A completed hour is packed at the next flush; two hours of grace covers retries.
 UNPACKED_GRACE = timedelta(hours=2)
 FAILED_UNIT = re.compile(r"transit-[A-Za-z0-9@_.-]+\.(?:service|timer)")
@@ -94,12 +98,35 @@ def _spool_bytes(spool_root: Path) -> int:
     return total
 
 
+def raw_archive_status(status_path: Path) -> tuple[dict[str, Any] | None, str | None]:
+    """The archive job's last status, or None and a reason code.
+
+    A missing file means the installed job has never finished a run.
+    """
+    try:
+        with status_path.open("rb") as handle:
+            data = handle.read(MAX_ARCHIVE_STATUS_BYTES + 1)
+    except FileNotFoundError:
+        return None, "missing"
+    except OSError:
+        return None, "unreadable"
+    if len(data) > MAX_ARCHIVE_STATUS_BYTES:
+        return None, "too_large"
+    try:
+        status = json.loads(data)
+    except ValueError:
+        return None, "invalid"
+    return (status, None) if isinstance(status, dict) else (None, "invalid")
+
+
 def host_snapshot(
     *,
     disk_path: Path,
     spool_root: Path,
     now: datetime,
     list_failed_units: ListFailedUnits = systemctl_failed_units,
+    archive_status: Path | None = None,
+    archive_timer: Path | None = None,
 ) -> dict[str, Any]:
     snapshot: dict[str, Any] = {"generated_at_utc": now.astimezone(UTC).isoformat()}
     try:
@@ -120,6 +147,12 @@ def host_snapshot(
         snapshot["failed_units"] = failed_unit_names(list_failed_units())
     except (OSError, subprocess.SubprocessError):
         snapshot.update(failed_units=None, failed_units_error="unavailable")
+    # Reported only where the archive is installed, so a host without it raises nothing.
+    if archive_status is not None and archive_timer is not None and archive_timer.exists():
+        status, error = raw_archive_status(archive_status)
+        snapshot["raw_archive"] = status
+        if error is not None:
+            snapshot["raw_archive_error"] = error
     return snapshot
 
 
@@ -133,12 +166,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--disk-path", type=Path, default=Path("/"))
     parser.add_argument("--spool-root", type=Path, default=DEFAULT_SPOOL_ROOT)
+    parser.add_argument("--archive-status", type=Path, default=DEFAULT_ARCHIVE_STATUS)
+    parser.add_argument("--archive-timer", type=Path, default=DEFAULT_ARCHIVE_TIMER)
     args = parser.parse_args(argv)
     snapshot = host_snapshot(
         disk_path=args.disk_path,
         spool_root=args.spool_root,
         now=datetime.now(UTC),
         list_failed_units=systemctl_failed_units,
+        archive_status=args.archive_status,
+        archive_timer=args.archive_timer,
     )
     write_snapshot(args.output, snapshot)
     return 0

@@ -1,0 +1,12 @@
+[Unit]
+Description=Copy closed Transit raw capture days to Google Drive once a day
+
+# After the 04:07 UTC clean-days run and before the 13:23 UTC feed audit, in the
+# small hours across Canada.
+[Timer]
+OnCalendar=*-*-* 09:41:00 UTC
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
