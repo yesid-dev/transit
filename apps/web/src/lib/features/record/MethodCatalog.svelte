@@ -77,7 +77,7 @@
 	let openDisclosures = $state<Record<string, boolean>>({});
 	let ready = $state(false);
 	let railPaired = $state(true);
-	const supportingSections = new Set(['ranking-range', 'about-transit']);
+	const supportingSections = new Set(['ranking-range', 'live-positions', 'about-transit']);
 
 	onMount(() => {
 		ready = true;

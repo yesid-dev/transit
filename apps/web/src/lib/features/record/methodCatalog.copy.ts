@@ -97,7 +97,7 @@ export const methodCopy = {
 		livePositions: {
 			title: 'Live vehicle positions',
 			intro:
-				'On the live map, each vehicle comes from the agency’s live feed. Reports arrive every 20 to 60 seconds, not continuously, so the Position control in Map filters lets you choose how the map handles the gap between reports.',
+				'On the live map, each vehicle comes from the agency’s live feed. Reports arrive every 20 to 60 s, not continuously, so the Position control in Map filters lets you choose how the map handles the gap between reports.',
 			points: [
 				{
 					label: 'Reported positions (default)',
@@ -234,7 +234,7 @@ export const methodCopy = {
 		livePositions: {
 			title: 'Positions des véhicules en direct',
 			intro:
-				'Sur la carte en direct, chaque véhicule provient du flux en temps réel de la société de transport. Les relevés arrivent toutes les 20 à 60 secondes, pas en continu\u00a0: le réglage Position dans Filtres de la carte vous laisse choisir comment la carte gère l’intervalle entre deux relevés.',
+				'Sur la carte en direct, chaque véhicule provient du flux en temps réel de la société de transport. Les relevés arrivent toutes les 20 à 60\u00a0s, pas en continu\u00a0: le réglage Position dans Filtres de la carte vous laisse choisir comment la carte gère l’intervalle entre deux relevés.',
 			points: [
 				{
 					label: 'Positions signalées (par défaut)',

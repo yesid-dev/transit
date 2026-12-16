@@ -269,8 +269,8 @@ for (const locale of ['en', 'fr'] as const) {
 		const collapse = main.getByRole('button', { name: fr ? 'Tout replier' : 'Collapse all' });
 		const expand = main.getByRole('button', { name: fr ? 'Tout déplier' : 'Expand all' });
 		await expect(main).not.toContainText(fr ? 'méthode v' : 'method v');
-		await expect(open).toHaveCount((await cards.count()) - 2);
-		for (const id of ['ranking-range', 'about-transit']) {
+		await expect(open).toHaveCount((await cards.count()) - 3);
+		for (const id of ['ranking-range', 'live-positions', 'about-transit']) {
 			await expect(
 				main.locator(`[data-slot="card"][data-toc="${id}"] > [data-slot="collapsible"]`),
 			).toHaveAttribute('data-state', 'closed');
@@ -618,10 +618,14 @@ for (const width of [390, 1024, 1440]) {
 			);
 			expect(await main.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(width);
 			if (fr && width === 1440) {
+				await page.evaluate(() => localStorage.removeItem('sections-choice'));
 				await page.goto(`${path}/metrics?provider=${provider}#live-positions`);
 				await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 				await expect(page).toHaveURL(/\/fr\/metrics\?provider=octranspo#live-positions$/);
 				await expect(main.locator('#live-positions')).toBeVisible();
+				await expect(
+					main.locator('[data-slot="card"][data-toc="live-positions"] > [data-slot="collapsible"]'),
+				).toHaveAttribute('data-state', 'open');
 
 				await page.goto(`${path}/metrics?provider=${provider}#otp`);
 				await expect(page).toHaveURL(/\/fr\/metrics\/archive\?provider=octranspo#otp$/);
