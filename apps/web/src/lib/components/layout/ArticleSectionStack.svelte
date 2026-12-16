@@ -44,6 +44,6 @@
 		letter-spacing: var(--tracking-tight);
 		color: var(--foreground);
 		max-inline-size: none;
-		text-wrap: wrap;
+		text-wrap: pretty;
 	}
 </style>
