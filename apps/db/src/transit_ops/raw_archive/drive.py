@@ -64,6 +64,15 @@ class Response:
 Send = Callable[[str, str, Mapping[str, str], bytes | None, BinaryIO | None], Response]
 
 
+def copy_body(response: http.client.HTTPResponse, sink: BinaryIO) -> None:
+    """Copy a response body; a body cut short raises instead of looking complete."""
+    while chunk := response.read(1 << 20):
+        sink.write(chunk)
+    if response.length:
+        # read(amt) returns b"" at an early close instead of raising IncompleteRead.
+        raise http.client.IncompleteRead(b"", response.length)
+
+
 def https_send(
     method: str,
     url: str,
@@ -83,8 +92,7 @@ def https_send(
         response = connection.getresponse()
         names = {name.lower(): value for name, value in response.getheaders()}
         if sink is not None and 200 <= response.status < 300:
-            while chunk := response.read(1 << 20):
-                sink.write(chunk)
+            copy_body(response, sink)
             return Response(response.status, names, b"")
         return Response(response.status, names, response.read())
     finally:
@@ -232,10 +240,11 @@ class DriveArchiveStore:
         headers: Mapping[str, str] | None = None,
         authorized: bool = True,
         sink: BinaryIO | None = None,
+        attempts: int | None = None,
     ) -> Response:
         last = "network"
         refreshed = False
-        for attempt in range(self._attempts):
+        for attempt in range(self._attempts if attempts is None else attempts):
             if attempt:
                 self._pause(attempt)
             request_headers = dict(headers or {})
@@ -288,27 +297,40 @@ class DriveArchiveStore:
         query = _marked(kind, **properties)
         if parent is not None:
             query += f" and '{parent}' in parents"
-        found = self._find(query)
-        if len(found) > 1:
-            raise StoreError("folder", "duplicate_folder")
-        if found:
-            folder = str(found[0].get("id", ""))
-        else:
-            metadata: dict[str, Any] = {
-                "name": name,
-                "mimeType": FOLDER_MIME,
-                "appProperties": {MARKER_KEY: kind, **properties},
-            }
-            if parent is not None:
-                metadata["parents"] = [parent]
-            response = self._request(
-                "folder",
-                "POST",
-                f"{FILES_URL}?fields=id",
-                body=json.dumps(metadata).encode(),
-                headers={"Content-Type": "application/json; charset=UTF-8"},
-            )
+        metadata: dict[str, Any] = {
+            "name": name,
+            "mimeType": FOLDER_MIME,
+            "appProperties": {MARKER_KEY: kind, **properties},
+        }
+        if parent is not None:
+            metadata["parents"] = [parent]
+        folder = ""
+        for attempt in range(self._attempts):
+            if attempt:
+                self._pause(attempt)
+            found = self._find(query)
+            if len(found) > 1:
+                raise StoreError("folder", "duplicate_folder")
+            if found:
+                folder = str(found[0].get("id", ""))
+                break
+            try:
+                # One attempt only: a create whose answer was lost may still have
+                # succeeded, so look again before creating another.
+                response = self._request(
+                    "folder",
+                    "POST",
+                    f"{FILES_URL}?fields=id",
+                    body=json.dumps(metadata).encode(),
+                    headers={"Content-Type": "application/json; charset=UTF-8"},
+                    attempts=1,
+                )
+            except StoreError:
+                if attempt == self._attempts - 1:
+                    raise
+                continue
             folder = str(_json(response, "folder").get("id", ""))
+            break
         if not _DRIVE_ID.fullmatch(folder):
             raise StoreError("folder", "invalid_id")
         return folder
@@ -330,6 +352,8 @@ class DriveArchiveStore:
     ) -> StoredBundle:
         parent = self._city_folder(city)
         size = path.stat().st_size
+        if size <= 0:
+            raise StoreError("upload", "empty_file")
         metadata = {
             "name": name,
             "parents": [parent],
@@ -353,7 +377,11 @@ class DriveArchiveStore:
         return self._send_content(session, path, size)
 
     def _send_content(self, session: str, path: Path, size: int) -> StoredBundle:
-        """Send the file in chunks; after a failure ask the session how much it holds."""
+        """Send the file in chunks; after a failure or a stall ask the session what it holds.
+
+        Every attempt that moves no byte forward counts as a failure and waits, so a
+        session that never advances ends after ``attempts`` instead of looping.
+        """
         offset = progress = sent = failures = 0
         began = self._clock()
         ask = False
@@ -374,25 +402,36 @@ class DriveArchiveStore:
                     response: Response | None = self._send("PUT", session, headers, chunk, None)
                 except (OSError, http.client.HTTPException):
                     response = None
+                reason = "network" if response is None else _reason(response)
                 if response is not None and response.status in (200, 201):
                     return _bundle(_json(response, "upload"))
+                if response is not None and response.status in (404, 410):
+                    raise StoreError("upload", "session_expired")
                 if response is not None and response.status == 308:
                     match = _RECEIVED.fullmatch(response.headers.get("range", ""))
-                    offset = int(match[1]) + 1 if match else 0
-                    if offset > progress:
-                        progress, failures = offset, 0
+                    received = int(match[1]) + 1 if match else 0
+                    if received > size:
+                        raise StoreError("upload", "invalid_range")
                     if not ask:
                         sent += len(chunk)
                         self._throttle(sent, began)
-                    ask = False
-                    continue
-                if response is not None and response.status in (404, 410):
-                    raise StoreError("upload", "session_expired")
-                if response is not None and response.status not in _RETRY_STATUSES:
-                    raise StoreError("upload", _reason(response))
+                    offset = received
+                    advanced = received > progress
+                    if advanced:
+                        progress, failures = received, 0
+                    if received < size and (advanced or ask):
+                        ask = False
+                        continue
+                    # No byte moved, or every byte arrived yet the upload is not done.
+                    reason = "upload_stalled"
+                elif response is not None and not (
+                    response.status in _RETRY_STATUSES
+                    or (response.status == 403 and reason in _RATE_LIMIT_REASONS)
+                ):
+                    raise StoreError("upload", reason)
                 failures += 1
                 if failures >= self._attempts:
-                    raise StoreError("upload", "network" if response is None else _reason(response))
+                    raise StoreError("upload", reason)
                 self._pause(failures)
                 ask = True
 

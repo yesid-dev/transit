@@ -158,7 +158,8 @@ prune_releases() {
   local keep=3
   local releases_dir=$root/releases
   local active_unit state
-  for active_unit in transit-clean-days.service transit-stretch-days.service; do
+  for active_unit in transit-clean-days.service transit-stretch-days.service \
+    transit-raw-archive.service; do
     state=$(systemctl is-active "$active_unit" 2>/dev/null || true)
     case $state in
       inactive | failed) ;;

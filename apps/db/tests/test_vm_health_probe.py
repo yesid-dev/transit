@@ -142,6 +142,13 @@ def _archive_action(status: dict[str, Any] | None, error: str | None = None) -> 
             "1 days differ between R2 and the archive (first: sto 2026-12-01)",
         ),
         ({"checked_at_utc": "yesterday"}, "no valid check time"),
+        (
+            {
+                "days_before_first_day": 70,
+                "oldest_before_first_day": {"city": "stm", "utc_date": "2026-10-09"},
+            },
+            "70 older days wait for the backfill; the oldest, stm 2026-10-09, closed 60 days ago",
+        ),
     ],
 )
 def test_raw_archive_alert_fires_when_behind_stale_or_in_conflict(
@@ -155,6 +162,12 @@ def test_raw_archive_alert_fires_when_behind_stale_or_in_conflict(
 def test_raw_archive_alert_resolves_on_time_and_holds_where_not_installed() -> None:
     # A day that closed 12 hours ago is within the allowance.
     assert _archive_action(_archive_status()).action == "resolve"
+    # Days held back for the backfill are fine while far from R2's 90 days.
+    waiting = {
+        "days_before_first_day": 5,
+        "oldest_before_first_day": {"city": "sto", "utc_date": "2026-11-25"},
+    }
+    assert _archive_action(_archive_status(**waiting)).action == "resolve"
     assert _archive_action(None, "missing").action == "fire"
     assert {d.slug: d.action for d in decide(_health(), NOW)}["raw-archive"] == "hold"
     assert {d.slug: d.action for d in decide(None, NOW)}["raw-archive"] == "hold"

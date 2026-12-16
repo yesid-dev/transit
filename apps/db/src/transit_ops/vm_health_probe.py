@@ -36,7 +36,9 @@ SNAPSHOT_STALE_SECONDS = 900
 HOST_HEALTH_COOLDOWN_SECONDS = 3 * 3600
 # The archive runs daily. A day still unarchived three days after it closed leaves
 # 87 of R2's 90 days to repair it; a status older than 36 h means a run was missed.
+# Days held back for the backfill leave 30 days to start it.
 RAW_ARCHIVE_LAG = timedelta(days=3)
+RAW_ARCHIVE_WAITING_LIMIT = timedelta(days=60)
 RAW_ARCHIVE_STALE = timedelta(hours=36)
 RAW_ARCHIVE_COOLDOWN_SECONDS = 6 * 3600
 ATTEMPTS = 2
@@ -194,21 +196,31 @@ def _raw_archive_problems(status: dict[str, Any], now: datetime) -> list[str]:
         problems.append("the archive status has no valid check time")
     elif age > RAW_ARCHIVE_STALE:
         problems.append(f"no archive run has finished for {age.total_seconds() / 3600:.0f} h")
-    oldest = status.get("oldest_missing")
-    if oldest is not None:
-        missing = _archive_day(oldest)
-        if missing is None:
-            problems.append("the archive status names an unreadable missing day")
-        else:
-            city, day = missing
-            closed = datetime.combine(day + timedelta(days=1), datetime.min.time(), UTC)
-            if now - closed > RAW_ARCHIVE_LAG:
-                count = status.get("days_missing")
-                problems.append(
-                    f"{count if isinstance(count, int) else 'some'} closed days are not archived; "
-                    f"the oldest, {city} {day}, closed {(now - closed).days} days ago "
-                    "(R2 deletes raw captures after 90 days)"
-                )
+    for field, count_field, limit, what in (
+        ("oldest_missing", "days_missing", RAW_ARCHIVE_LAG, "closed days are not archived"),
+        (
+            "oldest_before_first_day",
+            "days_before_first_day",
+            RAW_ARCHIVE_WAITING_LIMIT,
+            "older days wait for the backfill",
+        ),
+    ):
+        oldest = status.get(field)
+        if oldest is None:
+            continue
+        found = _archive_day(oldest)
+        if found is None:
+            problems.append(f"the archive status names an unreadable day in {field}")
+            continue
+        city, day = found
+        closed = datetime.combine(day + timedelta(days=1), datetime.min.time(), UTC)
+        if now - closed > limit:
+            count = status.get(count_field)
+            problems.append(
+                f"{count if isinstance(count, int) else 'some'} {what}; "
+                f"the oldest, {city} {day}, closed {(now - closed).days} days ago "
+                "(R2 deletes raw captures after 90 days)"
+            )
     conflicts = status.get("conflict_count")
     if not isinstance(conflicts, int):
         problems.append("the archive status has no conflict count")
@@ -249,11 +261,6 @@ def raw_archive_decision(health: dict[str, Any] | None, now: datetime) -> Decisi
     if not problems:
         return decision("resolve", "recovered: every closed day is archived on time")
     notes = []
-    waiting = status.get("days_before_first_day")
-    if isinstance(waiting, int) and waiting:
-        notes.append(
-            f"{waiting} older days wait for the backfill (before {status.get('first_day')})"
-        )
     failed = status.get("failed_day_count")
     if isinstance(failed, int) and failed:
         notes.append(f"the last run could not archive {failed} days")

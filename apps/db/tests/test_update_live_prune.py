@@ -282,6 +282,7 @@ ln -sfn -- "$release" "$current"
         ("transit-clean-days.service", "unknown"),
         ("transit-stretch-days.service", "activating"),
         ("transit-stretch-days.service", "active"),
+        ("transit-raw-archive.service", "active"),
     ],
 )
 def test_update_live_prune_skips_while_clean_or_stretch_units_run(

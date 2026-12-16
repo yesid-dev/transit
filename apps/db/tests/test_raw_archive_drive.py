@@ -1,4 +1,6 @@
 import hashlib
+import http.client
+import io
 import json
 import re
 from collections.abc import Mapping
@@ -15,6 +17,7 @@ from transit_ops.raw_archive.drive import (
     DriveArchiveStore,
     DriveCredentials,
     Response,
+    copy_body,
     write_credentials,
 )
 from transit_ops.raw_archive.store import StoreError
@@ -39,6 +42,9 @@ class FakeDrive:
         self.refresh_ok = True
         self.token_requests = 0
         self.ids = 0
+        # Chunk answers to give instead of storing the chunk, in order.
+        self.chunk_answers: list[Response] = []
+        self.lose_folder_answer = False
 
     def _new_id(self) -> str:
         self.ids += 1
@@ -72,6 +78,9 @@ class FakeDrive:
         if method == "POST" and url.startswith(FILES_URL):
             file_id = self._new_id()
             self.files[file_id] = {"id": file_id, **metadata}
+            if self.lose_folder_answer:
+                self.lose_folder_answer = False
+                raise TimeoutError("the folder was created but the answer was lost")
             return _json({"id": file_id})
         if method == "POST" and url.startswith(UPLOAD_URL):
             assert query["uploadType"] == "resumable"
@@ -103,6 +112,8 @@ class FakeDrive:
     def _chunk(self, session: str, headers: Mapping[str, str], body: bytes) -> Response:
         metadata, total, received = self.sessions[session]
         content_range = headers["Content-Range"]
+        if content_range != f"bytes */{total}" and self.chunk_answers:
+            return self.chunk_answers.pop(0)
         if content_range != f"bytes */{total}":
             first = int(re.fullmatch(r"bytes (\d+)-\d+/\d+", content_range)[1])  # type: ignore[index]
             assert first == len(received)
@@ -194,3 +205,68 @@ def test_credentials_file_is_never_replaced(tmp_path: Path) -> None:
         )
         == CREDENTIALS
     )
+
+
+def _upload(store: DriveArchiveStore, tmp_path: Path, size: int) -> object:
+    path = tmp_path / "stm_2026-12-08.tar"
+    path.write_bytes(b"x" * size)
+    return store.upload(path, city="stm", name=path.name, properties={})
+
+
+def test_an_upload_that_never_advances_stops_after_its_attempts(tmp_path: Path) -> None:
+    drive = FakeDrive()
+    pauses: list[float] = []
+    store = DriveArchiveStore(CREDENTIALS, send=drive, sleep=pauses.append, chunk_bytes=CHUNK)
+    # The session keeps answering "incomplete" without taking a byte.
+    drive.chunk_answers = [Response(308, {}, b"")] * 50
+
+    with pytest.raises(StoreError) as raised:
+        _upload(store, tmp_path, CHUNK * 2)
+
+    assert raised.value.code == "upload_stalled"
+    assert len(pauses) == 5 and len(drive.chunk_answers) > 40
+    assert not any("size" in f for f in drive.files.values())
+
+
+def test_rate_limited_chunks_back_off_and_resume(tmp_path: Path) -> None:
+    drive = FakeDrive()
+    pauses: list[float] = []
+    store = DriveArchiveStore(CREDENTIALS, send=drive, sleep=pauses.append, chunk_bytes=CHUNK)
+    limited = _json({"error": {"errors": [{"reason": "userRateLimitExceeded"}]}}, 403)
+    drive.chunk_answers = [limited, limited]
+
+    stored = _upload(store, tmp_path, CHUNK * 2)
+
+    assert stored.size == CHUNK * 2  # type: ignore[attr-defined]
+    assert pauses == [2.0, 4.0]
+
+
+def test_a_folder_created_with_a_lost_answer_is_found_not_duplicated(tmp_path: Path) -> None:
+    drive = FakeDrive()
+    drive.lose_folder_answer = True
+    store = _store(drive)
+
+    _upload(store, tmp_path, 10)
+    # A later run, with nothing cached, still finds exactly one of each folder.
+    (tmp_path / "next").mkdir()
+    _upload(_store(drive), tmp_path / "next", 10)
+
+    folders = [f for f in drive.files.values() if "size" not in f]
+    assert sorted(f["name"] for f in folders) == ["Transit raw archive", "stm"]
+
+
+def test_a_body_cut_short_is_an_error_not_a_complete_download() -> None:
+    class Socket:
+        def __init__(self, data: bytes) -> None:
+            self.data = data
+
+        def makefile(self, mode: str) -> io.BytesIO:
+            return io.BytesIO(self.data)
+
+    response = http.client.HTTPResponse(
+        Socket(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nhello")  # type: ignore[arg-type]
+    )
+    response.begin()
+
+    with pytest.raises(http.client.IncompleteRead):
+        copy_body(response, io.BytesIO())
