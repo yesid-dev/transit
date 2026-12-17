@@ -397,8 +397,9 @@ def main(argv: list[str] | None = None) -> int:
     if verdict.systemic:
         print("Source failures in most cities at once: treated as a gap on Transit's side.")
     if args.digest is not None:
+        # Stamped when written, after every city was read.
         args.digest.write_text(
-            json.dumps(outage_digest(verdict, now), sort_keys=True), encoding="utf-8"
+            json.dumps(outage_digest(verdict, datetime.now(UTC)), sort_keys=True), encoding="utf-8"
         )
     return int(verdict.raw_capture_alert)
 
