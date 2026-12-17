@@ -44,10 +44,15 @@ export function sitemapPages(xml) {
   return [...new Set(pages)];
 }
 
+// The public site challenges visitors outside Canada; Transit's own checks pass by this name.
+const PROBE_USER_AGENT = "Transit-site-probe";
+
 /** @param {string[]} pages @param {string} targetHost */
 export function linkArguments(pages, targetHost) {
   return [
     "--no-progress",
+    "--user-agent",
+    PROBE_USER_AGENT,
     "--format",
     "json",
     "--max-concurrency",
@@ -162,6 +167,7 @@ async function checkAllowedSingleHopRedirect(rawUrl, targetHost, fetchFn) {
     const first = await fetchFn(sourceUrl.href, {
       redirect: "manual",
       signal: AbortSignal.timeout(15_000),
+      headers: { "user-agent": PROBE_USER_AGENT },
     });
     const location = first.headers.get("location")?.trim();
     await Promise.resolve(first.body?.cancel?.()).catch(() => {});
@@ -187,6 +193,7 @@ async function checkAllowedSingleHopRedirect(rawUrl, targetHost, fetchFn) {
     const second = await fetchFn(destination.href, {
       redirect: "manual",
       signal: AbortSignal.timeout(15_000),
+      headers: { "user-agent": PROBE_USER_AGENT },
     });
     await Promise.resolve(second.body?.cancel?.()).catch(() => {});
     if (second.status !== 200) return null;

@@ -19,6 +19,7 @@ function sites({ broken = null, relay = {}, extraHtml = "", header = {}, sitemap
     const { origin, pathname, search } = new URL(url);
     reads.push(origin);
     assert.equal(options.redirect, "error");
+    assert.equal(options.headers["user-agent"], "Transit-site-probe");
     if (pathname === "/v2/cities") return Response.json({ default_provider: "fixture" });
     const indexable = origin === canonical;
     const site = indexable ? "production" : "staging";
@@ -41,6 +42,7 @@ function sites({ broken = null, relay = {}, extraHtml = "", header = {}, sitemap
     }
     assert.equal(pathname, "/relay/e");
     assert.equal(options.method, "POST");
+    assert.equal(options.headers["content-type"], "application/json");
     assert.deepEqual(JSON.parse(options.body), {});
     return new Response(null, { status: relay[site] ?? (indexable ? 400 : 404) });
   };

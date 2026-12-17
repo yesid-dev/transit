@@ -236,10 +236,11 @@ test('a cancelled main push cannot hide product changes behind a workflow-only e
 
 test('staging and production are told apart by the name each health answer gives', async () => {
 	const sha = 'a'.repeat(40);
-	const answer = (service) => async (url) => ({
-		status: 200,
-		json: async () => ({ service, commit: sha, url }),
-	});
+	const answer = (service) => async (url, options) => {
+		// The public site lets Transit's own checks through its challenge by this name.
+		assert.equal(options.headers['user-agent'], 'Transit-site-probe');
+		return { status: 200, json: async () => ({ service, commit: sha, url }) };
+	};
 	assert.equal(await liveSha(staging, answer('transit-web-staging')), sha);
 	assert.equal(await liveSha(staging, answer('transit1-web')), undefined);
 	assert.equal(await liveSha(production, answer('transit-web-staging')), undefined);
