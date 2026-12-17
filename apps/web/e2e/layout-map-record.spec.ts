@@ -45,12 +45,16 @@ for (const provider of ['stm', 'octranspo']) {
 				'data-map-progressive-state',
 				'ready',
 			);
+			// The map draws its marks progressively: wait for every mark read below, MR2 included,
+			// or a busy runner reads the opening view before that stop is drawn.
 			await expect
 				.poll(async () => {
 					const marks = (await readOpeningMarks(page, layer))?.marks ?? [];
 					return (
 						marks.some((mark) => mark.state === MAP_RECORD_STATE.measured) &&
-						(layer !== 'stops' || marks.some((mark) => mark.state !== MAP_RECORD_STATE.measured))
+						(layer !== 'stops' ||
+							(marks.some((mark) => mark.state !== MAP_RECORD_STATE.measured) &&
+								marks.some(({ id }) => id === 'MR2')))
 					);
 				})
 				.toBe(true);
