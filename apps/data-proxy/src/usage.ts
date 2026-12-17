@@ -264,7 +264,7 @@ function classifyCacheTier(response: Response): UsageCacheTier {
   if (response.headers.get("x-transit-answer") === "last-good") return "last-good";
 
   const timing = response.headers.get("server-timing") ?? "";
-  const source = /(?:^|,)\s*src;desc=(edge|r2|kv|engine|tunnel)\b/.exec(timing)?.[1];
+  const source = /(?:^|,)\s*src;desc=(edge|r2|kv|engine|tunnel|shed)\b/.exec(timing)?.[1];
   const cacheHit = response.headers.get("cache-status")?.includes("Transit; hit") === true;
   if (cacheHit) {
     if (source === "r2") return "r2";

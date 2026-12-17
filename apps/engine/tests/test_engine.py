@@ -1750,8 +1750,8 @@ def test_a_scan_waiting_too_long_says_busy_and_when_to_ask_again(
             # The web reads a 503 with Retry-After as busy and asks again.
             status, headers, _ = await http(app, "/measure", query + "&measure=waiting_and_gaps")
             assert status == 503 and headers[b"retry-after"] == b"1"
-            # The proxy and the Engine Worker read this as overload and do not ask again at once.
-            assert headers[b"x-transit-busy-reason"] == b"full"
+            # A full scan lane is not overload: the Engine Worker may still ask once more.
+            assert b"x-transit-busy-reason" not in headers
             finish.set()
             status, _, _ = await first
             assert status == 200
@@ -1759,7 +1759,7 @@ def test_a_scan_waiting_too_long_says_busy_and_when_to_ask_again(
     asyncio.run(exercise())
 
 
-def test_ops_health_counts_the_visitors_turned_away_as_busy(
+def test_a_full_record_line_says_so_and_counts_in_ops_health(
     store: Store, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def exercise() -> None:
@@ -1768,24 +1768,25 @@ def test_ops_health_counts_the_visitors_turned_away_as_busy(
         running = asyncio.Event()
         finish = Event()
 
-        def heavy_scan(source: Store, question: Question) -> dict[str, Any]:
-            if question.measure == "crowding":
+        def slow_record(source: Store, question: Question) -> dict[str, Any]:
+            if question.measure == "on_time":
                 loop.call_soon_threadsafe(running.set)
                 assert finish.wait(5)
             return ask(source, question)
 
-        monkeypatch.setattr("transit_engine.question_catalogue.ask", heavy_scan)
+        monkeypatch.setattr("transit_engine.question_catalogue.ask", slow_record)
         query = f"city=stm&from={THURSDAY}&to={THURSDAY}"
         bearer = (b"Bearer t",)
         async with asyncio.timeout(5):
             first = asyncio.create_task(
-                http(app, "/measure", query + "&measure=crowding", authorization=bearer)
+                http(app, "/measure", query + "&measure=on_time", authorization=bearer)
             )
             await running.wait()
-            status, _, _ = await http(
-                app, "/measure", query + "&measure=waiting_and_gaps", authorization=bearer
+            status, headers, _ = await http(
+                app, "/measure", query + "&measure=late", authorization=bearer
             )
-            assert status == 503
+            # The proxy and the Engine Worker read this as overload and do not ask again at once.
+            assert status == 503 and headers[b"x-transit-busy-reason"] == b"full"
             finish.set()
             assert (await first)[0] == 200
             status, _, body = await http(app, "/ops-healthz", authorization=bearer)

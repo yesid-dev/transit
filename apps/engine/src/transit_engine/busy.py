@@ -1,8 +1,8 @@
-"""Count visitor queries the lanes took and turned away over the last minutes.
+"""Count visitor queries the Record lane took and turned away over the last minutes.
 
-A lane turns a visitor away only when its line is full or the wait ran out, so the
-share of refusals is the Engine's overload signal; /ops-healthz reports it for the
-busy alert. Warm-up is not counted: it asks without waiting and yields on purpose.
+The Record lane turns a visitor away only when its long line is full or the wait ran
+out, so the share of refusals is the Engine's overload signal; /ops-healthz reports it
+for the busy alert. Warm-up is not counted: it asks without waiting and yields on purpose.
 """
 
 from __future__ import annotations

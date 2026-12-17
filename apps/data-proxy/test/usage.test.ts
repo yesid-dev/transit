@@ -273,6 +273,20 @@ test("recordProxyUsage never leaks visitor identifiers and fails open when Analy
   });
 });
 
+test("a question held back from a full Engine counts as a cache miss", () => {
+  const held = classifyProxyUsage(
+    new Request("https://data.yesid.dev/v2/city_a/measure?measure=on_time&from=2020-01-01&to=2020-01-02"),
+    new Response(null, {
+      status: 503,
+      headers: { "retry-after": "5", "server-timing": "src;desc=shed, cache;desc=miss" },
+    }),
+    PUBLIC_CITIES,
+    new Date("2026-12-17T18:00:00Z"),
+  );
+  assert.equal(held.cache, "miss");
+  assert.equal(held.status, "503");
+});
+
 test("default.fetch records every public HTTP request and Questions.fetch records website questions but not health", async () => {
   const written: UsageDataPoint[] = [];
   let shouldThrow = false;

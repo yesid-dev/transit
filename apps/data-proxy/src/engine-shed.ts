@@ -21,8 +21,13 @@ export async function shedSeconds(
 ): Promise<number> {
   let until = shedUntil.get(origin) ?? 0;
   if (until <= now) {
-    const cached = await cacheMatch(edgeCache, shedKey(origin));
-    const shared = cached ? Number(await cached.text()) : 0;
+    let shared = 0;
+    try {
+      const cached = await cacheMatch(edgeCache, shedKey(origin));
+      shared = cached ? Number(await cached.text()) : 0;
+    } catch {
+      // An unreadable flag never holds a question back.
+    }
     if (!(shared > now)) return 0;
     until = shared;
     shedUntil.set(origin, until);

@@ -13,9 +13,9 @@ The raw archive alert reads the archive job's status from the same snapshot, so
 it fires when the job has never run, stops running, falls behind or finds R2 and
 the archive in disagreement.
 
-The busy alert reads the Engine's own count of visitor questions its lanes took
-or turned away over its last 15 minutes. A lane turns a visitor away only when its
-line is full or the wait ran out, which a normal day never reaches.
+The busy alert reads the Engine's own count of visitor questions its Record lane
+took or turned away over its last 15 minutes. That lane turns a visitor away only
+when its line of 48 is full or the 40 s wait ran out, which a normal day never reaches.
 """
 
 from __future__ import annotations

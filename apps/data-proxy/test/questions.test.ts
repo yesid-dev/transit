@@ -1452,6 +1452,46 @@ test("only the Engine's full line holds the location back", async (t) => {
   assert.equal(f.requests.length, 4);
 });
 
+test("warm-up asks the Engine itself while the location holds back, even beside a visitor", async (t) => {
+  const now = Date.parse("2026-12-17T18:00:00Z");
+  t.mock.method(Date, "now", () => now);
+  const f = fixture(t, (request) => request.headers.get("x-transit-warm") === "1"
+    ? Response.json(ANSWER, { headers: { "server-timing": "engine;dur=400" } })
+    : Response.json({ message: "busy, try again" }, {
+      status: 503, headers: { "retry-after": "1", "x-transit-busy-reason": "full" },
+    }));
+  assert.equal((await f.fetch(RANKING)).status, 503);
+  assert.equal(f.requests.length, 1);
+
+  // A visitor's question is held back; while it reads the shared pause, warm-up asks the same one.
+  resetShedding();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let paused!: () => void;
+  const pauseRead = new Promise<void>((resolve) => { paused = resolve; });
+  const match = f.cache.match.bind(f.cache);
+  f.cache.match = async (key) => {
+    if ((typeof key === "string" ? key : key.url).includes("__transit_engine_shed")) {
+      paused();
+      await gate;
+    }
+    return match(key);
+  };
+  const visitor = f.fetch(MEASURE);
+  await pauseRead;
+  const warm = f.fetch(MEASURE.replace("/v2/", "/v2/internal/warm/"), { authorization: "Bearer fixture-token" });
+  // Let warm-up reach the visitor's flight before the pause read finishes.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  release();
+  const [held, warmed] = await Promise.all([visitor, warm]);
+  assert.equal(held.status, 503);
+  assert.match(held.headers.get("server-timing") ?? "", /src;desc=shed/);
+  assert.equal(warmed.status, 200);
+  assert.deepEqual(await warmed.json(), ANSWER);
+  assert.equal(f.requests.length, 2);
+  assert.equal(f.requests[1]?.headers.get("x-transit-warm"), "1");
+});
+
 test("a bound record read retries engine contention under its original admission", async (t) => {
   let attempts = 0;
   const f = fixture(t, (request) => fetchEngine(request, {

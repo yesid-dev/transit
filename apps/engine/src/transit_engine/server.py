@@ -206,8 +206,8 @@ async def respond(
         if warm_reason is not None:
             headers.append((b"x-transit-warm-reason", warm_reason.encode("ascii")))
         if lane_full:
-            # A visitor turned away because the line is full or the wait ran out: overload.
-            # A question still running or short of memory says busy without it.
+            # The Record line is full or its wait ran out: overload. A side lane, a question
+            # still running or a short memory says busy without it.
             headers.append((b"x-transit-busy-reason", b"full"))
     if status == 401:
         headers.append((b"www-authenticate", b"Bearer"))
@@ -222,6 +222,13 @@ async def respond(
 
 
 class QueryLane:
+    """One line of visitor questions with its own slots, waiting room and wait limit.
+
+    Only the Record lane takes a BusyWindow: a surge fills its long line, so its refusals
+    count for the busy alert and say `full`. The side lanes are short by design and refuse
+    in normal use; their busy is still worth one more ask.
+    """
+
     def __init__(
         self,
         concurrency: int,
@@ -280,7 +287,7 @@ class QueryLane:
                 timing=timing,
                 retry_after=retry_after,
                 warm_reason=warm_reason,
-                lane_full=warm_reason is None,
+                lane_full=warm_reason is None and self.busy is not None,
             )
             return None
         return timing
@@ -314,9 +321,9 @@ class Engine:
         wait_s = queue_wait_ms / 1000
         self.record = QueryLane(concurrency, queue_size, wait_s, self.busy)
         # Period scans take their own lane, so a cheap question never waits behind one.
-        self.heavy = QueryLane(concurrency, queue_size, wait_s, self.busy)
-        self.catalogue = QueryLane(1, min(queue_size, 4), wait_s, self.busy)
-        self.quick = QueryLane(1, min(queue_size, 4), wait_s, self.busy)
+        self.heavy = QueryLane(concurrency, queue_size, wait_s)
+        self.catalogue = QueryLane(1, min(queue_size, 4), wait_s)
+        self.quick = QueryLane(1, min(queue_size, 4), wait_s)
         self.small_store = replace(store, threads=1, memory_mib=min(store.memory_mib, 256))
         self.boot_id = uuid4().hex
         self.authorization = b"Bearer " + access_token if access_token else None
@@ -489,7 +496,7 @@ class Engine:
                                 payload=_BUSY_PAYLOAD,
                                 timing=timing,
                                 retry_after=1,
-                                lane_full=True,
+                                lane_full=lane.busy is not None,
                             )
                         try:
                             cancellation.check()
