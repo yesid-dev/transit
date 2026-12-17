@@ -19,6 +19,7 @@ import duckdb
 import uvicorn
 from uvicorn._types import ASGIReceiveCallable, ASGISendCallable, ASGISendEvent, HTTPScope, Scope
 
+from transit_engine.busy import BusyWindow
 from transit_engine.cancellation import (
     QueryAbandoned,
     QueryCancellation,
@@ -159,6 +160,7 @@ class _CoalescedOutcome:
     days_pending: int | None = None
     retry_after: int = 1
     warm_reason: str | None = None
+    lane_full: bool = False
 
 
 @dataclass(eq=False)
@@ -190,6 +192,7 @@ async def respond(
     days_pending: int | None = None,
     retry_after: int = 1,
     warm_reason: str | None = None,
+    lane_full: bool = False,
 ) -> None:
     encoded = payload if isinstance(payload, _EncodedPayload) else _encode_payload(payload)
     headers = [
@@ -202,6 +205,10 @@ async def respond(
         headers.append((b"retry-after", str(retry_after).encode("ascii")))
         if warm_reason is not None:
             headers.append((b"x-transit-warm-reason", warm_reason.encode("ascii")))
+        if lane_full:
+            # A visitor turned away because the line is full or the wait ran out: overload.
+            # A question still running or short of memory says busy without it.
+            headers.append((b"x-transit-busy-reason", b"full"))
     if status == 401:
         headers.append((b"www-authenticate", b"Bearer"))
     if cleaning_version is not None:
@@ -215,16 +222,30 @@ async def respond(
 
 
 class QueryLane:
-    def __init__(self, concurrency: int, queue_size: int, queue_timeout: float):
+    def __init__(
+        self,
+        concurrency: int,
+        queue_size: int,
+        queue_timeout: float,
+        busy: BusyWindow | None = None,
+    ):
         self.slots = asyncio.BoundedSemaphore(concurrency)
         self.queue_size = queue_size
         self.queue_timeout = queue_timeout
         self.waiting = 0
+        self.busy = busy
 
     def is_busy(self) -> bool:
         return self.slots.locked() or self.waiting > 0
 
     async def acquire(self, *, wait: bool = True) -> tuple[bool, QueryTiming]:
+        admitted, timing = await self._acquire(wait=wait)
+        # Only a visitor waits in line; warm-up asks without waiting and yields when refused.
+        if wait and self.busy is not None:
+            self.busy.note(admitted)
+        return admitted, timing
+
+    async def _acquire(self, *, wait: bool) -> tuple[bool, QueryTiming]:
         arrived = monotonic()
         if not self.slots.locked() and (wait or self.waiting == 0):
             await self.slots.acquire()
@@ -259,6 +280,7 @@ class QueryLane:
                 timing=timing,
                 retry_after=retry_after,
                 warm_reason=warm_reason,
+                lane_full=warm_reason is None,
             )
             return None
         return timing
@@ -288,11 +310,13 @@ class Engine:
     ):
         self.store = store
         self.host_health_file = host_health_file
-        self.record = QueryLane(concurrency, queue_size, queue_wait_ms / 1000)
+        self.busy = BusyWindow()
+        wait_s = queue_wait_ms / 1000
+        self.record = QueryLane(concurrency, queue_size, wait_s, self.busy)
         # Period scans take their own lane, so a cheap question never waits behind one.
-        self.heavy = QueryLane(concurrency, queue_size, queue_wait_ms / 1000)
-        self.catalogue = QueryLane(1, min(queue_size, 4), queue_wait_ms / 1000)
-        self.quick = QueryLane(1, min(queue_size, 4), queue_wait_ms / 1000)
+        self.heavy = QueryLane(concurrency, queue_size, wait_s, self.busy)
+        self.catalogue = QueryLane(1, min(queue_size, 4), wait_s, self.busy)
+        self.quick = QueryLane(1, min(queue_size, 4), wait_s, self.busy)
         self.small_store = replace(store, threads=1, memory_mib=min(store.memory_mib, 256))
         self.boot_id = uuid4().hex
         self.authorization = b"Bearer " + access_token if access_token else None
@@ -465,6 +489,7 @@ class Engine:
                                 payload=_BUSY_PAYLOAD,
                                 timing=timing,
                                 retry_after=1,
+                                lane_full=True,
                             )
                         try:
                             cancellation.check()
@@ -611,6 +636,7 @@ class Engine:
                 days_pending=outcome.days_pending,
                 retry_after=outcome.retry_after,
                 warm_reason=outcome.warm_reason,
+                lane_full=outcome.lane_full,
             )
         finally:
             if not warm and contends_globally:
@@ -733,7 +759,10 @@ class Engine:
             if self.authorization is None:
                 await respond(send, 404, {"message": "not found"})
             else:
-                await respond(send, 200, await asyncio.to_thread(self._ops_health))
+                health = await asyncio.to_thread(self._ops_health)
+                # Read on the event loop, where the lanes count, never from the worker thread.
+                health["busy"] = self.busy.snapshot()
+                await respond(send, 200, health)
             return
         if scope["path"] == "/cities":
             if scope["query_string"]:

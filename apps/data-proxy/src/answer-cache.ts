@@ -134,7 +134,8 @@ export type VersionedFetchResult =
   | {
       ok: false;
       fallback: true;
-      response?: undefined;
+      /** Sent when no last-good answer exists; the caller's fallbackResponse otherwise. */
+      response?: Response;
     }
   | {
       ok: false;
@@ -765,7 +766,8 @@ export function createAnswerCache({
         const result = await fetchFresh();
         if (!result.ok) {
           if (result.fallback) {
-            const lastGood = await readLastGood(kvKey, fallbackResponse);
+            const instead = result.response;
+            const lastGood = await readLastGood(kvKey, instead ? () => instead : fallbackResponse);
             if (lastGood.ok) return { result: lastGood, sharedPersisted: false };
             return {
               result: {

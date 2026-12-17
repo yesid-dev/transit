@@ -31,18 +31,21 @@ export default {
 
 // Only a service binding can reach this named entrypoint.
 export class Questions extends WorkerEntrypoint<Env> {
-  fetch(request: Request): Promise<Response> {
+  async fetch(request: Request): Promise<Response> {
     const runtime = createWorkerContext(this.env, this.ctx, assets);
     const { pathname } = new URL(request.url);
     if (request.method === "GET" && pathname === "/v2/health") {
       return probeEngine(runtime, request.signal);
     }
-    if (isDownloadPath(pathname)) {
-      return serveDownload(request, runtime, request.headers.get("x-transit-visitor-ip"));
-    }
-    if (isOpenDataPath(pathname)) {
-      return serveOpenData(request, runtime, request.headers.get("x-transit-visitor-ip"));
-    }
-    return serveBoundQuestion(request, runtime);
+    const visitorIp = request.headers.get("x-transit-visitor-ip");
+    const response = isDownloadPath(pathname)
+      ? await serveDownload(request, runtime, visitorIp)
+      : isOpenDataPath(pathname)
+        ? await serveOpenData(request, runtime, visitorIp)
+        : await serveBoundQuestion(request, runtime);
+    // Only the website Worker holds this binding, and nearly every visitor question arrives
+    // here; leaving it uncounted hid a whole scraper surge from the daily totals.
+    recordProxyUsage(runtime.env.PROXY_USAGE, request, response, publicCities, undefined, "website");
+    return response;
   }
 }

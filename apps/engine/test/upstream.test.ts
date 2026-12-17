@@ -274,6 +274,32 @@ test("bound request recovers from a transient 502 blip via retry without waking 
   assert.equal(container.calls.length, 0);
 });
 
+test("bound request does not ask a full Engine again", async () => {
+  const container = binding();
+  let attempts = 0;
+  const bounded = new Request(request);
+  bounded.headers.set("x-transit-record-deadline", String(Date.now() + 10_000));
+  const response = await fetchEngine(bounded, {
+    container,
+    origin: "https://origin.invalid",
+    fetch: async () => {
+      attempts += 1;
+      return Response.json({ message: "busy, try again" }, {
+        status: 503,
+        headers: {
+          "Retry-After": "1",
+          "x-transit-answer-revision": "8120fe22d837c957",
+          "x-transit-busy-reason": "full",
+        },
+      });
+    },
+  });
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get("Retry-After"), "1");
+  assert.equal(attempts, 1);
+  assert.equal(container.calls.length, 0);
+});
+
 test("repeated origin timeouts open the circuit while caller aborts do not", async (t) => {
   const container = binding();
   const health = createOriginHealth({ failureThreshold: 2, fallbackCooldownMs: 15_000 });

@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 import { isRecord, parsePublicCityCatalog } from "../../../contracts/v2.ts";
 import { createProxyContext, type ProxyContext } from "../src/context.ts";
+import { resetShedding, SHED_SECONDS } from "../src/engine-shed.ts";
 import { KPI_CADENCE_SECONDS, KPI_VEHICLE_LIVE_AGE_LIMIT_SECONDS } from "../src/live-kpis.ts";
 import { parseQuestion, QUESTION_PARAMS } from "../src/question-params.ts";
 import { admit, probeEngine, serveBoundQuestion } from "../src/questions.ts";
@@ -480,6 +481,7 @@ interface StoredKvEntry {
 function fixture(_t: unknown, respond: (request: Request) => Response | Promise<Response> = () => Response.json(ANSWER, {
   headers: { "x-transit-days-pending": "0" },
 })) {
+  resetShedding();
   const answers = new Map<string, StoredEdgeEntry>();
   const saved = new Map<string, StoredKvEntry>();
   const requests: Request[] = [];
@@ -1388,6 +1390,66 @@ test("engine busy keeps Retry-After even with a last good answer", async (t) => 
   assert.equal(response.headers.get("retry-after"), "3");
   assert.equal(response.headers.get("x-transit-answer"), null);
   assert.deepEqual(await response.json(), { message: "busy, try again" });
+});
+
+test("after the Engine refuses a visitor, the location answers without asking it for a few seconds", async (t) => {
+  let now = Date.parse("2026-12-17T18:00:00Z");
+  t.mock.method(Date, "now", () => now);
+  let overloaded = false;
+  const f = fixture(t, () => overloaded
+    ? Response.json({ message: "busy, try again" }, {
+      status: 503, headers: { "retry-after": "1", "x-transit-busy-reason": "full" },
+    })
+    // Slow enough to be kept as the last good answer.
+    : Response.json(ANSWER, { headers: { "server-timing": "engine;dur=400" } }));
+  await f.fetch(MEASURE);
+  f.answers.clear();
+  overloaded = true;
+
+  const refused = await f.fetch(MEASURE);
+  assert.equal(refused.status, 503);
+  assert.equal(f.requests.length, 2);
+
+  // While held back: a kept answer is served as last good, and a question without one gets a quick busy.
+  const kept = await f.fetch(MEASURE);
+  assert.equal(kept.status, 200);
+  assert.equal(kept.headers.get("x-transit-answer"), "last-good");
+  const fresh = await f.fetch(RANKING);
+  assert.equal(fresh.status, 503);
+  assert.equal(fresh.headers.get("retry-after"), String(SHED_SECONDS));
+  assert.match(fresh.headers.get("server-timing") ?? "", /src;desc=shed/);
+  const bound = await f.fetch(RANKING, { "x-transit-record-deadline": String(now + 10_000) }, "GET", true);
+  assert.equal(bound.status, 503);
+  assert.equal(f.requests.length, 2);
+
+  // Other isolates of the location see the pause through the edge cache.
+  resetShedding();
+  assert.equal((await f.fetch(RANKING)).status, 503);
+  assert.equal(f.requests.length, 2);
+
+  now += SHED_SECONDS * 1000;
+  overloaded = false;
+  assert.equal((await f.fetch(RANKING)).status, 200);
+  assert.equal(f.requests.length, 3);
+});
+
+test("only the Engine's full line holds the location back", async (t) => {
+  let reply = () => Response.json({ message: "busy, try again" }, {
+    status: 503, headers: { "retry-after": "2", "x-transit-warm-reason": "lane_busy" },
+  });
+  const f = fixture(t, () => reply());
+  // A refused warm question is the warmer yielding, not overload.
+  await f.fetch(MEASURE.replace("/v2/", "/v2/internal/warm/"), { authorization: "Bearer fixture-token" });
+  reply = () => Response.json(ANSWER);
+  assert.equal((await f.fetch(RANKING)).status, 200);
+  assert.equal(f.requests.length, 2);
+
+  // A question still running, a short memory or an unreachable origin is busy without a full line.
+  f.answers.clear();
+  reply = () => Response.json({ message: "busy, try again" }, { status: 503, headers: { "retry-after": "15" } });
+  assert.equal((await f.fetch(HEALTH)).status, 503);
+  assert.equal((await f.fetch(HEALTH)).status, 503);
+  assert.equal(f.requests.length, 4);
 });
 
 test("a bound record read retries engine contention under its original admission", async (t) => {

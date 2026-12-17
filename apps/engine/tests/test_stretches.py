@@ -426,6 +426,8 @@ def test_a_slow_stretch_question_says_busy_then_answers_the_retry(
     (status, headers, _), (again, _, raw) = asyncio.run(run())
     assert status == 503
     assert headers[b"retry-after"] == b"15"
+    # Still running, not a full line: the reader asks again for the finished answer.
+    assert b"x-transit-busy-reason" not in headers
     assert again == 200
     answer = json.loads(raw)
     direct = query(store, **LAYER)

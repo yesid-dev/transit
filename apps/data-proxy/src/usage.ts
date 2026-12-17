@@ -298,12 +298,13 @@ export function classifyProxyUsage(
   response: Response,
   publicCities: ReadonlySet<string>,
   now: Date = new Date(),
+  caller?: UsageCaller,
 ): ClassifiedProxyUsage {
   const { pathname } = new URL(request.url);
   const { route, city } = classifyRouteAndCity(pathname, publicCities);
   return {
     day: torontoDay(now),
-    caller: classifyCaller(request, pathname),
+    caller: caller ?? classifyCaller(request, pathname),
     route,
     city,
     status: classifyStatus(response.status),
@@ -318,10 +319,11 @@ export function recordProxyUsage(
   response: Response,
   publicCities: ReadonlySet<string>,
   now?: Date,
+  caller?: UsageCaller,
 ): void {
   if (!dataset) return;
   try {
-    const point = classifyProxyUsage(request, response, publicCities, now);
+    const point = classifyProxyUsage(request, response, publicCities, now, caller);
     dataset.writeDataPoint({
       indexes: [`${point.day}|${point.caller}|${point.route}`],
       blobs: [
