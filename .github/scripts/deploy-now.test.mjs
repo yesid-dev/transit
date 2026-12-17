@@ -9,6 +9,7 @@ import {
 import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import test from "node:test";
 
 const workflow = readFileSync(
@@ -121,6 +122,7 @@ test("production changes only by a person promoting a staging-verified build of 
     "Validate promotion request",
     "Resolve the commit to promote",
     "Find its staging-verified build",
+    "Keep main's production checks",
     "Check out the promoted commit",
     "Recheck the commit inside the production lock",
     "Restore the verified deployment build",
@@ -130,8 +132,8 @@ test("production changes only by a person promoting a staging-verified build of 
     "Verify web indexing policy, public v2 and city pages",
   ].map((name) => promote.indexOf(`- name: ${name}\n`));
   assert.ok(order.every((index, i) => index > 0 && (i === 0 || index > order[i - 1])), String(order));
-  assert.match(promote, /post-deploy-layout.mjs smoke/);
-  assert.match(promote, /post-deploy-layout.mjs report/);
+  assert.match(promote, /post-deploy-layout\.mjs" smoke/);
+  assert.match(promote, /post-deploy-layout\.mjs" report/);
 });
 
 function runStep(name, cwd, env = {}) {
@@ -142,6 +144,8 @@ function runStep(name, cwd, env = {}) {
   const body = block
     .split("        run: |\n")[1]
     .split("\n")
+    // A comment introducing the next step is not part of this one's script.
+    .filter((line) => !line.startsWith("      #"))
     .map((line) => line.slice(10))
     .join("\n");
   const script = join(cwd, "step.ps1");
@@ -292,6 +296,63 @@ test("deployment summaries use actual Wrangler versions and reject missing deplo
           stdio: "pipe",
         }),
       );
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("web promotions check production with main's scripts, whatever commit they deploy", () => {
+  const promote = jobIn("promote-web");
+  const control = '"$RUNNER_TEMP/transit-web-checks/.github/scripts';
+  // Every production check after the checkout runs main's copy, never the promoted commit's.
+  assert.doesNotMatch(promote, /node \.github\/scripts\/(?:post-deploy-layout|deploy-scope)\.mjs (?:locked|verify|policy|smoke|report)/);
+  for (const check of [
+    "deploy-scope.mjs\" locked",
+    "post-deploy-layout.mjs\" verify",
+    "post-deploy-layout.mjs\" policy",
+    "post-deploy-layout.mjs\" smoke",
+    "post-deploy-layout.mjs\" report",
+  ]) {
+    assert.ok(promote.includes(`node ${control}/${check}`), check);
+  }
+  const directory = mkdtempSync(join(tmpdir(), "transit-web-checks-"));
+  const assets = [
+    ".github/scripts/deploy-scope.mjs",
+    ".github/scripts/worker-rollback.mjs",
+    ".github/scripts/post-deploy-layout.mjs",
+    ".github/scripts/layout-setup-result.mjs",
+    ".github/scripts/alert-issue.sh",
+    "apps/data-proxy/scripts/probe-v2.mjs",
+  ];
+  try {
+    const root = join(directory, "checkout");
+    const temporary = join(directory, "runner");
+    mkdirSync(temporary, { recursive: true });
+    for (const asset of assets) {
+      mkdirSync(join(root, asset, ".."), { recursive: true });
+      writeFileSync(join(root, asset), readFileSync(new URL(`../../${asset}`, import.meta.url)));
+    }
+    const result = runStep("Keep main's production checks", root, { RUNNER_TEMP: temporary });
+    assert.equal(result.status, 0, result.stderr);
+    const kept = join(temporary, "transit-web-checks");
+    // The whole scripts folder is kept, so a module the checks import later is kept too.
+    assert.ok(readFileSync(join(kept, ".github/scripts/alert-issue.sh")).length > 0);
+    for (const asset of assets) {
+      assert.deepEqual(
+        readFileSync(join(kept, asset)),
+        readFileSync(new URL(`../../${asset}`, import.meta.url)),
+        asset,
+      );
+    }
+    // The copies load on their own: every module they import was kept with them.
+    for (const entry of [".github/scripts/post-deploy-layout.mjs", ".github/scripts/deploy-scope.mjs"]) {
+      const loaded = spawnSync(
+        process.execPath,
+        ["--input-type=module", "-e", `await import(${JSON.stringify(pathToFileURL(join(kept, entry)).href)});`],
+        { encoding: "utf8" },
+      );
+      assert.equal(loaded.status, 0, loaded.stderr);
     }
   } finally {
     rmSync(directory, { recursive: true, force: true });
