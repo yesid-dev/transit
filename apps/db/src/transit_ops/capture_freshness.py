@@ -16,6 +16,7 @@ listed in the feed outage digest.
 import argparse
 import json
 import re
+from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -267,13 +268,26 @@ def _quiet_pause_applies(manifest: ProviderManifest, heartbeat: Heartbeat, now: 
 
 
 def check_capture_freshness(
-    registry: ProviderRegistry, storage: BronzeStorage, *, now: datetime
+    registry: ProviderRegistry,
+    storage: BronzeStorage,
+    *,
+    now: datetime,
+    clock: Callable[[], datetime] | None = None,
 ) -> list[CaptureReading]:
+    """Read and judge every declared feed, city by city.
+
+    With a clock, each city is judged at the time its evidence is read. Walking every
+    city takes minutes, and the workers rewrite their heartbeats meanwhile: judged
+    against the start of the run, a heartbeat written since looks ahead of the check
+    and is thrown away, so an unchanged schedule known only from it reads as late.
+    """
     readings = []
     for city in registry.list_provider_ids():
         manifest = registry.get_provider(city)
         if not manifest.capture_enabled:
             continue
+        if clock is not None:
+            now = clock()
         try:
             heartbeat = _heartbeat(storage, city, now)
         except Exception:
@@ -361,7 +375,10 @@ def main(argv: list[str] | None = None) -> int:
         registry = ProviderRegistry(args.provider_dir, settings=settings)
         with closing(BronzeStorageScope(settings, project_root=project_root())) as scope:
             readings = check_capture_freshness(
-                registry, scope.resolve(settings.BRONZE_STORAGE_BACKEND), now=now
+                registry,
+                scope.resolve(settings.BRONZE_STORAGE_BACKEND),
+                now=now,
+                clock=lambda: datetime.now(UTC),
             )
     except Exception:
         print("Raw capture probe unavailable. Check provider and storage configuration.")
@@ -380,8 +397,9 @@ def main(argv: list[str] | None = None) -> int:
     if verdict.systemic:
         print("Source failures in most cities at once: treated as a gap on Transit's side.")
     if args.digest is not None:
+        # Stamped when written, after every city was read.
         args.digest.write_text(
-            json.dumps(outage_digest(verdict, now), sort_keys=True), encoding="utf-8"
+            json.dumps(outage_digest(verdict, datetime.now(UTC)), sort_keys=True), encoding="utf-8"
         )
     return int(verdict.raw_capture_alert)
 

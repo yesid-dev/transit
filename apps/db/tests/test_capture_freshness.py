@@ -252,6 +252,71 @@ def test_not_scheduled_is_fresh_only_inside_a_declared_pause(
     assert readings["trip_updates"].status == expected
 
 
+def test_each_city_is_judged_when_read_so_a_heartbeat_rewritten_meanwhile_counts(tmp_path):
+    # Unchanged schedules are known only from the workers' heartbeats: their last files are old.
+    providers = tmp_path / "providers"
+    providers.mkdir()
+    template = yaml.safe_load((CONFIG / "sto.yaml").read_text(encoding="utf-8"))
+    for city in ("alpha", "omega"):
+        decl = yaml.safe_load(yaml.safe_dump(template))
+        decl.update(id=city, stage="candidate", capture_enabled=True)
+        decl["feeds"] = [f for f in decl["feeds"] if f["family"] == "schedule"]
+        (providers / f"{city}.yaml").write_text(yaml.safe_dump(decl), encoding="utf-8")
+    registry = ProviderRegistry(providers)
+    first, second = registry.list_provider_ids()
+    storage = LocalBronzeStorage("local", tmp_path / "objects")
+    storage.root.mkdir()
+    start = datetime(2026, 12, 17, 19, 58, 56, tzinfo=UTC)
+    read_at = start + timedelta(seconds=115)
+    checked = (start - timedelta(hours=19, minutes=30)).isoformat()
+    blob = tmp_path / "sample"
+
+    def heartbeat(city, updated_at):
+        feed = {"status": "active", "last_capture_at_utc": checked}
+        storage.put_overwrite(
+            f"heartbeats/v1/{city}.json",
+            json.dumps(
+                {
+                    "provider": city,
+                    "updated_at_utc": updated_at.isoformat(),
+                    "heartbeat_seconds": 900,
+                    "feeds": {"static_schedule": feed},
+                }
+            ).encode(),
+        )
+
+    for city in (first, second):
+        key = build_bronze_object_storage_path(
+            provider_id=city,
+            endpoint_key="static_schedule",
+            partition_label="ingested_at_utc",
+            observed_at_utc=start - timedelta(days=7),
+            object_name="sample",
+            checksum_sha256="0" * 64,
+        )
+        blob.write_bytes(b"gtfs")
+        storage.put_if_absent(blob, key)
+    heartbeat(first, start - timedelta(seconds=10))
+    # The second city's worker rewrote its heartbeat 77 s into the run, before it was read.
+    heartbeat(second, start + timedelta(seconds=77))
+
+    def judge(clock=None):
+        times = iter([start, read_at])
+        readings = check_capture_freshness(
+            registry, storage, now=start, clock=(lambda: next(times)) if clock else None
+        )
+        return {r.city: (r.status, r.age_seconds) for r in readings}
+
+    # Judged against the start of the run, the rewritten heartbeat looks ahead of the check.
+    assert judge()[second][0] == "late"
+    judged = judge(clock=True)
+    assert judged[first] == ("fresh", 70_200)
+    assert judged[second] == ("fresh", 115 + 70_200)
+    # A heartbeat ahead of the city's own read time is still not believed.
+    heartbeat(second, read_at + timedelta(seconds=61))
+    assert judge(clock=True)[second][0] == "late"
+
+
 def _reading(city, status="late", age=1800, failure=None, realtime=True, feed="trip_updates"):
     return CaptureReading(city, feed, status, age, 900, realtime, failure)
 
@@ -362,7 +427,13 @@ def test_cli_exits_1_only_for_transit_side_gaps_and_writes_the_digest(
     )
     monkeypatch.setattr(freshness, "ProviderRegistry", lambda *_a, **_k: None)
     monkeypatch.setattr(freshness, "BronzeStorageScope", lambda *_a, **_k: Scope())
-    monkeypatch.setattr(freshness, "check_capture_freshness", lambda *_a, **_k: readings)
+    calls: list[dict[str, object]] = []
+
+    def check(*_a, **kwargs):
+        calls.append(kwargs)
+        return readings
+
+    monkeypatch.setattr(freshness, "check_capture_freshness", check)
     digest = tmp_path / "digest.json"
 
     readings[:] = [_reading("stm", age=7 * 3600, failure="source_unreachable")]
@@ -371,6 +442,9 @@ def test_cli_exits_1_only_for_transit_side_gaps_and_writes_the_digest(
         capsys.readouterr().out
     )
     assert json.loads(digest.read_text(encoding="utf-8"))["outages"][0]["city"] == "stm"
+    # Each city is judged at the time it is read, on the wall clock.
+    read_time = calls[-1]["clock"]()
+    assert isinstance(read_time, datetime) and read_time.tzinfo is not None
 
     readings[:] = [_reading("stm", failure="capture"), _reading("sto", status="fresh")]
     assert freshness.main([]) == 1
