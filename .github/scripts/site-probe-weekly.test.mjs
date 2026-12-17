@@ -37,6 +37,7 @@ test("lychee reads live source pages and checks only the opposite product, with 
   assert.equal(args[args.indexOf("--max-concurrency") + 1], "2");
   assert.equal(args[args.indexOf("--max-retries") + 1], "0");
   assert.ok(args.includes("--exclude-all-private"));
+  assert.equal(args[args.indexOf("--user-agent") + 1], "Transit-site-probe");
 });
 
 test("probe host boundaries reject lookalike hosts, userinfo and URLs embedded in paths or queries", () => {

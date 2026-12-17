@@ -103,6 +103,8 @@ export async function verifySitePolicy(target, fetcher = fetch) {
     redirect: "error",
     signal: AbortSignal.timeout(20_000),
     ...options,
+    // The public site challenges visitors outside Canada; Transit's own checks pass by this name.
+    headers: { "user-agent": "Transit-site-probe", ...options.headers },
   });
   const catalog = await request(dataOrigin, "/v2/cities");
   const city = catalog.ok ? (await catalog.json())?.default_provider : null;

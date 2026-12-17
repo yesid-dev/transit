@@ -131,7 +131,8 @@ export async function liveSha(target, fetcher = fetch) {
 		const response = await fetcher(`${target.origin}/health`, {
 			redirect: 'error',
 			signal: AbortSignal.timeout(5_000),
-			headers: { 'cache-control': 'no-cache', connection: 'close' },
+			// The public site challenges visitors outside Canada; Transit's own checks pass by this name.
+			headers: { 'cache-control': 'no-cache', connection: 'close', 'user-agent': 'Transit-site-probe' },
 		});
 		const body = await response.json();
 		return [200, 503].includes(response.status) &&
