@@ -2303,6 +2303,18 @@ test("live-trips coalesces cold index reads and retries once when a cached index
     });
   });
 
+  // Release the first index read only after both requests looked for the index in the Edge
+  // Cache: the second then waits on the first read. Released earlier, a second request still
+  // hashing its rate-limit key on a busy machine raced it and read the index again.
+  let indexLookups = 0;
+  const bothLooked = Promise.withResolvers<void>();
+  const match = f.cache.match.bind(f.cache);
+  f.cache.match = async (key) => {
+    const found = await match(key);
+    const url = typeof key === "string" ? key : key.url;
+    if (url.includes("/__transit_live_index/v2/demo") && ++indexLookups === 2) bothLooked.resolve();
+    return found;
+  };
   const unblock = Promise.withResolvers<void>();
   releaseIndex = unblock.promise;
   const concurrent = Promise.all([
@@ -2310,6 +2322,8 @@ test("live-trips coalesces cold index reads and retries once when a cached index
     f.fetch("/v2/demo/live-trips?trip=t2"),
   ]);
   await indexStarted.promise;
+  await bothLooked.promise;
+  await new Promise((resolve) => setTimeout(resolve, 0));
   unblock.resolve();
   releaseIndex = null;
   const [res1, res2] = await concurrent;
