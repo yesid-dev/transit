@@ -92,18 +92,13 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          # All of main's workflow scripts, so the checks find every module they import.
           $control = Join-Path $env:RUNNER_TEMP 'transit-web-checks'
-          foreach ($asset in @(
-              '.github/scripts/deploy-scope.mjs',
-              '.github/scripts/worker-rollback.mjs',
-              '.github/scripts/post-deploy-layout.mjs',
-              '.github/scripts/layout-setup-result.mjs',
-              '.github/scripts/alert-issue.sh',
-              'apps/data-proxy/scripts/probe-v2.mjs')) {
-            $destination = Join-Path $control $asset
-            New-Item -ItemType Directory -Force -Path (Split-Path $destination) | Out-Null
-            Copy-Item -LiteralPath $asset -Destination $destination
-          }
+          $scripts = Join-Path $control '.github/scripts'
+          $probe = Join-Path $control 'apps/data-proxy/scripts'
+          New-Item -ItemType Directory -Force -Path $scripts, $probe | Out-Null
+          Copy-Item -Path '.github/scripts/*' -Destination $scripts -Recurse
+          Copy-Item -LiteralPath 'apps/data-proxy/scripts/probe-v2.mjs' -Destination $probe
 
       # From here the promoted commit's own build, config and lockfile run, as on staging.
       - name: Check out the promoted commit

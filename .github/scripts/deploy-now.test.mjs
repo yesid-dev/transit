@@ -336,6 +336,8 @@ test("web promotions check production with main's scripts, whatever commit they 
     const result = runStep("Keep main's production checks", root, { RUNNER_TEMP: temporary });
     assert.equal(result.status, 0, result.stderr);
     const kept = join(temporary, "transit-web-checks");
+    // The whole scripts folder is kept, so a module the checks import later is kept too.
+    assert.ok(readFileSync(join(kept, ".github/scripts/alert-issue.sh")).length > 0);
     for (const asset of assets) {
       assert.deepEqual(
         readFileSync(join(kept, asset)),
