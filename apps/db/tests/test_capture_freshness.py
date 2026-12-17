@@ -252,6 +252,47 @@ def test_not_scheduled_is_fresh_only_inside_a_declared_pause(
     assert readings["trip_updates"].status == expected
 
 
+def test_a_heartbeat_rewritten_while_the_check_runs_still_counts(tmp_path):
+    # An unchanged schedule is known only from the worker's heartbeat: its last file is old.
+    registry, storage = _demo_city(tmp_path)
+    start = datetime(2026, 12, 17, 19, 58, 56, tzinfo=UTC)
+    read_at = start + timedelta(seconds=115)
+    key = build_bronze_object_storage_path(
+        provider_id="demo",
+        endpoint_key="static_schedule",
+        partition_label="ingested_at_utc",
+        observed_at_utc=start - timedelta(days=7),
+        object_name="sample",
+        checksum_sha256="0" * 64,
+    )
+    blob = tmp_path / "sample"
+    blob.write_bytes(b"gtfs")
+    storage.put_if_absent(blob, key)
+    checked = (start - timedelta(hours=19, minutes=30)).isoformat()
+    # The worker rewrote its heartbeat 77 s into the run, before this city was read.
+    storage.put_overwrite(
+        "heartbeats/v1/demo.json",
+        json.dumps(
+            {
+                "provider": "demo",
+                "updated_at_utc": (start + timedelta(seconds=77)).isoformat(),
+                "heartbeat_seconds": 900,
+                "feeds": {"static_schedule": {"status": "active", "last_capture_at_utc": checked}},
+            }
+        ).encode(),
+    )
+
+    def schedule(**clock):
+        return {r.feed: r for r in check_capture_freshness(registry, storage, now=start, **clock)}[
+            "static_schedule"
+        ]
+
+    # Judged against the start of the run, the heartbeat looks ahead of the check.
+    assert schedule().status == "late"
+    judged = schedule(clock=lambda: read_at)
+    assert (judged.status, judged.age_seconds) == ("fresh", 115 + 70_200)
+
+
 def _reading(city, status="late", age=1800, failure=None, realtime=True, feed="trip_updates"):
     return CaptureReading(city, feed, status, age, 900, realtime, failure)
 
