@@ -249,6 +249,10 @@ test("a single same-origin 3xx redirect to a 200 target passes, including /recei
     fetchFn: async (input, init) => {
       const href = new URL(String(input)).href;
       fetched.push({ href, redirect: init?.redirect });
+      // Every page fetch names Transit's checks, which the public site's challenge lets through.
+      if (new URL(href).host === "transit.yesid.dev") {
+        assert.equal(init?.headers?.["user-agent"], "Transit-site-probe");
+      }
       const responder = responses.get(href);
       assert.ok(responder, `unexpected fetch: ${href}`);
       return responder();

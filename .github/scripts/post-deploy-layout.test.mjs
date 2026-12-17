@@ -42,6 +42,7 @@ function sites({ broken = null, relay = {}, extraHtml = "", header = {}, sitemap
     }
     assert.equal(pathname, "/relay/e");
     assert.equal(options.method, "POST");
+    assert.equal(options.headers["content-type"], "application/json");
     assert.deepEqual(JSON.parse(options.body), {});
     return new Response(null, { status: relay[site] ?? (indexable ? 400 : 404) });
   };
