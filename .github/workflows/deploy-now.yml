@@ -85,7 +85,27 @@ jobs:
           TRANSIT_SOURCE_SHA: ${{ steps.candidate.outputs.sha }}
         run: node .github/scripts/web-artifact-promotion.mjs release
 
-      # From here the promoted commit's own scripts, config and lockfile run, as on staging.
+      # Production is checked with main's scripts, whatever commit is promoted: an older commit's
+      # checks may not meet what production asks of them now (Cloudflare challenges visitors
+      # outside Canada except requests named Transit-site-probe, since 2026-12-17).
+      - name: Keep main's production checks
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $control = Join-Path $env:RUNNER_TEMP 'transit-web-checks'
+          foreach ($asset in @(
+              '.github/scripts/deploy-scope.mjs',
+              '.github/scripts/worker-rollback.mjs',
+              '.github/scripts/post-deploy-layout.mjs',
+              '.github/scripts/layout-setup-result.mjs',
+              '.github/scripts/alert-issue.sh',
+              'apps/data-proxy/scripts/probe-v2.mjs')) {
+            $destination = Join-Path $control $asset
+            New-Item -ItemType Directory -Force -Path (Split-Path $destination) | Out-Null
+            Copy-Item -LiteralPath $asset -Destination $destination
+          }
+
+      # From here the promoted commit's own build, config and lockfile run, as on staging.
       - name: Check out the promoted commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -101,7 +121,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           TRANSIT_DEPLOY_EVENT: ${{ github.event_name }}
           TRANSIT_DEPLOY_AFTER: ${{ steps.candidate.outputs.sha }}
-        run: node .github/scripts/deploy-scope.mjs locked >> "$GITHUB_OUTPUT"
+        run: node "$RUNNER_TEMP/transit-web-checks/.github/scripts/deploy-scope.mjs" locked >> "$GITHUB_OUTPUT"
 
       - name: Download the staging-verified build
         if: steps.locked_scope.outputs.deploy_web == 'true'
@@ -196,7 +216,7 @@ jobs:
         env:
           TRANSIT_SOURCE_SHA: ${{ steps.candidate.outputs.sha }}
           TRANSIT_WAIT_FOR_DOMAIN: ${{ steps.locked_scope.outputs.bootstrap == 'true' || steps.locked_scope.outputs.recovery == 'true' }}
-        run: node .github/scripts/post-deploy-layout.mjs verify
+        run: node "$RUNNER_TEMP/transit-web-checks/.github/scripts/post-deploy-layout.mjs" verify
 
       - name: Verify web indexing policy, public v2 and city pages
         id: smoke
@@ -204,8 +224,8 @@ jobs:
         env:
           TRANSIT_SOURCE_SHA: ${{ steps.candidate.outputs.sha }}
         run: |
-          node .github/scripts/post-deploy-layout.mjs policy
-          node .github/scripts/post-deploy-layout.mjs smoke
+          node "$RUNNER_TEMP/transit-web-checks/.github/scripts/post-deploy-layout.mjs" policy
+          node "$RUNNER_TEMP/transit-web-checks/.github/scripts/post-deploy-layout.mjs" smoke
 
       - name: Alert immediately on failed promotion verification
         if: ${{ always() && steps.deploy.outputs.deployed == 'true' && (steps.identity.outcome != 'success' || steps.smoke.outcome != 'success') }}
@@ -217,7 +237,7 @@ jobs:
           ROLLBACK_VERSION: ${{ steps.previous.outputs.version_id }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: node .github/scripts/post-deploy-layout.mjs report
+        run: node "$RUNNER_TEMP/transit-web-checks/.github/scripts/post-deploy-layout.mjs" report
 
   # The proxy has no sealed build: it is built from the promoted commit, with main's pinned tools.
   promote-data-proxy:
