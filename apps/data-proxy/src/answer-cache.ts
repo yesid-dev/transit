@@ -38,6 +38,8 @@ interface InFlightVersionedOutcome {
   result: InFlightResult;
   fetchResult?: Extract<VersionedFetchResult, { ok: true }>;
   sharedPersisted: boolean;
+  /** Answered without the Engine: a last good copy or the fallback reply. */
+  fellBack?: true;
 }
 
 export interface RefreshState {
@@ -134,7 +136,8 @@ export type VersionedFetchResult =
   | {
       ok: false;
       fallback: true;
-      response?: undefined;
+      /** Sent when no last-good answer exists; the caller's fallbackResponse otherwise. */
+      response?: Response;
     }
   | {
       ok: false;
@@ -738,11 +741,17 @@ export function createAnswerCache({
 
     const flightKey = edgeKey?.url ?? r2Key ?? kvKey;
     const existing = flightKey ? refreshState.inFlight.get(flightKey) : undefined;
+    let joined: InFlightVersionedOutcome | undefined;
     if (existing) {
       schedule(existing);
       const awaited = await awaitWithSignal(existing, signal);
       if (awaited.aborted) return { ok: false, response: fallbackResponse() };
-      const outcome = awaited.value;
+      joined = awaited.value;
+    }
+    // A caller that keeps its own flight (warm-up) asks for itself when the flight it joined
+    // fell back without the Engine, for example while the location holds back from it.
+    if (joined && (shareInFlight || !joined.fellBack)) {
+      const outcome = joined;
       if (alwaysPersist && !outcome.sharedPersisted && outcome.fetchResult?.cacheable && edgeKey) {
         outcome.sharedPersisted = true;
         const timing = await persistSharedAnswer(outcome.fetchResult, {
@@ -765,8 +774,9 @@ export function createAnswerCache({
         const result = await fetchFresh();
         if (!result.ok) {
           if (result.fallback) {
-            const lastGood = await readLastGood(kvKey, fallbackResponse);
-            if (lastGood.ok) return { result: lastGood, sharedPersisted: false };
+            const instead = result.response;
+            const lastGood = await readLastGood(kvKey, instead ? () => instead : fallbackResponse);
+            if (lastGood.ok) return { result: lastGood, sharedPersisted: false, fellBack: true };
             return {
               result: {
                 ok: false,
@@ -774,6 +784,7 @@ export function createAnswerCache({
                 ...(lastGood.failed !== undefined && { failed: lastGood.failed }),
               },
               sharedPersisted: false,
+              fellBack: true,
             };
           }
           return {

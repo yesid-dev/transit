@@ -12,6 +12,10 @@ agency outage reaches the feed outage digest instead.
 The raw archive alert reads the archive job's status from the same snapshot, so
 it fires when the job has never run, stops running, falls behind or finds R2 and
 the archive in disagreement.
+
+The busy alert reads the Engine's own count of visitor questions its Record lane
+took or turned away over its last 15 minutes. That lane turns a visitor away only
+when its line of 48 is full or the 40 s wait ran out, which a normal day never reaches.
 """
 
 from __future__ import annotations
@@ -41,6 +45,13 @@ RAW_ARCHIVE_LAG = timedelta(days=3)
 RAW_ARCHIVE_WAITING_LIMIT = timedelta(days=60)
 RAW_ARCHIVE_STALE = timedelta(hours=36)
 RAW_ARCHIVE_COOLDOWN_SECONDS = 6 * 3600
+# Fire when at least 30 visitor questions and a tenth of them were turned away busy;
+# resolve below 10 or a fiftieth, and hold in between so a slow tail does not flap.
+ENGINE_BUSY_FIRE_REFUSED = 30
+ENGINE_BUSY_FIRE_SHARE = 0.10
+ENGINE_BUSY_RESOLVE_REFUSED = 10
+ENGINE_BUSY_RESOLVE_SHARE = 0.02
+ENGINE_BUSY_COOLDOWN_SECONDS = 3 * 3600
 ATTEMPTS = 2
 ATTEMPT_PAUSE_SECONDS = 5.0
 REQUEST_TIMEOUT_SECONDS = 15
@@ -270,6 +281,45 @@ def raw_archive_decision(health: dict[str, Any] | None, now: datetime) -> Decisi
     return decision("fire", body)
 
 
+def _count(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
+def engine_busy_decision(health: dict[str, Any] | None) -> Decision:
+    """Fire when the Engine turns a share of visitor questions away as busy.
+
+    It holds when the Engine does not report its counts: the VM is unreachable (the
+    host-health alert covers that) or the Engine predates the count.
+    """
+    title = "[alert] Record Engine is turning visitors away (busy)"
+
+    def decision(action: Literal["fire", "resolve", "hold"], body: str) -> Decision:
+        return Decision("engine-busy", action, title, body, ENGINE_BUSY_COOLDOWN_SECONDS)
+
+    busy = health.get("busy") if health is not None else None
+    if not isinstance(busy, dict):
+        return decision("hold", "busy counts not reported")
+    admitted = _count(busy.get("admitted"))
+    refused = _count(busy.get("refused"))
+    window = _count(busy.get("window_seconds"))
+    if admitted is None or refused is None or window is None:
+        return decision("hold", "busy counts unreadable")
+    asked = admitted + refused
+    share = refused / asked if asked else 0.0
+    span = f"{window // 60} min" if window >= 60 else f"{window} s"
+    summary = f"{refused} of {asked} visitor questions turned away as busy in the last {span}"
+    if refused >= ENGINE_BUSY_FIRE_REFUSED and share >= ENGINE_BUSY_FIRE_SHARE:
+        return decision(
+            "fire",
+            f"The Record Engine is overloaded: {summary} ({share:.0%}).\n\n"
+            "Look for a request surge on transit.yesid.dev and data.yesid.dev in the "
+            "Cloudflare dashboard, and at the Engine's CPU on the VM.",
+        )
+    if refused < ENGINE_BUSY_RESOLVE_REFUSED or share < ENGINE_BUSY_RESOLVE_SHARE:
+        return decision("resolve", f"recovered: {summary}")
+    return decision("hold", summary)
+
+
 def decide(
     health: dict[str, Any] | None, now: datetime, *, failure: str | None = None
 ) -> list[Decision]:
@@ -303,6 +353,7 @@ def decide(
             )
         )
     decisions.append(raw_archive_decision(health, now))
+    decisions.append(engine_busy_decision(health))
     return decisions
 
 

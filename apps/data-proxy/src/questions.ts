@@ -14,6 +14,7 @@ import { CleanObjectChanged } from "./clean-download-store.ts";
 import type { ProxyContext } from "./context.ts";
 import { exposedCorsHeaders, jsonMessage, noStoreHeaders, noStoreJson, preflightResponse, type HeaderRecord } from "./cors.ts";
 import { hasEngineBearer } from "./engine-auth.ts";
+import { shedSeconds, startShedding } from "./engine-shed.ts";
 import {
   decide, engineCapabilities, refusedByAnotherRelease, type EngineCapabilities,
 } from "./engine-skew.ts";
@@ -562,6 +563,11 @@ async function answerQuestion(
           ? { ok: false, response: publicJson(409, decision.conflict) }
           : { ok: false, fallback: true };
       }
+      if (!warm) {
+        const wait = await shedSeconds(ctx.cache, url.origin);
+        // The Engine said it was full moments ago: the last good answer or a quick busy, without asking it.
+        if (wait > 0) return { ok: false, fallback: true, response: busy(String(wait), answerTiming("shed", "miss")) };
+      }
       const headers: HeaderRecord = {};
       if (deadline) headers["x-transit-record-deadline"] = String(deadline);
       const requirePublicCity = dated && !view;
@@ -590,6 +596,11 @@ async function answerQuestion(
         const retryAfter = response.headers.get("retry-after");
         if (response.status === 503 && retryAfter) {
           await response.body?.cancel();
+          // Only the Engine's full line means overload. A question still running, short of memory,
+          // or an unreachable origin (the Engine Worker fails over by itself) says busy without it.
+          if (!warm && response.headers.get("x-transit-busy-reason") === "full") {
+            startShedding(ctx.cache, url.origin, ctx.waitUntil);
+          }
           return {
             ok: false,
             response: busy(retryAfter, answerTiming("engine", "miss", timing), parseWarmReason(response, warm)),

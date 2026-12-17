@@ -264,7 +264,7 @@ function classifyCacheTier(response: Response): UsageCacheTier {
   if (response.headers.get("x-transit-answer") === "last-good") return "last-good";
 
   const timing = response.headers.get("server-timing") ?? "";
-  const source = /(?:^|,)\s*src;desc=(edge|r2|kv|engine|tunnel)\b/.exec(timing)?.[1];
+  const source = /(?:^|,)\s*src;desc=(edge|r2|kv|engine|tunnel|shed)\b/.exec(timing)?.[1];
   const cacheHit = response.headers.get("cache-status")?.includes("Transit; hit") === true;
   if (cacheHit) {
     if (source === "r2") return "r2";
@@ -298,12 +298,13 @@ export function classifyProxyUsage(
   response: Response,
   publicCities: ReadonlySet<string>,
   now: Date = new Date(),
+  caller?: UsageCaller,
 ): ClassifiedProxyUsage {
   const { pathname } = new URL(request.url);
   const { route, city } = classifyRouteAndCity(pathname, publicCities);
   return {
     day: torontoDay(now),
-    caller: classifyCaller(request, pathname),
+    caller: caller ?? classifyCaller(request, pathname),
     route,
     city,
     status: classifyStatus(response.status),
@@ -318,10 +319,11 @@ export function recordProxyUsage(
   response: Response,
   publicCities: ReadonlySet<string>,
   now?: Date,
+  caller?: UsageCaller,
 ): void {
   if (!dataset) return;
   try {
-    const point = classifyProxyUsage(request, response, publicCities, now);
+    const point = classifyProxyUsage(request, response, publicCities, now, caller);
     dataset.writeDataPoint({
       indexes: [`${point.day}|${point.caller}|${point.route}`],
       blobs: [

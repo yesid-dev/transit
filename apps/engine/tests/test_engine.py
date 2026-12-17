@@ -1750,9 +1750,50 @@ def test_a_scan_waiting_too_long_says_busy_and_when_to_ask_again(
             # The web reads a 503 with Retry-After as busy and asks again.
             status, headers, _ = await http(app, "/measure", query + "&measure=waiting_and_gaps")
             assert status == 503 and headers[b"retry-after"] == b"1"
+            # A full scan lane is not overload: the Engine Worker may still ask once more.
+            assert b"x-transit-busy-reason" not in headers
             finish.set()
             status, _, _ = await first
             assert status == 200
+
+    asyncio.run(exercise())
+
+
+def test_a_full_record_line_says_so_and_counts_in_ops_health(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def exercise() -> None:
+        app = Engine(store, concurrency=1, queue_size=4, queue_wait_ms=50, access_token=b"t")
+        loop = asyncio.get_running_loop()
+        running = asyncio.Event()
+        finish = Event()
+
+        def slow_record(source: Store, question: Question) -> dict[str, Any]:
+            if question.measure == "on_time":
+                loop.call_soon_threadsafe(running.set)
+                assert finish.wait(5)
+            return ask(source, question)
+
+        monkeypatch.setattr("transit_engine.question_catalogue.ask", slow_record)
+        query = f"city=stm&from={THURSDAY}&to={THURSDAY}"
+        bearer = (b"Bearer t",)
+        async with asyncio.timeout(5):
+            first = asyncio.create_task(
+                http(app, "/measure", query + "&measure=on_time", authorization=bearer)
+            )
+            await running.wait()
+            status, headers, _ = await http(
+                app, "/measure", query + "&measure=late", authorization=bearer
+            )
+            # The proxy and the Engine Worker read this as overload and do not ask again at once.
+            assert status == 503 and headers[b"x-transit-busy-reason"] == b"full"
+            finish.set()
+            assert (await first)[0] == 200
+            status, _, body = await http(app, "/ops-healthz", authorization=bearer)
+            assert status == 200
+            busy = json.loads(body)["busy"]
+            assert busy["admitted"] == 1 and busy["refused"] == 1
+            assert 0 <= busy["window_seconds"] <= 900
 
     asyncio.run(exercise())
 
@@ -2192,6 +2233,8 @@ def test_oom_returns_503_with_retry_after_and_is_not_cached(
         status, headers, _ = await http(app, "/measure", qs)
         assert status == 503
         assert headers[b"retry-after"] == b"5"
+        # Short of memory is not a full line: the Engine Worker may ask again.
+        assert b"x-transit-busy-reason" not in headers
         assert not app._in_flight
         # Error was not cached: next request runs and succeeds.
         status2, _, _ = await http(app, "/measure", qs)

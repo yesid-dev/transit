@@ -120,8 +120,11 @@ export async function fetchEngine(
   ]);
   const first = await fetchOnce(request, ctx, signal, deadline, health);
   const retryAfter = first.headers.get("retry-after");
+  // An Engine whose line is full says so; asking it again at once only doubles the overload.
+  // Its busy for a question still running, or short of memory, is still worth one more ask.
   if (deadline === undefined || first.status !== 503 || retryAfter === null ||
-      !/^\d+$/.test(retryAfter) || signal.aborted) return first;
+      !/^\d+$/.test(retryAfter) || signal.aborted ||
+      first.headers.get("x-transit-busy-reason") === "full") return first;
 
   const delay = Math.max(100, Number(retryAfter) * 1_000) + Math.random() * 250;
   if (Date.now() + delay + 250 >= deadline) return first;

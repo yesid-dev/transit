@@ -67,6 +67,7 @@ def test_cooldowns_escalate_critical_disk_at_once() -> None:
         "vm-disk-critical": 0,
         "vm-host-health": 10800,
         "raw-archive": 21600,
+        "engine-busy": 10800,
     }
 
 
@@ -171,6 +172,47 @@ def test_raw_archive_alert_resolves_on_time_and_holds_where_not_installed() -> N
     assert _archive_action(None, "missing").action == "fire"
     assert {d.slug: d.action for d in decide(_health(), NOW)}["raw-archive"] == "hold"
     assert {d.slug: d.action for d in decide(None, NOW)}["raw-archive"] == "hold"
+
+
+def _busy(admitted: object, refused: object, window: object = 900) -> Any:
+    health = _health()
+    health["busy"] = {"window_seconds": window, "admitted": admitted, "refused": refused}
+    return {d.slug: d for d in decide(health, NOW)}["engine-busy"]
+
+
+@pytest.mark.parametrize(
+    ("admitted", "refused", "action"),
+    [
+        # The surge: most visitor questions turned away.
+        (300, 9000, "fire"),
+        (270, 30, "fire"),
+        # Too few refusals to mean overload, however large their share.
+        (0, 29, "hold"),
+        (270, 29, "hold"),
+        (300, 30, "hold"),
+        (500, 9, "resolve"),
+        (2000, 39, "resolve"),
+        (0, 0, "resolve"),
+    ],
+)
+def test_engine_busy_alert_fires_on_a_share_of_refusals_with_hysteresis(
+    admitted: int, refused: int, action: str
+) -> None:
+    assert _busy(admitted, refused).action == action
+
+
+def test_engine_busy_alert_names_the_counts_and_holds_without_them() -> None:
+    surge = _busy(300, 9000)
+    assert "9000 of 9300 visitor questions turned away as busy in the last 15 min (97%)" in (
+        surge.body
+    )
+    assert surge.title == "[alert] Record Engine is turning visitors away (busy)"
+    assert "in the last 45 s" in _busy(10, 0, window=45).body
+    # An Engine released before the count, an unreachable VM, or an unreadable count.
+    assert _actions(_health())["engine-busy"] == "hold"
+    assert _actions(None)["engine-busy"] == "hold"
+    for broken in (("1", 2), (1, -2), (True, 0)):
+        assert _busy(*broken).action == "hold"
 
 
 def test_one_transient_schedule_capture_failure_is_not_a_host_problem() -> None:

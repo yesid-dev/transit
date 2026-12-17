@@ -273,7 +273,21 @@ test("recordProxyUsage never leaks visitor identifiers and fails open when Analy
   });
 });
 
-test("default.fetch records one data point per public HTTP request while Questions.fetch records none", async () => {
+test("a question held back from a full Engine counts as a cache miss", () => {
+  const held = classifyProxyUsage(
+    new Request("https://data.yesid.dev/v2/city_a/measure?measure=on_time&from=2020-01-01&to=2020-01-02"),
+    new Response(null, {
+      status: 503,
+      headers: { "retry-after": "5", "server-timing": "src;desc=shed, cache;desc=miss" },
+    }),
+    PUBLIC_CITIES,
+    new Date("2026-12-17T18:00:00Z"),
+  );
+  assert.equal(held.cache, "miss");
+  assert.equal(held.status, "503");
+});
+
+test("default.fetch records every public HTTP request and Questions.fetch records website questions but not health", async () => {
   const written: UsageDataPoint[] = [];
   let shouldThrow = false;
   const env = {
@@ -289,7 +303,13 @@ test("default.fetch records one data point per public HTTP request while Questio
         if (new URL(request.url).pathname === "/healthz") {
           return Response.json({ boot_id: "boot-1" });
         }
-        return Response.json({ ok: true });
+        return Response.json({ value: { on_time: 0.9 } }, {
+          headers: {
+            "x-transit-cleaning-version": "12",
+            "x-transit-answer-revision": "0123456789abcdef",
+            "x-transit-days-pending": "0",
+          },
+        });
       },
     },
     QUESTION_LIMIT: {
@@ -323,7 +343,23 @@ test("default.fetch records one data point per public HTTP request while Questio
   const bound = new Questions(makeExecutionContext(), env);
   const health = await bound.fetch(new Request("https://data.yesid.dev/v2/health"));
   assert.equal(health.status, 200);
-  assert.equal(written.length, 1, "Questions service binding must not write usage points");
+  assert.equal(written.length, 1, "the website's Engine health check is not a visitor request");
+
+  // The website Worker sends visitor questions without Origin or Referer; they still count as website.
+  const question = await bound.fetch(new Request(
+    "https://data.yesid.dev/v2/city_a/measure?measure=on_time&from=2020-01-01&to=2020-01-02",
+    { headers: { "x-transit-visitor-ip": "198.51.100.7" } },
+  ));
+  assert.equal(question.status, 200);
+  assert.equal(written.length, 2, "a bound visitor question writes one usage point");
+  assert.deepEqual(written[1]?.blobs?.slice(1, 5), ["website", "measure", "city_a", "200"]);
+
+  shouldThrow = true;
+  const unrecorded = await bound.fetch(new Request(
+    "https://data.yesid.dev/v2/city_a/measure?measure=on_time&from=2020-01-01&to=2020-01-03",
+  ));
+  assert.equal(unrecorded.status, 200, "a failing usage write never fails a bound answer");
+  assert.equal(written.length, 2);
 });
 
 test("rollupProxyUsage skips cleanly when TRANSIT1_ANALYTICS_READ_TOKEN is absent", async () => {

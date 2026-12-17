@@ -46,7 +46,10 @@ bun run test
   (the city's feeds checked against the GTFS specifications; `validation` is
   `null` until an audit is published), `GET /v2/how-we-measure`, and schedule, corridor,
   and search index routes proxy to `transit-engine` and cache settled responses
-  in `transit-question-answers` (R2).
+  in `transit-question-answers` (R2). When the Engine turns a visitor question
+  away as busy, that Cloudflare location stops asking it for a few seconds
+  (`src/engine-shed.ts`) and answers from the last good copy or with HTTP 503 and
+  `Retry-After`.
 - **Open Data (Frozen DuckLake and Range-cached Parquet):**
   `GET /v2/open-data/catalog.json` serves the public manifest of cities, date
   coverage, table schemas, licences, live API templates, and starter SQL queries.
@@ -66,8 +69,9 @@ bun run test
   object returns HTTP 404 with the proxy's standard empty body and no source
   header. A clean-storage failure or timeout before the first bytes returns an
   empty HTTP 503 with `Cache-Control: no-store` and `Retry-After: 30`.
-- **Owner routes:** each public request is counted as one anonymous Analytics
-  Engine data point, rolled up daily. `GET /v2/admin/usage` returns the totals to
+- **Owner routes:** each public request, and each visitor question, download or
+  open-data request the web app sends over the service binding (counted as
+  `website`), is one anonymous Analytics Engine data point, rolled up daily. `GET /v2/admin/usage` returns the totals to
   the holder of the Engine access token; `POST /v2/admin/purge-record` and the
   `/v2/internal/warm/*` routes take the same token.
 
