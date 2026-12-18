@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from transit_ops.core.models import ProviderManifest
+from transit_ops.core.models import FeedConfig, ProviderManifest
 from transit_ops.history.manifest import HOUR_PACK_ROOT, decode_hour_manifest
 from transit_ops.ingestion.common import project_root
 from transit_ops.ingestion.storage import BronzeStorage, BronzeStorageScope
@@ -250,12 +250,20 @@ def _latest_pack(storage: BronzeStorage, city: str, feed: str, now: datetime) ->
     return None
 
 
-def _quiet_pause_applies(manifest: ProviderManifest, heartbeat: Heartbeat, now: datetime) -> bool:
+def _quiet_pause_applies(
+    manifest: ProviderManifest,
+    feed: FeedConfig,
+    beat: dict[str, object],
+    heartbeat: Heartbeat,
+    now: datetime,
+) -> bool:
     """Whether a not_scheduled heartbeat is explained by the declared pausing quiet hours.
 
     Only a pause (quiet hours without interval_seconds) skips polls. The claim holds
-    inside the window, or for one heartbeat interval after a window the heartbeat
-    was written in; anything else is judged on capture evidence like any feed.
+    inside the window, or after the window ends until one heartbeat interval past the
+    feed's scheduled post-pause resume slot, provided the heartbeat was written before
+    that resume slot (allowing a short poll-start margin). Anything else is judged on
+    capture evidence like any feed.
     """
     quiet = manifest.capture_quiet_hours
     if quiet is None or quiet.interval_seconds is not None:
@@ -263,10 +271,17 @@ def _quiet_pause_applies(manifest: ProviderManifest, heartbeat: Heartbeat, now: 
     zone = ZoneInfo(manifest.provider.timezone)
     if in_quiet_hours(quiet, zone, now):
         return True
-    if not in_quiet_hours(quiet, zone, heartbeat.updated_at):
+    recorded = _parse_utc(beat.get("last_poll_at_utc")) or heartbeat.updated_at
+    if recorded > heartbeat.updated_at or not in_quiet_hours(quiet, zone, recorded):
         return False
-    ended = quiet_hours_end(quiet, zone, heartbeat.updated_at)
-    return now <= ended + timedelta(seconds=heartbeat.interval_seconds)
+    ended = quiet_hours_end(quiet, zone, recorded)
+    resume = ended
+    if feed.refresh_phase_seconds is not None:
+        interval = feed.refresh_interval_seconds
+        resume += timedelta(seconds=(feed.refresh_phase_seconds - ended.timestamp()) % interval)
+    if heartbeat.updated_at > resume + timedelta(seconds=60):
+        return False
+    return now <= resume + timedelta(seconds=heartbeat.interval_seconds)
 
 
 def check_capture_freshness(
@@ -319,7 +334,7 @@ def check_capture_freshness(
                 and heartbeat is not None
                 and realtime
                 and beat.get("status") == "not_scheduled"
-                and _quiet_pause_applies(manifest, heartbeat, now)
+                and _quiet_pause_applies(manifest, feed, beat, heartbeat, now)
             ):
                 age = max(0, int((now - heartbeat.updated_at).total_seconds()))
                 readings.append(

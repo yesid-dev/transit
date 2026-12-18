@@ -1,0 +1,96 @@
+# GO Transit, Metrolinx (Greater Toronto and Hamilton Area / Greater Golden Horseshoe, ON).
+# Multi-mode regional network: Rail (route_type 2) and Bus (route_type 3).
+# Static GTFS is keyless; GTFS-Realtime feeds use the shared Metrolinx Open API key
+# (METROLINX_API_KEY) via ?key= and negotiate protobuf with Accept: application/x-protobuf.
+# Never inline credentials here.
+
+declaration: 2
+id: gotransit
+name: GO Transit
+labels:
+  en: {city: Greater Toronto, operator: GO Transit}
+  fr: {city: Grand Toronto, operator: GO Transit, city_of: "du Grand Toronto"}
+timezone: America/Toronto
+default_locale: en
+feed_languages: [en]
+website: https://www.gotransit.com/
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-19"
+licence:
+  name: Open Government Licence - Ontario - Metrolinx
+  terms_url: https://assets.metrolinx.com/image/upload/v1663237565/Documents/Metrolinx/Open-Government-Licence-Ontario-Metrolinx.pdf
+  review: accepted
+download_licence:
+  checked_on: "2026-12-18"
+  name:
+    en: "Open Government Licence - Ontario - Metrolinx"
+    fr: "Licence du gouvernement ouvert - Ontario - Metrolinx"
+  attribution:
+    en: "Contains information licensed under the Open Government Licence - Ontario - Metrolinx."
+    fr: "Contient de l’information visée par la Licence du gouvernement ouvert - Ontario - Metrolinx."
+  url:
+    en: https://assets.metrolinx.com/image/upload/v1663237565/Documents/Metrolinx/Open-Government-Licence-Ontario-Metrolinx.pdf
+    fr: https://assets.metrolinx.com/image/upload/v1663240408/Documents/Metrolinx/Open-Government-Licence-Ontario-Metrolinx-FR.pdf
+  limits:
+    en: "The information is licensed as is, without warranty or liability for errors or omissions, under the Open Government Licence - Ontario - Metrolinx. Metrolinx names, crests, logos, trademarks and official marks are excluded."
+    fr: "L’information est offerte sous licence « telle quelle », sans garantie ni responsabilité pour les erreurs ou omissions, selon la Licence du gouvernement ouvert - Ontario - Metrolinx. Les noms, emblèmes, logos, marques de commerce et marques officielles de Metrolinx sont exclus."
+  non_endorsement:
+    en: "Transit is independent of Metrolinx and GO Transit. Neither sponsors nor endorses Transit."
+    fr: "Transit est indépendant de Metrolinx et de GO Transit. Aucun de ces organismes ne commandite ni n’approuve Transit."
+  source: {en: "GO Transit (Metrolinx)", fr: "de GO Transit (Metrolinx)"}
+attribution:
+  en: "Contains information licensed under the Open Government Licence - Ontario - Metrolinx."
+  fr: "Contient de l’information visée par la Licence du gouvernement ouvert - Ontario - Metrolinx."
+reading_population: vehicle_evidence
+alert_links:
+  en: https://www.gotransit.com/en/service-updates
+  fr: https://www.gotransit.com/fr/mises-a-jour-des-services
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://assets.metrolinx.com/raw/upload/Documents/Metrolinx/Open%20Data/GO-GTFS.zip
+    url_env: GOTRANSIT_STATIC_GTFS_URL
+    every_seconds: 86400
+    # Download daily at 06:08 UTC (01:08 EST / 02:08 EDT).
+    phase_seconds: 22080
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://api.openmetrolinx.com/OpenDataAPI/api/V1/Gtfs/Feed/VehiclePosition
+    url_env: GOTRANSIT_RT_VEHICLE_POSITIONS_URL
+    auth: {query: key, secret_env: METROLINX_API_KEY}
+    every_seconds: 30
+    phase_seconds: 4
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://api.openmetrolinx.com/OpenDataAPI/api/V1/Gtfs/Feed/TripUpdates
+    url_env: GOTRANSIT_RT_TRIP_UPDATES_URL
+    auth: {query: key, secret_env: METROLINX_API_KEY}
+    every_seconds: 30
+    phase_seconds: 9
+  - family: alerts
+    format: gtfs-rt
+    url: https://api.openmetrolinx.com/OpenDataAPI/api/V1/Gtfs/Feed/Alerts
+    url_env: GOTRANSIT_SERVICE_ALERTS_URL
+    auth: {query: key, secret_env: METROLINX_API_KEY}
+    every_seconds: 300
+    phase_seconds: 41
+
+# Live verification on 2026-12-18 confirmed both rail (route_type 2) and bus (route_type 3)
+# publish live vehicle positions and trip updates, vehicle.id carries the fleet number
+# (vehicle.label holds route + headsign), and occupancy_status is always constant EMPTY (0).
+unpublished_vehicle_fields: [occupancy]
+lines_without_live_data: []
+
+map:
+  basemap_url: /data/v1/gotransit/static/basemap/gotransit.pmtiles
+  basemap_bounds: [-81.80, 42.45, -77.45, 45.05]
+  posters_url: /map/basemap-gotransit-posters.json
+overrides:
+  # Reading filter padded beyond verified GO-GTFS.zip stops bbox [-80.97574, 42.97671, -78.28703, 44.37441].
+  bounds: [-81.15, 42.85, -78.10, 44.52]
+  fit_bounds: [-80.98, 42.97, -78.28, 44.38]
+  max_bounds: [-81.45, 42.65, -77.80, 44.75]
+  geocode_context: Greater Toronto, Ontario

@@ -1,0 +1,175 @@
+# TransLink (Metro Vancouver, BC): buses, SkyTrain, SeaBus, West Coast Express and HandyDART.
+# Static GTFS is keyless. The three GTFS-Realtime feeds need the TRANSLINK_API_KEY query key,
+# whose Open API Terms of Use cap it at 1,000 requests per day for the whole key.
+# Budget at steady state (verified 2026-12-18), counting the 02:00 to 04:00 Pacific pause:
+#   vehicle positions every 150 s  528 requests
+#   trip updates      every 300 s  264 requests
+#   alerts            every 1200 s  66 requests
+#   total                          858 requests a day, with a hard 950 per rolling 24 h
+# The rate-limit group counts every attempt, retries included, so the key stays under quota.
+# The static schedule is keyless, sits outside the group and is not counted.
+# The live feeds carry buses only; the other modes are declared as schedule only below.
+
+declaration: 2
+id: translink
+name: TransLink
+labels:
+  en: {city: Metro Vancouver, operator: TransLink}
+  fr: {city: Grand Vancouver, operator: TransLink, city_of: "du Grand Vancouver"}
+timezone: America/Vancouver
+default_locale: en
+feed_languages: [en]
+website: https://www.translink.ca/
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-19"
+rate_limit_groups:
+  translink_api: {requests: 950, window_seconds: 86400}
+# Almost no service runs between 02:00 and 04:00; pausing the three keyed feeds there
+# frees quota for the hours that matter. The pause is recorded as not_scheduled.
+quiet_hours: {start_local: "02:00", end_local: "04:00"}
+# Slowest keyed cadence is trip updates at 300 s: allow one 60 s late poll, but a single
+# missed trip-updates poll (600 s apart) is a real capture gap.
+max_gap_seconds: 360
+licence:
+  name: TransLink Open API Terms of Use
+  terms_url: https://www.translink.ca/about-us/doing-business-with-translink/app-developer-resources/terms-of-use
+  review: accepted
+download_licence:
+  checked_on: "2026-12-18"
+  name:
+    en: "TransLink Open API Terms of Use"
+    fr: "Conditions d'utilisation de l'API ouverte de TransLink"
+  attribution:
+    en: "Some of the data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service."
+    fr: "Some of the data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service."
+  url:
+    en: https://www.translink.ca/about-us/doing-business-with-translink/app-developer-resources/terms-of-use
+    fr: https://www.translink.ca/about-us/doing-business-with-translink/app-developer-resources/terms-of-use
+  limits:
+    en: "TransLink grants a limited, revocable and non-exclusive licence to use, reproduce and redistribute the data, keeps all rights in it, and may end the licence on ten days' written notice. The data is provided as is, without warranty. The terms require the disclaimer above to be displayed prominently and bar any use of TransLink's domain name, trade-marks or official marks."
+    fr: "TransLink accorde une licence limitée, révocable et non exclusive d'utilisation, de reproduction et de redistribution des données, conserve tous ses droits sur celles-ci et peut y mettre fin moyennant un préavis écrit de dix jours. Les données sont fournies telles quelles, sans garantie. Les conditions exigent que l'avis ci-dessus soit affiché bien en vue et interdisent tout usage du nom de domaine, des marques de commerce et des marques officielles de TransLink."
+  non_endorsement:
+    en: "Transit is independent of TransLink. TransLink does not sponsor or endorse Transit."
+    fr: "Transit est indépendant de TransLink. TransLink ne commandite ni n'approuve Transit."
+  source: {en: "TransLink", fr: "de TransLink"}
+# The terms prescribe this exact English wording as the disclaimer, so it stays in English in both locales.
+attribution:
+  en: "Some of the data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service."
+  fr: "Some of the data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service."
+reading_population: vehicle_evidence
+alert_links:
+  en: https://www.translink.ca/alerts
+  fr: https://www.translink.ca/alerts
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://gtfs-static.translink.ca/gtfs/google_transit.zip
+    url_env: TRANSLINK_STATIC_GTFS_URL
+    every_seconds: 86400
+    # Download daily at 09:02 UTC (01:02 PST / 02:02 PDT); phase 32520 s.
+    phase_seconds: 32520
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://gtfsapi.translink.ca/v3/gtfsposition
+    url_env: TRANSLINK_RT_VEHICLE_POSITIONS_URL
+    auth: {query: apikey, secret_env: TRANSLINK_API_KEY}
+    rate_limit_group: translink_api
+    every_seconds: 150
+    phase_seconds: 28
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://gtfsapi.translink.ca/v3/gtfsrealtime
+    url_env: TRANSLINK_RT_TRIP_UPDATES_URL
+    auth: {query: apikey, secret_env: TRANSLINK_API_KEY}
+    rate_limit_group: translink_api
+    every_seconds: 300
+    phase_seconds: 63
+  - family: alerts
+    format: gtfs-rt
+    url: https://gtfsapi.translink.ca/v3/gtfsalerts
+    url_env: TRANSLINK_SERVICE_ALERTS_URL
+    auth: {query: apikey, secret_env: TRANSLINK_API_KEY}
+    rate_limit_group: translink_api
+    every_seconds: 1200
+    phase_seconds: 175
+
+# Live verification on 2026-12-18 (three weekday-morning polls, 3,421 vehicle records):
+# occupancy is never set, current_status is IN_TRANSIT_TO for every vehicle and never
+# STOPPED_AT, so it carries no stop evidence, and vehicle.label always equals vehicle.id.
+unpublished_vehicle_fields: [current_status, occupancy]
+lines_without_live_data:
+  # Only buses (route_type 3) appear in the live vehicle and trip-update feeds.
+  - gap_id: skytrain_realtime
+    route_types: [1]
+    route_ids: []
+    labels:
+      en:
+        short: "SkyTrain: real-time not available"
+        long: >-
+          TransLink does not publish vehicle positions or trip updates for the Expo,
+          Millennium and Canada lines. Live indicators cover buses only.
+      fr:
+        short: "SkyTrain : temps réel non disponible"
+        long: >-
+          TransLink ne publie ni la position des véhicules ni les mises à jour de trajet
+          pour les lignes Expo, Millennium et Canada. Les indicateurs en direct couvrent
+          uniquement les autobus.
+  - gap_id: seabus_realtime
+    route_types: [4]
+    route_ids: []
+    labels:
+      en:
+        short: "SeaBus: real-time not available"
+        long: >-
+          TransLink does not publish vehicle positions or trip updates for the SeaBus.
+          Live indicators cover buses only.
+      fr:
+        short: "SeaBus : temps réel non disponible"
+        long: >-
+          TransLink ne publie ni la position des véhicules ni les mises à jour de trajet
+          pour le SeaBus. Les indicateurs en direct couvrent uniquement les autobus.
+  - gap_id: west_coast_express_realtime
+    route_types: [2]
+    route_ids: []
+    labels:
+      en:
+        short: "West Coast Express: real-time not available"
+        long: >-
+          TransLink does not publish vehicle positions or trip updates for the West Coast
+          Express. Live indicators cover buses only.
+      fr:
+        short: "West Coast Express : temps réel non disponible"
+        long: >-
+          TransLink ne publie ni la position des véhicules ni les mises à jour de trajet
+          pour le West Coast Express. Les indicateurs en direct couvrent uniquement les
+          autobus.
+  # HandyDART is route_type 715, which reads as a bus type, so it is named by route_id.
+  - gap_id: handydart_realtime
+    route_types: []
+    route_ids: [HD]
+    labels:
+      en:
+        short: "HandyDART: real-time not available"
+        long: >-
+          TransLink does not publish vehicle positions or trip updates for HandyDART.
+          Live indicators cover fixed-route buses only.
+      fr:
+        short: "HandyDART : temps réel non disponible"
+        long: >-
+          TransLink ne publie ni la position des véhicules ni les mises à jour de trajet
+          pour HandyDART. Les indicateurs en direct couvrent uniquement les autobus à
+          parcours fixe.
+
+map:
+  basemap_url: /data/v1/translink/static/basemap/vancouver.pmtiles
+  basemap_bounds: [-124.30, 48.55, -121.50, 49.95]
+  posters_url: /map/basemap-vancouver-posters.json
+overrides:
+  # Reading filter padded beyond verified stops bbox [-123.423063, 49.004383, -122.303997, 49.473887].
+  bounds: [-123.55, 48.95, -122.20, 49.55]
+  fit_bounds: [-123.28, 49.00, -122.45, 49.40]
+  max_bounds: [-123.80, 48.80, -121.95, 49.70]
+  geocode_context: Vancouver, British Columbia

@@ -307,6 +307,11 @@ class ProviderRealtimeConfig(BaseModel):
     # Widest spacing between usable polls that still counts as continuous coverage;
     # None keeps the shared 120-second rule.
     max_gap_seconds: PositiveInt | None = Field(default=None, exclude=True)
+    # "static" keeps only realtime entities naming this city's scheduled trips, for a
+    # feed shared by several municipalities; "all" keeps every entity.
+    realtime_scope: Literal["all", "static"] = Field(
+        default="all", exclude_if=lambda value: value == "all"
+    )
 
     def excluded_route_ids(self, route_types: Mapping[str, int] = ()) -> set[str]:
         """Route IDs excluded from live tracking by declared route_ids or route_types."""

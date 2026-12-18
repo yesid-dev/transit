@@ -74,6 +74,9 @@ class DaySchedule:
     # `trips` (and so out of silent counts) but let live readers drop gap
     # vehicles that report only a trip_id.
     excluded_trips: frozenset[str] = frozenset()
+    # Every stop of the edition, read only for a city whose realtime feed is kept
+    # to its static schedule (realtime_scope "static"); empty otherwise.
+    stop_ids: frozenset[str] = frozenset()
     _conn: sqlite3.Connection | None = field(
         default=None, init=False, repr=False, compare=False, hash=False
     )
@@ -292,6 +295,14 @@ def build_days(
         trips, route_types, route_identity, excluded_trips = _selected_trips(
             archive, manifest, services, id_normalizer=id_normalizer
         )
+        norm = id_normalizer if id_normalizer is not None else (lambda value: value)
+        stop_ids = (
+            frozenset(
+                norm(_require_field(row, "stop_id")) for row in _archive_rows(archive, "stops.txt")
+            )
+            if manifest.realtime.realtime_scope == "static"
+            else frozenset()
+        )
         with closing(sqlite3.connect(target)) as conn, conn:
             conn.execute(
                 "CREATE TABLE stops (trip TEXT, seq INTEGER, stop TEXT, arrival INTEGER,"
@@ -338,6 +349,7 @@ def build_days(
             route_types=route_types,
             route_identity=route_identity,
             excluded_trips=excluded_trips,
+            stop_ids=stop_ids,
         )
         for day, value in active.items()
     }

@@ -1,0 +1,73 @@
+# Cornwall Transit (Cornwall, ON).
+# Keyless HTTPS GTFS static and GTFS-Realtime feeds on Metrolinx's Consat TMix host.
+# The realtime feeds are shared province-wide: the Cornwall URLs publish the same
+# vehicles and trip updates as the other TMix municipalities (Belleville among them),
+# while the static ZIP holds Cornwall's schedule alone. realtime_scope: static keeps
+# only entities naming a Cornwall scheduled trip, so other municipalities' vehicles,
+# their added trips and their idle trip-less vehicles never reach Cornwall.
+# Metrolinx's Open Government Licence covers GO Transit and UP Express only, not these
+# municipal TMix feeds: keep the licence review pending and the city private.
+
+declaration: 2
+id: cornwall
+name: Cornwall Transit
+labels:
+  en: {city: Cornwall, operator: Cornwall Transit}
+  fr: {city: Cornwall, operator: Cornwall Transit, city_of: "de Cornwall"}
+timezone: America/Toronto
+default_locale: en
+feed_languages: [en]
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-19"
+max_gap_seconds: 180
+licence:
+  name: Pending confirmation (the Metrolinx Open Government Licence covers GO Transit and UP Express only)
+  terms_url: https://www.metrolinx.com/en/about-us/open-data
+  review: pending
+attribution:
+  en: Data from Cornwall Transit via Metrolinx TMix (private capture pending licence review).
+  fr: Données de Cornwall Transit par Metrolinx TMix (capture privée en attente de vérification de licence).
+reading_population: vehicle_evidence
+realtime_scope: static
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://metrolinx.tmix.se/gtfs/gtfs-cornwall.zip
+    url_env: CORNWALL_STATIC_GTFS_URL
+    every_seconds: 86400
+    # Download daily at 06:23 UTC (01:23 EST / 02:23 EDT).
+    phase_seconds: 22980
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://metrolinx.tmix.se/gtfs-realtime-cornwall/tripupdates.pb
+    url_env: CORNWALL_RT_TRIP_UPDATES_URL
+    every_seconds: 60
+    phase_seconds: 53
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://metrolinx.tmix.se/gtfs-realtime-cornwall/vehicleupdates.pb
+    url_env: CORNWALL_RT_VEHICLE_POSITIONS_URL
+    every_seconds: 60
+    phase_seconds: 54
+  - family: alerts
+    format: gtfs-rt
+    url: https://metrolinx.tmix.se/gtfs-realtime-cornwall/alerts.pb
+    url_env: CORNWALL_SERVICE_ALERTS_URL
+    every_seconds: 300
+    phase_seconds: 165
+
+unpublished_vehicle_fields: [occupancy]
+lines_without_live_data: []
+
+map:
+  basemap_url: /data/v1/cornwall/static/basemap/cornwall.pmtiles
+  basemap_bounds: [-75.60, 44.60, -73.90, 45.50]
+  posters_url: /map/basemap-cornwall-posters.json
+overrides:
+  bounds: [-74.88, 44.96, -74.58, 45.12]
+  fit_bounds: [-74.7713, 45.0104, -74.6739, 45.0627]
+  max_bounds: [-75.05, 44.88, -74.40, 45.20]
+  geocode_context: Cornwall, Ontario

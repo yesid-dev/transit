@@ -1,0 +1,92 @@
+# Saskatoon Transit, City of Saskatoon, SK.
+# Keyless HTTPS GTFS static and GTFS-Realtime (Trapeze TransitMaster) feeds.
+# The official static URL already serves the next calendar (from 2027-01-03) while the
+# realtime feeds name the current one: seed the current edition once (see the
+# MobilityData copy below) and edition selection serves each service day from the
+# edition whose calendar reaches it, switching to the official file on its first day.
+# Current edition: https://files.mobilitydatabase.org/mdb-3503/mdb-3503-202609250037/mdb-3503-202609250037.zip
+# vehicle.label carries the fleet number. Occupancy is mostly NO_DATA_AVAILABLE and
+# current_status is sent only as STOPPED_AT, so occupancy stays unpublished.
+
+declaration: 2
+id: saskatoon
+name: Saskatoon Transit
+labels:
+  en: {city: Saskatoon, operator: Saskatoon Transit}
+  fr: {city: Saskatoon, operator: Saskatoon Transit, city_of: "de Saskatoon"}
+timezone: America/Regina
+default_locale: en
+feed_languages: [en]
+website: https://saskatoontransit.ca/
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-19"
+max_gap_seconds: 180
+licence:
+  name: City of Saskatoon Open Data
+  terms_url: https://www.saskatoon.ca/services-residents/connect-your-city/open-data
+  review: accepted
+download_licence:
+  checked_on: "2026-12-18"
+  name:
+    en: "City of Saskatoon Open Data"
+    fr: "Données ouvertes de la Ville de Saskatoon"
+  attribution:
+    en: "Contains open data from the City of Saskatoon."
+    fr: "Contient des données ouvertes de la Ville de Saskatoon."
+  url:
+    en: https://www.saskatoon.ca/services-residents/connect-your-city/open-data
+    fr: https://www.saskatoon.ca/services-residents/connect-your-city/open-data
+  limits:
+    en: "The City of Saskatoon publishes its open data free to use, re-use and redistribute without legal, technological or social restriction, and its transit feeds at no charge for for-profit and non-profit applications. The data is provided as is, without warranty."
+    fr: "La Ville de Saskatoon publie ses données ouvertes libres d'utilisation, de réutilisation et de redistribution, sans restriction juridique, technique ou sociale, et ses flux de transport en commun gratuitement pour les applications commerciales ou non. Les données sont fournies telles quelles, sans garantie."
+  non_endorsement:
+    en: "Transit is independent of the City of Saskatoon and Saskatoon Transit. Neither sponsors nor endorses Transit."
+    fr: "Transit est indépendant de la Ville de Saskatoon et de Saskatoon Transit. Aucun de ces organismes ne commandite ni n'approuve Transit."
+  source: {en: "Saskatoon Transit", fr: "de Saskatoon Transit"}
+attribution:
+  en: Contains open data from the City of Saskatoon.
+  fr: Contient des données ouvertes de la Ville de Saskatoon.
+reading_population: vehicle_evidence
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://apps5.saskatoon.ca/data/gtfs/google_transit.zip
+    url_env: SASKATOON_STATIC_GTFS_URL
+    every_seconds: 86400
+    # Download daily at 07:02 UTC (01:02 CST; Saskatchewan keeps CST all year).
+    phase_seconds: 25320
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://saskprdtmgtfs.sasktrpcloud.com/TMGTFSRealTimeWebService/TripUpdate/TripUpdates.pb
+    url_env: SASKATOON_RT_TRIP_UPDATES_URL
+    every_seconds: 60
+    phase_seconds: 57
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://saskprdtmgtfs.sasktrpcloud.com/TMGTFSRealTimeWebService/Vehicle/VehiclePositions.pb
+    url_env: SASKATOON_RT_VEHICLE_POSITIONS_URL
+    every_seconds: 60
+    phase_seconds: 58
+  - family: alerts
+    format: gtfs-rt
+    url: https://saskprdtmgtfs.sasktrpcloud.com/TMGTFSRealTimeWebService/Alert/Alerts.pb
+    url_env: SASKATOON_SERVICE_ALERTS_URL
+    every_seconds: 300
+    phase_seconds: 295
+
+unpublished_vehicle_fields: [occupancy]
+vehicle_label_source: label
+lines_without_live_data: []
+
+map:
+  basemap_url: /data/v1/saskatoon/static/basemap/saskatoon.pmtiles
+  basemap_bounds: [-107.70, 51.60, -105.60, 52.70]
+  posters_url: /map/basemap-saskatoon-posters.json
+overrides:
+  bounds: [-106.88, 52.02, -106.42, 52.26]
+  fit_bounds: [-106.7608, 52.0786, -106.5320, 52.2022]
+  max_bounds: [-107.10, 51.92, -106.20, 52.36]
+  geocode_context: Saskatoon, Saskatchewan

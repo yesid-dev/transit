@@ -1,0 +1,71 @@
+# Wood Buffalo Transit, Regional Municipality of Wood Buffalo (Fort McMurray, AB).
+# Keyless HTTPS static GTFS and GTFS-Realtime feeds hosted by Civilia (rmwb-gtfsrt.civilia.ca).
+# No official open-data licence page names these endpoints, so keep licence review pending and
+# private until the RMWB confirms reuse terms; never promote to public before review.
+# Live audit 2026-12-18: static 39 routes, 858 trips, calendar to 2027-03-18; vehicle positions
+# and trip updates join 100% on trip_id (trip updates carry no route_id and no start_date). The
+# alerts endpoint returns 404, so no alerts feed is declared. vehicle.label is the rider-facing
+# fleet number (for example 1957) while vehicle.id is an opaque device code (b42E); the feed
+# sends no current_status, occupancy or bearing.
+
+declaration: 2
+id: woodbuffalo
+name: Wood Buffalo Transit (RMWB)
+labels:
+  en: {city: Wood Buffalo, operator: RMWB Transit}
+  fr: {city: Wood Buffalo, operator: RMWB Transit, city_of: "de Wood Buffalo"}
+timezone: America/Edmonton
+default_locale: en
+feed_languages: [en]
+website: https://www.rmwb.ca/programs-and-services/transit/
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-19"
+licence:
+  name: Pending confirmation (no official open-data licence found for the Civilia endpoints)
+  terms_url: https://www.rmwb.ca/programs-and-services/transit/
+  review: pending
+attribution:
+  en: Data from the Regional Municipality of Wood Buffalo (RMWB Transit) via Civilia (private capture pending licence review).
+  fr: Données de la municipalité régionale de Wood Buffalo (RMWB Transit) via Civilia (capture privée en attente de vérification de licence).
+reading_population: vehicle_evidence
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://rmwb-gtfsrt.civilia.ca/gtfs
+    url_env: WOODBUFFALO_STATIC_GTFS_URL
+    every_seconds: 86400
+    # Download daily at 08:12 UTC (local overnight window in winter and summer).
+    phase_seconds: 29520
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://rmwb-gtfsrt.civilia.ca/pb/tripUpdates.pb
+    url_env: WOODBUFFALO_RT_TRIP_UPDATES_URL
+    every_seconds: 30
+    phase_seconds: 17
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://rmwb-gtfsrt.civilia.ca/pb/vehiclePositions.pb
+    url_env: WOODBUFFALO_RT_VEHICLE_POSITIONS_URL
+    every_seconds: 30
+    phase_seconds: 18
+
+# Live verification on 2026-12-18 of vehicle positions:
+# occupancy and current_status are never sent; stop_id is.
+# vehicle.label is a rider-facing fleet number distinct from vehicle.id.
+unpublished_vehicle_fields: [occupancy, current_status]
+vehicle_label_source: label
+lines_without_live_data: []
+
+map:
+  basemap_url: /data/v1/woodbuffalo/static/basemap/woodbuffalo.pmtiles
+  basemap_bounds: [-111.94, 56.34, -110.87, 57.10]
+  posters_url: /map/basemap-woodbuffalo-posters.json
+overrides:
+  # Reading filter padded beyond verified stops bbox [-111.484194, 56.653888, -111.326426, 56.788512].
+  bounds: [-111.59, 56.58, -111.22, 56.86]
+  fit_bounds: [-111.48, 56.67, -111.33, 56.77]
+  max_bounds: [-111.74, 56.48, -111.07, 56.96]
+  geocode_context: Fort McMurray, Alberta

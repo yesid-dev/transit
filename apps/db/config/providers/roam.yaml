@@ -1,0 +1,76 @@
+# Roam Transit, Bow Valley Regional Transit Services Commission (Banff, Canmore, Lake Louise, AB).
+# Keyless HTTPS static GTFS and GTFS-Realtime feeds hosted by the Consat TMix platform
+# (bowvalley.tmix.se). roamtransit.com/llms.txt asks for the attribution "Roam Transit / Bow
+# Valley Regional Transit Services Commission (GTFS)" but names no licence, so keep licence review
+# pending and private until reuse terms are confirmed; never promote to public before review.
+# Live audit 2026-12-18: static 10 routes, 483 trips, calendar_dates only to 2027-02-28; trip
+# updates join 100% (route and trip); vehicle positions join 100% for the 13 in-service buses.
+# About half of the 43 vehicles report no position or (0,0). vehicle.label equals vehicle.id and
+# in-service buses publish occupancy_status.
+
+declaration: 2
+id: roam
+name: Roam Transit (Bow Valley)
+labels:
+  en: {city: Bow Valley, operator: Roam}
+  fr: {city: vallée de la Bow, operator: Roam, city_of: "de la vallée de la Bow"}
+timezone: America/Edmonton
+default_locale: en
+feed_languages: [en]
+website: https://roamtransit.com/
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-19"
+licence:
+  name: Pending confirmation (Roam requests an attribution line but names no licence for the TMix endpoints)
+  terms_url: https://roamtransit.com/llms.txt
+  review: pending
+attribution:
+  en: Roam Transit / Bow Valley Regional Transit Services Commission (GTFS) via Consat TMix (private capture pending licence review).
+  fr: Roam Transit / Bow Valley Regional Transit Services Commission (GTFS) via Consat TMix (capture privée en attente de vérification de licence).
+reading_population: vehicle_evidence
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://bowvalley.tmix.se/Tmix.Cap.TdExport.WebApi/gtfs/
+    url_env: ROAM_STATIC_GTFS_URL
+    every_seconds: 86400
+    # Download daily at 08:01 UTC (local overnight window in winter and summer).
+    phase_seconds: 28860
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://bowvalley.tmix.se/gtfs-realtime/tripupdates.pb
+    url_env: ROAM_RT_TRIP_UPDATES_URL
+    every_seconds: 30
+    phase_seconds: 8
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://bowvalley.tmix.se/gtfs-realtime/vehicleupdates.pb
+    url_env: ROAM_RT_VEHICLE_POSITIONS_URL
+    every_seconds: 30
+    phase_seconds: 9
+  - family: alerts
+    format: gtfs-rt
+    url: https://bowvalley.tmix.se/gtfs-realtime/alerts.pb
+    url_env: ROAM_SERVICE_ALERTS_URL
+    every_seconds: 300
+    phase_seconds: 55
+
+# Live verification on 2026-12-18 of vehicle positions:
+# occupancy_status is published by in-service buses, so no vehicle field is hidden.
+# vehicle.label equals vehicle.id (no distinct rider-facing fleet label).
+lines_without_live_data: []
+
+map:
+  basemap_url: /data/v1/roam/static/basemap/roam.pmtiles
+  basemap_bounds: [-116.67, 50.74, -114.86, 51.74]
+  posters_url: /map/basemap-roam-posters.json
+overrides:
+  occupancy: true
+  # Reading filter padded beyond verified stops bbox [-116.214154, 51.050576, -115.31394, 51.425289].
+  bounds: [-116.32, 50.98, -115.21, 51.50]
+  fit_bounds: [-116.17, 51.06, -115.32, 51.41]
+  max_bounds: [-116.47, 50.88, -115.06, 51.60]
+  geocode_context: Banff, Alberta

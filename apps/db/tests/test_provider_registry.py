@@ -52,7 +52,30 @@ PUBLIC = [
     "victoria",
     "whistler",
 ]
-CAPTURING = ["rouynnoranda", "stl"]
+CAPTURING = [
+    "belleville",
+    "burlington",
+    "cornwall",
+    "gotransit",
+    "linter",
+    "medicinehat",
+    "montcalm",
+    "monttremblant",
+    "mrchsl",
+    "northbay",
+    "ontarionorthland",
+    "pierredesaurel",
+    "roam",
+    "rouynnoranda",
+    "saguenay",
+    "saskatoon",
+    "sjsr",
+    "stl",
+    "sudbury",
+    "translink",
+    "upexpress",
+    "woodbuffalo",
+]
 DECLARED = sorted(PUBLIC + CAPTURING)
 STM_STATIC_URL = (
     "https://beta.stm.info/getContentAsset/38dcb679-4237-4c02-b6f4-5f8434665e5c/"

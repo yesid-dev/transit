@@ -512,3 +512,46 @@ def test_discover_editions_and_archive_for_checksum_resolve_split_endpoints(tmp_
     found = archive_for_checksum(editions, checksum, storage.read_bytes, archives, day=DAY)
     assert found == merged_bytes
     assert archives == {checksum: merged_bytes}
+
+
+@pytest.mark.parametrize("live", [False, True], ids=["clean day", "live"])
+def test_seeded_current_edition_serves_until_the_captured_next_edition_starts(
+    tmp_path: Path, live: bool
+):
+    # A city whose official URL already serves next season's calendar: a seeded copy
+    # of the current calendar, older by capture, serves every day the next one does
+    # not reach, and the next one takes over on its own first day with no change.
+    manifest = manifest_from_declaration(load_declaration(FIXTURE))
+    raw = tmp_path / "raw"
+    current = _gtfs(calendar_from="20261101", calendar_to="20270109", trip_id="current")
+    following = _gtfs(calendar_from="20270110", calendar_to="20270306", trip_id="following")
+    _write_original(raw, "static_schedule", datetime(2026, 12, 18, 20, tzinfo=UTC), current)
+    for days in range(0, 30, 3):
+        # Daily captures store an original only when the bytes change; a republished
+        # file with a new checksum would add one, so cover that case too.
+        body = following if days == 0 else following + bytes(days)
+        observed = datetime(2026, 12, 19, 6, 22, tzinfo=UTC) + timedelta(days=days)
+        _write_original(raw, "static_schedule", observed, body)
+    storage = LocalBronzeStorage("local", raw)
+    editions = discover_editions(storage, "", manifest)
+    options = (
+        {"one_per_effective_date": True, "keep_unreadable_newest": True}
+        if live
+        else {"count_unreadable_in_lookback": False}
+    )
+
+    def chosen(day: date) -> str:
+        choice = choose_edition(
+            editions, day, span_of=lambda e: _span(storage.read_bytes(e.key)), **options
+        )
+        assert choice is not None
+        return "current" if storage.read_bytes(choice.edition.key) == current else "following"
+
+    assert {chosen(date(2026, 12, 19) + timedelta(days=n)) for n in range(22)} == {"current"}
+    assert chosen(date(2027, 1, 10)) == chosen(date(2027, 3, 6)) == "following"
+
+
+def _span(payload: bytes) -> tuple[date, date] | None:
+    from transit_ops.providers.schedule_archive import archive_service_span
+
+    return archive_service_span(payload)

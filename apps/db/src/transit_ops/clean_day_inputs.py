@@ -32,6 +32,7 @@ from transit_ops.edition_in_force import (
     edition_index,
 )
 from transit_ops.gtfs.rt_identity import RouteIdentity
+from transit_ops.gtfs.rt_scope import alert_in_scope
 from transit_ops.gtfs.types import normalize_route_type
 from transit_ops.history.manifest import (
     HourManifest,
@@ -88,6 +89,14 @@ def clean_from_inputs(
     routes_of_day = RouteIdentity.from_routes(
         (route["id"], route["short"] or None) for route in schedules[day].search_routes
     )
+    scope = declaration.realtime.realtime_scope
+    scheduled_routes = {route for context in schedules.values() for route in context.route_types}
+
+    def scheduled_trip(trip_id: str) -> bool:
+        return any(context.trip(d, trip_id) is not None for d, context in schedules.items())
+
+    def scheduled_stop(stop_id: str) -> bool:
+        return any(context.stop(d, stop_id) is not None for d, context in schedules.items())
 
     def clean_captures() -> Iterator[DayCapture | FeedPoll]:
         for capture in captures:
@@ -100,6 +109,17 @@ def clean_from_inputs(
                 else:
                     poll, records = read_alert_capture(capture, source[0], seen)
                     records = routes_of_day.resolve_alerts(records)
+                    if scope == "static":
+                        records = tuple(
+                            record
+                            for record in records
+                            if alert_in_scope(
+                                record,
+                                trip=scheduled_trip,
+                                route=scheduled_routes.__contains__,
+                                stop=scheduled_stop,
+                            )
+                        )
                     collect_alerts(versions, source[0], capture.captured_at_utc, records)
                     yield poll
 
@@ -123,6 +143,7 @@ def clean_from_inputs(
             if declaration.public.stable_vehicle_ids is not False
             else None
         ),
+        realtime_scope=scope,
     )
     result.alerts = versions if sources else None
     result.schedule_id_prefix = schedules[day].schedule_id_prefix

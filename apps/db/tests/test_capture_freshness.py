@@ -1,6 +1,7 @@
 import hashlib
 import json
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 import yaml
@@ -250,6 +251,73 @@ def test_not_scheduled_is_fresh_only_inside_a_declared_pause(
     _heartbeat(storage, now, updated_age, {"status": "not_scheduled", "last_capture_at_utc": None})
     readings = {r.feed: r for r in check_capture_freshness(registry, storage, now=now)}
     assert readings["trip_updates"].status == expected
+
+
+def test_post_pause_heartbeat_before_slow_feed_resumes_stays_fresh(tmp_path):
+    # Pause ends at 04:00 local; a slow phased feed (every 1200 s, phase 175 s) resumes
+    # at 04:02:55 local. A heartbeat written at 04:01:30 local after faster feeds resumed
+    # still reports not_scheduled for the slow feed until the next beat.
+    providers = tmp_path / "providers"
+    providers.mkdir()
+    decl = yaml.safe_load((CONFIG / "translink.yaml").read_text(encoding="utf-8"))
+    decl.update(id="demo", stage="candidate", capture_enabled=True)
+    (providers / "demo.yaml").write_text(yaml.safe_dump(decl), encoding="utf-8")
+    storage = LocalBronzeStorage("local", tmp_path / "objects")
+    storage.root.mkdir()
+    registry = ProviderRegistry(providers)
+
+    tz = ZoneInfo("America/Vancouver")
+    paused_at = datetime(2026, 12, 20, 3, 0, 0, tzinfo=tz).astimezone(UTC)
+    last_capture = datetime(2026, 12, 20, 1, 42, 55, tzinfo=tz).astimezone(UTC)
+
+    def reading_at(hb_local: datetime, check_local: datetime):
+        storage.put_overwrite(
+            "heartbeats/v1/demo.json",
+            json.dumps(
+                {
+                    "provider": "demo",
+                    "updated_at_utc": hb_local.astimezone(UTC).isoformat(),
+                    "heartbeat_seconds": 900,
+                    "feeds": {
+                        "service_alerts": {
+                            "status": "not_scheduled",
+                            "last_poll_at_utc": paused_at.isoformat(),
+                            "last_capture_at_utc": last_capture.isoformat(),
+                            "failure": None,
+                        }
+                    },
+                }
+            ).encode(),
+        )
+        return {
+            r.feed: r
+            for r in check_capture_freshness(registry, storage, now=check_local.astimezone(UTC))
+        }["service_alerts"]
+
+    # Heartbeat written at 04:01:30 local (before 04:02:55 resume), checked at 04:11 local: fresh.
+    assert (
+        reading_at(
+            datetime(2026, 12, 20, 4, 1, 30, tzinfo=tz),
+            datetime(2026, 12, 20, 4, 11, 0, tzinfo=tz),
+        ).status
+        == "fresh"
+    )
+    # Heartbeat written at 04:05 local (after 04:02:55 resume + margin) still not_scheduled: late.
+    assert (
+        reading_at(
+            datetime(2026, 12, 20, 4, 5, 0, tzinfo=tz),
+            datetime(2026, 12, 20, 4, 11, 0, tzinfo=tz),
+        ).status
+        == "late"
+    )
+    # Checked at 04:20 local (more than one 900 s heartbeat past 04:02:55 resume): late.
+    assert (
+        reading_at(
+            datetime(2026, 12, 20, 4, 1, 30, tzinfo=tz),
+            datetime(2026, 12, 20, 4, 20, 0, tzinfo=tz),
+        ).status
+        == "late"
+    )
 
 
 def test_each_city_is_judged_when_read_so_a_heartbeat_rewritten_meanwhile_counts(tmp_path):

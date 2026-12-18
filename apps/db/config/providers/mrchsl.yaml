@@ -1,0 +1,76 @@
+# Transport collectif de la MRC du Haut-Saint-Laurent (Huntingdon area, QC).
+# Public keyless HTTPS GTFS static and GTFS-Realtime feeds hosted on Hubup (OSICARS).
+# Hubup serves vehicle positions and trip updates in one combined realtime message at a
+# single URL, so both realtime feeds below fetch the same URL and each reader keeps only
+# its own entity type (vehicle for vehicle_positions, trip_update for trip_updates). The
+# message carries no service alerts, so no alerts feed is declared.
+# Verified on 2026-12-18: 3 routes, 28 trips, 64 stops; vehicle positions and trip updates
+# joined the static trips, routes and stops on every audited entity (6/6 and 98/98 stop
+# updates). The static calendar runs 2023-08-11 to 2100-12-31 without calendar_dates.
+# No Données Québec dataset and no published reuse terms for the Hubup endpoints were
+# found on 2026-12-18 (the Transitland atlas lists no licence for them either).
+# Licence review stays pending and the capture stays private until the MRC confirms reuse
+# of the Hubup feeds in writing. Never promote to public before review.
+# Realtime polls every 60 s: the 30 s phase slots are almost all taken by other providers.
+
+declaration: 2
+id: mrchsl
+name: Transport collectif de la MRC du Haut-Saint-Laurent
+labels:
+  en: {city: Haut-Saint-Laurent, operator: MRC du Haut-Saint-Laurent}
+  fr: {city: Haut-Saint-Laurent, operator: MRC du Haut-Saint-Laurent, city_of: "du Haut-Saint-Laurent"}
+timezone: America/Toronto
+default_locale: fr
+feed_languages: [fr]
+website: https://mrchsl.com/services/transport
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-19"
+licence:
+  name: Pending confirmation (Hubup feeds; no published reuse terms located)
+  terms_url: https://mrchsl.com/services/transport
+  review: pending
+attribution:
+  en: Data from the MRC du Haut-Saint-Laurent via Hubup (private capture pending licence review).
+  fr: Données de la MRC du Haut-Saint-Laurent via Hubup (capture privée en attente de vérification de licence).
+reading_population: vehicle_evidence
+max_gap_seconds: 180
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://gtfs-rt.infra-hubup.fr/mrchsl/current/revision/gtfs
+    url_env: MRCHSL_STATIC_GTFS_URL
+    every_seconds: 86400
+    # Download daily at 06:52 UTC (01:52 EST / 02:52 EDT).
+    phase_seconds: 24720
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://gtfs-rt.infra-hubup.fr/mrchsl/realtime
+    url_env: MRCHSL_RT_VEHICLE_POSITIONS_URL
+    every_seconds: 60
+    phase_seconds: 49
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://gtfs-rt.infra-hubup.fr/mrchsl/realtime
+    url_env: MRCHSL_RT_TRIP_UPDATES_URL
+    every_seconds: 60
+    phase_seconds: 50
+
+# Live verification on 2026-12-18 (Hubup vehicle positions): no occupancy, no vehicle.label;
+# vehicle.id is an opaque tablet id (for example tablet:1753215229203-cacdide).
+# Position, bearing, speed, trip, route, stop and current status are supplied.
+unpublished_vehicle_fields: [occupancy]
+lines_without_live_data: []
+
+map:
+  basemap_url: /data/v1/mrchsl/static/basemap/haut-saint-laurent.pmtiles
+  basemap_bounds: [-74.85, 44.5, -73.3, 45.75]
+  posters_url: /map/basemap-haut-saint-laurent-posters.json
+overrides:
+  # Reading filter padded beyond the verified stops and shapes bbox [-74.398648, 44.999001, -73.79788, 45.2538].
+  bounds: [-74.45, 44.9, -73.7, 45.35]
+  fit_bounds: [-74.4, 44.99, -73.79, 45.26]
+  max_bounds: [-74.6, 44.75, -73.55, 45.5]
+  geocode_context: Haut-Saint-Laurent, Québec
