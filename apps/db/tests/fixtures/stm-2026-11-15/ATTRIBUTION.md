@@ -22,5 +22,12 @@ methods agree on the service day, including six Saturday trips that v8 added on 
 (47 stop rows) and six Sunday trips that v8 lost when the feed labelled their
 observations Monday (31 stop rows).
 
-One stop differs. On trip `302218773`, stop sequence 4, the cleaner discards a
-forecast that would reverse the order of two observed stop times.
+Both methods accept a stop field that passes over scheduled stops only when the
+vehicle's position agrees. On trip `302219279` the vehicle drives to its origin
+while naming stop 10, and on trip `302218769` it names stop 12 while still at
+stop 10; trusting those fields would lose the origin departure and the stops the
+vehicle had not passed yet.
+
+Three stops differ. On trips `302218773` (stop sequence 4), `302042646` (7) and
+`302219279` (2), the cleaner discards a forecast that would reverse the order of
+two observed stop times.

@@ -2728,6 +2728,179 @@ def test_clean_day_one_field_fallback_requires_proximity_before_advancing_progre
     assert stops[6][11] == 10
 
 
+def _line_trip(tmp_path: Path, count: int) -> tuple[dict[date, ArchiveScheduleContext], datetime]:
+    """Trip t1 from 12:00 with stops every 0.002 degrees north (222 m) and 2 minutes."""
+    zip_path = tmp_path / "line.zip"
+    with ZipFile(zip_path, "w") as archive:
+        archive.writestr("routes.txt", "route_id,route_type\nr1,3\n")
+        archive.writestr("trips.txt", "route_id,service_id,trip_id,direction_id\nr1,s,t1,0\n")
+        archive.writestr(
+            "stops.txt",
+            "stop_id,stop_name,stop_lat,stop_lon\n"
+            + "".join(
+                f"stop{i},Stop {i},{45.5 + 0.002 * (i - 1):.4f},-73.6\n"
+                for i in range(1, count + 1)
+            ),
+        )
+        archive.writestr(
+            "stop_times.txt",
+            "trip_id,stop_sequence,stop_id,arrival_time,departure_time\n"
+            + "".join(
+                f"t1,{i},stop{i},12:{2 * (i - 1):02}:00,12:{2 * (i - 1):02}:00\n"
+                for i in range(1, count + 1)
+            ),
+        )
+        archive.writestr(
+            "calendar_dates.txt",
+            "service_id,date,exception_type\n"
+            + "".join(f"s,{DAY + timedelta(days=offset):%Y%m%d},1\n" for offset in range(-1, 2)),
+        )
+    raw = zip_path.read_bytes()
+    dates = (DAY - timedelta(days=1), DAY, DAY + timedelta(days=1))
+    context = ArchiveScheduleContext(
+        provider_id="demo",
+        dataset_version_id=1,
+        edition_sha256=sha256(raw).hexdigest(),
+        archive_bytes=raw,
+        service_dates=dates,
+        timezone=ZoneInfo("America/Toronto"),
+    )
+    noon = datetime.combine(DAY, time(12, 0), ZoneInfo("America/Toronto")).astimezone(UTC)
+    return dict.fromkeys(dates, context), noon
+
+
+def _line_position(
+    noon: datetime,
+    offset: int,
+    lat: float,
+    *,
+    seq: int | None = None,
+    status: int | None = None,
+    idle: int = 0,
+    idle_status: int | None = None,
+) -> DayCapture:
+    """A vehicle position for v1 on t1, beside ``idle`` vehicles without a trip."""
+    captured = noon + timedelta(seconds=offset)
+    feed = _feed(captured)
+    vehicle = feed.entity.add(id="v1").vehicle
+    vehicle.trip.trip_id, vehicle.trip.start_date = "t1", DAY.strftime("%Y%m%d")
+    vehicle.vehicle.id = "v1"
+    if seq is not None:
+        vehicle.current_stop_sequence, vehicle.stop_id = seq, f"stop{seq}"
+    if status is not None:
+        vehicle.current_status = status
+    vehicle.position.latitude, vehicle.position.longitude = lat, -73.6
+    for index in range(idle):
+        parked = feed.entity.add(id=f"idle{index}").vehicle
+        parked.vehicle.id = f"idle{index}"
+        if idle_status is not None:
+            parked.current_status = idle_status
+        parked.position.latitude, parked.position.longitude = 45.4, -73.7
+    return DayCapture(
+        "vehicle_positions", "vehicle_positions", captured, f"vp-{offset}", feed.SerializeToString()
+    )
+
+
+@pytest.mark.parametrize("stop_reporting_feed", [False, True])
+def test_sparse_stopped_reports_keep_gps_near_the_stop(
+    tmp_path: Path, stop_reporting_feed: bool
+) -> None:
+    # One STOPPED_AT reading among hundreds no longer marks the whole feed as one that
+    # reports its vehicles at stops: GPS near the stop still counts, and the stopped
+    # report keeps precedence where it was made. A feed whose vehicles report STOPPED_AT
+    # often stays measured by those reports alone.
+    schedules, noon = _line_trip(tmp_path, 5)
+    idle_status = VehiclePosition.STOPPED_AT if stop_reporting_feed else None
+    captures = [
+        _line_position(noon, offset, lat, idle=30, idle_status=idle_status)
+        for offset, lat in (
+            (0, 45.5000),  # At the origin.
+            (20, 45.5000),  # Still at the origin: departure.
+            (60, 45.5010),  # 111 m from stops 1 and 2.
+            (100, 45.5020),  # Stop 2, entered at 82 seconds.
+            (150, 45.5030),
+        )
+    ]
+    captures.append(
+        _line_position(
+            noon,
+            200,
+            45.5040,
+            seq=3,
+            status=VehiclePosition.STOPPED_AT,
+            idle=30,
+            idle_status=idle_status,
+        )
+    )
+    captures += [
+        _line_position(noon, offset, lat, idle=30, idle_status=idle_status)
+        for offset, lat in ((260, 45.5050), (300, 45.5060))  # Stop 4, entered at 282.
+    ]
+    cleaned = build_clean_day("demo", DAY, schedules, captures)
+    stops = {row[7]: (row[12], row[11]) for row in cleaned.stop_rows()}
+    if stop_reporting_feed:
+        assert stops == {
+            1: ("not_observed", None),
+            2: ("not_observed", None),
+            3: ("vehicle_stopped", -40),
+            4: ("not_observed", None),
+            5: ("not_observed", None),
+        }
+    else:
+        assert stops == {
+            1: ("vehicle_nearby", 20),
+            2: ("vehicle_nearby", -38),
+            3: ("vehicle_stopped", -40),
+            4: ("vehicle_nearby", -78),
+            5: ("not_observed", None),
+        }
+
+
+def test_stop_field_naming_a_later_timepoint_waits_for_the_vehicle_position(
+    tmp_path: Path,
+) -> None:
+    # Some feeds name the next timepoint as the current stop minutes before the vehicle
+    # passes the stops ahead of it. Progress to that stop waits until the position agrees,
+    # so forecasts for the intermediate stops still mark their passage.
+    schedules, noon = _line_trip(tmp_path, 6)
+    forecast = _feed(noon - timedelta(seconds=30))
+    update = forecast.entity.add(id="u1").trip_update
+    update.trip.trip_id, update.trip.start_date = "t1", DAY.strftime("%Y%m%d")
+    update.vehicle.id = "v1"
+    for seq in range(2, 7):
+        update.stop_time_update.add(stop_sequence=seq).arrival.time = int(
+            (noon + timedelta(seconds=120 * (seq - 1) + 5)).timestamp()
+        )
+    captures = [
+        DayCapture(
+            "trip_updates",
+            "trip_updates",
+            noon - timedelta(seconds=30),
+            "tu",
+            forecast.SerializeToString(),
+        ),
+        _line_position(noon, 0, 45.5000, seq=1, status=VehiclePosition.STOPPED_AT),
+        # Names timepoint 5 while still at the origin, then just past stop 2.
+        _line_position(noon, 30, 45.5001, seq=5, status=VehiclePosition.IN_TRANSIT_TO),
+        _line_position(noon, 130, 45.5021, seq=5, status=VehiclePosition.IN_TRANSIT_TO),
+        # Back to stop 4, 55 m before it: a genuine pass over stops 2 and 3.
+        _line_position(noon, 300, 45.5055, seq=4, status=VehiclePosition.INCOMING_AT),
+        # Between stops 4 and 5, nearer stop 5.
+        _line_position(noon, 420, 45.5075, seq=5, status=VehiclePosition.IN_TRANSIT_TO),
+        _line_position(noon, 600, 45.5100, seq=6, status=VehiclePosition.STOPPED_AT),
+    ]
+    cleaned = build_clean_day("demo", DAY, schedules, captures)
+    stops = {row[7]: (row[12], row[13], row[11]) for row in cleaned.stop_rows()}
+    assert stops == {
+        1: ("vehicle_stopped", "departure", 0),
+        2: ("trip_update_passed", "arrival", 5),
+        3: ("trip_update_passed", "arrival", 5),
+        4: ("trip_update_passed", "arrival", 5),
+        5: ("trip_update_passed", "arrival", 5),
+        6: ("vehicle_stopped", "arrival", 0),
+    }
+
+
 def test_clean_day_trip_update_seq_fallback_fails_closed_on_gapped_timetable(
     tmp_path: Path,
 ) -> None:

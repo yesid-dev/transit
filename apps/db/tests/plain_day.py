@@ -192,6 +192,36 @@ def near_stop(position: pb.VehiclePosition, stop: Stop, coords: dict) -> bool:
     )
 
 
+def position_agrees(trip: Trip, seq: int, position: pb.VehiclePosition, coords: dict) -> bool:
+    """Whether a vehicle's position bears out a stop field that passes over scheduled stops.
+
+    It does when the nearest stop is the named stop, or the stop before it with the vehicle
+    already closer to the named stop than that stop is, or the vehicle is within 50 m of
+    the named stop. Without positions to compare, the stop field stands alone.
+    """
+    point = gps_coordinates(position)
+    placed = {s: coords[stop.id] for s, stop in trip.stops.items() if stop.id in coords}
+    if point is None or not placed:
+        return True
+    ordered = sorted(trip.stops)
+    before = ordered[ordered.index(seq) - 1] if ordered.index(seq) else None
+    nearest = min(placed, key=lambda s: separation(point, placed[s]))
+    if nearest == seq or near_stop(position, trip.stops[seq], coords):
+        return True
+    return (
+        nearest == before
+        and seq in placed
+        and separation(point, placed[seq]) < separation(placed[before], placed[seq])
+    )
+
+
+def skips_stops(trip: Trip, seq: int, history: list) -> bool:
+    ordered = sorted(trip.stops)
+    index = ordered.index(seq)
+    passed = max(history[-1][0] if history else -1, ordered[0])
+    return not trip.added and index > 0 and ordered[index - 1] > passed
+
+
 def vehicle_facts(trip: Trip, positions: list, coords: dict) -> tuple[dict, dict]:
     stopped = defaultdict(list)
     progress = defaultdict(list)
@@ -209,6 +239,12 @@ def vehicle_facts(trip: Trip, positions: list, coords: dict) -> tuple[dict, dict
                 if not near_stop(position, trip.stops[seq], coords):
                     continue
                 stopped[seq].append(Reading("vehicle_stopped", stamp, "arrival", stamp, vehicle))
+            # A stop field implies every earlier stop was passed; some feeds name the next
+            # timepoint well ahead of the vehicle, so a field skipping stops needs its GPS.
+            elif skips_stops(trip, seq, progress[vehicle]) and not position_agrees(
+                trip, seq, position, coords
+            ):
+                continue
         else:
             # With coordinates alone, establish progress only between two
             # unambiguous fixes for the same vehicle on the same trip.
@@ -407,7 +443,7 @@ def recompute(
     updates, positions = defaultdict(list), defaultdict(list)
     polls: dict[str, list[tuple[float, int]]] = {"trip_updates": [], "vehicle_positions": []}
     day_code = day.strftime("%Y%m%d")
-    has_stopped = False
+    vehicle_reports = stopped_reports = 0
     latest_fix = {}
     preceding_fixes = {}
 
@@ -444,12 +480,13 @@ def recompute(
             if entity.is_deleted or not entity.HasField(field):
                 continue
             fact = getattr(entity, field)
-            if (
-                field == "vehicle"
-                and fact.HasField("current_status")
-                and fact.current_status == pb.VehiclePosition.STOPPED_AT
-            ):
-                has_stopped = True
+            if field == "vehicle":
+                vehicle_reports += 1
+                if (
+                    fact.HasField("current_status")
+                    and fact.current_status == pb.VehiclePosition.STOPPED_AT
+                ):
+                    stopped_reports += 1
             desc = fact.trip
             trip_id = desc.trip_id
             stamp = min(fact.timestamp or header or int(capture_second), int(capture_second))
@@ -506,6 +543,8 @@ def recompute(
                 position.CopyFrom(fact)
                 positions[trip_id].append((stamp, position))
 
+    # A feed with one STOPPED_AT report in a hundred or more reports stops itself.
+    has_stopped = stopped_reports * 100 >= vehicle_reports > 0
     trip_days, events, evidence = {}, {}, {}
     for trip_id, trip in trips.items():
         stopped, progress = vehicle_facts(trip, positions[trip_id], coords)

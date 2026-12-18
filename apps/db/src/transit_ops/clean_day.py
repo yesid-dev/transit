@@ -1,6 +1,7 @@
 """Derive one service day's event rows from pinned schedule and capture evidence."""
 
 from bisect import bisect_left, bisect_right
+from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -72,6 +73,11 @@ from transit_ops.realtime_decode import (
 # Allow normal GPS and platform-coordinate error on these urban networks while
 # requiring proximity on the scale of a stop, rather than a route segment.
 STOPPED_AT_RADIUS_METRES = 50
+# A feed reports its vehicles stopped at stops when at least this share of its vehicle
+# readings say STOPPED_AT; GPS near a stop then adds no evidence. On 2026-12-16, feeds
+# reporting at stops measured 7% to 39%, while feeds reporting it only now and then
+# measured below 0.3%, so one stray report no longer stands for a whole day's feed.
+STOPPED_FEED_MIN_SHARE = 0.01
 # A forecast whose estimated time already passed by more than this when published is
 # a retroactive estimate rather than a pre-arrival forecast.
 FORECAST_PAST_TOLERANCE_SECONDS = 30
@@ -163,9 +169,7 @@ class Trip:
     endpoints: tuple[int, int] | None = None
     origin_layovers: dict[str, Reading] = field(default_factory=dict)
     terminus: tuple[int, str] | None = None
-    stop_geo: (
-        tuple[tuple[tuple[int, float, float], ...], dict[int, int | None], float] | None
-    ) = None
+    stop_geo: "StopGeometry | None" = None
 
     def locate_detailed(
         self,
@@ -279,6 +283,46 @@ class NearbyFeed:
     fixes: dict[str, GPSFix] = field(default_factory=dict)
 
 
+@dataclass(frozen=True, slots=True)
+class StopGeometry:
+    # Valid stop coordinates in sequence order, the same ordered by latitude for
+    # radius lookups, and each scheduled stop's immediately preceding sequence.
+    points: tuple[tuple[int, float, float], ...]
+    by_latitude: tuple[tuple[float, int, float], ...]
+    latitudes: tuple[float, ...]
+    previous: dict[int, int | None]
+    cos_lat_sq: float
+
+
+def _stop_geometry(trip: Trip, schedule: ArchiveScheduleContext, day: date) -> StopGeometry:
+    if trip.stop_geo is not None:
+        return trip.stop_geo
+    points: list[tuple[int, float, float]] = []
+    previous: dict[int, int | None] = {}
+    prev_seq: int | None = None
+    for seq, stop in sorted(trip.stops.items()):
+        previous[seq] = prev_seq
+        prev_seq = seq
+        scheduled = schedule.stop(day, stop.stop_id)
+        if (
+            scheduled is not None
+            and scheduled.lat is not None
+            and scheduled.lon is not None
+            and validate_wgs84_position(scheduled.lat, scheduled.lon) == "valid_wgs84"
+        ):
+            points.append((seq, scheduled.lat, scheduled.lon))
+    by_latitude = tuple(sorted((lat, seq, lon) for seq, lat, lon in points))
+    cos_lat = cos(radians(points[0][1])) if points else 1.0
+    trip.stop_geo = StopGeometry(
+        tuple(points),
+        by_latitude,
+        tuple(lat for lat, _, _ in by_latitude),
+        previous,
+        cos_lat * cos_lat,
+    )
+    return trip.stop_geo
+
+
 def _nearby_visit(
     trip: Trip,
     vehicle: RecordVehicle,
@@ -288,27 +332,21 @@ def _nearby_visit(
     if (coords := vehicle.coords) is None:
         return None
     lat, lon = coords
-    located = trip.locate(vehicle.stop_sequence, vehicle.stop_id)
-    match = None
-    ambiguous = False
-    for seq, stop in trip.stops.items():
-        point = schedule.stop(day, stop.stop_id)
-        if point is None or point.lat is None or point.lon is None:
-            continue
-        # More than 50 m of latitude alone cannot fit the stop radius.
-        if abs(lat - point.lat) > 0.00046:
-            continue
-        if validate_wgs84_position(point.lat, point.lon) != "valid_wgs84":
-            continue
-        distance = distance_metres(lat, lon, point.lat, point.lon)
-        if distance > STOPPED_AT_RADIUS_METRES:
-            continue
-        nearby = NearbyStop(seq, distance, point.lat, point.lon)
-        if located is not None and seq == located[0]:
-            return nearby
-        ambiguous |= match is not None
-        match = nearby
-    return None if ambiguous else match
+    geo = _stop_geometry(trip, schedule, day)
+    # More than 50 m of latitude alone cannot fit the stop radius.
+    low = bisect_left(geo.latitudes, lat - 0.00046)
+    high = bisect_right(geo.latitudes, lat + 0.00046)
+    matches = []
+    for point_lat, seq, point_lon in geo.by_latitude[low:high]:
+        distance = distance_metres(lat, lon, point_lat, point_lon)
+        if distance <= STOPPED_AT_RADIUS_METRES:
+            matches.append(NearbyStop(seq, distance, point_lat, point_lon))
+    if len(matches) == 1:
+        return matches[0]
+    # Within reach of several stops, only the stop the feed names settles which one.
+    if matches and (located := trip.locate(vehicle.stop_sequence, vehicle.stop_id)) is not None:
+        return next((match for match in matches if match.sequence == located[0]), None)
+    return None
 
 
 def _timestamp(value: int | None) -> datetime | None:
@@ -374,30 +412,12 @@ def _fallback_progress_ok(
     """
     if coords is None:
         return False
-    geo = trip.stop_geo
-    if geo is None:
-        points: list[tuple[int, float, float]] = []
-        prev_map: dict[int, int | None] = {}
-        prev_seq: int | None = None
-        for s_seq, s_obj in sorted(trip.stops.items()):
-            prev_map[s_seq] = prev_seq
-            prev_seq = s_seq
-            scheduled = schedule.stop(day, s_obj.stop_id)
-            if (
-                scheduled is not None
-                and scheduled.lat is not None
-                and scheduled.lon is not None
-                and validate_wgs84_position(scheduled.lat, scheduled.lon) == "valid_wgs84"
-            ):
-                points.append((s_seq, scheduled.lat, scheduled.lon))
-        cos_lat = cos(radians(points[0][1])) if points else 1.0
-        geo = (tuple(points), prev_map, cos_lat * cos_lat)
-        trip.stop_geo = geo
-    points_tuple, prev_map, cos_lat_sq = geo
+    geo = _stop_geometry(trip, schedule, day)
+    points_tuple, cos_lat_sq = geo.points, geo.cos_lat_sq
     if not points_tuple:
         return False
     lat, lon = coords
-    allowed_prev = prev_map.get(seq)
+    allowed_prev = geo.previous.get(seq)
     best_d2 = inf
     nearest_seq = -1
     tied_outside = False
@@ -435,6 +455,27 @@ def _fallback_progress_ok(
             if seq_d2 < gap_dlat * gap_dlat + gap_dlon * gap_dlon * cos_lat_sq:
                 return True
     return _near_stop(coords, schedule.stop(day, trip.stops[seq].stop_id))
+
+
+def _skips_stops(
+    trip: Trip,
+    seq: int,
+    old_seq: int,
+    position: RecordVehicle,
+    schedule: ArchiveScheduleContext,
+    day: date,
+) -> bool:
+    """Whether a stop field with a position passes over scheduled stops since last progress.
+
+    A first reading is measured from the origin, so a vehicle starting its trip may name
+    the stop after the origin. Without a position or stop positions to compare, the stop
+    field stands alone.
+    """
+    if trip.added or trip.endpoints is None or position.coords is None:
+        return False
+    geo = _stop_geometry(trip, schedule, day)
+    previous = geo.previous.get(seq)
+    return bool(geo.points) and previous is not None and previous > max(old_seq, trip.endpoints[0])
 
 
 def _vehicle(
@@ -492,17 +533,21 @@ def _vehicle(
                 )
         else:
             stop.observe(Reading(stamp, vehicle, "vehicle_stopped", "arrival"))
-    # A one-field fallback overrides a conflicting stop field from the feed: accept
-    # progress when the nearest stop on the trip is the matched stop or the one before
-    # it, or when the vehicle is within 50 m of the matched stop.
-    if (
-        one_field_fallback
-        and not near
-        and not _fallback_progress_ok(trip, seq, position.coords, schedule, day)
-    ):
-        return
     # Retain only the first passage of a sequence per vehicle and ignore regressions.
     if seq <= old_seq or stamp < old_stamp or (gps_only and stamp == old_stamp):
+        return
+    # A stop field implies the vehicle passed every earlier stop, yet some feeds name the
+    # next timepoint minutes before the vehicle passes the stops ahead of it. When a
+    # one-field fallback overrides a conflicting stop field, or the field skips scheduled
+    # stops since the vehicle's last progress, accept progress only when its position
+    # agrees: the nearest stop on the trip is the matched stop or the one before it, or
+    # the vehicle is within 50 m of the matched stop.
+    if (
+        not near
+        and not gps_only
+        and (one_field_fallback or _skips_stops(trip, seq, old_seq, position, schedule, day))
+        and not _fallback_progress_ok(trip, seq, position.coords, schedule, day)
+    ):
         return
     trip.progress[vehicle or ""] = (seq, stamp)
     if seq > origin >= old_seq and (layover := trip.origin_layovers.pop(vehicle or "", None)):
@@ -1012,7 +1057,9 @@ def _build_clean_day(
 
     seen: dict[tuple[str, bytes], FeedPoll] = {}
     last_vehicle: dict[str, VehicleStateInterval] = {}
-    stopped_feeds: set[str] = set()
+    # Vehicle readings and STOPPED_AT readings per realtime endpoint.
+    feed_readings: Counter[str] = Counter()
+    stopped_readings: Counter[str] = Counter()
     nearby: dict[str, NearbyFeed] = {}
     polls: list[PollFacts] = []
     label_observations: set[tuple[str, str]] = set()
@@ -1071,12 +1118,10 @@ def _build_clean_day(
             )
         )
         for live in decoded_entities:
-            if (
-                isinstance(live, RecordVehicle)
-                and live.raw_current_status == VehiclePosition.STOPPED_AT
-            ):
-                stopped_feeds.add(capture.feed)
-                nearby.pop(capture.feed, None)
+            if isinstance(live, RecordVehicle):
+                feed_readings[capture.feed] += 1
+                if live.raw_current_status == VehiclePosition.STOPPED_AT:
+                    stopped_readings[capture.feed] += 1
             has_trip = live.has_trip
             stamp = (
                 live.published_second
@@ -1103,12 +1148,7 @@ def _build_clean_day(
             )
             nearby_feed = None
             previous_fix = None
-            if (
-                isinstance(live, RecordVehicle)
-                and live.vehicle_id
-                and capture.feed not in stopped_feeds
-                and live.coords is not None
-            ):
+            if isinstance(live, RecordVehicle) and live.vehicle_id and live.coords is not None:
                 candidates = nearby.get(capture.feed)
                 if candidates is None:
                     nearby[capture.feed] = candidates = NearbyFeed()
@@ -1195,7 +1235,10 @@ def _build_clean_day(
                 _update(trip, live, stamp, captured)
             elif live.schedule_relationship not in _REMOVED:
                 _vehicle(trip, live, stamp, schedule, day, nearby_feed, previous_fix)
-    for nearby_feed in nearby.values():
+    for endpoint, nearby_feed in nearby.items():
+        # A feed that reports its vehicles stopped at stops is measured by those reports.
+        if stopped_readings[endpoint] >= STOPPED_FEED_MIN_SHARE * feed_readings[endpoint]:
+            continue
         for (trip_id, vehicle), visits in nearby_feed.visits.items():
             visits.apply(trips[trip_id], vehicle)
     for trip in trips.values():
