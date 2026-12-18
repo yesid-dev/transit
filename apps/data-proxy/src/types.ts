@@ -13,6 +13,8 @@ export interface KvMetadata {
   freshUntil?: number;
   tag?: string;
   settled?: boolean;
+  /** Epoch ms of the put. Lets a later put skip an unchanged answer without letting its expiry lapse. */
+  writtenAt?: number;
 }
 
 export interface KvStore {

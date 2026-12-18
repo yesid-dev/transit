@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 import { isRecord, parsePublicCityCatalog } from "../../../contracts/v2.ts";
+import { LAST_GOOD_TTL } from "../src/answer-cache.ts";
 import { createProxyContext, type ProxyContext } from "../src/context.ts";
 import { resetShedding, SHED_SECONDS } from "../src/engine-shed.ts";
 import { KPI_CADENCE_SECONDS, KPI_VEHICLE_LIVE_AGE_LIMIT_SECONDS } from "../src/live-kpis.ts";
 import { parseQuestion, QUESTION_PARAMS } from "../src/question-params.ts";
-import { admit, probeEngine, serveBoundQuestion } from "../src/questions.ts";
+import { admit, probeEngine, resetKvWriteMemo, serveBoundQuestion } from "../src/questions.ts";
 import type {
   EngineFetcher,
   FetchFn,
@@ -482,6 +483,7 @@ function fixture(_t: unknown, respond: (request: Request) => Response | Promise<
   headers: { "x-transit-days-pending": "0" },
 })) {
   resetShedding();
+  resetKvWriteMemo();
   const answers = new Map<string, StoredEdgeEntry>();
   const saved = new Map<string, StoredKvEntry>();
   const requests: Request[] = [];
@@ -593,7 +595,8 @@ function fixture(_t: unknown, respond: (request: Request) => Response | Promise<
       method,
       headers: { origin: "https://transit1.yesid.dev", ...headers },
     }), context({ waitUntil: (task) => { tasks.push(task); } }));
-    await Promise.all(tasks);
+    // A scheduled task can schedule more (a refresh that then writes KV): wait for all of them.
+    while (tasks.length) await Promise.all(tasks.splice(0));
     return response;
   }
   return {
@@ -1320,7 +1323,7 @@ test("cache eviction and upstream failures return the same question's saved answ
     });
   });
   assert.equal(await (await f.fetch(MEASURE)).text(), exactJson);
-  assert.equal([...f.saved.values()].find(({ value }) => value === exactJson)?.expirationTtl, 2592000);
+  assert.equal([...f.saved.values()].find(({ value }) => value === exactJson)?.expirationTtl, LAST_GOOD_TTL);
   f.answers.clear();
   assert.ok(f.env.ENGINE);
   const fetchEngine = f.env.ENGINE.fetch;
