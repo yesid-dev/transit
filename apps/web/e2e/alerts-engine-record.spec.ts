@@ -85,7 +85,10 @@ test('Alerts Record streams a count, breakdowns and the first page of agency mes
 	await expect(messages.locator('ul > li').nth(5)).toBeFocused();
 
 	await answer.getByRole('button', { name: 'Citer', exact: true }).click();
-	await expect(page.getByRole('dialog')).toContainText(/v1.*recordFrom=2026-11-14.*#answer/);
+	await expect(page.getByRole('dialog')).toContainText(/recordFrom=2026-11-14.*#answer/);
+	await expect(page.getByRole('dialog')).not.toContainText(
+		/Method v|Méthode v|cleaning v|nettoyage v|capture-live-v/u,
+	);
 	await expect(page.getByRole('dialog')).toContainText(/Avis de service.*#messages/);
 	await expect(page.getByRole('dialog')).toContainText(/Avis\s*:\s*1\s707/);
 	await page.keyboard.press('Escape');

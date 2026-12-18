@@ -68,7 +68,10 @@ for (const width of [390, 1440]) {
 				name: fr ? 'Citer ce bilan' : 'Cite this record',
 				exact: true,
 			});
-			await expect(citation).toContainText(/v1[\s\S]*day=2026-11-20[^ ]*#stops/);
+			await expect(citation).toContainText(/day=2026-11-20[^ ]*#stops/);
+			await expect(citation).not.toContainText(
+				/Method v|Méthode v|cleaning v|nettoyage v|capture-live-v/u,
+			);
 			await citation.getByRole('button', close).click();
 			await expect(main.locator('input[type=date]')).toHaveCount(0);
 			await stops.getByRole('link', { name: fr ? '18 novembre 2026' : '18 November 2026' }).click();
@@ -160,7 +163,10 @@ for (const width of [390, 1440]) {
 			await expect(
 				main.getByRole('button', { name: fr ? 'Imprimer' : 'Print', exact: true }),
 			).toBeHidden();
-			await expect(main.getByText(/v1.*#punctuality/).last()).toBeVisible();
+			await expect(main.getByText(/#punctuality/).last()).toBeVisible();
+			await expect(main.getByText(/#punctuality/).last()).not.toContainText(
+				/Method v|Méthode v|cleaning v|nettoyage v|capture-live-v/u,
+			);
 			await expect(delivery.getByText('70', { exact: true })).toBeVisible();
 		});
 	}

@@ -488,7 +488,10 @@ for (const width of [390, 1440]) {
 				name: fr ? 'Citer ce bilan' : 'Cite this record',
 				exact: true,
 			});
-			await expect(citation).toContainText(/v1[\s\S]*#punctuality/);
+			await expect(citation).toContainText(/#punctuality/);
+			await expect(citation).not.toContainText(
+				/Method v|Méthode v|cleaning v|nettoyage v|capture-live-v/u,
+			);
 			await citation.getByRole('button', { name: fr ? 'Fermer' : 'Close', exact: true }).click();
 			await main
 				.getByRole('button', { name: fr ? 'Télécharger' : 'Download', exact: true })

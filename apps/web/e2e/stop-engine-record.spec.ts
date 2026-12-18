@@ -224,7 +224,10 @@ for (const width of [390, 1440]) {
 				name: fr ? 'Citer ce bilan' : 'Cite this record',
 				exact: true,
 			});
-			await expect(citation.getByText(/v3.*#punctuality/)).toBeVisible();
+			await expect(citation.getByText(/#punctuality/)).toBeVisible();
+			await expect(citation).not.toContainText(
+				/Method v|Méthode v|cleaning v|nettoyage v|capture-live-v/u,
+			);
 			await expect(citation.getByText(/#accessibility/)).toBeVisible();
 			await citation.getByRole('button', { name: fr ? 'Fermer' : 'Close', exact: true }).click();
 
