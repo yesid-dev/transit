@@ -334,10 +334,10 @@ def check_capture_freshness(
                 if beat is not None and heartbeat is not None
                 else None
             )
-            if beat is not None and heartbeat is not None and reported is not None:
+            if heartbeat is not None and reported is not None and reported <= now:
                 reported_limit = limit + heartbeat.interval_seconds
                 reported_age = int((now - reported).total_seconds())
-                if 0 <= reported_age <= reported_limit:
+                if reported_age <= reported_limit:
                     readings.append(
                         CaptureReading(
                             city, endpoint, "fresh", reported_age, reported_limit, realtime, failure

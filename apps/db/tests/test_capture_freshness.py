@@ -386,8 +386,9 @@ def test_a_current_heartbeat_with_a_fresh_capture_lists_nothing_in_r2(tmp_path):
         (7200, "fresh", ("missing", None)),
         # The reported capture is older than the limit plus one heartbeat interval: late.
         (300, "late", ("late", 2000)),
-        # A capture reported in the future proves nothing.
+        # A capture reported in the future (even sub-second) proves nothing.
         (300, "future", ("missing", None)),
+        (300, "subsecond_future", ("missing", None)),
         # No capture reported yet.
         (300, "none", ("missing", None)),
     ],
@@ -402,6 +403,7 @@ def test_without_a_fresh_heartbeat_capture_r2_is_still_listed(
         "fresh": _last(now, 300),
         "late": _last(now, 2000),
         "future": _last(now, -120),
+        "subsecond_future": _last(now, -0.5),
         "none": {"status": "active", "last_capture_at_utc": None},
     }
     if heartbeat_age is not None:
