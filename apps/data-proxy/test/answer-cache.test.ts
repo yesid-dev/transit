@@ -8,6 +8,7 @@ import {
   LAST_GOOD_TTL,
   OPEN_TTL,
   parseEngineDurationMs,
+  SHARED_ANSWER_TTL,
   type ReadSwrOptions,
   type ReadVersionedOptions,
 } from "../src/answer-cache.ts";
@@ -381,7 +382,7 @@ test("versioned cache ignores expired R2 objects and cancels their body stream",
   let cancelled = false;
   a.r2Store.get = async (): Promise<R2ObjectBodyLike> => ({
     httpMetadata: { contentType: "application/json" },
-    uploaded: new Date(a.now() - (LAST_GOOD_TTL + 60) * 1000),
+    uploaded: new Date(a.now() - (SHARED_ANSWER_TTL + 60) * 1000),
     body: {
       async cancel() {
         cancelled = true;
@@ -822,4 +823,354 @@ test("readVersioned gates R2 and KV writes by engine duration and write-rate cap
   });
   await a.flush();
   assert.equal(a.kvEntries.has("slow-open-after"), true);
+});
+
+function countKv(a: ReturnType<typeof createAdapters>) {
+  const counts = { reads: 0, writes: 0 };
+  const { getWithMetadata, put } = a.kvStore;
+  a.kvStore.getWithMetadata = async (key) => {
+    counts.reads += 1;
+    return getWithMetadata(key);
+  };
+  a.kvStore.put = async (key, value, options) => {
+    counts.writes += 1;
+    return put(key, value, options);
+  };
+  return counts;
+}
+
+/** A fresh isolate: its own RefreshState over the same Edge, KV and R2. */
+function isolateOf(a: ReturnType<typeof createAdapters>, refreshState = createRefreshState()) {
+  return {
+    refreshState,
+    cache: createAnswerCache({
+      edgeCache: a.edgeCache,
+      kvStore: a.kvStore,
+      r2Store: a.r2Store,
+      waitUntil: (promise) => {
+        a.tasks.push(promise);
+      },
+      now: a.now,
+      refreshState,
+    }),
+  };
+}
+
+let openReads = 0;
+function readOpen(
+  cache: ReturnType<typeof createAdapters>["cache"],
+  body: string,
+  overrides: Partial<ReadVersionedOptions> = {},
+  contentType = "application/json",
+) {
+  openReads += 1;
+  return cache.readVersioned({
+    edgeKey: new Request(`https://data.yesid.dev/__cache/v2/open-${openReads}`),
+    kvKey: "open-kv",
+    reusable: false,
+    alwaysPersist: true,
+    fallbackResponse: () => new Response("down", { status: 503 }),
+    fetch: async () => ({ ok: true, body, contentType, cacheable: true, settled: false, timing: "engine;dur=900" }),
+    ...overrides,
+  });
+}
+
+test("KV last-good lives a week while settled R2 answers keep their own 30-day life", () => {
+  assert.equal(LAST_GOOD_TTL, 7 * 24 * 60 * 60);
+  assert.equal(SHARED_ANSWER_TTL, 30 * 24 * 60 * 60);
+  assert.ok(LAST_GOOD_TTL < SHARED_ANSWER_TTL);
+});
+
+test("an unchanged open answer is written to KV once per isolate and then costs no KV read or write", async () => {
+  const a = createAdapters();
+  const kv = countKv(a);
+
+  await readOpen(a.cache, '{"v":1}');
+  await a.flush();
+  assert.deepEqual(kv, { reads: 1, writes: 1 });
+  assert.equal(a.kvEntries.get("open-kv")?.expirationTtl, LAST_GOOD_TTL);
+  assert.equal(a.kvEntries.get("open-kv")?.metadata?.writtenAt, a.now());
+
+  a.edgeEntries.clear();
+  a.tick(31_000);
+  await readOpen(a.cache, '{"v":1}');
+  await readOpen(a.cache, '{"v":1}', { kvKey: "open-kv" });
+  await a.flush();
+  assert.deepEqual(kv, { reads: 1, writes: 1 });
+});
+
+test("an unchanged answer in a fresh isolate costs one KV read and no write, then nothing", async () => {
+  const a = createAdapters();
+  await readOpen(a.cache, '{"v":1}');
+  await a.flush();
+  const kv = countKv(a);
+  const writtenAt = a.kvEntries.get("open-kv")?.metadata?.writtenAt;
+
+  const other = isolateOf(a);
+  a.tick(31_000);
+  await readOpen(other.cache, '{"v":1}');
+  await a.flush();
+  assert.deepEqual(kv, { reads: 1, writes: 0 });
+  assert.equal(a.kvEntries.get("open-kv")?.metadata?.writtenAt, writtenAt);
+  assert.equal(other.refreshState.kvWrites.get("open-kv")?.writtenAt, writtenAt);
+
+  await readOpen(other.cache, '{"v":1}');
+  await a.flush();
+  assert.deepEqual(kv, { reads: 1, writes: 0 });
+});
+
+test("a changed answer, content type or settled flag is written and refreshes the memo", async () => {
+  const a = createAdapters();
+  const kv = countKv(a);
+  await readOpen(a.cache, '{"v":1}');
+  await a.flush();
+
+  a.tick(1_000);
+  await readOpen(a.cache, '{"v":2}');
+  await a.flush();
+  assert.equal(kv.writes, 2);
+  assert.equal(a.kvEntries.get("open-kv")?.value, '{"v":2}');
+  assert.equal(a.kvEntries.get("open-kv")?.metadata?.writtenAt, a.now());
+
+  // The memo now holds v2, so v2 again is skipped and v1 is written again.
+  await readOpen(a.cache, '{"v":2}');
+  await a.flush();
+  assert.equal(kv.writes, 2);
+  await readOpen(a.cache, '{"v":1}');
+  await a.flush();
+  assert.equal(kv.writes, 3);
+
+  // Same bytes under another content type are a different answer, in this isolate and in a fresh one.
+  await readOpen(a.cache, '{"v":1}', {}, "text/csv");
+  await a.flush();
+  assert.equal(kv.writes, 4);
+  assert.equal(a.kvEntries.get("open-kv")?.metadata?.contentType, "text/csv");
+  await readOpen(isolateOf(a).cache, '{"v":1}');
+  await a.flush();
+  assert.equal(kv.writes, 5);
+  assert.equal(a.kvEntries.get("open-kv")?.metadata?.contentType, "application/json");
+});
+
+test("an unchanged answer is rewritten once half its KV life has passed so last-good never lapses", async () => {
+  const a = createAdapters();
+  const kv = countKv(a);
+  await readOpen(a.cache, '{"v":1}');
+  await a.flush();
+  const first = a.now();
+
+  a.tick((LAST_GOOD_TTL * 1000) / 2 - 1_000);
+  await readOpen(a.cache, '{"v":1}');
+  await a.flush();
+  assert.equal(kv.writes, 1);
+
+  a.tick(2_000);
+  await readOpen(a.cache, '{"v":1}');
+  await a.flush();
+  assert.equal(kv.writes, 2);
+  assert.equal(a.kvEntries.get("open-kv")?.metadata?.writtenAt, first + (LAST_GOOD_TTL * 1000) / 2 + 1_000);
+
+  // A fresh isolate judges by the age stored in KV, not by its own empty memo.
+  a.tick((LAST_GOOD_TTL * 1000) / 2 + 1_000);
+  await readOpen(isolateOf(a).cache, '{"v":1}');
+  await a.flush();
+  assert.equal(kv.writes, 3);
+});
+
+test("a legacy KV entry without writtenAt is rewritten once, and an unreadable KV never blocks the write", async () => {
+  const a = createAdapters();
+  await a.kvStore.put("open-kv", '{"v":1}', { metadata: { contentType: "application/json", settled: false } });
+  const kv = countKv(a);
+
+  await readOpen(a.cache, '{"v":1}');
+  await a.flush();
+  assert.deepEqual(kv, { reads: 1, writes: 1 });
+  assert.equal(a.kvEntries.get("open-kv")?.metadata?.writtenAt, a.now());
+
+  await readOpen(isolateOf(a).cache, '{"v":1}');
+  await a.flush();
+  assert.deepEqual(kv, { reads: 2, writes: 1 });
+
+  const b = createAdapters();
+  const broken = countKv(b);
+  b.kvStore.getWithMetadata = async () => {
+    broken.reads += 1;
+    throw new Error("kv down");
+  };
+  const result = await readOpen(b.cache, '{"v":1}');
+  await b.flush();
+  assert.equal(result.ok, true);
+  assert.equal(result.body, '{"v":1}');
+  assert.equal(broken.writes, 1);
+  assert.equal(b.kvEntries.get("open-kv")?.value, '{"v":1}');
+});
+
+test("a failed KV put is not remembered, so the next unchanged answer tries again", async () => {
+  const a = createAdapters();
+  const realPut = a.kvStore.put;
+  let failing = true;
+  let attempts = 0;
+  a.kvStore.put = async (key, value, options) => {
+    attempts += 1;
+    if (failing) throw new Error("kv write limit");
+    return realPut(key, value, options);
+  };
+
+  const result = await readOpen(a.cache, '{"v":1}');
+  await a.flush();
+  assert.equal(result.ok, true);
+  assert.equal(attempts, 1);
+  assert.equal(a.kvEntries.has("open-kv"), false);
+
+  failing = false;
+  await readOpen(a.cache, '{"v":1}');
+  await a.flush();
+  assert.equal(attempts, 2);
+  assert.equal(a.kvEntries.get("open-kv")?.value, '{"v":1}');
+});
+
+test("the KV write memo stays small and keeps the most recent keys", async () => {
+  const a = createAdapters();
+  const state = createRefreshState();
+  const isolate = isolateOf(a, state);
+  for (let i = 0; i < 600; i += 1) {
+    await readOpen(isolate.cache, `{"v":${i}}`, { kvKey: `many-${i}` });
+  }
+  await a.flush();
+  assert.equal(state.kvWrites.size, 512);
+  assert.equal(state.kvWrites.has("many-0"), false);
+  assert.equal(state.kvWrites.has("many-599"), true);
+});
+
+test("last-good fallback still marks a deduplicated answer stale byte for byte", async () => {
+  const a = createAdapters();
+  const body = '{"value":9007199254740993,"nested":{"count":42}}';
+  await readOpen(a.cache, body);
+  await readOpen(isolateOf(a).cache, body);
+  await a.flush();
+
+  const fallback = await isolateOf(a).cache.readVersioned({
+    edgeKey: new Request("https://data.yesid.dev/__cache/v2/open-fallback"),
+    kvKey: "open-kv",
+    reusable: false,
+    fallbackResponse: () => new Response("down", { status: 503 }),
+    fetch: async () => ({ ok: false, fallback: true }),
+  });
+  assert.equal(fallback.ok, true);
+  assert.equal(fallback.lastGood, true);
+  assert.equal(fallback.body, '{"stale":true,"value":9007199254740993,"nested":{"count":42}}');
+});
+
+test("settled R2 answers outlive KV last-good: a shorter kvTtl does not expire them", async () => {
+  const a = createAdapters();
+  const r2Key = "settled/v1/ttl-split";
+  const spec = (body: string): ReadVersionedOptions => ({
+    edgeKey: new Request(`https://data.yesid.dev/__cache/v2/ttl-split-${body.length}`),
+    kvKey: "ttl-split-kv",
+    r2Key,
+    reusable: true,
+    kvTtl: 60,
+    fallbackResponse: () => new Response("down", { status: 503 }),
+    fetch: async () => ({
+      ok: true,
+      body,
+      contentType: "application/json",
+      cacheable: true,
+      settled: true,
+      timing: "engine;dur=900",
+    }),
+  });
+  const kv = countKv(a);
+
+  const first = await a.cache.readVersioned(spec('{"v":1}'));
+  await a.flush();
+  assert.ok(first.ok);
+  assert.equal(first.source, "engine");
+  assert.equal(a.r2Entries.has(r2Key), true);
+  assert.equal(kv.writes, 0);
+
+  // Well past kvTtl and past the 7-day KV life, still inside R2's 30 days: served from R2.
+  a.tick((LAST_GOOD_TTL + 60) * 1000);
+  const hit = await a.cache.readVersioned(spec('{"v":12}'));
+  assert.ok(hit.ok);
+  assert.equal(hit.source, "r2");
+  assert.equal(await new Response(hit.body).text(), '{"v":1}');
+  await a.flush();
+
+  // Past the R2 life it is a miss and the Engine answers again.
+  a.tick((SHARED_ANSWER_TTL - LAST_GOOD_TTL) * 1000);
+  const expired = await a.cache.readVersioned(spec('{"v":123}'));
+  assert.ok(expired.ok);
+  assert.equal(expired.source, "engine");
+  assert.equal(kv.writes, 0);
+});
+
+test("a settled answer whose R2 put fails falls back to one deduplicated KV write", async () => {
+  const a = createAdapters();
+  a.r2Store.put = async () => {
+    throw new Error("r2 down");
+  };
+  const kv = countKv(a);
+  const settled = (cache: typeof a.cache) => cache.readVersioned({
+    edgeKey: new Request(`https://data.yesid.dev/__cache/v2/settled-fallback-${kv.reads}`),
+    kvKey: "settled-kv",
+    r2Key: "settled/v1/settled-kv",
+    reusable: true,
+    fallbackResponse: () => new Response("down", { status: 503 }),
+    fetch: async () => ({
+      ok: true,
+      body: '{"v":1}',
+      contentType: "application/json",
+      cacheable: true,
+      settled: true,
+      timing: "engine;dur=900",
+    }),
+  });
+
+  await settled(a.cache);
+  await a.flush();
+  assert.equal(kv.writes, 1);
+  assert.equal(a.kvEntries.get("settled-kv")?.metadata?.settled, true);
+
+  await settled(isolateOf(a).cache);
+  await a.flush();
+  assert.equal(kv.writes, 1);
+});
+
+test("swr skips an unchanged KV copy but writes when the tag or body changes", async () => {
+  const a = createAdapters();
+  const kv = countKv(a);
+  let body = '{"version":1}';
+  const read = (tag: string, cache = a.cache) => cache.readSwr({
+    edgeKey: new Request("https://data.yesid.dev/__cache/v2/index/dedup"),
+    kvKey: "index-dedup",
+    freshMs: 30_000,
+    tag,
+    forceRefresh: true,
+    textBody: true,
+    fetch: async () => ({ ok: true, body, contentType: "application/json", cacheable: true }),
+  });
+
+  await read("t1");
+  await a.flush();
+  assert.equal(kv.writes, 1);
+  assert.equal(a.kvEntries.get("index-dedup")?.expirationTtl, LAST_GOOD_TTL);
+
+  a.tick(31_000);
+  await read("t1");
+  await read("t1", isolateOf(a).cache);
+  await a.flush();
+  assert.equal(kv.writes, 1);
+  // The edge copy still carries the new freshness; KV's older freshUntil can only read as staler.
+  assert.ok(Number(a.edgeEntries.get("https://data.yesid.dev/__cache/v2/index/dedup")?.response.headers.get(FRESH_UNTIL_HEADER)) > a.now());
+
+  await read("t2");
+  await a.flush();
+  assert.equal(kv.writes, 2);
+  assert.equal(a.kvEntries.get("index-dedup")?.metadata?.tag, "t2");
+
+  body = '{"version":2}';
+  await read("t2");
+  await a.flush();
+  assert.equal(kv.writes, 3);
+  assert.equal(a.kvEntries.get("index-dedup")?.value, '{"version":2}');
 });

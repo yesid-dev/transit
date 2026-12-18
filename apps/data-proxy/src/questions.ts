@@ -75,6 +75,11 @@ const PUBLIC_HEADERS = noStoreHeaders(
 
 const refreshState = createRefreshState();
 
+/** Forget which answers this isolate has already put in KV, for tests that start from an empty KV. */
+export function resetKvWriteMemo(): void {
+  refreshState.kvWrites.clear();
+}
+
 function parseNonNegativeInt(raw: string | undefined, fallback: number): number {
   if (raw === undefined || raw === "") return fallback;
   if (!/^[0-9]+$/.test(raw)) return fallback;
