@@ -47,7 +47,6 @@ from transit_ops.live.models import (
     combined_feed,
 )
 from transit_ops.live.publication import (
-    LOCAL_HEARTBEAT_SECONDS,
     R2_FALLBACK_SECONDS,
     LivePublication,
     LocalOriginTarget,
@@ -55,6 +54,7 @@ from transit_ops.live.publication import (
     ObjectStorageTarget,
     PublicLiveDirectory,
     TargetSpec,
+    dual_target_specs,
 )
 from transit_ops.live.publication import (
     public_trip_updates as _public_trip_updates,
@@ -842,20 +842,11 @@ class LivePublisher:
         publication = LivePublication(
             [TargetSpec(ObjectStorageTarget(destination, prefix))]
             if local is None
-            else [
-                TargetSpec(
-                    LocalOriginTarget(local),
-                    heartbeat_seconds=LOCAL_HEARTBEAT_SECONDS,
-                    content_addressed_bundles=True,
-                    legacy_bundle=False,
-                ),
-                # Readers deployed before bundles still range trips.bin with the index ETag.
-                TargetSpec(
-                    ObjectStorageTarget(destination, prefix),
-                    every_seconds=r2_fallback_seconds,
-                    content_addressed_bundles=True,
-                ),
-            ]
+            else dual_target_specs(
+                LocalOriginTarget(local),
+                ObjectStorageTarget(destination, prefix),
+                fallback_seconds=r2_fallback_seconds,
+            )
         )
         with self._schedule_workspace() as schedule:
             self._run(publication, schedule, once=once, require_captures=require_captures)

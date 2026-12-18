@@ -30,6 +30,7 @@ from transit_ops.live.publication import (
     ObjectStorageTarget,
     PublicLiveDirectory,
     TargetSpec,
+    dual_target_specs,
 )
 from transit_ops.s3 import ObjectStorageError
 
@@ -202,17 +203,9 @@ DUAL_ORACLE_EVENTS = [
         0,
         "r2",
         "put",
-        "clean/live/v2/demo/trips.bin",
-        "application/octet-stream",
-        "12f685f7f928914c240a61849a6b69850834561fead86f59ab5faf8ab671d351",
-    ),
-    (
-        0,
-        "r2",
-        "put",
         "clean/live/v2/demo/trips.json",
         "application/json",
-        "393c820a10c5f6f024d6cf9fe43b71866da8164b86d89f2489d612ca89ce1dc6",
+        "3c1027d33e33e84732ce8a080cb1dd37e991a6552535eafa9c314e348e389ce8",
     ),
     (
         2,
@@ -372,7 +365,7 @@ DUAL_ORACLE_EVENTS = [
         "put",
         "clean/live/v2/demo/trips.json",
         "application/json",
-        "0e71e00518f8c07bfec0c64edbf1abd8ff291c9990b8f331af1fcadcfe3f2d75",
+        "c02dcc1e1ba4e35aa536e61a90fb9f66c3f354b860118be5009606413a8bf630",
     ),
     (
         8,
@@ -446,11 +439,8 @@ DUAL_ORACLE_R2_FINAL = {
     "clean/live/v2/bundles/demo/trips.12f685f7f928.bin": (
         "12f685f7f928914c240a61849a6b69850834561fead86f59ab5faf8ab671d351"
     ),
-    "clean/live/v2/demo/trips.bin": (
-        "12f685f7f928914c240a61849a6b69850834561fead86f59ab5faf8ab671d351"
-    ),
     "clean/live/v2/demo/trips.json": (
-        "0e71e00518f8c07bfec0c64edbf1abd8ff291c9990b8f331af1fcadcfe3f2d75"
+        "c02dcc1e1ba4e35aa536e61a90fb9f66c3f354b860118be5009606413a8bf630"
     ),
     "clean/live/v2/demo.json": (
         "b36a1b33701ab2d46489f18593364a499caeb259a774a942627c972b8422c930"
@@ -524,21 +514,7 @@ SINGLE_ORACLE_FINAL = {
 def test_dual_publication_matches_oracle_in_memory():
     local = MemoryPublicationTarget(scan_bundles=True)
     remote = MemoryPublicationTarget(prefix="clean/")
-    publication = LivePublication(
-        [
-            TargetSpec(
-                local,
-                heartbeat_seconds=LOCAL_HEARTBEAT_SECONDS,
-                content_addressed_bundles=True,
-                legacy_bundle=False,
-            ),
-            TargetSpec(
-                remote,
-                every_seconds=300,
-                content_addressed_bundles=True,
-            ),
-        ]
-    )
+    publication = LivePublication(dual_target_specs(local, remote, fallback_seconds=300))
 
     events: list[tuple[int, str, str, str, str, str]] = []
     for step, (now, snapshot) in enumerate(_dual_sequence()):
@@ -576,19 +552,11 @@ def test_dual_publication_matches_oracle_across_disk_and_object_adapters(tmp_pat
     local_dir = PublicLiveDirectory("live-origin", tmp_path / "public")
     remote_store = LocalBronzeStorage("r2", tmp_path / "r2")
     publication = LivePublication(
-        [
-            TargetSpec(
-                LocalOriginTarget(local_dir),
-                heartbeat_seconds=LOCAL_HEARTBEAT_SECONDS,
-                content_addressed_bundles=True,
-                legacy_bundle=False,
-            ),
-            TargetSpec(
-                ObjectStorageTarget(remote_store, "clean/"),
-                every_seconds=300,
-                content_addressed_bundles=True,
-            ),
-        ]
+        dual_target_specs(
+            LocalOriginTarget(local_dir),
+            ObjectStorageTarget(remote_store, "clean/"),
+            fallback_seconds=300,
+        )
     )
 
     for now, snapshot in _dual_sequence():

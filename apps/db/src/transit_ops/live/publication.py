@@ -40,7 +40,8 @@ _DELETABLE_BUNDLE_KEY = re.compile(
 BUNDLE_REFRESH_SECONDS = 6 * 3600
 # Refresh local origin published_at_utc before the proxy's 90 s stale check triggers R2 reads.
 LOCAL_HEARTBEAT_SECONDS = 60
-R2_FALLBACK_SECONDS = 300
+# How old the R2 backup may be when the tunnel origin is down while the server is up.
+R2_FALLBACK_SECONDS = 900
 
 _STORAGE_ERRORS = (OSError, BotoCoreError, ClientError, ValueError)
 
@@ -283,6 +284,31 @@ class TargetSpec:
     heartbeat_seconds: int | None = None
     content_addressed_bundles: bool = False
     legacy_bundle: bool = True
+
+
+def dual_target_specs(
+    local: PublicationTarget, remote: PublicationTarget, *, fallback_seconds: int
+) -> list[TargetSpec]:
+    """Publish every tick to ``local`` and the current publication to ``remote`` periodically.
+
+    Both targets hold content-addressed bundles and an index that names its bundle, the only
+    form the proxy reads once ``bundle`` is set. Neither writes the legacy ``trips.bin``
+    copy, so each remote publication is three objects (snapshot, bundle, index), not four.
+    """
+    return [
+        TargetSpec(
+            local,
+            heartbeat_seconds=LOCAL_HEARTBEAT_SECONDS,
+            content_addressed_bundles=True,
+            legacy_bundle=False,
+        ),
+        TargetSpec(
+            remote,
+            every_seconds=fallback_seconds,
+            content_addressed_bundles=True,
+            legacy_bundle=False,
+        ),
+    ]
 
 
 @dataclass(frozen=True)

@@ -31,11 +31,13 @@ from transit_ops.live.publication import (
     BUNDLE_GENERATIONS,
     BUNDLE_REFRESH_SECONDS,
     LOCAL_HEARTBEAT_SECONDS,
+    R2_FALLBACK_SECONDS,
     LivePublication,
     LocalOriginTarget,
     MemoryPublicationTarget,
     PublicLiveDirectory,
     TargetSpec,
+    dual_target_specs,
 )
 
 NOW = datetime(2026, 11, 23, 0, 0, 5, tzinfo=UTC)
@@ -101,21 +103,7 @@ def _dual_publication(
     *,
     fallback: int = 300,
 ) -> LivePublication:
-    return LivePublication(
-        [
-            TargetSpec(
-                local,
-                heartbeat_seconds=LOCAL_HEARTBEAT_SECONDS,
-                content_addressed_bundles=True,
-                legacy_bundle=False,
-            ),
-            TargetSpec(
-                remote,
-                every_seconds=fallback,
-                content_addressed_bundles=True,
-            ),
-        ]
-    )
+    return LivePublication(dual_target_specs(local, remote, fallback_seconds=fallback))
 
 
 def _run_ticks(ticks, *, fallback=300, fail_put=None, fail_delete=False):
@@ -194,17 +182,17 @@ def test_dual_publication_writes_content_addressed_bundles_and_falls_back_every_
     assert remote_ticks == [0, 15]
     remote_writes = [key for tick, where, key in writes if where == "r2" and tick == 15]
     bundle_key = next(key for key in remote_writes if "/bundles/" in key)
-    # Bundle first, then the legacy object older readers range, then the index naming both.
+    # Snapshot, bundle, then the index naming the bundle: no legacy trips.bin double-write.
     assert remote_writes == [
         "live/v2/stm.json",
         bundle_key,
-        "live/v2/stm/trips.bin",
         "live/v2/stm/trips.json",
     ]
+    assert not any(key.endswith("/trips.bin") for _, _, key in writes)
 
-    for read_bytes, exists, legacy in (
-        (local_dir.read_bytes, local_dir.exists, False),
-        (lambda k: remote.objects[k].body, lambda k: k in remote.objects, True),
+    for read_bytes, exists in (
+        (local_dir.read_bytes, local_dir.exists),
+        (lambda k: remote.objects[k].body, lambda k: k in remote.objects),
     ):
         index = json.loads(read_bytes("live/v2/stm/trips.json"))
         snapshot = json.loads(read_bytes("live/v2/stm.json"))
@@ -213,8 +201,8 @@ def test_dual_publication_writes_content_addressed_bundles_and_falls_back_every_
         assert index["bundle"] == f"trips.{sha256(body).hexdigest()[:12]}.bin"
         assert datetime.fromisoformat(index["published_at_utc"]).utcoffset() == timedelta(0)
         assert snapshot["published_at_utc"] == snapshot["published_at"]
-        assert exists("live/v2/stm/trips.bin") is legacy
-        assert (index["etag"] is not None) is legacy
+        assert not exists("live/v2/stm/trips.bin")
+        assert index["etag"] is None
         start, length = index["ranges"]["trip:trip-1"]
         assert json.loads(body[start : start + length])["trip_id"] == "trip-1"
     local_index = json.loads(local_dir.read_bytes("live/v2/stm/trips.json"))
@@ -261,6 +249,31 @@ def test_a_failed_r2_bundle_delete_never_withholds_the_publication():
         if key.startswith("live/v2/bundles/stm/")
     }
     assert len(on_r2) == 5
+
+
+def test_fallback_specs_write_three_objects_and_never_the_legacy_bundle():
+    local = MemoryPublicationTarget()
+    remote = MemoryPublicationTarget()
+    local_spec, remote_spec = dual_target_specs(local, remote, fallback_seconds=900)
+    assert (local_spec.legacy_bundle, remote_spec.legacy_bundle) == (False, False)
+    assert remote_spec.every_seconds == 900 and remote_spec.content_addressed_bundles
+    assert LivePublication([local_spec, remote_spec]).publish(_snapshot(0), NOW).ok
+    assert sorted(write.key for write in remote.writes) == sorted(
+        [
+            "live/v2/stm.json",
+            "live/v2/stm/trips.json",
+            next(key for key in remote.objects if "/bundles/" in key),
+        ]
+    )
+
+
+def test_the_fallback_default_is_fifteen_minutes_and_the_unit_default_stays_every_tick():
+    assert R2_FALLBACK_SECONDS == 900
+    unit = Path(__file__).resolve().parents[1] / "ops" / "linux" / "transit-live@.service"
+    text = unit.read_text(encoding="utf-8")
+    assert "Environment=TRANSIT_LIVE_R2_FALLBACK_SECONDS=0\n" in text
+    assert "TRANSIT_LIVE_R2_FALLBACK_SECONDS=900 in /etc/transit-live/live-publisher.env" in text
+    assert "TRANSIT_LIVE_R2_FALLBACK_SECONDS=300" not in text
 
 
 def test_destination_only_publication_keeps_the_legacy_trip_contract():
