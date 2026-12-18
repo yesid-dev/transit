@@ -60,6 +60,13 @@ _LINUX_AT_FDCWD = -100
 _LINUX_RENAME_EXCHANGE = 2
 
 
+# Every recursive listing asks for rclone's flat listing (ListR): one non-delimited
+# 1,000-key page per request under the target. Without it, a listing narrowed by
+# --include is walked one delimited request per directory (two per city and day).
+# Each call is scoped to one city or one small prefix, so the listing stays small.
+_RECURSIVE_LISTING = ("--recursive", "--fast-list", "--files-only", "--no-modtime", "--no-mimetype")
+
+
 class RcloneFailed(RuntimeError):
     def __init__(self, action: str, code: int) -> None:
         super().__init__(f"R2 {action} failed (rclone exit {code})")
@@ -101,10 +108,7 @@ class R2:
         result = self.run(
             "lsjson",
             target,
-            "--recursive",
-            "--files-only",
-            "--no-modtime",
-            "--no-mimetype",
+            *_RECURSIVE_LISTING,
             *extra,
         )
         head = f"{cleaned}/" if cleaned else ""
@@ -118,10 +122,7 @@ class R2:
         result = self.run(
             "lsjson",
             target,
-            "--recursive",
-            "--files-only",
-            "--no-modtime",
-            "--no-mimetype",
+            *_RECURSIVE_LISTING,
             "--hash",
             *extra,
         )
@@ -194,10 +195,7 @@ class R2:
             result = self.run(
                 "lsjson",
                 f"{REMOTE}/{prefix}",
-                "--recursive",
-                "--files-only",
-                "--no-modtime",
-                "--no-mimetype",
+                *_RECURSIVE_LISTING,
                 "--hash",
             )
         except RcloneFailed as error:

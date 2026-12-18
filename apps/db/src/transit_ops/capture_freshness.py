@@ -2,7 +2,9 @@
 
 Evidence, newest wins: per-poll objects, hourly format 2 packs, and the capture
 worker's heartbeat object. A feed the heartbeat reports as not_scheduled (inside
-its declared quiet hours) is fresh while the heartbeat itself is current.
+its declared quiet hours) is fresh while the heartbeat itself is current. A current
+heartbeat whose reported capture is already within the limit settles the feed as
+fresh without listing R2; every other feed is judged on the listings.
 
 Each feed that is not fresh is judged for whose gap it is. The gap is the agency's
 only when a current heartbeat says the source failed (its feed did not answer, or
@@ -324,6 +326,24 @@ def check_capture_freshness(
                     CaptureReading(city, endpoint, "fresh", age, limit, realtime, failure)
                 )
                 continue
+            # A current heartbeat that already reports a fresh capture settles the
+            # feed without listing R2: the listings below could only add evidence
+            # for a status that is already fresh.
+            reported = (
+                _parse_utc(beat.get("last_capture_at_utc"))
+                if beat is not None and heartbeat is not None
+                else None
+            )
+            if heartbeat is not None and reported is not None and reported <= now:
+                reported_limit = limit + heartbeat.interval_seconds
+                reported_age = int((now - reported).total_seconds())
+                if reported_age <= reported_limit:
+                    readings.append(
+                        CaptureReading(
+                            city, endpoint, "fresh", reported_age, reported_limit, realtime, failure
+                        )
+                    )
+                    continue
             try:
                 evidence: list[tuple[datetime, int]] = []
                 captured = _latest_capture(
@@ -340,10 +360,8 @@ def check_capture_freshness(
                     CaptureReading(city, endpoint, "unavailable", None, limit, realtime, failure)
                 )
                 continue
-            if beat is not None and heartbeat is not None:
-                reported = _parse_utc(beat.get("last_capture_at_utc"))
-                if reported is not None and reported <= now:
-                    evidence.append((reported, limit + heartbeat.interval_seconds))
+            if heartbeat is not None and reported is not None and reported <= now:
+                evidence.append((reported, limit + heartbeat.interval_seconds))
             if not evidence:
                 readings.append(
                     CaptureReading(city, endpoint, "missing", None, limit, realtime, failure)

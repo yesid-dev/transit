@@ -317,6 +317,117 @@ def test_each_city_is_judged_when_read_so_a_heartbeat_rewritten_meanwhile_counts
     assert judge(clock=True)[second][0] == "late"
 
 
+class _ListSpy(LocalBronzeStorage):
+    def __init__(self, root):
+        super().__init__("local", root)
+        object.__setattr__(self, "listed", [])
+
+    def list_prefixes(self, prefix: str):
+        self.listed.append(prefix)  # type: ignore[attr-defined]
+        return super().list_prefixes(prefix)
+
+    def list_keys(self, prefix: str):
+        self.listed.append(prefix)  # type: ignore[attr-defined]
+        return super().list_keys(prefix)
+
+
+def _beats(storage, now, updated_age, *, trip_updates, schedule):
+    storage.put_overwrite(
+        "heartbeats/v1/demo.json",
+        json.dumps(
+            {
+                "provider": "demo",
+                "updated_at_utc": (now - timedelta(seconds=updated_age)).isoformat(),
+                "heartbeat_seconds": 900,
+                "feeds": {"trip_updates": trip_updates, "static_schedule": schedule},
+            }
+        ).encode(),
+    )
+
+
+def _last(now, age):
+    return {"status": "active", "last_capture_at_utc": (now - timedelta(seconds=age)).isoformat()}
+
+
+def test_a_current_heartbeat_with_a_fresh_capture_lists_nothing_in_r2(tmp_path):
+    registry, _ = _demo_city(tmp_path)
+    storage = _ListSpy(tmp_path / "objects")
+    now = datetime(2026, 11, 25, 15, 0, tzinfo=UTC)
+    # Each feed is inside its limit plus one heartbeat interval; the schedule is hours old.
+    _beats(storage, now, 300, trip_updates=_last(now, 1500), schedule=_last(now, 20 * 3600))
+
+    readings = {r.feed: r for r in check_capture_freshness(registry, storage, now=now)}
+
+    assert storage.listed == []  # type: ignore[attr-defined]
+    assert {feed: (r.status, r.age_seconds, r.limit_seconds) for feed, r in readings.items()} == {
+        "trip_updates": ("fresh", 1500, 900 + 900),
+        "static_schedule": ("fresh", 20 * 3600, 36 * 3600 + 900),
+    }
+
+    # A failure the worker reports beside a fresh capture is kept and blames no one.
+    feed = {**_last(now, 600), "failure": "source_unreachable"}
+    _beats(storage, now, 300, trip_updates=feed, schedule=_last(now, 3600))
+    readings = {r.feed: r for r in check_capture_freshness(registry, storage, now=now)}
+    reading = readings["trip_updates"]
+    assert (reading.status, reading.failure, whose_gap(reading)) == (
+        "fresh",
+        "source_unreachable",
+        None,
+    )
+    assert storage.listed == []  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize(
+    ("heartbeat_age", "trip_updates", "expected"),
+    [
+        # No heartbeat at all.
+        (None, None, ("missing", None)),
+        # A stopped worker's heartbeat is not believed, so its capture claim is not either.
+        (7200, "fresh", ("missing", None)),
+        # The reported capture is older than the limit plus one heartbeat interval: late.
+        (300, "late", ("late", 2000)),
+        # A capture reported in the future (even sub-second) proves nothing.
+        (300, "future", ("missing", None)),
+        (300, "subsecond_future", ("missing", None)),
+        # No capture reported yet.
+        (300, "none", ("missing", None)),
+    ],
+)
+def test_without_a_fresh_heartbeat_capture_r2_is_still_listed(
+    tmp_path, heartbeat_age, trip_updates, expected
+):
+    registry, _ = _demo_city(tmp_path)
+    storage = _ListSpy(tmp_path / "objects")
+    now = datetime(2026, 11, 25, 15, 0, tzinfo=UTC)
+    claims = {
+        "fresh": _last(now, 300),
+        "late": _last(now, 2000),
+        "future": _last(now, -120),
+        "subsecond_future": _last(now, -0.5),
+        "none": {"status": "active", "last_capture_at_utc": None},
+    }
+    if heartbeat_age is not None:
+        _beats(
+            storage, now, heartbeat_age, trip_updates=claims[trip_updates], schedule=claims["none"]
+        )
+
+    readings = {r.feed: r for r in check_capture_freshness(registry, storage, now=now)}
+
+    assert (readings["trip_updates"].status, readings["trip_updates"].age_seconds) == expected
+    assert any("trip_updates" in prefix for prefix in storage.listed)  # type: ignore[attr-defined]
+    assert any("static_schedule" in prefix for prefix in storage.listed)  # type: ignore[attr-defined]
+
+    # The listings still decide: a newer object in R2 is found and read as fresh.
+    storage.put_bytes_if_absent(
+        b"x",
+        build_realtime_object_storage_path(
+            "demo", "trip_updates", now - timedelta(seconds=40), "a" * 64
+        ),
+    )
+    after = {r.feed: r for r in check_capture_freshness(registry, storage, now=now)}
+    assert (after["trip_updates"].status, after["trip_updates"].age_seconds) == ("fresh", 40)
+
+
 def _reading(city, status="late", age=1800, failure=None, realtime=True, feed="trip_updates"):
     return CaptureReading(city, feed, status, age, 900, realtime, failure)
 
