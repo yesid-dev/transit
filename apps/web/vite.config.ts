@@ -1,5 +1,7 @@
 import kitConfig from './kit.config.js';
 import globalData from '@csstools/postcss-global-data';
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import customMedia from 'postcss-custom-media';
 import { defineConfig } from 'vitest/config';
@@ -14,6 +16,27 @@ const RESOLVED_METRIC_SQL_VIRTUAL_ID = `\0${METRIC_SQL_VIRTUAL_ID}`;
 const metricSqlSourcesPath = fileURLToPath(
 	new URL('./src/lib/features/metrics/metrics.sql.ts', import.meta.url),
 );
+
+const ROADMAP_NETWORKS_VIRTUAL_ID = 'virtual:roadmap-networks';
+const RESOLVED_ROADMAP_NETWORKS_VIRTUAL_ID = `\0${ROADMAP_NETWORKS_VIRTUAL_ID}`;
+const providerConfigDir = fileURLToPath(new URL('../db/config/providers', import.meta.url));
+
+function roadmapNetworksPlugin(): Plugin {
+	return {
+		name: 'transit-roadmap-networks',
+		resolveId(id) {
+			if (id === ROADMAP_NETWORKS_VIRTUAL_ID) return RESOLVED_ROADMAP_NETWORKS_VIRTUAL_ID;
+		},
+		async load(id) {
+			if (id !== RESOLVED_ROADMAP_NETWORKS_VIRTUAL_ID) return;
+			for (const file of readdirSync(providerConfigDir)) {
+				if (file.endsWith('.yaml')) this.addWatchFile(join(providerConfigDir, file));
+			}
+			const { readRoadmapNetworks } = await import('./tools/readRoadmapNetworks.ts');
+			return `export const ROADMAP_NETWORKS = Object.freeze(${JSON.stringify(readRoadmapNetworks(providerConfigDir))});`;
+		},
+	};
+}
 
 function metricSqlHighlightPlugin(): Plugin {
 	return {
@@ -131,6 +154,7 @@ export default defineConfig(
 
 		plugins: [
 			metricSqlHighlightPlugin(),
+			roadmapNetworksPlugin(),
 			tailwindcss(),
 			// Component SSR tests use Node; worker integration is covered by the real build and Wrangler.
 			sveltekit(process.env.VITEST ? { ...kitConfig, adapter: undefined } : kitConfig),
