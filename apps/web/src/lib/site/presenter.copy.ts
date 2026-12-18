@@ -17,9 +17,6 @@ export const presenterCopy = defineCopy({
 		unknownDirection: 'Unknown direction',
 		toward: (name: string) => `Toward ${name}`,
 		dateRange: (from: string, to: string) => `${from} to ${to}`,
-		method: (version: string) => `Method ${version}`,
-		cleaning: (versions: string) => `cleaning ${versions}`,
-		unknownVersion: 'unknown',
 		registryUnitText: (text: string) =>
 			text
 				.replace(/\b60 seconds early\b/g, '1 minute early')
@@ -45,9 +42,6 @@ export const presenterCopy = defineCopy({
 		unknownDirection: 'Direction inconnue',
 		toward: (name: string) => `Vers ${name}`,
 		dateRange: (from: string, to: string) => `du ${from} au ${to}`,
-		method: (version: string) => `Méthode ${version}`,
-		cleaning: (versions: string) => `nettoyage ${versions}`,
-		unknownVersion: 'inconnu',
 		registryUnitText: (text: string) =>
 			text
 				.replace(/\bplus de 60 secondes d[’']avance\b/gi, (match) =>

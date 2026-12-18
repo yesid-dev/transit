@@ -3,7 +3,6 @@ import {
 	citationSourceSentence,
 	citeDates,
 	lowCoverageReason,
-	methodEvidence,
 	missDirection,
 	registryUnitText,
 	minuteReading,
@@ -437,5 +436,5 @@ export function rankingCitation(
 	const cited = source
 		? ` ${citationSourceSentence(source, locale)} ${citationAccessed(accessed, locale)}`
 		: '';
-	return `Transit · ${title} · ${measure} · ${city}. ${dates}. ${service}${measured} ${methodEvidence(evidence, locale)}${older}${cited} ${href}`;
+	return `Transit · ${title} · ${measure} · ${city}. ${dates}. ${service}${measured}${older}${cited} ${href}`;
 }

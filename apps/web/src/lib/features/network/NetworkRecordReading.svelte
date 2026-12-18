@@ -112,7 +112,7 @@
 			{#await answer}<WaitingFoot />{:then result}
 				{@const counted = drawn(result)}
 				{#if foot && counted}
-					<RecordEvidenceLine evidence={counted.evidence} sample={sample(counted)} {locale} />
+					<RecordEvidenceLine sample={sample(counted)} />
 				{/if}
 			{/await}
 		{/snippet}

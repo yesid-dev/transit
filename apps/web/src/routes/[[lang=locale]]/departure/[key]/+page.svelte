@@ -24,7 +24,6 @@
 		dateRange,
 		delayReading,
 		longDate,
-		methodEvidence,
 		citationSource,
 		pageCitation,
 		recordPercent,
@@ -340,7 +339,6 @@
 														data.lang,
 													)}.`,
 													section === 'observed' && days.observed ? observedStatement(answer) : '',
-													methodEvidence(evidence, data.lang),
 													entry.lastGood ? lastGoodNote[data.lang] : '',
 													links.share,
 												]
@@ -560,7 +558,6 @@
 						</div>
 						{#snippet evidence()}
 							{#if result.kind === 'answer'}
-								{@const evidence = result.answer.evidence}
 								{@const count =
 									result.answer.form === 'measure' || result.answer.form === 'distribution'
 										? result.answer.evidence.counts.classified
@@ -577,13 +574,11 @@
 											)
 										: null}
 								<RecordEvidenceLine
-									{evidence}
 									sample={count
 										? countedUnit(count, 'event', data.lang)
 										: seriesCount
 											? countedUnit(seriesCount, section === 'missed' ? 'trip' : 'event', data.lang)
 											: null}
-									locale={data.lang}
 								/>
 							{/if}
 						{/snippet}

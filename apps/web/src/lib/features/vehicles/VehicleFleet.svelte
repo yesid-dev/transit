@@ -39,7 +39,6 @@
 		liveStatusWords,
 		noHeadingNote,
 		tickingLiveStamp,
-		methodEvidence,
 		recordCitation,
 		recordRatio,
 		recordStamp,
@@ -582,7 +581,6 @@
 				subject: data.seoTitle,
 				section: sectionTitles.fleet[locale === 'fr' ? 1 : 0],
 				period: data.period,
-				details: [methodEvidence(record.evidence, locale)],
 				href: archiveLinks.share,
 				locale,
 			})}
@@ -601,8 +599,6 @@
 		/>{/if}
 {/snippet}
 {#snippet evidenceFoot()}{#if record}<RecordEvidenceLine
-			{locale}
-			evidence={record.evidence}
 			{sample}
 			note={t(
 				'Days count dates with a position reported on a trip.',

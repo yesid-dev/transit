@@ -642,8 +642,6 @@
 						</FactList>
 						{#snippet evidence()}
 							<RecordEvidenceLine
-								versions=""
-								{locale}
 								sample={`${datedDayType(answer.before, scheduleDiffDayType(answer.before_day.day_type, locale), locale)} → ${datedDayType(answer.after, scheduleDiffDayType(answer.after_day.day_type, locale), locale)}`}
 							/>
 						{/snippet}
@@ -721,8 +719,6 @@
 						{#snippet evidence()}
 							{#if lineRows.length}
 								<RecordEvidenceLine
-									versions=""
-									{locale}
 									sample={t(
 										'Ordered by largest change in scheduled trips. Select any line to inspect departure-by-departure headway shifts.',
 										'Classé selon le plus grand écart de trajets prévus. Sélectionnez une ligne pour voir chaque départ et son intervalle.',

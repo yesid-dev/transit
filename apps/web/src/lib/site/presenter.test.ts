@@ -50,7 +50,6 @@ import {
 	shortServiceDay,
 	mapRecordReading,
 	dailyReportTitle,
-	methodEvidence,
 	minuteReading,
 	registryUnitText,
 	recordRatio,
@@ -71,7 +70,6 @@ import {
 	unconfirmedTrips,
 	tripsRan,
 	vehiclePositionsCapture,
-	versionNumber,
 } from './presenter.ts';
 import { livePause } from '#lib/live/livePause.ts';
 
@@ -418,33 +416,13 @@ it.each([
 });
 
 it.each([
-	[
-		'en',
-		'4.76 MB',
-		'Method v3, cleaning v11.',
-		'Method v3, cleaning unknown.',
-		'465 trips in 20 hours',
-	],
-	[
-		'fr',
-		'4,76 Mo',
-		'Méthode v3, nettoyage v11.',
-		'Méthode v3, nettoyage inconnu.',
-		'465 trajets en 20 heures',
-	],
-] as const)(
-	'formats sizes, versions and service counts in %s',
-	(locale, size, versions, unknown, count) => {
-		expect(normalize(fileSize(4_758_631, locale))).toBe(size);
-		expect(fileSize(null, locale)).toBeNull();
-		expect(
-			methodEvidence({ method_version: 'punctuality-v3', cleaning_versions: [11] }, locale),
-		).toBe(versions);
-		expect(methodEvidence({ method_version: '3', cleaning_versions: [] }, locale)).toBe(unknown);
-		expect(versionNumber(null)).toBeNull();
-		expect(tripsInHours(465, 20, locale)).toBe(count);
-	},
-);
+	['en', '4.76 MB', '465 trips in 20 hours'],
+	['fr', '4,76 Mo', '465 trajets en 20 heures'],
+] as const)('formats sizes and service counts in %s', (locale, size, count) => {
+	expect(normalize(fileSize(4_758_631, locale))).toBe(size);
+	expect(fileSize(null, locale)).toBeNull();
+	expect(tripsInHours(465, 20, locale)).toBe(count);
+});
 
 it('keeps technical raw units legible without using them for the on-time thresholds', () => {
 	expect(registryUnitText('60 seconds early to 300 seconds late', 'en')).toBe(

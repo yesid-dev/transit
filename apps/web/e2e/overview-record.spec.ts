@@ -380,11 +380,11 @@ for (const width of [390, 1440]) {
 				await expect(download).toBeFocused();
 				await cite.click();
 				await expect(
-					page
-						.getByRole('dialog')
-						.getByText(/Method v2|Méthode v2/)
-						.first(),
+					page.getByRole('dialog').locator('[data-slot="cite-text"]').first(),
 				).toBeVisible();
+				await expect(page.getByRole('dialog')).not.toContainText(
+					/Method v|Méthode v|cleaning v|nettoyage v|capture-live-v/u,
+				);
 				await page.keyboard.press('Escape');
 				await expect(cite).toBeFocused();
 				expect(await main.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(width);
@@ -437,12 +437,10 @@ test('a slow stop ranking shows patience while the other parts remain usable', a
 	await expect(main.getByText('of recorded stop arrivals were on time.')).toBeVisible();
 	await expect(main.getByText('Still calculating the record')).toBeVisible();
 	await main.getByRole('button', { name: 'Cite' }).click();
-	await expect(
-		page
-			.getByRole('dialog')
-			.getByText(/Method v2/)
-			.first(),
-	).toBeVisible();
+	await expect(page.getByRole('dialog').locator('[data-slot="cite-text"]').first()).toBeVisible();
+	await expect(page.getByRole('dialog')).not.toContainText(
+		/Method v|Méthode v|cleaning v|nettoyage v|capture-live-v/u,
+	);
 	await page.keyboard.press('Escape');
 	const dataPort = process.env.TRANSIT_E2E_DATA_PORT ?? '4318';
 	const release = await request.post(

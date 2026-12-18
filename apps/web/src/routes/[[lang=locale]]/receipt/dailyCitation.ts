@@ -8,7 +8,7 @@ import {
 
 /**
  * The citation of one Daily report section, in the order of every page citation: who published
- * it, what, which dates, the reading and its method, the source and licence of the data, the day
+ * it, what, which dates, the reading, the source and licence of the data, the day
  * it was accessed, then the link that keeps those dates.
  */
 export function dailySectionCitation(
@@ -17,7 +17,6 @@ export function dailySectionCitation(
 		section: string;
 		period: { from: string; to: string };
 		statement?: string;
-		method: string;
 		note?: string;
 		source: CitationSource;
 		href: string;
@@ -29,7 +28,6 @@ export function dailySectionCitation(
 	return [
 		`Transit · ${parts.subject}. ${parts.section}. ${citeDates(parts.period, locale)}.`,
 		parts.statement,
-		parts.method,
 		parts.note,
 		citationSourceSentence(parts.source, locale),
 		citationAccessed(parts.accessed ?? new Date().toISOString().slice(0, 10), locale),

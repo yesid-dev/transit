@@ -18,7 +18,6 @@ import {
 	citeDates,
 	type AgencyName,
 	dateRange,
-	methodEvidence,
 	scheduleHours,
 	serviceTime,
 	tripsAnHour,
@@ -270,7 +269,6 @@ export function lineCitation(
 		answer.form === 'measure' && section === choose(locale, ...lineSectionTitles.punctuality)
 			? lineAnswer(answer, evidence, locale, false)
 			: '',
-		methodEvidence(evidence, locale),
 		href,
 	]
 		.filter(Boolean)

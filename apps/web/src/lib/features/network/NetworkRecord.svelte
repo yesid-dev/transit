@@ -512,11 +512,7 @@
 								{#await record.delayDistribution}<WaitingFoot />{:then result}
 									{@const counted = readings.answer(result)}
 									{#if counted}
-										<RecordEvidenceLine
-											evidence={counted.evidence}
-											sample={sample(counted)}
-											{locale}
-										/>
+										<RecordEvidenceLine sample={sample(counted)} />
 									{/if}
 								{/await}
 							{/snippet}

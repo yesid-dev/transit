@@ -164,7 +164,6 @@ export {
 	fileAddressesLabel,
 	fileSize,
 	hoursReading,
-	methodEvidence,
 	minuteReading,
 	recordDenominator,
 	recordHours,
@@ -178,7 +177,6 @@ export {
 	showAllStops,
 	singularCount,
 	vehicleHours,
-	versionNumber,
 } from './format/units.ts';
 export {
 	daysInService,

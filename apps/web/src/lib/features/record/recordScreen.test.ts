@@ -45,12 +45,12 @@ describe('recordCitation', () => {
 				subject: 'Lines',
 				section: 'On-time performance',
 				period: { from: '2026-11-01', to: '2026-11-07' },
-				details: ['Method v3.'],
+				details: ['Days measured (7).'],
 				href: 'https://transit.test/lines',
 				locale: 'en',
 			}),
 		).toBe(
-			'Transit · Lines. On-time performance. 1 to 7 Nov 2026. Method v3. https://transit.test/lines',
+			'Transit · Lines. On-time performance. 1 to 7 Nov 2026. Days measured (7). https://transit.test/lines',
 		);
 	});
 });

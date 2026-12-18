@@ -6,7 +6,6 @@ const parts = {
 	section: 'Early, on time and late',
 	period: { from: '2026-11-17', to: '2026-11-17' },
 	statement: '71.0% of recorded stop arrivals were on time.',
-	method: 'Method v3.',
 	source: { agency: { name: 'STM', frenchOf: 'de la STM' }, licence: 'CC BY 4.0' },
 	href: 'https://transit.test/receipt#punctuality',
 	accessed: '2026-11-27',
@@ -15,7 +14,7 @@ const parts = {
 describe('dailySectionCitation', () => {
 	it('carries the source, licence and access day like every page citation', () => {
 		expect(dailySectionCitation(parts, 'en')).toBe(
-			'Transit · Daily report, Montréal. Early, on time and late. 17 Nov 2026. 71.0% of recorded stop arrivals were on time. Method v3. Source: STM open data, CC BY 4.0, computed by Transit. Accessed 27 Nov 2026. https://transit.test/receipt#punctuality',
+			'Transit · Daily report, Montréal. Early, on time and late. 17 Nov 2026. 71.0% of recorded stop arrivals were on time. Source: STM open data, CC BY 4.0, computed by Transit. Accessed 27 Nov 2026. https://transit.test/receipt#punctuality',
 		);
 	});
 
@@ -33,6 +32,13 @@ describe('dailySectionCitation', () => {
 		);
 		expect(text).toContain('Consulté le 27 nov. 2026.');
 		expect(text.endsWith(' https://transit.test/receipt#punctuality')).toBe(true);
+	});
+
+	it('cites no internal method or cleaning versions in either language', () => {
+		for (const locale of ['en', 'fr'] as const)
+			expect(dailySectionCitation(parts, locale)).not.toMatch(
+				/Method v|Méthode v|cleaning v|nettoyage v|capture-live-v/u,
+			);
 	});
 
 	it('leaves out a missing statement and note', () => {

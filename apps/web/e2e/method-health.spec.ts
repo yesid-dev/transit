@@ -593,7 +593,10 @@ for (const width of [390, 1024, 1440]) {
 			).toHaveCount(1);
 
 			await main.getByRole('button', { name: fr ? 'Citer' : 'Cite', exact: true }).click();
-			await expect(page.getByRole('dialog').getByText(/v2.*\/metrics#fixture_delay/)).toBeVisible();
+			await expect(page.getByRole('dialog').getByText(/\/metrics#fixture_delay/)).toBeVisible();
+			await expect(page.getByRole('dialog')).not.toContainText(
+				/Method v|Méthode v|cleaning v|nettoyage v|capture-live-v|\(v\d/u,
+			);
 			await page.keyboard.press('Escape');
 			await main
 				.getByRole('button', { name: fr ? 'Télécharger' : 'Download', exact: true })

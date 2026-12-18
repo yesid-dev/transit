@@ -1002,11 +1002,7 @@
 								{#await ranking then result}
 									{@const data = listed(result)}
 									{#if data}
-										<RecordEvidenceLine
-											evidence={data.evidence}
-											sample={rankedCount(data)}
-											{locale}
-										/>
+										<RecordEvidenceLine sample={rankedCount(data)} />
 									{/if}
 								{/await}
 							{/snippet}

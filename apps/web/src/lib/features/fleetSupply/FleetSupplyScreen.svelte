@@ -456,8 +456,6 @@
 						</FactList>
 						{#snippet evidence()}
 							<RecordEvidenceLine
-								versions=""
-								{locale}
 								sample={`${datedDayType(answer.service_date, formatDayType(answer.day_type, locale), locale)} · ${t(
 									`Data received for ${formatCoveragePercent(summary.capture_coverage_share, locale)} of the time on average. ${summary.measured_slots} of ${summary.total_slots} slots measured.`,
 									`Données reçues pendant ${formatCoveragePercent(summary.capture_coverage_share, locale)} du temps en moyenne. ${summary.measured_slots} ${frenchSlots(summary.measured_slots)} sur ${summary.total_slots} ${frenchMeasured(summary.measured_slots)}.`,
@@ -497,8 +495,6 @@
 						</FactList>
 						{#snippet evidence()}
 							<RecordEvidenceLine
-								versions=""
-								{locale}
 								sample={t(
 									'Each slot compares time-weighted mean concurrent vehicles on scheduled trips against time-weighted mean scheduled live-tracked trips. Lines without live feeds and unscheduled extra trips are excluded.',
 									'Chaque plage compare la moyenne pondérée de véhicules simultanés en trajet prévu avec celle des trajets prévus sur lignes suivies. Les lignes sans suivi en direct et les trajets ajoutés hors horaire sont exclus.',

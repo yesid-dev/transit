@@ -123,7 +123,7 @@ it('preserves the unpublished state for stops whose schedule omits the field', (
 	expect(stopAccessibility(data, 'fr')).toBe('Non publié');
 });
 
-it('cites the stop, dates, scope, and versions and marks older results', () => {
+it('cites the stop, dates and scope, without internal versions, and marks older results', () => {
 	const link =
 		'https://transit1.yesid.dev/fr/stop/S1?provider=stm&recordFrom=2026-11-08&recordTo=2026-11-14#punctuality';
 	const text = stopCitation('Arrêt S1', 'punctuality', answer, 'fr', link, true);
@@ -131,13 +131,15 @@ it('cites the stop, dates, scope, and versions and marks older results', () => {
 		'Arrêt S1',
 		'Ponctualité. Du 8 au 14 nov. 2026.',
 		'80 sur 100',
-		'Méthode v2',
-		'nettoyage v6',
 		'calcul précédent',
 		link,
 	]) {
 		expect(text).toContain(expected);
 	}
+	expect(text).not.toMatch(/Method v|Méthode v|cleaning v|nettoyage v|capture-live-v/u);
+	expect(stopCitation('Stop S1', 'punctuality', answer, 'en', link)).not.toMatch(
+		/Method v|Méthode v|cleaning v|nettoyage v|capture-live-v/u,
+	);
 	expect(text.split('Du 8 au 14 nov. 2026')).toHaveLength(2);
 	expect(
 		stopCitation('Stop S1', 'punctuality', answer, 'en', link).split('8 to 14 Nov 2026'),

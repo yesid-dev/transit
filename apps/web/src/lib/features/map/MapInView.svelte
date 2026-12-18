@@ -182,9 +182,6 @@
 							text={[
 								`${model.providerName} · ${french ? 'Véhicules en vue' : 'Vehicles in view'}.`,
 								`${dateAndClock(model.generatedUtc, locale, model.timeZone, true)}.`,
-								model.methodologyVersion
-									? `${french ? 'Méthode' : 'Method'} ${model.methodologyVersion}.`
-									: '',
 								model.attribution ?? '',
 								t.copyDisclaimer,
 								liveViewHref,

@@ -576,8 +576,8 @@
 						<div class="grid min-w-0 grid-cols-1 gap-2">
 							<p>
 								{t(
-									'Each file names its city and the version of the method that built it. Service dates follow the agency’s operating day, which may extend past midnight. Columns ending in _utc contain UTC timestamps.',
-									'Chaque fichier indique sa ville et la version de la méthode qui l’a produit. La date de service suit la journée d’exploitation de la société de transport, qui peut se prolonger après minuit. Les colonnes qui se terminent par _utc contiennent des horodatages UTC.',
+									'Service dates follow the agency’s operating day, which may extend past midnight. Columns ending in _utc contain UTC timestamps.',
+									'La date de service suit la journée d’exploitation de la société de transport, qui peut se prolonger après minuit. Les colonnes qui se terminent par _utc contiennent des horodatages UTC.',
 								)}
 							</p>
 							<ul class="flex flex-wrap gap-x-4">

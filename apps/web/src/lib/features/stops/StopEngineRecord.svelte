@@ -47,7 +47,6 @@
 		noAccessibilityInformation,
 		dateRange,
 		delayReading,
-		methodEvidence,
 		noPublishedNotices,
 		onlyTimetableForStopLines,
 		citationSource,
@@ -336,11 +335,7 @@
 		{@const answer = answerOf(result)}
 		{#if answer && (answer.form === 'measure' || answer.form === 'series') && !stopLowCoverage(answer)}
 			{@const sample = stopEvidenceSample(answer, section, locale)}
-			{@const versions =
-				answer.evidence.method_version.trim() || answer.evidence.cleaning_versions.length
-					? methodEvidence(answer.evidence, locale, true)
-					: null}
-			<RecordEvidenceLine {locale} {sample} versions={versions ?? ''} />
+			<RecordEvidenceLine {sample} />
 		{/if}
 	{/await}
 {/snippet}

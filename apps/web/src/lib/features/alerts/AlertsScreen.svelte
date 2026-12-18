@@ -29,7 +29,6 @@
 		frenchAgency,
 		noticeEffectNotListed,
 		tickingLiveStamp,
-		methodEvidence,
 		noPublishedNotices,
 		noticeCount,
 		noticeCountEvidence,
@@ -164,7 +163,6 @@
 						.map(({ label, reading }) => `${label}${locale === 'fr' ? '\u00a0' : ''}: ${reading}.`)
 						.join(' ')
 				: '',
-			methodEvidence(evidence, locale),
 			lastGood ? lastGoodNote[locale] : '',
 			recordSectionLinks(share, key).share,
 		]
@@ -246,9 +244,9 @@
 {#snippet evidenceFooter(evidence?: RecordEvidence, count?: number | null, note?: string)}
 	{@const sample = count == null ? null : noticeCount(count, locale)}
 	{#if evidence}
-		<RecordEvidenceLine {evidence} {locale} {sample} {note} />
+		<RecordEvidenceLine {sample} {note} />
 	{:else if sample}
-		<RecordEvidenceLine versions="" {locale} {sample} {note} />
+		<RecordEvidenceLine {sample} {note} />
 	{/if}
 {/snippet}
 
@@ -701,11 +699,7 @@
 								>
 									{@render cutRows(liveAlertCut(liveNotices, 'line'), 'line')}
 									{#snippet evidence()}
-										<RecordEvidenceLine
-											versions=""
-											{locale}
-											sample={noticeCount(lineCount, locale)}
-										/>
+										<RecordEvidenceLine sample={noticeCount(lineCount, locale)} />
 									{/snippet}
 								</RecordCard>
 							</RecordGroup>

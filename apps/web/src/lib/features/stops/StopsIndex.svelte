@@ -22,7 +22,6 @@
 		agencyName,
 		countedUnit,
 		dateRange,
-		methodEvidence,
 		recordCitation,
 		recordPercent,
 		recordStamp,
@@ -523,8 +522,6 @@
 			{#key record}<RecordPending {locale} answer={record.punctuality} />{/key}
 		{:else if evidence}
 			<RecordEvidenceLine
-				{locale}
-				{evidence}
 				sample={t(
 					'Each row is counted over the chosen dates',
 					'Chaque rangée est comptée sur les dates choisies',
@@ -584,7 +581,6 @@
 				text={recordCitation({
 					subject: tableTitle,
 					period: record.period,
-					details: [evidence ? methodEvidence(evidence, locale) : ''],
 					href,
 					locale,
 				})}
