@@ -1,0 +1,78 @@
+# MRC de Montcalm, public transit to Saint-Lin-Laurentides, Terrebonne and Saint-Jérôme (Montcalm, QC).
+# Public keyless HTTPS GTFS static and GTFS-Realtime feeds hosted on Zenbus
+# (dataset=mrc-montcalm). Zenbus static and realtime join on every audited trip, route and
+# stop (1/1 vehicle trips and 1/1 trip updates once a trip was running; the 11:58 EST poll was a valid empty feed).
+# No Données Québec dataset and no published reuse terms for these Zenbus endpoints were
+# found on 2026-12-18 (no operator terms page).
+# Licence review stays pending and the capture stays private until the operator confirms
+# reuse of the Zenbus feeds in writing. Never promote to public before review.
+# Realtime polls every 60 s: the 30 s phase slots are almost all taken by other providers.
+# The Transitland atlas labels this static dataset ODbL-1.0; that is a third-party label, not the operator's own statement.
+
+declaration: 2
+id: montcalm
+name: MRC de Montcalm
+labels:
+  en: {city: Montcalm, operator: MRC de Montcalm}
+  fr: {city: Montcalm, operator: MRC de Montcalm, city_of: "de Montcalm"}
+timezone: America/Toronto
+default_locale: fr
+feed_languages: [fr]
+website: https://www.mrcmontcalm.com/services/citoyens/transport-collectif-et-adapte
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-19"
+licence:
+  name: Pending confirmation (Zenbus feeds; no published reuse terms located)
+  terms_url: https://www.mrcmontcalm.com/services/citoyens/transport-collectif-et-adapte
+  review: pending
+attribution:
+  en: Data from the MRC de Montcalm via Zenbus (private capture pending licence review).
+  fr: Données de la MRC de Montcalm via Zenbus (capture privée en attente de vérification de licence).
+reading_population: vehicle_evidence
+max_gap_seconds: 180
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://zenbus.net/gtfs/static/download.zip?dataset=mrc-montcalm
+    url_env: MONTCALM_STATIC_GTFS_URL
+    every_seconds: 86400
+    # Download daily at 06:50 UTC (01:50 EST / 02:50 EDT).
+    phase_seconds: 24600
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://zenbus.net/gtfs/rt/poll.proto?dataset=mrc-montcalm&file=vp
+    url_env: MONTCALM_RT_VEHICLE_POSITIONS_URL
+    every_seconds: 60
+    phase_seconds: 46
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://zenbus.net/gtfs/rt/poll.proto?dataset=mrc-montcalm&file=tu
+    url_env: MONTCALM_RT_TRIP_UPDATES_URL
+    every_seconds: 60
+    phase_seconds: 47
+  - family: alerts
+    format: gtfs-rt
+    url: https://zenbus.net/gtfs/rt/poll.proto?dataset=mrc-montcalm&file=sa
+    url_env: MONTCALM_SERVICE_ALERTS_URL
+    every_seconds: 300
+    phase_seconds: 65
+
+# Live verification on 2026-12-18 (Zenbus vehicle positions): every vehicle reported
+# occupancy_status EMPTY in every sample, which cannot be told apart from an unset default,
+# so occupancy is not published. vehicle.id is an opaque Zenbus id with no vehicle.label.
+unpublished_vehicle_fields: [occupancy]
+lines_without_live_data: []
+
+map:
+  basemap_url: /data/v1/montcalm/static/basemap/montcalm.pmtiles
+  basemap_bounds: [-74.5, 45.25, -73.2, 46.35]
+  posters_url: /map/basemap-montcalm-posters.json
+overrides:
+  # Reading filter padded beyond the verified stops and shapes bbox [-74.017766, 45.721729, -73.675582, 45.888427].
+  bounds: [-74.1, 45.65, -73.6, 45.95]
+  fit_bounds: [-74.02, 45.72, -73.7, 45.89]
+  max_bounds: [-74.25, 45.5, -73.45, 46.1]
+  geocode_context: Montcalm, Québec

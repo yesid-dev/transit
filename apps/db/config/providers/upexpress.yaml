@@ -1,0 +1,96 @@
+# UP Express, Metrolinx (Union Station to Toronto Pearson International Airport, ON).
+# Single airport rail corridor (route_type 2).
+# Static GTFS is keyless; GTFS-Realtime feeds use the shared Metrolinx Open API key
+# (METROLINX_API_KEY) via ?key= and negotiate protobuf with Accept: application/x-protobuf.
+# Never inline credentials here.
+
+declaration: 2
+id: upexpress
+name: UP Express
+labels:
+  en: {city: Toronto, operator: UP Express}
+  fr: {city: Toronto, operator: UP Express, city_of: "de Toronto"}
+timezone: America/Toronto
+default_locale: en
+feed_languages: [en]
+website: https://www.upexpress.com/
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-19"
+licence:
+  name: Open Government Licence - Ontario - Metrolinx
+  terms_url: https://assets.metrolinx.com/image/upload/v1663237565/Documents/Metrolinx/Open-Government-Licence-Ontario-Metrolinx.pdf
+  review: accepted
+download_licence:
+  checked_on: "2026-12-18"
+  name:
+    en: "Open Government Licence - Ontario - Metrolinx"
+    fr: "Licence du gouvernement ouvert - Ontario - Metrolinx"
+  attribution:
+    en: "Contains information licensed under the Open Government Licence - Ontario - Metrolinx."
+    fr: "Contient de l’information visée par la Licence du gouvernement ouvert - Ontario - Metrolinx."
+  url:
+    en: https://assets.metrolinx.com/image/upload/v1663237565/Documents/Metrolinx/Open-Government-Licence-Ontario-Metrolinx.pdf
+    fr: https://assets.metrolinx.com/image/upload/v1663240408/Documents/Metrolinx/Open-Government-Licence-Ontario-Metrolinx-FR.pdf
+  limits:
+    en: "The information is licensed as is, without warranty or liability for errors or omissions, under the Open Government Licence - Ontario - Metrolinx. Metrolinx names, crests, logos, trademarks and official marks are excluded."
+    fr: "L’information est offerte sous licence « telle quelle », sans garantie ni responsabilité pour les erreurs ou omissions, selon la Licence du gouvernement ouvert - Ontario - Metrolinx. Les noms, emblèmes, logos, marques de commerce et marques officielles de Metrolinx sont exclus."
+  non_endorsement:
+    en: "Transit is independent of Metrolinx and UP Express. Neither sponsors nor endorses Transit."
+    fr: "Transit est indépendant de Metrolinx et d’UP Express. Aucun de ces organismes ne commandite ni n’approuve Transit."
+  source: {en: "UP Express (Metrolinx)", fr: "d’UP Express (Metrolinx)"}
+attribution:
+  en: "Contains information licensed under the Open Government Licence - Ontario - Metrolinx."
+  fr: "Contient de l’information visée par la Licence du gouvernement ouvert - Ontario - Metrolinx."
+reading_population: vehicle_evidence
+alert_links:
+  en: https://www.upexpress.com/en/service-alerts
+  fr: https://www.upexpress.com/fr/mises-a-jour-des-services
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://assets.metrolinx.com/raw/upload/Documents/Metrolinx/Open%20Data/UP-GTFS.zip
+    url_env: UPEXPRESS_STATIC_GTFS_URL
+    every_seconds: 86400
+    # Download daily at 06:14 UTC (01:14 EST / 02:14 EDT), staggered after GO Transit.
+    phase_seconds: 22440
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://api.openmetrolinx.com/OpenDataAPI/api/V1/UP/Gtfs/Feed/VehiclePosition
+    url_env: UPEXPRESS_RT_VEHICLE_POSITIONS_URL
+    auth: {query: key, secret_env: METROLINX_API_KEY}
+    every_seconds: 30
+    phase_seconds: 14
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://api.openmetrolinx.com/OpenDataAPI/api/V1/UP/Gtfs/Feed/TripUpdates
+    url_env: UPEXPRESS_RT_TRIP_UPDATES_URL
+    auth: {query: key, secret_env: METROLINX_API_KEY}
+    every_seconds: 30
+    phase_seconds: 19
+  - family: alerts
+    format: gtfs-rt
+    url: https://api.openmetrolinx.com/OpenDataAPI/api/V1/UP/Gtfs/Feed/Alerts
+    url_env: UPEXPRESS_SERVICE_ALERTS_URL
+    auth: {query: key, secret_env: METROLINX_API_KEY}
+    every_seconds: 300
+    phase_seconds: 71
+
+# Live verification on 2026-12-18 confirmed UP Express publishes live rail positions and trip
+# updates, vehicle.id carries the train ID (vehicle.label holds route + headsign), and
+# occupancy_status is always constant EMPTY (0).
+unpublished_vehicle_fields: [occupancy]
+lines_without_live_data: []
+
+map:
+  basemap_url: /data/v1/upexpress/static/basemap/upexpress.pmtiles
+  basemap_bounds: [-80.05, 43.40, -79.00, 43.98]
+  posters_url: /map/basemap-upexpress-posters.json
+overrides:
+  # Reading filter padded beyond verified UP-GTFS.zip stops bbox [-79.61297, 43.64424, -79.38356, 43.70029].
+  bounds: [-79.70, 43.59, -79.31, 43.76]
+  fit_bounds: [-79.63, 43.63, -79.37, 43.72]
+  max_bounds: [-79.82, 43.52, -79.20, 43.84]
+  geocode_context: Toronto, Ontario

@@ -35,6 +35,7 @@ from transit_ops.clean_day_realtime import (
 )
 from transit_ops.core.models import ProviderManifest
 from transit_ops.gtfs.rt_identity import RouteIdentity, resolve_trip_ids
+from transit_ops.gtfs.rt_scope import alert_in_scope
 from transit_ops.gtfs.types import normalize_route_type
 from transit_ops.ingestion.storage import BronzeStorage, LocalBronzeStorage, storage_for_location
 from transit_ops.live.models import (
@@ -137,13 +138,20 @@ def _vehicles(
     route_types: Mapping[str, int] | None = None,
     trip_routes: Mapping[str, str] | None = None,
     excluded_trips: Collection[str] = (),
+    scope_trips: Collection[str] | None = None,
 ) -> tuple[LiveVehiclePosition, ...]:
+    """Decoded live vehicles; with ``scope_trips``, only those naming one of these trips."""
     kept: list[tuple[DecodedVehicle, str | None]] = []
     gap_routes = manifest.realtime.excluded_route_ids(route_types or {})
     for decoded in decode_vehicle_positions(
         message, captured, header, DecodePolicy.for_live(manifest)
     ):
         assert decoded.coords is not None
+        if scope_trips is not None and (
+            decoded.raw_trip_id is None or decoded.raw_trip_id not in scope_trips
+        ):
+            # Another city's vehicle in a shared feed, or one without a trip.
+            continue
         # Some feeds omit route_id in raw vehicle positions while publishing trip_id;
         # resolve route_id from the loaded schedule so live lines, gap exclusions, and
         # mode slicing work while raw VP "route" stays unpublished.
@@ -201,11 +209,17 @@ def _vehicles(
 
 
 def _trip_updates(
-    message: FeedMessage, captured: datetime, header: datetime | None
+    message: FeedMessage,
+    captured: datetime,
+    header: datetime | None,
+    scope_trips: Collection[str] | None = None,
 ) -> tuple[LiveTripUpdate, ...]:
+    """Decoded trip updates; with ``scope_trips``, only those naming one of these trips."""
     rows: list[LiveTripUpdate] = []
     for decoded in decode_trip_updates(message, captured, header, require_trip_id=True):
         assert decoded.trip_id is not None
+        if scope_trips is not None and decoded.trip_id not in scope_trips:
+            continue
         stops = tuple(
             # Delay-only and skipped updates need their schedule edition to resolve the stop.
             LiveStopUpdate(
@@ -466,6 +480,11 @@ class LivePublisher:
         # Trips of lines without live data, so trip-only gap vehicles stay out.
         self._excluded_trips: frozenset[str] = frozenset()
         self._route_identity = RouteIdentity()
+        # With realtime_scope "static", the loaded editions' routes and stops that
+        # alerts must name; vehicles and trip updates must name a scheduled trip.
+        self._static_scope = manifest.realtime.realtime_scope == "static"
+        self._scheduled_routes: frozenset[str] = frozenset()
+        self._scheduled_stops: frozenset[str] = frozenset()
 
     def use_schedule(self, days: Mapping[date, DaySchedule | None], today: date) -> None:
         """Adopt the loaded service days' trips and routes for reading captures."""
@@ -486,14 +505,23 @@ class LivePublisher:
                     if span.route_id:
                         new_trip_routes[trip_id] = span.route_id
             new_excluded = frozenset(trip for day in loaded for trip in day.excluded_trips)
+            scoped = self._static_scope
+            new_routes = frozenset(
+                route for day in loaded for route in day.route_types if scoped
+            )
+            new_stops = frozenset(stop for day in loaded for stop in day.stop_ids if scoped)
             if (
                 new_trips != self._scheduled_trips
                 or new_trip_routes != self._trip_routes
                 or new_excluded != self._excluded_trips
+                or new_routes != self._scheduled_routes
+                or new_stops != self._scheduled_stops
             ):
                 self._scheduled_trips = new_trips
                 self._trip_routes = new_trip_routes
                 self._excluded_trips = new_excluded
+                self._scheduled_routes = new_routes
+                self._scheduled_stops = new_stops
                 changed = True
         if today_schedule is not None and today_schedule.route_types:
             if (
@@ -514,16 +542,28 @@ class LivePublisher:
             poll, records = read_alert_capture(capture, source[0], {})
             if poll.result == "error":
                 raise ValueError("Unreadable alert capture")
+            records = self._route_identity.resolve_alerts(records)
+            if self._static_scope:
+                records = tuple(
+                    record
+                    for record in records
+                    if alert_in_scope(
+                        record,
+                        trip=self._scheduled_trips.__contains__,
+                        route=self._scheduled_routes.__contains__,
+                        stop=self._scheduled_stops.__contains__,
+                    )
+                )
             return Observation(
-                capture.captured_at_utc,
-                poll.feed_timestamp_utc,
-                self._route_identity.resolve_alerts(records),
-                len(capture.payload),
+                capture.captured_at_utc, poll.feed_timestamp_utc, records, len(capture.payload)
             )
         poll, message = read_capture(capture, {})
         if message is None or message.header.incrementality == FeedHeader.DIFFERENTIAL:
             raise ValueError("Expected a full realtime capture")
         resolve_trip_ids(message.entity, self._scheduled_trips.__contains__)
+        # Until a schedule is loaded a static-scoped city shows no realtime entity:
+        # nothing yet tells its own trips from another city's.
+        scope_trips = self._scheduled_trips if self._static_scope else None
         for entity in message.entity:
             if entity.HasField("trip_update"):
                 self._route_identity.resolve_descriptor(entity.trip_update.trip)
@@ -538,9 +578,12 @@ class LivePublisher:
                 self._route_types,
                 self._trip_routes,
                 self._excluded_trips,
+                scope_trips,
             )
             if capture.family == "vehicle_positions"
-            else _trip_updates(message, capture.captured_at_utc, poll.feed_timestamp_utc)
+            else _trip_updates(
+                message, capture.captured_at_utc, poll.feed_timestamp_utc, scope_trips
+            )
         )
         return Observation(
             capture.captured_at_utc, poll.feed_timestamp_utc, rows, len(capture.payload)

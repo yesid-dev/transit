@@ -274,6 +274,9 @@ class Declaration(_Block):
     feeds: list[FeedDeclaration]
     unpublished_vehicle_fields: list[VehicleField] = Field(default_factory=list)
     vehicle_label_source: Literal["label"] | None = None
+    # A realtime feed shared by several municipalities: keep only the entities that
+    # name this city's scheduled trips. See transit_ops.gtfs.rt_scope.
+    realtime_scope: Literal["all", "static"] = "all"
     schedule_id_prefix_pattern: _Text | None = None
     lines_without_live_data: list[GapDeclaration] | None = None
     reading_population: ReadingPopulation | None = None

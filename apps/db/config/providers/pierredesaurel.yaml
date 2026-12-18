@@ -1,0 +1,78 @@
+# Société de transport collectif de Pierre-De Saurel (Sorel-Tracy and Pierre-De Saurel, QC).
+# Public keyless HTTPS GTFS static and GTFS-Realtime feeds hosted on Zenbus
+# (dataset=pierre-de-saurel). Zenbus static and realtime join on every audited trip, route and
+# stop (5/5 vehicle trips, 5/5 trip updates and 86/86 stop updates on the first poll).
+# No Données Québec dataset and no published reuse terms for these Zenbus endpoints were
+# found on 2026-12-18 (Exo's Sorel-Varennes Données Québec dataset covers a different network).
+# Licence review stays pending and the capture stays private until the operator confirms
+# reuse of the Zenbus feeds in writing. Never promote to public before review.
+# Realtime polls every 60 s: the 30 s phase slots are almost all taken by other providers.
+# The Zenbus static calendar ends 2026-12-31; it needs a newer edition before 2027-01-01.
+
+declaration: 2
+id: pierredesaurel
+name: Société de transport collectif de Pierre-De Saurel
+labels:
+  en: {city: Pierre-De Saurel, operator: STC Pierre-De Saurel}
+  fr: {city: Pierre-De Saurel, operator: STC Pierre-De Saurel, city_of: "de Pierre-De Saurel"}
+timezone: America/Toronto
+default_locale: fr
+feed_languages: [fr]
+website: https://stcpierredesaurel.ca/
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-19"
+licence:
+  name: Pending confirmation (Zenbus feeds; no published reuse terms located)
+  terms_url: https://stcpierredesaurel.ca/
+  review: pending
+attribution:
+  en: Data from the Société de transport collectif de Pierre-De Saurel (STC) via Zenbus (private capture pending licence review).
+  fr: Données de la Société de transport collectif de Pierre-De Saurel (STC) via Zenbus (capture privée en attente de vérification de licence).
+reading_population: vehicle_evidence
+max_gap_seconds: 180
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://zenbus.net/gtfs/static/download.zip?dataset=pierre-de-saurel
+    url_env: PIERREDESAUREL_STATIC_GTFS_URL
+    every_seconds: 86400
+    # Download daily at 06:44 UTC (01:44 EST / 02:44 EDT).
+    phase_seconds: 24240
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://zenbus.net/gtfs/rt/poll.proto?dataset=pierre-de-saurel&file=vp
+    url_env: PIERREDESAUREL_RT_VEHICLE_POSITIONS_URL
+    every_seconds: 60
+    phase_seconds: 35
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://zenbus.net/gtfs/rt/poll.proto?dataset=pierre-de-saurel&file=tu
+    url_env: PIERREDESAUREL_RT_TRIP_UPDATES_URL
+    every_seconds: 60
+    phase_seconds: 36
+  - family: alerts
+    format: gtfs-rt
+    url: https://zenbus.net/gtfs/rt/poll.proto?dataset=pierre-de-saurel&file=sa
+    url_env: PIERREDESAUREL_SERVICE_ALERTS_URL
+    every_seconds: 300
+    phase_seconds: 15
+
+# Live verification on 2026-12-18 (Zenbus vehicle positions): every vehicle reported
+# occupancy_status EMPTY in every sample, which cannot be told apart from an unset default,
+# so occupancy is not published. vehicle.id is an opaque Zenbus id with no vehicle.label.
+unpublished_vehicle_fields: [occupancy]
+lines_without_live_data: []
+
+map:
+  basemap_url: /data/v1/pierredesaurel/static/basemap/pierre-de-saurel.pmtiles
+  basemap_bounds: [-74.0, 45.05, -72.6, 46.5]
+  posters_url: /map/basemap-pierre-de-saurel-posters.json
+overrides:
+  # Reading filter padded beyond the verified stops and shapes bbox [-73.524121, 45.52087, -73.09125, 46.04688].
+  bounds: [-73.6, 45.45, -73.0, 46.1]
+  fit_bounds: [-73.53, 45.52, -73.09, 46.05]
+  max_bounds: [-73.75, 45.3, -72.85, 46.25]
+  geocode_context: Pierre-De Saurel, Québec

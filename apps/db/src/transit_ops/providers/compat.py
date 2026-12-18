@@ -136,6 +136,7 @@ def manifest_from_declaration(declaration: Declaration) -> ProviderManifest:
                     for g in declaration.lines_without_live_data or []
                 ],
                 "max_gap_seconds": declaration.max_gap_seconds,
+                "realtime_scope": declaration.realtime_scope,
             },
             "feeds": _feeds(declaration),
         }

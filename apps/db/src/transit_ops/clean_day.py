@@ -42,6 +42,7 @@ from transit_ops.clean_day_realtime import (
 )
 from transit_ops.core.models import SourceFormat
 from transit_ops.gtfs.rt_identity import RouteIdentity, resolve_trip_ids
+from transit_ops.gtfs.rt_scope import RealtimeScope
 from transit_ops.gtfs.trip_identity import reported_service_date, resolve_trip_instance
 from transit_ops.gtfs.types import validate_wgs84_position
 from transit_ops.gtfs.vehicle_instance_rule import (
@@ -939,6 +940,7 @@ def build_clean_day(
     feed_endpoints: Mapping[str, Feed] | None = None,
     endpoint_route_types: Mapping[str, frozenset[int]] | None = None,
     vehicle_label_source: Literal["label"] | None = None,
+    realtime_scope: RealtimeScope = "all",
 ) -> CleanDay:
     """Build one clean day.
 
@@ -947,7 +949,9 @@ def build_clean_day(
     endpoint that produced no usable poll; without it, the endpoints seen in
     the captures are used. ``endpoint_route_types`` names the base route types
     of an endpoint serving only some modes: outside their scheduled service, that
-    endpoint does not constrain its family's coverage.
+    endpoint does not constrain its family's coverage. With ``realtime_scope``
+    "static", vehicles and trip updates that name no trip of the loaded schedules
+    are dropped before they reach the day, as for a feed shared by several cities.
     """
     # Observed times are final only after both feeds and the chronology pass.
     # Replay valid trip-update payloads from disk without rereading the archive
@@ -969,6 +973,7 @@ def build_clean_day(
             feed_endpoints,
             endpoint_route_types,
             vehicle_label_source,
+            realtime_scope,
         )
 
 
@@ -985,6 +990,7 @@ def _build_clean_day(
     feed_endpoints: Mapping[str, Feed] | None = None,
     endpoint_route_types: Mapping[str, frozenset[int]] | None = None,
     vehicle_label_source: Literal["label"] | None = None,
+    realtime_scope: RealtimeScope = "all",
 ) -> CleanDay:
     schedule = schedules[day]
     anchor = int(schedule.service_day_start(day).timestamp())
@@ -1118,6 +1124,10 @@ def _build_clean_day(
             )
         )
         for live in decoded_entities:
+            if realtime_scope == "static" and not (live.trip_id and known_trip(live.trip_id)):
+                # Another city's vehicle or trip in a shared feed, including its
+                # additions and its idle vehicles without a trip.
+                continue
             if isinstance(live, RecordVehicle):
                 feed_readings[capture.feed] += 1
                 if live.raw_current_status == VehiclePosition.STOPPED_AT:

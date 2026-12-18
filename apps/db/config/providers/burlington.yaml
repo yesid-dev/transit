@@ -1,0 +1,90 @@
+# Burlington Transit, City of Burlington, ON.
+# Keyless HTTPS GTFS static and GTFS-Realtime feeds on the City's open data host.
+# The official static URL already serves the next calendar (from 2027-01-10) while the
+# realtime feeds name the current one: seed the current edition once (see the
+# MobilityData copy below) and edition selection serves each service day from the
+# edition whose calendar reaches it, switching to the official file on its first day.
+# Current edition: https://files.mobilitydatabase.org/mdb-724/mdb-724-202611130205/mdb-724-202611130205.zip
+# Vehicle IDs are opaque (UUIDs); vehicle.label carries the fleet number.
+
+declaration: 2
+id: burlington
+name: Burlington Transit
+labels:
+  en: {city: Burlington, operator: Burlington Transit}
+  fr: {city: Burlington, operator: Burlington Transit, city_of: "de Burlington"}
+timezone: America/Toronto
+default_locale: en
+feed_languages: [en]
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-19"
+max_gap_seconds: 180
+licence:
+  name: City of Burlington Open Data Terms of Use
+  terms_url: https://opendata.burlington.ca/opendata-terms-of-use/City%20of%20Burlington%20-%20Open%20Data%20Terms%20of%20Use.pdf
+  review: accepted
+download_licence:
+  checked_on: "2026-12-18"
+  name:
+    en: "City of Burlington Open Data Terms of Use"
+    fr: "Conditions d'utilisation des données ouvertes de la Ville de Burlington"
+  attribution:
+    en: "Contains data publicly available from the City of Burlington under the City of Burlington Open Data Terms of Use."
+    fr: "Contient des données mises à la disposition du public par la Ville de Burlington selon les Conditions d'utilisation des données ouvertes de la Ville de Burlington."
+  url:
+    en: https://opendata.burlington.ca/opendata-terms-of-use/City%20of%20Burlington%20-%20Open%20Data%20Terms%20of%20Use.pdf
+    fr: https://opendata.burlington.ca/opendata-terms-of-use/City%20of%20Burlington%20-%20Open%20Data%20Terms%20of%20Use.pdf
+  limits:
+    en: "The City of Burlington grants a worldwide, royalty-free, non-exclusive and revocable licence to use, reproduce, modify and distribute the data, which anyone receiving it accepts under the same terms. The data is provided as is, without warranty, and City of Burlington marks and logos may not be used without prior written consent."
+    fr: "La Ville de Burlington accorde une licence mondiale, libre de redevances, non exclusive et révocable d'utilisation, de reproduction, de modification et de distribution des données, que toute personne qui les reçoit accepte selon les mêmes conditions. Les données sont fournies telles quelles, sans garantie, et les marques et logos de la Ville de Burlington ne peuvent être utilisés sans consentement écrit préalable."
+  non_endorsement:
+    en: "Transit is independent of the City of Burlington and Burlington Transit. Neither sponsors nor endorses Transit."
+    fr: "Transit est indépendant de la Ville de Burlington et de Burlington Transit. Aucun de ces organismes ne commandite ni n'approuve Transit."
+  source: {en: "Burlington Transit", fr: "de Burlington Transit"}
+attribution:
+  en: Contains data publicly available from the City of Burlington under the City of Burlington Open Data Terms of Use.
+  fr: Contient des données mises à la disposition du public par la Ville de Burlington selon les Conditions d'utilisation des données ouvertes de la Ville de Burlington.
+reading_population: vehicle_evidence
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://opendata.burlington.ca/gtfs-rt/GTFS_Data.zip
+    url_env: BURLINGTON_STATIC_GTFS_URL
+    every_seconds: 86400
+    # Download daily at 06:28 UTC (01:28 EST / 02:28 EDT).
+    phase_seconds: 23280
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://opendata.burlington.ca/gtfs-rt/GTFS_TripUpdates.pb
+    url_env: BURLINGTON_RT_TRIP_UPDATES_URL
+    every_seconds: 60
+    phase_seconds: 55
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://opendata.burlington.ca/gtfs-rt/GTFS_VehiclePositions.pb
+    url_env: BURLINGTON_RT_VEHICLE_POSITIONS_URL
+    every_seconds: 60
+    phase_seconds: 56
+  - family: alerts
+    format: gtfs-rt
+    url: https://opendata.burlington.ca/gtfs-rt/GTFS_ServiceAlerts.pb
+    url_env: BURLINGTON_SERVICE_ALERTS_URL
+    every_seconds: 300
+    phase_seconds: 245
+
+unpublished_vehicle_fields: [occupancy]
+vehicle_label_source: label
+lines_without_live_data: []
+
+map:
+  basemap_url: /data/v1/burlington/static/basemap/burlington.pmtiles
+  basemap_bounds: [-80.60, 42.90, -79.00, 43.90]
+  posters_url: /map/basemap-burlington-posters.json
+overrides:
+  bounds: [-79.98, 43.20, -79.65, 43.47]
+  fit_bounds: [-79.8927, 43.2566, -79.7251, 43.4118]
+  max_bounds: [-80.15, 43.10, -79.50, 43.57]
+  geocode_context: Burlington, Ontario

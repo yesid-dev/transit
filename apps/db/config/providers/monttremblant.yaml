@@ -1,0 +1,78 @@
+# Bus Mont-Tremblant, Transport en commun de Mont-Tremblant (Mont-Tremblant, QC).
+# Public keyless HTTPS GTFS static and GTFS-Realtime feeds hosted on Zenbus
+# (dataset=tcmt6w8qbuxm). Zenbus static and realtime join on every audited trip, route and
+# stop (2/2 vehicle trips, 2/2 trip updates and 120/120 stop updates on the first poll).
+# No Données Québec dataset and no published reuse terms for these Zenbus endpoints were
+# found on 2026-12-18 (no operator terms page).
+# Licence review stays pending and the capture stays private until the operator confirms
+# reuse of the Zenbus feeds in writing. Never promote to public before review.
+# Realtime polls every 60 s: the 30 s phase slots are almost all taken by other providers.
+# The Transitland atlas labels this static dataset ODbL-1.0; that is a third-party label, not the operator's own statement.
+
+declaration: 2
+id: monttremblant
+name: Transport en commun de Mont-Tremblant
+labels:
+  en: {city: Mont-Tremblant, operator: Transport en commun de Mont-Tremblant}
+  fr: {city: Mont-Tremblant, operator: Transport en commun de Mont-Tremblant, city_of: "de Mont-Tremblant"}
+timezone: America/Toronto
+default_locale: fr
+feed_languages: [fr]
+website: https://www.villedemont-tremblant.qc.ca/citoyens/transport/bus-mont-tremblant
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-19"
+licence:
+  name: Pending confirmation (Zenbus feeds; no published reuse terms located)
+  terms_url: https://www.villedemont-tremblant.qc.ca/citoyens/transport/bus-mont-tremblant
+  review: pending
+attribution:
+  en: Data from Transport en commun de Mont-Tremblant (Bus Mont-Tremblant) via Zenbus (private capture pending licence review).
+  fr: Données du Transport en commun de Mont-Tremblant (Bus Mont-Tremblant) via Zenbus (capture privée en attente de vérification de licence).
+reading_population: vehicle_evidence
+max_gap_seconds: 180
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://zenbus.net/gtfs/static/download.zip?dataset=tcmt6w8qbuxm
+    url_env: MONTTREMBLANT_STATIC_GTFS_URL
+    every_seconds: 86400
+    # Download daily at 06:46 UTC (01:46 EST / 02:46 EDT).
+    phase_seconds: 24360
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://zenbus.net/gtfs/rt/poll.proto?dataset=tcmt6w8qbuxm&file=vp
+    url_env: MONTTREMBLANT_RT_VEHICLE_POSITIONS_URL
+    every_seconds: 60
+    phase_seconds: 38
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://zenbus.net/gtfs/rt/poll.proto?dataset=tcmt6w8qbuxm&file=tu
+    url_env: MONTTREMBLANT_RT_TRIP_UPDATES_URL
+    every_seconds: 60
+    phase_seconds: 41
+  - family: alerts
+    format: gtfs-rt
+    url: https://zenbus.net/gtfs/rt/poll.proto?dataset=tcmt6w8qbuxm&file=sa
+    url_env: MONTTREMBLANT_SERVICE_ALERTS_URL
+    every_seconds: 300
+    phase_seconds: 30
+
+# Live verification on 2026-12-18 (Zenbus vehicle positions): every vehicle reported
+# occupancy_status EMPTY in every sample, which cannot be told apart from an unset default,
+# so occupancy is not published. vehicle.id is an opaque Zenbus id with no vehicle.label.
+unpublished_vehicle_fields: [occupancy]
+lines_without_live_data: []
+
+map:
+  basemap_url: /data/v1/monttremblant/static/basemap/mont-tremblant.pmtiles
+  basemap_bounds: [-75.1, 45.65, -74.1, 46.7]
+  posters_url: /map/basemap-mont-tremblant-posters.json
+overrides:
+  # Reading filter padded beyond the verified stops and shapes bbox [-74.631835, 46.107938, -74.5625, 46.210121].
+  bounds: [-74.7, 46.05, -74.5, 46.3]
+  fit_bounds: [-74.64, 46.1, -74.56, 46.21]
+  max_bounds: [-74.85, 45.9, -74.35, 46.45]
+  geocode_context: Mont-Tremblant, Québec

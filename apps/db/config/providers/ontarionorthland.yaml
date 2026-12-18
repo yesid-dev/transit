@@ -1,0 +1,77 @@
+# Ontario Northland, Ontario Northland Transportation Commission (Northern Ontario intercity
+# bus and rail connections, ON).
+# Keyless HTTPS static GTFS and GTFS-Realtime feeds hosted by the Consat TMix platform
+# (ontarionorthland.tmix.se). No official open-data licence page names these endpoints, so keep
+# licence review pending and private until Ontario Northland confirms reuse terms; never promote
+# to public before review.
+# Live audit 2026-12-18: static 22 routes, 64 trips, calendar_dates to 2027-12-17; stops span
+# Winnipeg to Ottawa, hence the very wide bounds. Trip updates join 100% on route and 15 of 17 on
+# trip (two carry a '#' vehicle suffix and are ADDED or DUPLICATED); vehicle positions join 100%
+# for the 11 in-service buses. vehicle.label equals vehicle.id and occupancy is never sent.
+
+declaration: 2
+id: ontarionorthland
+name: Ontario Northland
+labels:
+  en: {city: Northern Ontario, operator: Ontario Northland}
+  fr: {city: Nord de l’Ontario, operator: Ontario Northland, city_of: "du Nord de l’Ontario"}
+timezone: America/Toronto
+default_locale: en
+feed_languages: [en]
+website: https://www.ontarionorthland.ca/en
+currency: CAD
+stage: capturing
+capture_enabled: true
+clean_days_from: "2026-12-19"
+licence:
+  name: Pending confirmation (no official open-data licence found for the Ontario Northland TMix endpoints)
+  terms_url: https://www.ontarionorthland.ca/en
+  review: pending
+attribution:
+  en: Data from Ontario Northland via Consat TMix (private capture pending licence review).
+  fr: Données d’Ontario Northland via Consat TMix (capture privée en attente de vérification de licence).
+reading_population: vehicle_evidence
+
+feeds:
+  - family: schedule
+    format: gtfs
+    url: https://ontarionorthland.tmix.se/gtfs/gtfs.zip
+    url_env: ONTARIONORTHLAND_STATIC_GTFS_URL
+    every_seconds: 86400
+    # Download daily at 06:11 UTC (local overnight window in winter and summer).
+    phase_seconds: 22260
+  - family: trip_updates
+    format: gtfs-rt
+    url: https://ontarionorthland.tmix.se/gtfs-realtime/tripupdates.pb
+    url_env: ONTARIONORTHLAND_RT_TRIP_UPDATES_URL
+    every_seconds: 30
+    phase_seconds: 22
+  - family: vehicle_positions
+    format: gtfs-rt
+    url: https://ontarionorthland.tmix.se/gtfs-realtime/vehicleupdates.pb
+    url_env: ONTARIONORTHLAND_RT_VEHICLE_POSITIONS_URL
+    every_seconds: 30
+    phase_seconds: 20
+  - family: alerts
+    format: gtfs-rt
+    url: https://ontarionorthland.tmix.se/gtfs-realtime/alerts.pb
+    url_env: ONTARIONORTHLAND_SERVICE_ALERTS_URL
+    every_seconds: 300
+    phase_seconds: 155
+
+# Live verification on 2026-12-18 of vehicle positions:
+# occupancy is never sent.
+# vehicle.label equals vehicle.id (no distinct rider-facing fleet label).
+unpublished_vehicle_fields: [occupancy]
+lines_without_live_data: []
+
+map:
+  basemap_url: /data/v1/ontarionorthland/static/basemap/ontarionorthland.pmtiles
+  basemap_bounds: [-98.28, 42.74, -74.52, 52.18]
+  posters_url: /map/basemap-ontarionorthland-posters.json
+overrides:
+  # Reading filter padded beyond verified stops bbox [-97.154173, 43.643875, -75.64737, 51.27527].
+  bounds: [-97.41, 43.44, -75.39, 51.48]
+  fit_bounds: [-95.15, 43.84, -76.37, 50.59]
+  max_bounds: [-97.78, 43.14, -75.02, 51.78]
+  geocode_context: Northern Ontario
