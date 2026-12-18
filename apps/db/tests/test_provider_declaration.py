@@ -128,6 +128,36 @@ def test_public_stage_requires_accepted_licence_basemap_and_reading_population(t
     assert load(tmp_path, payload).stage == "public"
 
 
+def test_public_no_redistribution_allows_metrics_without_download_licence(tmp_path, payload):
+    payload.update(
+        stage="public",
+        overrides={"bounds": [-100, 49, -96, 51]},
+        map={
+            "basemap_url": "/map/city.pmtiles",
+            "basemap_bounds": [-100, 49, -96, 51],
+            "posters_url": "/map/posters.json",
+        },
+        reading_population="vehicle_evidence",
+    )
+    payload["licence"]["review"] = "no_redistribution"
+    declaration = load(tmp_path, payload)
+    assert declaration.stage == "public"
+    assert declaration.licence.review == "no_redistribution"
+    assert declaration.download_licence is None
+
+    payload["download_licence"] = {
+        "checked_on": "2026-12-18",
+        "name": {"en": "Example Licence", "fr": "Licence exemple"},
+        "attribution": {"en": "Example attribution", "fr": "Mention exemple"},
+        "url": {"en": "https://example.org/terms", "fr": "https://example.org/terms"},
+        "limits": {"en": "As is.", "fr": "Tel quel."},
+        "non_endorsement": {"en": "Independent.", "fr": "Indépendant."},
+        "source": {"en": "Example Transit", "fr": "d’Example Transit"},
+    }
+    message = refuses(tmp_path, payload, "licence.review")
+    assert "accepted" in message
+
+
 def test_capturing_stage_requires_bounds(tmp_path, payload):
     payload["stage"] = "capturing"
     refuses(tmp_path, payload, "overrides.bounds")

@@ -1,10 +1,9 @@
 # Société de transport du Saguenay (STS Saguenay), Saguenay, QC (distinct from the sts
 # declaration, which is the Société de transport de Sherbrooke).
 # Keyless HTTPS static GTFS and GTFS-Realtime feeds hosted by the Consat TMix platform
-# (saguenay.tmix.se). The Ville de Saguenay publishes a separate, older STS GTFS dataset on
-# Données Québec under CC BY 4.0; the TMix endpoints use different identifiers and no official
-# page confirms their reuse terms, so keep licence review pending and private until confirmed;
-# never promote to public before review.
+# (saguenay.tmix.se). Live audit 2026-12-18 confirmed zero STS GTFS datasets on Données Québec
+# and no published open-data licence covering the TMix endpoints, so keep licence review pending
+# and private until confirmed; never redistribute files without a confirmed licence.
 # Live audit 2026-12-18: static 61 routes, 1,843 trips, calendar_dates only to 2027-01-03 (short
 # horizon, re-check before 2027-01-03); trip updates join 100% (route and trip); vehicle positions
 # join 100% (34 of 34 carry a trip). vehicle.label equals vehicle.id and occupancy is never sent.
@@ -25,7 +24,7 @@ stage: capturing
 capture_enabled: true
 clean_days_from: "2026-12-19"
 licence:
-  name: Pending confirmation (Données Québec CC BY 4.0 STS dataset is distinct from the TMix feeds)
+  name: Pending confirmation (no published STS GTFS open-data licence on sts.saguenay.ca or Données Québec)
   terms_url: https://sts.saguenay.ca/
   review: pending
 attribution:

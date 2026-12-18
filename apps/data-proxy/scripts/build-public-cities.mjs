@@ -3,19 +3,23 @@ import { publicBasemapUrl } from "../src/basemap.ts";
 
 export function buildPublicAssets(declarations, defaultCity) {
   const cities = [];
+  const openDataCities = [];
   const retiredBasemaps = {};
 
   for (const [id, declaration] of declarations) {
     if (declaration.stage !== "public") continue;
 
     cities.push(id);
+    if (declaration.licence?.review === "accepted" && Boolean(declaration.download_licence)) {
+      openDataCities.push(id);
+    }
     const legacy = declaration.map?.basemap_url;
     const target = publicBasemapUrl(id, legacy);
     if (target) retiredBasemaps[legacy.slice("/data".length)] = target;
   }
 
   if (!cities.includes(defaultCity)) throw new Error("Default city must be a public provider");
-  return { cities, defaultCity, retiredBasemaps };
+  return { cities, openDataCities, defaultCity, retiredBasemaps };
 }
 
 if (import.meta.main) {

@@ -40,7 +40,7 @@ export const ROADMAP_STATES: readonly RoadmapState[] = ['done', 'in-progress', '
 export const roadmapCopy = defineCopy({
 	en: {
 		introduction:
-			'What Transit does today, what is being built and what comes next. No dates are promised.',
+			'What Transit does today, what is being built and what comes next. Target launch dates depend on feed checks.',
 		states: {
 			done: 'Available now',
 			'in-progress': 'In progress',
@@ -58,7 +58,7 @@ export const roadmapCopy = defineCopy({
 	},
 	fr: {
 		introduction:
-			'Ce que Transit fait aujourd’hui, ce qui est en cours et ce qui suit. Aucune date n’est promise.',
+			'Ce que Transit fait aujourd’hui, ce qui est en cours et ce qui suit. Les dates visées dépendent de la vérification des flux.',
 		states: {
 			done: 'Disponible maintenant',
 			'in-progress': 'En cours',
@@ -167,6 +167,30 @@ export const ROADMAP_ENTRIES: readonly RoadmapEntry[] = [
 			fr: 'Trois réseaux ont été les premiers. 36 autres ont maintenant leur carte en direct, leurs diagnostics, leurs avis lorsqu’ils sont publiés et un bilan quotidien qui a commencé à leur première journée complète et s’allonge chaque jour.',
 		},
 		screens: ['overview', 'map', 'download'],
+	},
+	{
+		id: 'dec-25-networks',
+		state: 'in-progress',
+		title: {
+			en: 'Eight more licensed networks (target: December 25, 2026)',
+			fr: 'Huit nouveaux réseaux sous licence ouverte (cible\u00a0: 25 décembre 2026)',
+		},
+		description: {
+			en: 'Eight networks with confirmed open-data licences are recording privately to build their first week of history before going public with live maps, historical records and downloadable Parquet files: GO Transit (Greater Toronto), UP Express (Toronto), TransLink (Metro Vancouver), STL (Laval), Saskatoon Transit, Burlington Transit, Roam (Bow Valley) and Cornwall Transit.',
+			fr: 'Huit réseaux disposant d’une licence de données ouvertes confirmée enregistrent déjà leurs données en privé pour bâtir une première semaine d’historique avant d’être publiés avec leur carte en direct, leur bilan et leurs fichiers Parquet téléchargeables\u00a0: GO Transit (Grand Toronto), UP Express (Toronto), TransLink (Grand Vancouver), STL (Laval), Saskatoon Transit, Burlington Transit, Roam (vallée de la Bow) et Cornwall Transit.',
+		},
+	},
+	{
+		id: 'jan-8-networks',
+		state: 'in-progress',
+		title: {
+			en: 'Fourteen more Canadian networks (target: January 8, 2027)',
+			fr: 'Quatorze autres réseaux canadiens (cible\u00a0: 8 janvier 2027)',
+		},
+		description: {
+			en: 'Fourteen networks across Ontario, Alberta and Québec are recording privately while we confirm open-data licences with each transit operator: GOVA (Greater Sudbury), RMWB Transit (Wood Buffalo), Medicine Hat Transit, North Bay Transit, Ontario Northland, Belleville Transit, STS Saguenay, Saint-Jean-sur-Richelieu, STC Pierre-De Saurel, Mont-Tremblant, L’inter des Laurentides (TACL), MRC de Montcalm, MRC du Haut-Saint-Laurent and Rouyn-Noranda. Any network without a confirmed open-data licence at launch will still publish its live map and reliability record, with a clear no-redistribution notice on its download page until a licence is published.',
+			fr: 'Quatorze réseaux en Ontario, en Alberta et au Québec enregistrent déjà leurs données en privé pendant que nous confirmons leurs licences de données ouvertes auprès de chaque société de transport\u00a0: GOVA (Grand Sudbury), RMWB Transit (Wood Buffalo), Medicine Hat Transit, North Bay Transit, Ontario Northland, Belleville Transit, STS Saguenay, Saint-Jean-sur-Richelieu, STC Pierre-De Saurel, Mont-Tremblant, L’inter des Laurentides (TACL), MRC de Montcalm, MRC du Haut-Saint-Laurent et Rouyn-Noranda. Tout réseau sans licence ouverte confirmée au lancement aura tout de même sa carte en direct et son bilan de fiabilité, avec un avis transparent de non-redistribution sur sa page de téléchargement en attendant une licence.',
+		},
 	},
 	{
 		id: 'steadier',

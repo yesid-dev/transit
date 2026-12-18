@@ -169,18 +169,27 @@ def test_network_stage_licence_labels_and_feed_urls(network: Network) -> None:
     assert declaration.reading_population == "vehicle_evidence"
     assert declaration.lines_without_live_data == []
 
-    # Reuse terms for these vendor-hosted endpoints are unconfirmed: private until reviewed.
-    assert declaration.licence.review == "pending"
-    assert declaration.download_licence is None
-    assert declaration.licence.name.startswith("Pending confirmation")
-    assert set(declaration.attribution) == {"en", "fr"}
-    assert all(
-        "pending licence review" in text or "en attente" in text
-        for text in (
-            declaration.attribution["en"],
-            declaration.attribution["fr"],
+    if network.provider_id == "roam":
+        assert declaration.licence.review == "accepted"
+        assert declaration.download_licence is not None
+        assert (
+            str(declaration.licence.terms_url)
+            == "https://roamtransit.com/about-us/roam-transit-gtfs-feed/"
         )
-    )
+        assert set(declaration.attribution) == {"en", "fr"}
+    else:
+        # Reuse terms for these vendor-hosted endpoints are unconfirmed: private until reviewed.
+        assert declaration.licence.review == "pending"
+        assert declaration.download_licence is None
+        assert declaration.licence.name.startswith("Pending confirmation")
+        assert set(declaration.attribution) == {"en", "fr"}
+        assert all(
+            "pending licence review" in text or "en attente" in text
+            for text in (
+                declaration.attribution["en"],
+                declaration.attribution["fr"],
+            )
+        )
 
     assert set(declaration.labels) == {"en", "fr"}
     assert declaration.labels["en"].city_of is None

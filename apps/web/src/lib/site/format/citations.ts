@@ -4,7 +4,11 @@ import { dateRange } from './time.ts';
 import { sentenceStart } from './units.ts';
 
 /** Whose data a citation rests on: the agency and the licence it publishes under. */
-export type CitationSource = { agency: AgencyName; licence?: string | null };
+export type CitationSource = {
+	agency: AgencyName;
+	licence?: string | null;
+	publicFeedOnly?: boolean;
+};
 
 /** The source of a city's figures, from its catalog entry. */
 export function citationSource(
@@ -23,11 +27,20 @@ export function citationSource(
 	return {
 		agency: agencyName(operator, provider),
 		licence: provider?.download_licence?.name?.[locale] ?? null,
+		publicFeedOnly: Boolean(provider && provider.download_licence === null),
 	};
 }
 
 /** "<Agency> open data, <licence>, computed by Transit": the source as one CSV cell. */
-export function citationSourceText({ agency, licence }: CitationSource, locale: Locale) {
+export function citationSourceText(
+	{ agency, licence, publicFeedOnly }: CitationSource,
+	locale: Locale,
+) {
+	if (publicFeedOnly && !licence) {
+		return locale === 'fr'
+			? `Flux public ${frenchAgency(agency).of}, calculs de Transit`
+			: `${agency.name} public feed, computed by Transit`;
+	}
 	const licensed = licence ? `, ${licence}` : '';
 	return locale === 'fr'
 		? `Données ouvertes ${frenchAgency(agency).of}${licensed}, calculs de Transit`

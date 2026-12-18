@@ -59,12 +59,20 @@ def test_city_captures_privately_with_nested_bounds_around_every_stop(city: str)
 
 
 @pytest.mark.parametrize("city", SHARED_FEED)
-def test_shared_tmix_city_keeps_realtime_to_its_schedule_and_its_licence_pending(
+def test_shared_tmix_city_keeps_realtime_to_its_schedule_and_records_its_licence(
     city: str,
 ) -> None:
     declaration = load_declaration(PROVIDERS / f"{city}.yaml")
     assert declaration.realtime_scope == "static"
-    assert declaration.licence.review == "pending" and declaration.download_licence is None
+    if city == "cornwall":
+        assert declaration.licence.review == "accepted"
+        assert declaration.download_licence is not None
+        assert (
+            str(declaration.licence.terms_url)
+            == "https://www.cornwall.ca/media/5i0aznnd/city-of-cornwall-open-government-licence.pdf"
+        )
+    else:
+        assert declaration.licence.review == "pending" and declaration.download_licence is None
     urls = {feed.family: str(feed.url) for feed in declaration.feeds}
     assert urls["schedule"] == f"https://metrolinx.tmix.se/gtfs/gtfs-{city}.zip"
     base = f"https://metrolinx.tmix.se/gtfs-realtime-{city}/"
