@@ -709,6 +709,25 @@ def test_v5_requires_an_alert_receipt_or_not_tracked(tmp_path: Path) -> None:
         assert store.files(conn, "stm", THURSDAY) is None
 
 
+def test_v14_manifest_and_store_round_trip(tmp_path: Path) -> None:
+    store = _build_store(tmp_path, cleaning_version=14)
+    directory = tmp_path / "stm" / THURSDAY.isoformat() / "v14"
+    manifest_bytes = (directory / "manifest.json").read_bytes()
+    identities = file_identities(manifest_bytes, "stm", THURSDAY.isoformat(), "14")
+    assert identities is not None
+    assert set(identities) == {
+        STOP_EVENTS,
+        TRIP_DAYS,
+        ALERTS,
+        *V4_EXTRA_FILES,
+        PREDICTION_SAMPLES,
+        SEGMENT_RUNS,
+    }
+    answer = query(store, measure="missing_trips", start=FALL_BACK, end=SUNDAY)
+    assert answer["state"] == "measured"
+    assert answer["evidence"]["cleaning_versions"] == [14]
+
+
 @pytest.mark.parametrize("cleaning_version", [3, 4, 5, 7, 8])
 def test_bands_use_exact_thresholds(tmp_path: Path, cleaning_version: int) -> None:
     store = _build_store(tmp_path, cleaning_version)
