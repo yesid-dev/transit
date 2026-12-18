@@ -8,6 +8,7 @@ const defaultFetch: FetchFn = (input, init) => globalThis.fetch(input, init);
 
 export interface ProxyAssets {
   publicCities?: ReadonlySet<string>;
+  openDataCities?: ReadonlySet<string>;
   retiredBasemaps?: ReadonlyMap<string, string>;
   defaultCity?: string;
 }
@@ -18,6 +19,7 @@ export interface ProxyContext {
   readonly fetch: FetchFn;
   readonly waitUntil: WaitUntil;
   readonly publicCities: ReadonlySet<string>;
+  readonly openDataCities: ReadonlySet<string>;
   readonly retiredBasemaps: ReadonlyMap<string, string>;
   readonly defaultCity?: string;
 }
@@ -41,6 +43,7 @@ export function createWorkerContext(
     fetch: defaultFetch,
     waitUntil: (promise) => ctx.waitUntil(promise),
     publicCities: assets.publicCities ?? EMPTY_CITIES,
+    openDataCities: assets.openDataCities ?? assets.publicCities ?? EMPTY_CITIES,
     retiredBasemaps: assets.retiredBasemaps ?? EMPTY_BASEMAPS,
     defaultCity: assets.defaultCity,
   };
@@ -54,6 +57,7 @@ export function createProxyContext(options: ProxyContextOptions = {}): ProxyCont
     fetch: options.fetch ?? defaultFetch,
     waitUntil: options.waitUntil ?? noopWaitUntil,
     publicCities: options.publicCities ?? EMPTY_CITIES,
+    openDataCities: options.openDataCities ?? options.publicCities ?? EMPTY_CITIES,
     retiredBasemaps: options.retiredBasemaps ?? EMPTY_BASEMAPS,
     defaultCity: options.defaultCity,
   };

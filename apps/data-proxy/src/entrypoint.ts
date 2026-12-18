@@ -8,9 +8,11 @@ import publicAssets from "./.generated-public-cities.json";
 import worker from "./worker.ts";
 
 const publicCities = new Set<string>(publicAssets.cities);
+const openDataCities = new Set<string>(publicAssets.openDataCities);
 const retiredBasemaps = new Map<string, string>(Object.entries(publicAssets.retiredBasemaps));
 const assets = {
   publicCities,
+  openDataCities,
   retiredBasemaps,
   defaultCity: publicAssets.defaultCity,
 };

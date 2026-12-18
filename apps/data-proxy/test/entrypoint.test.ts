@@ -38,6 +38,7 @@ const hooks = registerHooks({
         source: `
           export default {
             cities: ["stm", "octranspo"],
+            openDataCities: ["stm", "octranspo"],
             retiredBasemaps: {
               "/v1/stm/static/basemap/montreal.pmtiles": "https://data.yesid.dev/v2/stm/basemap/montreal.pmtiles",
             },

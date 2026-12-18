@@ -58,7 +58,7 @@ function message(status: number, text: string, headers: HeaderRecord = {}): Resp
   return jsonMessage(status, text, { headers: { ...HEADERS, ...headers } });
 }
 
-function parseOpenDataRoute(pathname: string, publicCities: ReadonlySet<string>): OpenDataRoute | null {
+function parseOpenDataRoute(pathname: string, openDataCities: ReadonlySet<string>): OpenDataRoute | null {
   if (pathname === "/v2/open-data/catalog.json") {
     return {
       kind: "catalog",
@@ -97,7 +97,7 @@ function parseOpenDataRoute(pathname: string, publicCities: ReadonlySet<string>)
   const version = file?.[3];
   const table = file?.[4];
   if (city && day && version && table) {
-    if (!publicCities.has(city)) return null;
+    if (!openDataCities.has(city)) return null;
     if (!Number.isFinite(serviceDate(day))) return null;
     if (!ALLOWED_TABLES.has(table)) return null;
     return {
@@ -182,7 +182,7 @@ export async function serveOpenData(
 
   const url = new URL(request.url);
   if (url.search) return message(400, "query parameters are not supported");
-  const route = parseOpenDataRoute(url.pathname, ctx.publicCities);
+  const route = parseOpenDataRoute(url.pathname, ctx.openDataCities);
   if (!route) return message(404, "not found");
 
   const store = cleanStorage(ctx);

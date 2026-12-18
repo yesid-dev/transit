@@ -269,3 +269,70 @@ def test_frozen_ducklake_publishes_public_providers_and_attaches_over_http(
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_frozen_ducklake_excludes_public_no_redistribution_providers(tmp_path: Path) -> None:
+    from transit_ops.ingestion.storage import LocalBronzeStorage
+    from transit_ops.open_data_catalog import build_frozen_ducklake, discover_public_clean_days
+    from transit_ops.providers.declaration import Declaration
+
+    day = date(2026, 11, 25)
+    _write_clean_day_fixture(tmp_path, "stm", day, alerts_tracked=True)
+    _write_clean_day_fixture(tmp_path, "unlicensed_city", day, alerts_tracked=False)
+
+    providers_dir = Path(__file__).parents[1] / "config" / "providers"
+    from transit_ops.providers.declaration import load_declaration
+
+    stm_decl = load_declaration(providers_dir / "stm.yaml")
+    no_redist_decl = Declaration.model_validate(
+        {
+            "declaration": 2,
+            "id": "unlicensed_city",
+            "name": "Unlicensed City Transit",
+            "labels": {
+                "en": {"city": "Unlicensed City", "operator": "Unlicensed City Transit"},
+                "fr": {
+                    "city": "Ville sans licence",
+                    "operator": "Transport sans licence",
+                    "city_of": "de Ville sans licence",
+                },
+            },
+            "timezone": "America/Toronto",
+            "default_locale": "en",
+            "feed_languages": ["en"],
+            "stage": "public",
+            "capture_enabled": True,
+            "licence": {
+                "name": "No published open-data licence",
+                "terms_url": "https://example.org/transit",
+                "review": "no_redistribution",
+            },
+            "attribution": {
+                "en": "Public feed from Unlicensed City Transit.",
+                "fr": "Flux public de Transport sans licence.",
+            },
+            "reading_population": "vehicle_evidence",
+            "feeds": [{"family": "schedule", "url": "https://example.org/gtfs.zip"}],
+            "map": {
+                "basemap_url": "/data/v1/unlicensed_city/static/basemap/unlicensed_city.pmtiles",
+                "basemap_bounds": [-80.0, 44.0, -79.0, 45.0],
+                "posters_url": "/map/basemap-unlicensed_city-posters.json",
+            },
+            "overrides": {"bounds": [-79.9, 44.1, -79.1, 44.9]},
+        }
+    )
+
+    storage = LocalBronzeStorage(storage_backend="local", root=tmp_path)
+    discovered = discover_public_clean_days(
+        storage,
+        "",
+        providers=[("stm", stm_decl), ("unlicensed_city", no_redist_decl)],
+    )
+    assert [item.provider_id for item in discovered] == ["stm"]
+
+    built = build_frozen_ducklake(
+        discovered,
+        tmp_path / "out",
+        clean_location=str(tmp_path),
+    )
+    assert [item["id"] for item in built.catalog_json["providers"]] == ["stm"]

@@ -22,12 +22,110 @@ export type RoadmapScreen =
 	| 'status'
 	| 'download';
 
-interface RoadmapEntry {
+export interface RoadmapNetworkLabel {
+	readonly city: string;
+	readonly operator: string;
+}
+
+export interface RoadmapNetwork {
+	readonly id: string;
+	readonly labels: Readonly<Record<Locale, RoadmapNetworkLabel>>;
+}
+
+export interface RoadmapNetworks {
+	readonly publicCount: number;
+	readonly capturingLicensed: readonly RoadmapNetwork[];
+	readonly capturingPending: readonly RoadmapNetwork[];
+}
+
+export interface RoadmapEntry {
 	readonly id: string;
 	readonly state: RoadmapState;
 	readonly title: Readonly<Record<Locale, string>>;
 	readonly description: Readonly<Record<Locale, string>>;
 	readonly screens?: readonly RoadmapScreen[];
+}
+
+function formatNetworkName({ city, operator }: RoadmapNetworkLabel): string {
+	if (operator.toLocaleLowerCase('fr').includes(city.toLocaleLowerCase('fr'))) {
+		return operator;
+	}
+	return operator.includes('(') ? `${operator}, ${city}` : `${operator} (${city})`;
+}
+
+function joinList(items: readonly string[], locale: Locale): string {
+	if (items.length <= 1) return items[0] ?? '';
+	const sep = locale === 'fr' ? ' et ' : ' and ';
+	return `${items.slice(0, -1).join(', ')}${sep}${items.at(-1)}`;
+}
+
+export function roadmapEntries(networks: RoadmapNetworks): readonly RoadmapEntry[] {
+	const upcoming: RoadmapEntry[] = [];
+	if (networks.capturingLicensed.length > 0) {
+		const count = networks.capturingLicensed.length;
+		const listEn = joinList(
+			networks.capturingLicensed.map((n) => formatNetworkName(n.labels.en)),
+			'en',
+		);
+		const listFr = joinList(
+			networks.capturingLicensed.map((n) => formatNetworkName(n.labels.fr)),
+			'fr',
+		);
+		upcoming.push({
+			id: 'dec-25-networks',
+			state: 'in-progress',
+			title: {
+				en:
+					count === 1
+						? 'One more licensed network (target: December 25, 2026)'
+						: `${count} more licensed networks (target: December 25, 2026)`,
+				fr:
+					count === 1
+						? 'Un nouveau réseau sous licence ouverte (cible\u00a0: 25 décembre 2026)'
+						: `${count} nouveaux réseaux sous licence ouverte (cible\u00a0: 25 décembre 2026)`,
+			},
+			description: {
+				en: `${count === 1 ? 'One network' : `${count} networks`} with confirmed open-data licences ${count === 1 ? 'is' : 'are'} recording privately to build an initial week of history before going public with live maps, historical records and downloadable Parquet files: ${listEn}.`,
+				fr: `${count === 1 ? 'Un réseau disposant' : `${count} réseaux disposant`} d’une licence de données ouvertes confirmée ${count === 1 ? 'enregistre' : 'enregistrent'} déjà leurs données en privé pour bâtir une première semaine d’historique avant d’être publiés avec leur carte en direct, leur bilan et leurs fichiers Parquet téléchargeables\u00a0: ${listFr}.`,
+			},
+		});
+	}
+	if (networks.capturingPending.length > 0) {
+		const count = networks.capturingPending.length;
+		const listEn = joinList(
+			networks.capturingPending.map((n) => formatNetworkName(n.labels.en)),
+			'en',
+		);
+		const listFr = joinList(
+			networks.capturingPending.map((n) => formatNetworkName(n.labels.fr)),
+			'fr',
+		);
+		upcoming.push({
+			id: 'jan-8-networks',
+			state: 'in-progress',
+			title: {
+				en:
+					count === 1
+						? 'One more Canadian network (target: January 8, 2027)'
+						: `${count} more Canadian networks (target: January 8, 2027)`,
+				fr:
+					count === 1
+						? 'Un autre réseau canadien (cible\u00a0: 8 janvier 2027)'
+						: `${count} autres réseaux canadiens (cible\u00a0: 8 janvier 2027)`,
+			},
+			description: {
+				en: `${count === 1 ? 'One additional network is' : `${count} additional networks across Ontario, Alberta and Québec are`} recording privately while we confirm open-data licences with each transit operator: ${listEn}. Any network without a confirmed open-data licence at launch will still publish its live map and reliability record, with a clear no-redistribution notice on its download page until a licence is published.`,
+				fr: `${count === 1 ? 'Un réseau supplémentaire enregistre' : `${count} réseaux supplémentaires en Ontario, en Alberta et au Québec enregistrent`} déjà leurs données en privé pendant que nous confirmons leurs licences de données ouvertes auprès de chaque société de transport\u00a0: ${listFr}. Tout réseau sans licence ouverte confirmée au lancement aura tout de même sa carte en direct et son bilan de fiabilité, avec un avis transparent de non-redistribution sur sa page de téléchargement en attendant une licence.`,
+			},
+		});
+	}
+	const inProgressIndex = ROADMAP_ENTRIES.findIndex((entry) => entry.state === 'in-progress');
+	if (inProgressIndex < 0) return [...ROADMAP_ENTRIES, ...upcoming];
+	return [
+		...ROADMAP_ENTRIES.slice(0, inProgressIndex),
+		...upcoming,
+		...ROADMAP_ENTRIES.slice(inProgressIndex),
+	];
 }
 
 export const roadmapTitle = {
@@ -40,7 +138,7 @@ export const ROADMAP_STATES: readonly RoadmapState[] = ['done', 'in-progress', '
 export const roadmapCopy = defineCopy({
 	en: {
 		introduction:
-			'What Transit does today, what is being built and what comes next. No dates are promised.',
+			'What Transit does today, what is being built and what comes next. Target launch dates depend on feed checks.',
 		states: {
 			done: 'Available now',
 			'in-progress': 'In progress',
@@ -58,7 +156,7 @@ export const roadmapCopy = defineCopy({
 	},
 	fr: {
 		introduction:
-			'Ce que Transit fait aujourd’hui, ce qui est en cours et ce qui suit. Aucune date n’est promise.',
+			'Ce que Transit fait aujourd’hui, ce qui est en cours et ce qui suit. Les dates visées dépendent de la vérification des flux.',
 		states: {
 			done: 'Disponible maintenant',
 			'in-progress': 'En cours',

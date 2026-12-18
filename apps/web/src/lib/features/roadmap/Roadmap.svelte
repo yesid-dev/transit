@@ -6,10 +6,11 @@
 	import { ReadingFrame, Surface } from '@yesid/ui/layout';
 	import { getLocale, localizeHref } from '#lib/i18n/index.ts';
 	import { NAV_ITEMS, SEARCH_LABEL } from '#lib/content/nav.ts';
+	import { ROADMAP_NETWORKS } from 'virtual:roadmap-networks';
 	import {
-		ROADMAP_ENTRIES,
 		ROADMAP_STATES,
 		roadmapCopy,
+		roadmapEntries,
 		roadmapTitle,
 		roadmapLinks,
 		type RoadmapScreen,
@@ -17,6 +18,7 @@
 
 	const locale = getLocale();
 	const copy = $derived(roadmapCopy[locale]);
+	const entries = roadmapEntries(ROADMAP_NETWORKS);
 	const provider = $derived(page.data.providerId);
 
 	function screenLink(key: RoadmapScreen) {
@@ -39,11 +41,11 @@
 			<div class="roadmap-content min-w-0" data-slot="screen-content">
 				<RecordGroup><p data-slot="screen-answer">{copy.introduction}</p></RecordGroup>
 
-				{#each ROADMAP_STATES.filter( (state) => ROADMAP_ENTRIES.some((entry) => entry.state === state), ) as state (state)}
+				{#each ROADMAP_STATES.filter( (state) => entries.some((entry) => entry.state === state), ) as state (state)}
 					<RecordGroup aria-labelledby={`roadmap-${state}`}>
 						<h2 id={`roadmap-${state}`}>{copy.states[state]}</h2>
 						<ol class="entries" role="list">
-							{#each ROADMAP_ENTRIES.filter((entry) => entry.state === state) as entry, index (entry.id)}
+							{#each entries.filter((entry) => entry.state === state) as entry, index (entry.id)}
 								<li id={entry.id}>
 									{#if index > 0}<Separator decorative />{/if}
 									<h3>{entry.title[locale]}</h3>

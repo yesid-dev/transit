@@ -7,11 +7,40 @@ import workerSource from "../src/worker.ts";
 import { createTestContext } from "./helpers/proxy-context.ts";
 
 const publicAssets = buildPublicAssets([
-  ["stm", { stage: "public", map: { basemap_url: "/data/v1/stm/static/basemap/montreal.pmtiles" } }],
-  ["octranspo", { stage: "public", map: {
-    basemap_url: "/data/v1/octranspo/static/basemap/Ottawa.pmtiles",
-  } }],
+  ["stm", {
+    stage: "public",
+    licence: { review: "accepted" },
+    download_licence: { checked_on: "2026-11-22" },
+    map: { basemap_url: "/data/v1/stm/static/basemap/montreal.pmtiles" },
+  }],
+  ["octranspo", {
+    stage: "public",
+    licence: { review: "accepted" },
+    download_licence: { checked_on: "2026-11-22" },
+    map: { basemap_url: "/data/v1/octranspo/static/basemap/Ottawa.pmtiles" },
+  }],
 ], "stm");
+
+test("buildPublicAssets excludes no_redistribution public cities from openDataCities", () => {
+  const built = buildPublicAssets([
+    ["stm", {
+      stage: "public",
+      licence: { review: "accepted" },
+      download_licence: { checked_on: "2026-11-22" },
+    }],
+    ["unlicensed", {
+      stage: "public",
+      licence: { review: "no_redistribution" },
+    }],
+    ["capturing_only", {
+      stage: "capturing",
+      licence: { review: "accepted" },
+      download_licence: { checked_on: "2026-12-18" },
+    }],
+  ], "stm");
+  assert.deepEqual(built.cities, ["stm", "unlicensed"]);
+  assert.deepEqual(built.openDataCities, ["stm"]);
+});
 const publicCities = new Set<string>(publicAssets.cities);
 const retiredBasemaps = new Map<string, string>(Object.entries(publicAssets.retiredBasemaps));
 

@@ -12,7 +12,13 @@ interface MockObject {
   etag?: string;
 }
 
-function makeFixture(objects: Map<string, MockObject>) {
+function makeFixture(
+  objects: Map<string, MockObject>,
+  {
+    publicCities = new Set(["stm", "octranspo", "sto"]),
+    openDataCities = publicCities,
+  }: { publicCities?: ReadonlySet<string>; openDataCities?: ReadonlySet<string> } = {},
+) {
   const cache = createMemoryCache();
   const r2Gets: Array<{ key: string; range: string | null }> = [];
   const r2Heads: string[] = [];
@@ -71,7 +77,8 @@ function makeFixture(objects: Map<string, MockObject>) {
     env,
     cache,
     fetch: fakeFetch,
-    publicCities: new Set(["stm", "octranspo", "sto"]),
+    publicCities,
+    openDataCities,
     defaultCity: "stm",
   });
   return {
@@ -180,6 +187,31 @@ test("serves /v2/open-data catalog, Frozen DuckLake, and Range-cached Parquet wi
     (await f.request("/v2/open-data/files/stm/2026-11-25/v13/manifest.json")).status,
     404,
   );
+  assert.equal(f.r2Heads.length, headsBefore);
+});
+
+test("refuses /v2/open-data/files for a public city without open-data redistribution", async () => {
+  const parquetBytes = new Uint8Array([0x50, 0x41, 0x52, 0x31, 1, 2, 3, 4]);
+  const objects = new Map<string, MockObject>([
+    ["stm/2026-11-25/v13/stop_events.parquet", { body: parquetBytes, etag: '"pq-stm"' }],
+    ["unlicensed/2026-11-25/v13/stop_events.parquet", { body: parquetBytes, etag: '"pq-unlic"' }],
+  ]);
+  const f = makeFixture(objects, {
+    publicCities: new Set(["stm", "unlicensed"]),
+    openDataCities: new Set(["stm"]),
+  });
+
+  const allowed = await f.request("/v2/open-data/files/stm/2026-11-25/v13/stop_events.parquet", {
+    method: "HEAD",
+  });
+  assert.equal(allowed.status, 200);
+
+  const headsBefore = f.r2Heads.length;
+  const refused = await f.request(
+    "/v2/open-data/files/unlicensed/2026-11-25/v13/stop_events.parquet",
+    { method: "HEAD" },
+  );
+  assert.equal(refused.status, 404);
   assert.equal(f.r2Heads.length, headsBefore);
 });
 

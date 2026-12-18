@@ -84,6 +84,7 @@ const hooks = registerHooks({
         source: `
           export default {
             cities: ["city_a", "city_b"],
+            openDataCities: ["city_a", "city_b"],
             retiredBasemaps: {
               "/v1/city_a/static/basemap/area.pmtiles": "https://data.yesid.dev/v2/city_a/basemap/area.pmtiles",
             },

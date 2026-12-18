@@ -459,3 +459,63 @@ it('renders the DuckLake archive coverage summary from the openDataCatalog answe
 		expect(view.container.textContent).toMatch(/Catalog covers 2 days .*4\.8 MB/),
 	);
 });
+
+it.each(['en', 'fr'] as const)(
+	'renders the transparent no-redistribution view in %s when a network has no published licence',
+	(locale) => {
+		language.value = locale;
+		const { container } = render(Page, {
+			props: {
+				data: {
+					providerId: parseCityId('sudbury'),
+					city: {
+						city: locale === 'fr' ? 'Grand Sudbury' : 'Greater Sudbury',
+						operator: 'GOVA',
+					},
+					period: { from: '2026-12-19', to: '2026-12-25', preset: null },
+					window: { from: '2026-12-19', to: '2026-12-25' },
+					redistributionAllowed: false,
+					listing: null,
+					openDataCatalog: null,
+					methods: null,
+				},
+			},
+		});
+
+		expect(
+			screen.getByText(
+				locale === 'en'
+					? 'Daily data files are not redistributed for this network yet.'
+					: 'Les fichiers quotidiens de ce réseau ne sont pas redistribués pour l’instant.',
+			),
+		).toBeVisible();
+		const notice = container.querySelector('[data-slot="no-redistribution-notice"]');
+		expect(notice).not.toBeNull();
+		expect(notice).toHaveTextContent(
+			locale === 'en'
+				? /Transit reads GOVA’s publicly reachable GTFS and GTFS-Realtime feeds.*claims no open-data licence or endorsement from GOVA\./
+				: /Transit lit les flux GTFS et GTFS-Realtime accessibles publiquement de GOVA.*ne revendique aucune licence ouverte ni approbation de GOVA\./,
+		);
+		expect(screen.getByRole('link', { name: 'contact@yesid.dev' })).toHaveAttribute(
+			'href',
+			'mailto:contact@yesid.dev',
+		);
+		expect(
+			screen.getByRole('link', { name: locale === 'en' ? 'How we measure' : 'Comment on mesure' }),
+		).toBeVisible();
+		expect(
+			screen.getByRole('link', { name: locale === 'en' ? 'Data health' : 'Santé des données' }),
+		).toBeVisible();
+		expect(
+			screen.getByRole('link', { name: locale === 'en' ? 'Roadmap' : 'Feuille de route' }),
+		).toBeVisible();
+		// Never renders daily Parquet download cards, SQL Explorer, or DuckLake attach commands.
+		expect(container.querySelector('#daily-files')).toBeNull();
+		expect(container.querySelector('#reading-files')).toBeNull();
+		expect(container.querySelector('#sql-explorer')).toBeNull();
+		expect(container.querySelector('#ducklake')).toBeNull();
+		expect(document.body).not.toHaveTextContent(
+			/\bagence\b|version du nettoyage|tables? nettoyées?|clean tables?|cleaning version|\u2014/iu,
+		);
+	},
+);

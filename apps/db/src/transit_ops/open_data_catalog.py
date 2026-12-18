@@ -351,6 +351,14 @@ class CatalogBuildResult:
     total_days: int
 
 
+def _redistributable(declaration: Declaration) -> bool:
+    return (
+        declaration.stage == "public"
+        and declaration.licence.review == "accepted"
+        and declaration.download_licence is not None
+    )
+
+
 def _public_declarations(project_root: Path) -> list[tuple[str, Declaration]]:
     registry = ProviderRegistry.from_project_root(project_root=project_root)
     providers_dir = project_root / "config" / "providers"
@@ -362,7 +370,7 @@ def _public_declarations(project_root: Path) -> list[tuple[str, Declaration]]:
         if not yaml_path.is_file():
             continue
         declaration = load_declaration(yaml_path)
-        if declaration.stage != "public":
+        if not _redistributable(declaration):
             continue
         result.append((provider_id, declaration))
     return result
@@ -376,9 +384,14 @@ def discover_public_clean_days(
     project_root: Path | None = None,
     providers: Sequence[tuple[str, Declaration]] | None = None,
 ) -> list[DiscoveredProvider]:
-    """Discover all complete measured clean days for public providers only."""
+    """Discover all complete measured clean days for redistributable public providers only."""
     root = project_root or Path(__file__).resolve().parents[2]
-    public = list(providers) if providers is not None else _public_declarations(root)
+    candidates = list(providers) if providers is not None else _public_declarations(root)
+    public = [
+        (provider_id, declaration)
+        for provider_id, declaration in candidates
+        if _redistributable(declaration)
+    ]
     discovered: list[DiscoveredProvider] = []
 
     for provider_id, declaration in public:

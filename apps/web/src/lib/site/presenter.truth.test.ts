@@ -326,3 +326,13 @@ it('names the source without a licence when the city declares none', () => {
 		'Données ouvertes de la STM, Creative Commons Attribution 4.0 (CC BY 4.0), calculs de Transit',
 	);
 });
+
+it('says public feed instead of open data when a city explicitly has no download licence', () => {
+	const unlicensed = { download_licence: null };
+	expect(citationSourceText(citationSource('GOVA', unlicensed, 'en'), 'en')).toBe(
+		'GOVA public feed, computed by Transit',
+	);
+	expect(citationSourceText(citationSource('GOVA', unlicensed, 'fr'), 'fr')).toBe(
+		'Flux public de GOVA, calculs de Transit',
+	);
+});

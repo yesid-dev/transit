@@ -37,14 +37,19 @@ export const load: PageServerLoad = async (event) => {
 		);
 	}
 	const window = period && downloadWindow(period);
+	const redistributionAllowed = provider?.download_licence !== null;
 	if (!discoveryError) event.setHeaders({ 'cache-control': 'no-store' });
 	return {
 		providerId,
 		city: provider?.labels[lang] ?? null,
 		period,
 		window,
-		listing: provider && window ? getDownloadWindow(providerId, window, visitorIp) : null,
-		openDataCatalog: provider ? getOpenDataCatalog(visitorIp) : null,
+		redistributionAllowed,
+		listing:
+			provider && window && redistributionAllowed
+				? getDownloadWindow(providerId, window, visitorIp)
+				: null,
+		openDataCatalog: provider && redistributionAllowed ? getOpenDataCatalog(visitorIp) : null,
 		methods: provider ? getMethodCatalog(visitorIp) : null,
 	};
 };

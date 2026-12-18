@@ -5,8 +5,10 @@
 # while the static ZIP holds Cornwall's schedule alone. realtime_scope: static keeps
 # only entities naming a Cornwall scheduled trip, so other municipalities' vehicles,
 # their added trips and their idle trip-less vehicles never reach Cornwall.
-# Metrolinx's Open Government Licence covers GO Transit and UP Express only, not these
-# municipal TMix feeds: keep the licence review pending and the city private.
+# Verified 2026-12-18: cornwall.ca/en/government-council/opendata/ explicitly lists all four
+# Cornwall metrolinx.tmix.se endpoints under "Cornwall Transit Routes and Live Data" as City
+# open data under the Open Government Licence - City of Cornwall (Version 2.0). Keep stage:
+# capturing until public promotion.
 
 declaration: 2
 id: cornwall
@@ -23,12 +25,30 @@ capture_enabled: true
 clean_days_from: "2026-12-19"
 max_gap_seconds: 180
 licence:
-  name: Pending confirmation (the Metrolinx Open Government Licence covers GO Transit and UP Express only)
-  terms_url: https://www.metrolinx.com/en/about-us/open-data
-  review: pending
+  name: Open Government Licence - City of Cornwall (Version 2.0)
+  terms_url: https://www.cornwall.ca/media/5i0aznnd/city-of-cornwall-open-government-licence.pdf
+  review: accepted
+download_licence:
+  checked_on: "2026-12-18"
+  name:
+    en: "Open Government Licence - City of Cornwall (Version 2.0)"
+    fr: "Open Government Licence - City of Cornwall (version 2.0)"
+  attribution:
+    en: "Contains information licensed under the Open Government Licence - City of Cornwall."
+    fr: "Contient de l’information visée par l’Open Government Licence - City of Cornwall."
+  url:
+    en: https://www.cornwall.ca/media/5i0aznnd/city-of-cornwall-open-government-licence.pdf
+    fr: https://www.cornwall.ca/media/5i0aznnd/city-of-cornwall-open-government-licence.pdf
+  limits:
+    en: "The information is licensed as is, without warranty, under the Open Government Licence - City of Cornwall. Personal information, third-party rights and City of Cornwall symbols, marks and logos are excluded."
+    fr: "L’information est offerte sous licence « telle quelle », sans garantie, selon l’Open Government Licence - City of Cornwall. Les renseignements personnels, les droits de tiers ainsi que les symboles, marques et logos de la Ville de Cornwall sont exclus."
+  non_endorsement:
+    en: "Transit is independent of the City of Cornwall and Cornwall Transit. Neither sponsors nor endorses Transit."
+    fr: "Transit est indépendant de la Ville de Cornwall et de Cornwall Transit. Aucun de ces organismes ne commandite ni n’approuve Transit."
+  source: {en: "Cornwall Transit (City of Cornwall)", fr: "de Cornwall Transit (Ville de Cornwall)"}
 attribution:
-  en: Data from Cornwall Transit via Metrolinx TMix (private capture pending licence review).
-  fr: Données de Cornwall Transit par Metrolinx TMix (capture privée en attente de vérification de licence).
+  en: "Contains information licensed under the Open Government Licence - City of Cornwall."
+  fr: "Contient de l’information visée par l’Open Government Licence - City of Cornwall."
 reading_population: vehicle_evidence
 realtime_scope: static
 

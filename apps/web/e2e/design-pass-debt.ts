@@ -109,7 +109,8 @@ const budgets: Partial<Record<Screen, Budget>> = {
 		1440: { height: 3082, beforeFigure: 3 },
 	},
 	roadmap: {
-		390: { height: 4836, beforeFigure: 3 },
+		// Includes the two upcoming Canadian network launch waves from provider declarations.
+		390: { height: 5250, beforeFigure: 3 },
 		1440: { height: 3351, beforeFigure: 3 },
 	},
 	overview: {

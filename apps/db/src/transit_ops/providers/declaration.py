@@ -105,7 +105,7 @@ class LocaleLabels(_Block):
 class Licence(_Block):
     name: _Text
     terms_url: _Https
-    review: Literal["pending", "accepted"]
+    review: Literal["pending", "accepted", "no_redistribution"]
 
 
 class FeedSignature(_Block):
@@ -338,8 +338,10 @@ class Declaration(_Block):
         ):
             problems.append(("overrides.bounds", "is required for capturing or public"))
         if self.stage == "public":
-            if self.licence.review != "accepted":
-                problems.append(("licence.review", "must be accepted for public"))
+            if self.licence.review not in ("accepted", "no_redistribution"):
+                problems.append(
+                    ("licence.review", "must be accepted or no_redistribution for public")
+                )
             for key in ("map", "reading_population"):
                 if getattr(self, key) is None:
                     problems.append((key, "is required for public. There is no default."))
