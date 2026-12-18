@@ -12,12 +12,18 @@ import pytest
 from google.transit.gtfs_realtime_pb2 import FeedMessage
 
 from transit_ops import clean_days, clean_days_plan, stretch_day, stretch_passes
+from transit_ops.clean_day import CLEANING_VERSION
 from transit_ops.clean_day_lock import claim_clean_day
 from transit_ops.clean_day_output import version_key
 from transit_ops.ingestion.common import build_realtime_object_storage_path
 from transit_ops.ingestion.storage import LocalBronzeStorage, ObjectLeaseHead
 from transit_ops.providers.registry import ProviderRegistry
-from transit_ops.stretch_day import CleanDayNotMeasured, fetch_clean_day, stretch_key_prefix
+from transit_ops.stretch_day import (
+    CleanDayNotMeasured,
+    fetch_clean_day,
+    source_receipt,
+    stretch_key_prefix,
+)
 
 DAY = date(2026, 6, 1)
 NOON = datetime(2026, 6, 1, 16, tzinfo=UTC)  # 12:00 in Montréal
@@ -112,6 +118,7 @@ def test_nightly_cleaning_times_stretches_after_the_v12_day(raw: Path, tmp_path:
     v12 = (dest / version_key("stm", DAY) / "manifest.json").read_bytes()
     assert receipt["source_manifest_sha256"] == sha256(v12).hexdigest()
     assert receipt["schedule_sha256"] == json.loads(v12)["schedule_sha256"]
+    assert receipt["source_cleaning_version"] == CLEANING_VERSION
     assert receipt["cleaning_version"] == "13"
     tables = receipt["tables"]
     assert set(tables) == {"stretches", "stretch_passes", "stretch_summary"}
@@ -561,3 +568,35 @@ def test_a_locked_stretch_day_is_reported_and_retried_once_released(
     assert f"- Stretch timing built: {DAY}\n" in retry_report
     assert "- Stretch timing deferred while locked: none\n" in retry_report
     assert (dest / stretch_key_prefix("stm", DAY) / "manifest.json").exists()
+
+
+@pytest.mark.parametrize("version", ["12", "13", "14"])
+def test_source_receipt_accepts_supported_clean_day_versions(version: str) -> None:
+    files = {name: {"sha256": "b" * 64, "byte_size": 10} for name in stretch_day.SOURCE_FILES}
+    payload = json.dumps(
+        {
+            "provider": "stm",
+            "service_date": DAY.isoformat(),
+            "cleaning_version": version,
+            "schedule_sha256": "a" * 64,
+            "files": files,
+        }
+    ).encode()
+    manifest = source_receipt(payload, "stm", DAY)
+    assert manifest["cleaning_version"] == version
+
+
+@pytest.mark.parametrize("version", ["11", "15", "", "v14"])
+def test_source_receipt_rejects_unsupported_clean_day_versions(version: str) -> None:
+    files = {name: {"sha256": "b" * 64, "byte_size": 10} for name in stretch_day.SOURCE_FILES}
+    payload = json.dumps(
+        {
+            "provider": "stm",
+            "service_date": DAY.isoformat(),
+            "cleaning_version": version,
+            "schedule_sha256": "a" * 64,
+            "files": files,
+        }
+    ).encode()
+    with pytest.raises(CleanDayNotMeasured, match="v12/v13/v14"):
+        source_receipt(payload, "stm", DAY)

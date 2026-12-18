@@ -2809,6 +2809,7 @@ def test_sparse_stopped_reports_keep_gps_near_the_stop(
     # reports its vehicles at stops: GPS near the stop still counts, and the stopped
     # report keeps precedence where it was made. A feed whose vehicles report STOPPED_AT
     # often stays measured by those reports alone.
+    assert CLEANING_VERSION == "14"
     schedules, noon = _line_trip(tmp_path, 5)
     idle_status = VehiclePosition.STOPPED_AT if stop_reporting_feed else None
     captures = [

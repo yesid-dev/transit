@@ -51,7 +51,7 @@ def _schedule_zip(*, with_block_column: bool) -> bytes:
 
 
 def test_clean_day_v13_persists_block_id_when_published(tmp_path: Path) -> None:
-    assert CLEANING_VERSION == "13"
+    assert int(CLEANING_VERSION) >= 13
     raw = _schedule_zip(with_block_column=True)
     schedule = ArchiveScheduleContext(
         provider_id="octranspo",

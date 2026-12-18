@@ -1,9 +1,9 @@
-"""Build one day's stretch passes from a measured v13 clean day and publish them.
+"""Build one day's stretch passes from a measured clean day and publish them.
 
-The inputs are three files of the published v13 day, checked against its receipt,
+The inputs are three files of the published clean day, checked against its receipt,
 and the schedule ZIP the receipt pins (stops, trips and shapes only). The output
 goes to its own prefix, ``stretch/v13/<provider>/<date>/``, create-only, with a
-receipt written last, so the v13 day folders and the engine's mirror of them never
+receipt written last, so the clean-day folders and the engine's mirror of them never
 change. Data files carry their checksum in their names and the receipt lists
 them under ``tables``: the receipt alone says what the day's data is.
 
@@ -47,7 +47,7 @@ from transit_ops.stretch_passes import (
 
 LOGGER = logging.getLogger(__name__)
 SOURCE_FILES = ("vehicle_positions.parquet", "scheduled_stop_times.parquet", "trip_days.parquet")
-_SUPPORTED_SOURCE_VERSIONS = frozenset(("12", "13"))
+_SUPPORTED_SOURCE_VERSIONS = frozenset(("12", "13", "14"))
 
 
 class CleanDayNotMeasured(ValueError):
@@ -59,7 +59,7 @@ def stretch_key_prefix(provider: str, day: date) -> str:
 
 
 def source_receipt(payload: bytes, provider: str, day: date) -> dict[str, object]:
-    """The measured clean-day receipt (v12 or v13), or CleanDayNotMeasured."""
+    """The measured clean-day receipt (v12, v13 or v14), or CleanDayNotMeasured."""
     manifest = json.loads(payload)
     raw_version = manifest.get("cleaning_version") if isinstance(manifest, dict) else None
     version_ok = (
@@ -71,7 +71,7 @@ def source_receipt(payload: bytes, provider: str, day: date) -> dict[str, object
         manifest.get("provider"),
         manifest.get("service_date"),
     ) != (provider, day.isoformat()) or not version_ok:
-        raise CleanDayNotMeasured("The clean-day receipt is not a measured v12/v13 day")
+        raise CleanDayNotMeasured("The clean-day receipt is not a measured v12/v13/v14 day")
     files = manifest.get("files")
     if "status" in manifest or not isinstance(files, dict):
         raise CleanDayNotMeasured("The clean day was settled without measured tables")
