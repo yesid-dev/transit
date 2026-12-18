@@ -18,13 +18,7 @@
 	import { sectionsToggleCopy } from '#lib/components/shared/sectionsToggle.copy.ts';
 	import { localizeHref, type Locale } from '#lib/i18n/index.ts';
 	import type { EngineResult, MethodEntry } from '#lib/server/engine.ts';
-	import {
-		longDate,
-		pageCitation,
-		recordCitation,
-		registryUnitText,
-		versionNumber,
-	} from '#lib/site/presenter.ts';
+	import { longDate, pageCitation, recordCitation, registryUnitText } from '#lib/site/presenter.ts';
 	import type { DateWindow } from '#lib/record/window.ts';
 	import CiteBlock from './CiteBlock.svelte';
 	import MethodCard from './MethodCard.svelte';
@@ -301,9 +295,7 @@
 				text={recordCitation({
 					subject: title,
 					details: [
-						`${registryUnitText(entry.text[locale].definition, locale)} (${versionNumber(
-							entry.method_version,
-						)}, ${longDate(entry.since, locale)}).`,
+						`${registryUnitText(entry.text[locale].definition, locale)} (${copy.since.toLocaleLowerCase(locale)} ${longDate(entry.since, locale)}).`,
 					],
 					href: share,
 					locale,

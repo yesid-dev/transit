@@ -13,7 +13,6 @@
 		citationSource,
 		countedUnit,
 		longDate,
-		methodEvidence,
 		pageCitation,
 		recordDenominator,
 		recordPercent,
@@ -271,13 +270,7 @@
 				locale,
 			)}
 			{#if counted}
-				<RecordEvidenceLine
-					{locale}
-					sample={counted}
-					versions={timing?.state === 'measured'
-						? methodEvidence(timing.evidence, locale, true)
-						: ''}
-				/>
+				<RecordEvidenceLine sample={counted} />
 			{/if}
 		{/await}
 	{/await}

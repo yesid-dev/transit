@@ -32,7 +32,6 @@
 		dateRange,
 		frenchAgency,
 		longDate,
-		methodEvidence,
 		notPublishedByAgency,
 		officialAlertsLabel,
 		recordCitation,
@@ -418,8 +417,6 @@
 			{#snippet evidence()}
 				{#if answer}
 					<RecordEvidenceLine
-						{locale}
-						evidence={answer.evidence}
 						sample={notMeasured?.(answer) ? scorecardDays(answer, locale) : sample(answer)}
 					/>
 				{/if}
@@ -628,10 +625,7 @@
 													text={recordCitation({
 														subject: `${title} (${subject || record.city})`,
 														period: record.period,
-														details: [
-															coverage ? `${coverage.value} ${coverage.sentence}` : '',
-															methodEvidence(answer.evidence, locale),
-														],
+														details: [coverage ? `${coverage.value} ${coverage.sentence}` : ''],
 														href: share,
 														locale,
 													})}
@@ -714,7 +708,7 @@
 						{#snippet evidence()}
 							{#await record.accessibility then accessibility}
 								{@const sample = publishingSample(accessibility, locale)}
-								{#if sample}<RecordEvidenceLine {locale} {sample} versions="" />{/if}
+								{#if sample}<RecordEvidenceLine {sample} />{/if}
 							{/await}
 						{/snippet}
 					</RecordCard>
@@ -809,7 +803,7 @@
 								{#await missingDataReading then result}
 									{#if result.kind === 'answer'}
 										{@const sample = missingDataFacts(result.answer, locale).sample}
-										{#if sample}<RecordEvidenceLine {locale} {sample} versions="" />{/if}
+										{#if sample}<RecordEvidenceLine {sample} />{/if}
 									{/if}
 								{/await}
 							{/snippet}
@@ -900,7 +894,7 @@
 								{#await gpsIntegrityReading then result}
 									{#if result.kind === 'answer'}
 										{@const sample = gpsIntegritySummary(result.answer, locale).sample}
-										{#if sample}<RecordEvidenceLine {locale} {sample} versions="" />{/if}
+										{#if sample}<RecordEvidenceLine {sample} />{/if}
 									{/if}
 								{/await}
 							{/snippet}
@@ -981,7 +975,7 @@
 						{#snippet evidence()}
 							{#await record.health then result}
 								{#if result.kind === 'answer'}
-									<RecordEvidenceLine {locale} sample={daysSample(result.answer)} versions="" />
+									<RecordEvidenceLine sample={daysSample(result.answer)} />
 								{/if}
 							{/await}
 						{/snippet}

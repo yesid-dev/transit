@@ -414,11 +414,11 @@ for (const locale of ['en', 'fr'] as const) {
 				const citation = page.getByRole('dialog', {
 					name: fr ? 'Citer ce bilan' : 'Cite this record',
 				});
-				await expect(
-					citation.getByText(fr ? /Méthode v1, nettoyage v8\./ : /Method v1, cleaning v8\./),
-				).toBeVisible();
 				await expect(citation.locator('[data-slot="cite-text"]')).toContainText(
 					/q=Fixture.*#stop-results/,
+				);
+				await expect(citation).not.toContainText(
+					/Method v|Méthode v|cleaning v|nettoyage v|capture-live-v/u,
 				);
 				await citation.getByRole('button', { name: fr ? 'Fermer' : 'Close', exact: true }).click();
 				await actions.getByRole('button', { name: fr ? 'Télécharger' : 'Download' }).click();

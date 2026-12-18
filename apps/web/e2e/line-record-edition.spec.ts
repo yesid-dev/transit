@@ -63,13 +63,12 @@ for (const { provider, locale, width } of cases) {
 				name: locale === 'fr' ? 'Citer ce bilan' : 'Cite this record',
 				exact: true,
 			});
-			const evidence = dialog.getByText(
-				locale === 'fr'
-					? /40 sur 100.*Méthode v1, nettoyage v7/u
-					: /40 of 100.*Method v1, cleaning v7/u,
-			);
+			const evidence = dialog.getByText(locale === 'fr' ? /40 sur 100/u : /40 of 100/u);
 			await cite.click();
 			await expect(evidence).toBeVisible();
+			await expect(dialog).not.toContainText(
+				/Method v|Méthode v|cleaning v|nettoyage v|capture-live-v/u,
+			);
 			await dialog
 				.getByRole('button', { name: locale === 'fr' ? 'Fermer' : 'Close', exact: true })
 				.click();

@@ -684,8 +684,6 @@
 							</div>
 							{#snippet evidence()}
 								<RecordEvidenceLine
-									versions=""
-									{locale}
 									sample={`${answer.service_date} (${formatDayType(answer.day_type, locale)}) · ${
 										answer.mode === 'block'
 											? t(`Block ${answer.query}`, `Bloc ${answer.query}`)

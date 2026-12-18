@@ -302,6 +302,8 @@ it('cites a ranking with the agency’s name, its source and licence, and the ac
 			href,
 	);
 	expect(text).not.toContain('octranspo.');
+	expect(text).not.toMatch(/Method v|Méthode v|cleaning v|nettoyage v|capture-live-v/u);
+	expect(text).not.toMatch(/ {2}|\.\./u);
 	const french = plainText(
 		rankingCitation(
 			'Lignes',
@@ -315,6 +317,7 @@ it('cites a ranking with the agency’s name, its source and licence, and the ac
 			'2026-11-27',
 		),
 	);
+	expect(french).not.toMatch(/Method v|Méthode v|cleaning v|nettoyage v|capture-live-v/u);
 	expect(french).toContain(
 		'Source : données ouvertes d’OC Transpo, Licence du gouvernement ouvert, Ville d’Ottawa, version 2.0, calculs de Transit. Consulté le 27 nov. 2026.',
 	);

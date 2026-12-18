@@ -74,10 +74,13 @@ describe('Overview record text', () => {
 		).toBeNull();
 	});
 
-	it('uses the eligible trip count and cites the versions', () => {
-		expect(citationText(delivered, period, 'en')).toContain(
-			'90.0% of scheduled trips with a known outcome ran (90 of 100). Method v1, cleaning v6.',
+	it('uses the eligible trip count and cites no internal versions', () => {
+		const text = citationText(delivered, period, 'en');
+		expect(text).toMatch(/90\.0% of scheduled trips with a known outcome ran \(90 of 100\)\.$/u);
+		expect(citationText(delivered, period, 'fr')).not.toMatch(
+			/Method v|Méthode v|cleaning v|nettoyage v|capture-live-v/u,
 		);
+		expect(text).not.toMatch(/Method v|Méthode v|cleaning v|nettoyage v|capture-live-v/u);
 	});
 
 	it.each(gaps)('uses the engine’s %s words without substituting a zero', (state) => {

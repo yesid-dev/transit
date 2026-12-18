@@ -31,4 +31,4 @@
 	const sample = $derived(counted ? lineEvidenceSample(evidence, locale) : null);
 </script>
 
-<RecordEvidenceLine {evidence} {locale} {sample} />
+<RecordEvidenceLine {sample} />

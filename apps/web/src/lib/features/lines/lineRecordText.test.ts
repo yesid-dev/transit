@@ -71,11 +71,15 @@ describe('Line Record text', () => {
 		},
 	);
 
-	it('cites the result, scoped URL and the engine versions in Québec French', () => {
+	it('cites the result and scoped URL, without internal versions, in Québec French', () => {
 		const href = `https://transit1.yesid.dev/fr/lines/24?provider=stm&direction=1&recordFrom=${period.from}&recordTo=${period.to}#punctuality`;
 		const citation = lineCitation('24 · Sherbrooke', 'Ponctualité', answer, 'fr', href);
-		for (const text of ['24 · Sherbrooke', '80 sur 100', 'Méthode v2', 'nettoyage v6', href])
-			expect(citation).toContain(text);
+		for (const text of ['24 · Sherbrooke', '80 sur 100', href]) expect(citation).toContain(text);
+		expect(citation).not.toMatch(/Method v|Méthode v|cleaning v|nettoyage v|capture-live-v/u);
+		expect(lineCitation('24 · Sherbrooke', 'On-time share', answer, 'en', href)).not.toMatch(
+			/Method v|Méthode v|cleaning v|nettoyage v|capture-live-v/u,
+		);
+		expect(citation).not.toMatch(/ {2}|\.\./u);
 	});
 
 	it.each(['en', 'fr'] as const)('says the dates once in a %s citation', (locale) => {

@@ -28,7 +28,6 @@
 		countedUnit,
 		dateRange,
 		hoursReading,
-		methodEvidence,
 		citationSource,
 		pageCitation,
 		recordCitation,
@@ -246,7 +245,6 @@
 								subject: title,
 								section: citeTitle,
 								period: data.period,
-								details: [methodEvidence(result.answer.evidence, locale)],
 								href: links.share,
 								locale,
 							})}
@@ -559,14 +557,12 @@
 							locale,
 						)}
 						<RecordEvidenceLine
-							evidence={result.answer.evidence}
 							sample={measured
 								? t(
 										`${tally(reported, locale)} of ${denominator} in service`,
 										`${tally(reported, locale)} sur ${denominator} en service`,
 									)
 								: null}
-							{locale}
 						/>
 					{/if}
 				{/await}
@@ -626,14 +622,12 @@
 								{#if result.kind === 'answer' && result.answer.form === 'measure'}
 									{@const hours = result.answer.evidence.counts.hours_in_service}
 									<RecordEvidenceLine
-										evidence={result.answer.evidence}
 										sample={hours != null
 											? t(
 													`${hoursReading(hours, locale)} in service`,
 													`${hoursReading(hours, locale)} en service`,
 												)
 											: null}
-										{locale}
 									/>
 								{/if}
 							{/await}
@@ -697,11 +691,7 @@
 						{#await timing.answer then result}
 							{#if result.kind === 'answer' && result.answer.form === 'measure'}
 								{@const count = result.answer.evidence.counts.punctuality_classified}
-								<RecordEvidenceLine
-									evidence={result.answer.evidence}
-									sample={count ? countedUnit(count, 'event', locale) : null}
-									{locale}
-								/>
+								<RecordEvidenceLine sample={count ? countedUnit(count, 'event', locale) : null} />
 							{/if}
 						{/await}
 					{/snippet}
@@ -727,11 +717,7 @@
 
 {#snippet serviceEvidence()}
 	{#if settledService}
-		<RecordEvidenceLine
-			evidence={settledService.evidence}
-			sample={sampleFor(settledService)}
-			{locale}
-		/>
+		<RecordEvidenceLine sample={sampleFor(settledService)} />
 	{/if}
 {/snippet}
 

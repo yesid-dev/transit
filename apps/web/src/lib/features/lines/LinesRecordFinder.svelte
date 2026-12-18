@@ -16,7 +16,6 @@
 		lateShare,
 		agencyName,
 		liveFeedNotPublishedForLines,
-		methodEvidence,
 		citationSource,
 		pageCitation,
 		recordCitation,
@@ -499,7 +498,6 @@
 				subject: title,
 				section: csvTiming,
 				period: shownPeriod,
-				details: [methodEvidence(timingEvidence, locale)],
 				locale,
 			})}
 		/>{/if}
@@ -509,7 +507,6 @@
 				subject: title,
 				section: csvTrips,
 				period: shownPeriod,
-				details: [methodEvidence(deliveryEvidence, locale)],
 				locale,
 			})}
 		/>{/if}
@@ -625,11 +622,11 @@
 {/snippet}
 
 {#snippet measuredEvidence()}
-	{#if timingEvidence}<RecordEvidenceLine {locale} evidence={timingEvidence} sample={counts} />{/if}
+	{#if timingEvidence}<RecordEvidenceLine sample={counts} />{/if}
 {/snippet}
 
 {#snippet excludedEvidence()}
-	{#if timingEvidence}<RecordEvidenceLine {locale} evidence={timingEvidence} />{/if}
+	{#if timingEvidence}<RecordEvidenceLine />{/if}
 {/snippet}
 
 {#snippet waitingStatement()}

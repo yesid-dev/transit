@@ -181,29 +181,6 @@ export function dataFilesSummary(count: number, bytes: number, locale: Locale) {
 	return `${n} data ${count === 1 ? 'file' : 'files'}, ${size} total.`;
 }
 
-export function versionNumber(value: string | number | null | undefined): string | null {
-	if (value == null) return null;
-	const raw = String(value).trim();
-	const number = /(?:^v?|[-_]v)(\d+(?:\.\d+)*)$/i.exec(raw)?.[1];
-	return number ? `v${number}` : raw || null;
-}
-
-export function methodEvidence(
-	{
-		method_version,
-		cleaning_versions,
-	}: { method_version: string; cleaning_versions?: readonly number[] },
-	locale: Locale,
-	compact = false,
-): string {
-	const copy = presenterCopy[locale];
-	const method = copy.method(versionNumber(method_version) ?? copy.unknownVersion);
-	const text = cleaning_versions
-		? `${method}, ${copy.cleaning(cleaning_versions.map(versionNumber).join(', ') || copy.unknownVersion)}`
-		: method;
-	return compact ? text.charAt(0).toLocaleLowerCase(locale) + text.slice(1) : `${text}.`;
-}
-
 /** Registry descriptions can document raw sub-minute inputs and export columns. */
 export function registryUnitText(text: string, locale: Locale) {
 	return presenterCopy[locale].registryUnitText(text);

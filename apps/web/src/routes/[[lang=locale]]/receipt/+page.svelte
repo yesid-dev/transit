@@ -57,7 +57,6 @@
 		officialAlertsLabel,
 		dateRange,
 		longDate,
-		methodEvidence,
 		noticeCountEvidence,
 		noticeSampleEvidence,
 		citationSource,
@@ -225,21 +224,10 @@
 		const readings = inputs.flatMap(([result, label]) => {
 			const arrived = answered(recordOutcome(result));
 			if (!arrived) return [];
-			const { answer, lastGood } = arrived;
-			return [
-				{
-					label,
-					version: methodEvidence(answer.evidence, lang, true),
-					lastGood,
-				},
-			];
+			const { lastGood } = arrived;
+			return [{ label, lastGood }];
 		});
-		const versions = new Set(readings.map(({ version }) => version));
 		return {
-			versions:
-				versions.size <= 1
-					? readings[0]?.version
-					: readings.map(({ label, version }) => label + separator + version).join(' · '),
 			stale: readings
 				.filter(({ lastGood }) => lastGood)
 				.map(({ label }) => label + separator + lastGoodNote[lang])
@@ -260,7 +248,6 @@
 					section === 'punctuality' && answer.form === 'measure'
 						? onTimeStatement(answer, lang)
 						: undefined,
-				method: methodEvidence(answer.evidence, lang),
 				note: lastGood ? lastGoodNote[lang] : undefined,
 				source,
 				href: recordSectionLinks(pinned, section).share,
@@ -373,8 +360,6 @@
 	{@const arrived = answered(recordOutcome(result))}
 	{#if arrived}
 		<RecordEvidenceLine
-			locale={lang}
-			evidence={arrived.answer.evidence}
 			sample={evidenceSample(arrived.answer, section)}
 			note={arrived.lastGood ? lastGoodNote[lang] : undefined}
 		/>
@@ -907,12 +892,8 @@
 									{#snippet evidence()}
 										{#await rankings}<WaitingFoot />{:then [lines, stops]}
 											{@const evidence = rankingEvidence(lines, stops)}
-											{#if evidence.versions}
-												<RecordEvidenceLine
-													locale={lang}
-													versions={evidence.versions}
-													note={evidence.stale}
-												/>
+											{#if evidence.stale}
+												<RecordEvidenceLine note={evidence.stale} />
 											{/if}
 										{/await}
 									{/snippet}

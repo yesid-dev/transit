@@ -1,7 +1,6 @@
 import {
 	countedUnit,
 	dateRange,
-	methodEvidence,
 	recordPercent,
 	sampleWithMinimum,
 	sentenceStart,
@@ -125,7 +124,7 @@ function comparisonSample({ evidence, value }: MeasureAnswer) {
 
 export function citationText(answer: MeasureAnswer, period: DateWindow, locale: Locale): string {
 	const reading = measureText({ kind: 'answer', answer }, period, locale);
-	return `${sentenceStart(reading)} ${methodEvidence(answer.evidence, locale)}`;
+	return sentenceStart(reading);
 }
 
 export function overviewValue(result: EngineResult<MeasureAnswer>, measure: string) {

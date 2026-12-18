@@ -16,7 +16,6 @@ import {
 	countedUnit,
 	citeDates,
 	dateRange,
-	methodEvidence,
 	singularCount,
 } from '#lib/site/presenter.ts';
 import { answered, recordOutcome } from '../record/recordOutcome.ts';
@@ -278,7 +277,6 @@ export function stopCitation(
 		section === 'accessibility' && answer.form === 'measure'
 			? `${stopAccessibilityDescription[locale]} ${stopAccessibility(answer, locale)}.`
 			: '',
-		methodEvidence(evidence, locale),
 		lastGood ? lastGoodNote[locale] : '',
 		href,
 	]
