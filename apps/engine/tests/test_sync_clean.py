@@ -13,6 +13,7 @@ from transit_engine.store import COLD_MARKER, parse_cold_marker
 from transit_engine.sync_clean import (
     R2,
     REMOTE,
+    SCHEDULE_FILE_PREFIXES,
     select_hot_days,
     sync,
     sync_stretches,
@@ -274,7 +275,7 @@ def test_r2_listing_and_inventory_scope_rclone_to_prefixes(tmp_path: Path) -> No
     remote = RecordingR2()
     stretch_items = remote.listing("stretch/v13")
     assert stretch_items == {"stretch/v13/stm/2026-11-27/manifest.json": 42}
-    base_flags = ("--recursive", "--files-only", "--no-modtime", "--no-mimetype")
+    base_flags = ("--recursive", "--fast-list", "--files-only", "--no-modtime", "--no-mimetype")
     assert calls == [
         ("lsjson", f"{REMOTE}/stretch/v13", *base_flags),
     ]
@@ -295,6 +296,31 @@ def test_r2_listing_and_inventory_scope_rclone_to_prefixes(tmp_path: Path) -> No
         ("lsjson", f"{REMOTE}/vehicle_labels/v1", *base_flags),
     ]
     assert all(call[1] != REMOTE for call in calls)
+
+
+def test_every_recursive_r2_listing_uses_the_flat_listing_flag() -> None:
+    calls: list[tuple[str, ...]] = []
+
+    class RecordingR2(R2):
+        def __init__(self) -> None:
+            pass
+
+        def run(self, *args: str, output: BinaryIO | int = -1) -> bytes:
+            calls.append(args)
+            return b"[]"
+
+    remote = RecordingR2()
+    remote.listing("stm", "--include", "/*/v12/**")
+    remote.listing_hashes("stm", "--include", "/*/v12/**")
+    remote.listing_hashes("stretch/v13")
+    remote.checksums("validation/v1")
+    remote.inventory_hashes(12, cities=("stm",))
+
+    assert len(calls) == 4 + 1 + len(SCHEDULE_FILE_PREFIXES)
+    for call in calls:
+        assert call[0] == "lsjson" and "--recursive" in call and "--fast-list" in call
+    # Hashes still come from the listing itself: no per-object request is made.
+    assert sum("--hash" in call for call in calls) == len(calls) - 1
 
 
 def test_r2_inventory_fails_clearly_when_provider_directory_is_empty(
