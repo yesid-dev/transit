@@ -678,4 +678,65 @@ describe('vehicleMesh3d', () => {
 		expect(moveLayer).not.toHaveBeenCalled();
 		layer3d.destroy();
 	});
+
+	it('keeps local Mercator origin stable across in-city live glides, avoids polygonOffset, orphans instance uploads, and keeps fwidth out of per-fragment nose branches', () => {
+		const { map, layers } = createFakeMap(50, 14);
+		const fakeGl = createFakeGl();
+		const bufferSubDataSpy = vi.spyOn(fakeGl.gl, 'bufferSubData');
+		const layer3d = createLiveVehicle3dLayer(map);
+		layer3d.setPalette(makePalette());
+		layer3d.ensureAttached();
+		const custom = layers.get(LIVE_VEHICLES_3D_LAYER_ID)!;
+		const projection = {
+			defaultProjectionData: { mainMatrix: orthoMatrix(1000, 800, 14, 0.8) },
+		} as never;
+
+		custom.onAdd?.(map, fakeGl.gl);
+		layer3d.setFeatures({
+			type: 'FeatureCollection',
+			features: [
+				makeVehicleFeature('moving', -73.57, 45.51),
+				makeVehicleFeature('parked', -73.58, 45.52),
+			],
+		});
+		custom.render(fakeGl.gl, projection);
+		const firstUpload = fakeGl.uploadedBuffers.at(-1)!;
+		const parkedFirstX = firstUpload[15]!;
+		const parkedFirstY = firstUpload[16]!;
+
+		// Vehicle 0 glides within the same city: vehicle 1's local Float32 coords stay bit-identical.
+		layer3d.setFeatures({
+			type: 'FeatureCollection',
+			features: [
+				makeVehicleFeature('moving', -73.568, 45.512),
+				makeVehicleFeature('parked', -73.58, 45.52),
+			],
+		});
+		custom.render(fakeGl.gl, projection);
+		const secondUpload = fakeGl.uploadedBuffers.at(-1)!;
+		expect(secondUpload[15]).toBe(parkedFirstX);
+		expect(secondUpload[16]).toBe(parkedFirstY);
+		expect(fakeGl.enableCalls).not.toContain(fakeGl.gl.POLYGON_OFFSET_FILL);
+		expect(fakeGl.disableCalls).toContain(fakeGl.gl.POLYGON_OFFSET_FILL);
+		expect(fakeGl.gl.polygonOffset).not.toHaveBeenCalled();
+		expect(bufferSubDataSpy).not.toHaveBeenCalled();
+
+		// Jumping to a distant city re-anchors origin cleanly so coordinates stay small around 0.
+		layer3d.setFeatures({
+			type: 'FeatureCollection',
+			features: [makeVehicleFeature('west', -123.12, 49.28)],
+		});
+		custom.render(fakeGl.gl, projection);
+		const remoteUpload = fakeGl.uploadedBuffers.at(-1)!;
+		expect(remoteUpload[0]).toBe(0);
+		expect(remoteUpload[1]).toBe(0);
+
+		// Nose branch must not call fwidth() inside per-fragment non-uniform control flow.
+		const noseBranch = LIVE_VEHICLE_3D_FRAGMENT_SOURCE.slice(
+			LIVE_VEHICLE_3D_FRAGMENT_SOURCE.indexOf('vLocalXY.y > 0.47'),
+		);
+		expect(noseBranch).not.toContain('fwidth(');
+
+		layer3d.destroy();
+	});
 });

@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { vectorStyleFromBasemap } from '../src/lib/components/map/basemap';
 import { isoUtc } from '../src/lib/schemas/types';
 import { recordCorridorSideShade } from '../src/lib/features/map/recordMarkSizes';
-import { deltaE00, labHue } from './colour-distance';
+import { deltaE00, labHue, simulateCvd, type CvdType } from './colour-distance';
 import { test } from './layout-test';
 
 const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
@@ -44,6 +44,23 @@ function expectOrderedRamp(
 			deltaE00(fills[step - 1]!, fills[step]!),
 			`step ${step} separation`,
 		).toBeGreaterThanOrEqual(10);
+	}
+	if (!shaded) {
+		for (const cvd of [
+			'protanopia',
+			'deuteranopia',
+			'tritanopia',
+		] as const satisfies readonly CvdType[]) {
+			const simulated = fills.map((rgb) => simulateCvd(rgb, cvd));
+			for (let first = 0; first < simulated.length; first++) {
+				for (let second = first + 1; second < simulated.length; second++) {
+					expect(
+						deltaE00(simulated[first]!, simulated[second]!),
+						`${cvd} step ${first} vs ${second} separation`,
+					).toBeGreaterThanOrEqual(10);
+				}
+			}
+		}
 	}
 }
 
@@ -174,6 +191,10 @@ test('map fills share the grid’s hue order, stay distinct from early, and sepa
 	const tokens = [0, 1, 2, 3, 4].map((level) => `var(--chart-severity-${level})`);
 	const fills = await resolveColours(page, tokens);
 	expect(await resolveColours(page, tokens, 'severity-hour-grid')).toEqual(fills);
+	// Record map routes dynamically import @yesid/ui/chart/severity-scale.css; verify our ramp still wins.
+	await page.goto('/map?provider=stm&mapLayer=corridors');
+	await expect(page.locator('[data-map-runtime]')).toBeAttached();
+	expect(await resolveColours(page, tokens)).toEqual(fills);
 	expectOrderedRamp(
 		fills.map(({ rgb }) => rgb),
 		theme,

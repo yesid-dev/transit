@@ -924,12 +924,10 @@ export function attachPointColumnMesh(
 			gl.depthFunc(gl.LEQUAL);
 			gl.disable(gl.CULL_FACE);
 			gl.disable(gl.BLEND);
-			gl.enable(gl.POLYGON_OFFSET_FILL);
-			gl.polygonOffset(-1, -1);
+			gl.disable(gl.POLYGON_OFFSET_FILL);
 			if (instanceCount > 0) {
 				gl.drawElementsInstanced(gl.TRIANGLES, indexCount, gl.UNSIGNED_SHORT, 0, instanceCount);
 			}
-			gl.disable(gl.POLYGON_OFFSET_FILL);
 			gl.bindVertexArray(null);
 			const wasFirst = !hasFrame;
 			hasFrame = true;
