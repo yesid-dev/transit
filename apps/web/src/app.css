@@ -28,22 +28,9 @@ html {
 	--page-boundary-color: var(--transit-page-boundary-color);
 	--transit-skeleton-base: var(--skeleton);
 	--transit-skeleton-sheen: color-mix(in srgb, var(--skeleton) 76%, var(--foreground) 24%);
-	/* Ordered five-step severity ramp: calm ocean blue -> vivid cobalt blue -> rich purple ->
-	   deep crimson-magenta -> saturated true red. Steps 0 and 1 stay clearly blue, Step 2 sits
-	   distinctly away from --transit-early, and Step 4 carries the strongest red urgency in both
-	   themes. Every adjacent pair differs by CIEDE2000 >= 10, cell ink holds >= 4.5:1, and map
-	   fills hold >= 3:1 against card and basemap surfaces. */
-	--chart-severity-0: light-dark(#1676b2, #1e8bc9);
-	--chart-severity-1: light-dark(#1f4cc6, #4c78ff);
-	--chart-severity-2: light-dark(#7224c8, #9f58f7);
-	--chart-severity-3: light-dark(#b5145a, #de3474);
-	--chart-severity-4: light-dark(#c91216, #ff362e);
-	--chart-severity-ink-0: light-dark(#fff, #000);
-	--chart-severity-ink-1: light-dark(#fff, #000);
-	--chart-severity-ink-2: light-dark(#fff, #000);
-	--chart-severity-ink-3: light-dark(#fff, #000);
-	--chart-severity-ink-4: light-dark(#fff, #000);
-	--chart-severity-grid-edge: light-dark(#818181, #757575);
+	/* Ordered five-step severity ramp: ocean blue -> cobalt blue -> royal/orchid violet ->
+	   crimson-magenta -> saturated true red. Defined at (0,3,0) below so component-scoped
+	   @yesid/ui/chart/severity-scale.css imports never overwrite it back to the red-green heatmap. */
 	--scrollbar-thumb: color-mix(in srgb, var(--primary) 70%, transparent);
 	--scrollbar-track: transparent;
 }
@@ -260,9 +247,23 @@ html {
 	}
 }
 
-/* (0,3,0) specificity matches @yesid/tokens's prefers-color-scheme: light rule and wins by order. */
+/* (0,3,0) specificity beats both @yesid/tokens prefers-color-scheme rules and late-chunk
+   @yesid/ui/chart/severity-scale.css :root defaults. Every step pair holds CIEDE2000 >= 10
+   under normal vision, protanopia, deuteranopia, and tritanopia; cell ink holds >= 4.5:1;
+   and map fills + shaded 3D sides hold >= 3:1 against card and basemap surfaces. */
 :root:root:root {
 	--dataviz-status-early: light-dark(var(--transit-early-light), var(--transit-early-dark));
+	--chart-severity-0: light-dark(#137bac, #4aabff);
+	--chart-severity-1: light-dark(#0a2bff, #0774ff);
+	--chart-severity-2: light-dark(#431e7a, #aa5ab6);
+	--chart-severity-3: light-dark(#ad3374, #d14682);
+	--chart-severity-4: light-dark(#d2041a, #ff1e31);
+	--chart-severity-ink-0: light-dark(#fff, #000);
+	--chart-severity-ink-1: light-dark(#fff, #000);
+	--chart-severity-ink-2: light-dark(#fff, #000);
+	--chart-severity-ink-3: light-dark(#fff, #000);
+	--chart-severity-ink-4: light-dark(#fff, #000);
+	--chart-severity-grid-edge: light-dark(#818181, #757575);
 }
 
 :is([data-theme='light'], .theme-light) [data-slot='route-plate'] {
@@ -277,6 +278,19 @@ html {
    ink, as vehicle bodies on the map do. Shape, dash, position and the legend glyphs carry the
    status. Separators and bands drawn in the card colour take Canvas. */
 @media (forced-colors: active) {
+	:root:root:root {
+		--chart-severity-0: CanvasText;
+		--chart-severity-1: CanvasText;
+		--chart-severity-2: CanvasText;
+		--chart-severity-3: CanvasText;
+		--chart-severity-4: CanvasText;
+		--chart-severity-ink-0: Canvas;
+		--chart-severity-ink-1: Canvas;
+		--chart-severity-ink-2: Canvas;
+		--chart-severity-ink-3: Canvas;
+		--chart-severity-ink-4: Canvas;
+		--chart-severity-grid-edge: CanvasText;
+	}
 	:root,
 	* {
 		scrollbar-color: auto;

@@ -18,6 +18,50 @@ export function labHue(rgb: readonly number[]): number {
 	return ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360;
 }
 
+export type CvdType = 'protanopia' | 'deuteranopia' | 'tritanopia';
+
+// Viénot (1999) linear-RGB projection matrices for full dichromacy.
+const CVD_MATRICES: Record<CvdType, readonly (readonly [number, number, number])[]> = {
+	protanopia: [
+		[0.152286, 1.052583, -0.204868],
+		[0.114503, 0.786281, 0.099216],
+		[-0.003882, -0.048116, 1.051998],
+	],
+	deuteranopia: [
+		[0.367322, 0.860646, -0.227968],
+		[0.280085, 0.672501, 0.047413],
+		[-0.01182, 0.04294, 0.968881],
+	],
+	tritanopia: [
+		[1.255528, -0.076749, -0.178779],
+		[-0.078411, 0.930809, 0.147602],
+		[0.004733, 0.691367, 0.3039],
+	],
+};
+
+/** Simulate full dichromacy on an sRGB colour (0..255). */
+export function simulateCvd(
+	[red, green, blue]: readonly number[],
+	type: CvdType,
+): [number, number, number] {
+	const [r, g, b] = [red, green, blue].map((channel) => {
+		const s = channel! / 255;
+		return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+	}) as [number, number, number];
+	const toSrgb = (linear: number) => {
+		const clamped = Math.max(0, Math.min(1, linear));
+		return Math.round(
+			255 * (clamped <= 0.0031308 ? 12.92 * clamped : 1.055 * clamped ** (1 / 2.4) - 0.055),
+		);
+	};
+	const matrix = CVD_MATRICES[type];
+	return [
+		toSrgb(matrix[0]![0] * r + matrix[0]![1] * g + matrix[0]![2] * b),
+		toSrgb(matrix[1]![0] * r + matrix[1]![1] * g + matrix[1]![2] * b),
+		toSrgb(matrix[2]![0] * r + matrix[2]![1] * g + matrix[2]![2] * b),
+	];
+}
+
 /** CIEDE2000 colour difference between two sRGB colours. */
 export function deltaE00(first: readonly number[], second: readonly number[]): number {
 	const [l1, a1, b1] = lab(first);
