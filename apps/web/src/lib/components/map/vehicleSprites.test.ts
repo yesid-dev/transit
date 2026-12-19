@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defined } from '../../../tests/defined.ts';
 import { OCCUPANCY_CODES, STATUS_CODES } from '#lib/schemas/index.ts';
+import { measureRampInk, measureRamps } from '#lib/components/dataviz/measureRamps.ts';
 import { statusVar } from '#lib/components/dataviz/index.ts';
 
 import {
@@ -311,6 +312,10 @@ const resolvedColors = new Map<string, string>([
 for (const [index, code] of STATUS_CODES.entries()) {
 	resolvedColors.set(statusVar(code), `rgb(${30 + index}, ${70 + index}, ${110 + index})`);
 }
+for (const [index, fill] of measureRamps.crowding.entries()) {
+	resolvedColors.set(fill, `rgb(${40 + index * 20}, ${90 + index * 10}, ${180 - index * 20})`);
+	resolvedColors.set(measureRampInk[index]!, 'rgb(20, 20, 20)');
+}
 beforeEach(() => {
 	vi.stubGlobal(
 		'Path2D',
@@ -564,6 +569,9 @@ describe('vehicle state badge baker', () => {
 		const crowded = images.get(occupancyBodyIconId('late', 'full')) as LoggedImageData;
 		expect(vehicle.commands.find(({ method }) => method === 'fill')?.fillStyle).toBe(
 			resolvedColors.get(statusVar('late')),
+		);
+		expect(crowded.commands.find(({ method }) => method === 'fill')?.fillStyle).toBe(
+			resolvedColors.get(measureRamps.crowding[4]),
 		);
 		for (const image of [vehicle, crowded]) {
 			const fills = image.commands.filter(({ method }) => method === 'fill');

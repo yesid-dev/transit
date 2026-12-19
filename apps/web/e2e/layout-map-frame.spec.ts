@@ -5,7 +5,7 @@ import { mapChromeShareBudget, mapOpenLegendViewportHeight } from './design-pass
 import { captureFixture, captureUrl, captureVehicle } from './capture-fixture';
 import { textDefects } from './layout-helpers';
 import { closeMapControls, openMapControls, openMapLegend } from './map-frame-controls';
-import { expectRampLightness } from './measure-ramp-checks';
+import { expectSpectrumSwatches } from './measure-ramp-checks';
 import { copy as mapCopy } from '../src/lib/features/map/map.copy';
 
 const lookupStop = JSON.parse(readFileSync(new URL('./stops-index.json', import.meta.url), 'utf8'))
@@ -252,7 +252,7 @@ for (const locale of ['en', 'fr']) {
 				? ['Vide', 'Plusieurs places', 'Peu de places', 'Debout', 'Plein']
 				: ['Empty', 'Many seats', 'Few seats', 'Standing', 'Full'],
 		);
-		await expectRampLightness(
+		await expectSpectrumSwatches(
 			ramp.locator('li > [aria-hidden="true"]'),
 			info.project.use.colorScheme === 'dark' ? 'dark' : 'light',
 		);

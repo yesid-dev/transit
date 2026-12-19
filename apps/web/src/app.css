@@ -264,6 +264,22 @@ html {
 	--chart-severity-ink-3: light-dark(#fff, #000);
 	--chart-severity-ink-4: light-dark(#fff, #000);
 	--chart-severity-grid-edge: light-dark(#818181, #757575);
+	/* Standardize every ordered data spectrum and severity token onto the same CVD-safe ramp. */
+	--dataviz-status-late: var(--chart-severity-4);
+	--dataviz-status-severe: var(--chart-severity-4);
+	--dataviz-occupancy-empty: var(--chart-severity-0);
+	--dataviz-occupancy-many-seats: var(--chart-severity-1);
+	--dataviz-occupancy-few-seats: var(--chart-severity-2);
+	--dataviz-occupancy-standing: var(--chart-severity-3);
+	--dataviz-occupancy-full: var(--chart-severity-4);
+	--dataviz-severity-watch: var(--chart-severity-1);
+	--dataviz-severity-high: var(--chart-severity-3);
+	--dataviz-severity-critical: var(--chart-severity-4);
+	--dataviz-heatmap-0: var(--chart-severity-0);
+	--dataviz-heatmap-1: var(--chart-severity-1);
+	--dataviz-heatmap-2: var(--chart-severity-2);
+	--dataviz-heatmap-3: var(--chart-severity-3);
+	--dataviz-heatmap-4: var(--chart-severity-4);
 }
 
 :is([data-theme='light'], .theme-light) [data-slot='route-plate'] {
@@ -452,8 +468,8 @@ body {
 		--shadow-card: none;
 		--dataviz-status-early: var(--transit-early-light);
 		--dataviz-status-on-time: #131923;
-		--dataviz-status-late: #c62828;
-		--dataviz-status-severe: #c62828;
+		--dataviz-status-late: #d2041a;
+		--dataviz-status-severe: #d2041a;
 		--dataviz-status-unknown: #6b6b6b;
 	}
 

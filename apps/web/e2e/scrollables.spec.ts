@@ -272,6 +272,23 @@ test.describe('native scrollables on mobile', () => {
 				.poll(() => resultsScroll.evaluate((el) => el.scrollHeight - el.clientHeight))
 				.toBeGreaterThan(20);
 
+			// When a mobile keyboard shrinks the viewport, the search sheet stays flush with zero gap
+			// below it and keeps the pinned "See all results" link on screen.
+			const originalViewport = page.viewportSize()!;
+			await page.setViewportSize({ width: originalViewport.width, height: 430 });
+			await expect
+				.poll(() =>
+					searchSheet.evaluate((el) => {
+						const box = el.getBoundingClientRect();
+						return Math.abs(box.bottom - window.innerHeight);
+					}),
+				)
+				.toBeLessThanOrEqual(1);
+			await expect(searchSheet.getByRole('option', { name: 'See all results' })).toBeInViewport({
+				ratio: 1,
+			});
+			await page.setViewportSize(originalViewport);
+
 			const beforeSearchY = await page.evaluate(() => window.scrollY);
 			await touchSwipe(cdp, resultsScroll, { deltaY: -160 });
 			await expect.poll(() => resultsScroll.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
