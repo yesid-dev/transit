@@ -722,7 +722,8 @@ export function createMapBoot(options: MapBootOptions): MapBootController {
 						style,
 						...viewport,
 						...(currentProps.interactive ? {} : { interactive: false }),
-						canvasContextAttributes: { desynchronized: true },
+						// Synchronized swapchain prevents front-buffer flashing under translucent overlays and 30 fps 3D live repaints.
+						canvasContextAttributes: { desynchronized: false },
 						locale: currentProps.locale,
 						attributionControl: false,
 					},

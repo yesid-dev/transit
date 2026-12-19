@@ -1091,7 +1091,7 @@ describe('mapBoot trusted native recovery and camera ownership', () => {
 		expect(map.cameraOps).toEqual([]);
 	});
 
-	it('uses the normalized constructor viewport as the first fit with zero boot fitBounds and requests a desynchronized canvas without overriding native DPR', async () => {
+	it('uses the normalized constructor viewport as the first fit with zero boot fitBounds and keeps a synchronized canvas without overriding native DPR', async () => {
 		const h = createBootHarness();
 		h.setCameraProps({
 			bounds: STAGE_BOUNDS,
@@ -1110,7 +1110,7 @@ describe('mapBoot trusted native recovery and camera ownership', () => {
 			padding: { top: 12, right: 24, bottom: 36, left: 48 },
 		});
 		expect(map.cameraOps.filter((op) => op.kind === 'fitBounds')).toHaveLength(0);
-		expect(map.options.canvasContextAttributes).toMatchObject({ desynchronized: true });
+		expect(map.options.canvasContextAttributes).toMatchObject({ desynchronized: false });
 		expect('pixelRatio' in map.options).toBe(false);
 	});
 

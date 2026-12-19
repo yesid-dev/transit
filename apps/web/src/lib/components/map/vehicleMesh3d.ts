@@ -45,10 +45,11 @@ const HALF_PERSP_MAX = 2.2;
 const DEPTH_RATIO_MIN = 0.25;
 const DEPTH_RATIO_MAX = 2.5;
 const STALE_MIX_TOWARD_BG = 0.55; // equivalent to 0.45 opacity over the basemap without alpha-sort artifacts
-const RANK_DEPTH_BIAS = 0.00055;
+const RANK_DEPTH_BIAS = 0.0018;
 // Clip-space lift per ground layer inside one vehicle (plinth 0, chevron backing 1, chevron ink 2),
-// far above depth-buffer precision so coplanar ground parts never z-fight.
-const GROUND_LAYER_DEPTH_BIAS = 0.00003;
+// cleanly above 16-bit and 24-bit mobile depth-buffer precision so coplanar ground parts never z-fight.
+const GROUND_LAYER_DEPTH_BIAS = 0.00012;
+const ORIGIN_REANCHOR_DISTANCE = 0.01; // ~400 km in normalized Web Mercator: stable across a city, re-anchors on city switch
 const ICON_PADDING = 2;
 
 // Ground halo margin beyond the hull, in body widths, for idle / selected / hovered vehicles.
@@ -186,8 +187,8 @@ export const LIVE_VEHICLE_3D_VERTEX_SOURCE = `#version 300 es
 		float groundLayer = 0.0;
 		if (unitPart > 3.5) {
 			// Chevron ahead of the nose, in body widths; collapses to a point without a heading.
-			local = vec3(unitPos.x * widthW, lengthW * 0.5 + unitPos.y * widthW, 0.0) * hasHeading;
 			groundLayer = unitPos.z > 0.004 ? 2.0 : 1.0;
+			local = vec3(unitPos.x * widthW, lengthW * 0.5 + unitPos.y * widthW, groundLayer * widthW * 0.003) * hasHeading;
 		} else if (unitPart < 0.5) {
 			// Ground plinth on z = 0. unitPos.xy is the hull corner sign, unitNormal.xy the chamfer
 			// offset and unitNormal.z the band (0 on the hull outline, 1 on the outer edge). Mitred
@@ -210,7 +211,7 @@ export const LIVE_VEHICLE_3D_VERTEX_SOURCE = `#version 300 es
 			local.y += ${glsl(REAR_RAKE)} * rake * smoothstep(0.3, 0.5, -local.y);
 			local.x *= widthW;
 			local.y *= lengthW;
-			local.z = widthW * 0.008 + local.z * heightW;
+			local.z = widthW * 0.012 + local.z * heightW;
 			// Inverse transpose of the non-uniform unit scale keeps chamfer facets lit correctly.
 			normal = vec3(unitNormal.x, unitNormal.y / lengthRatio, unitNormal.z / max(heightRatio, 1e-3));
 		}
@@ -263,13 +264,19 @@ export const LIVE_VEHICLE_3D_FRAGMENT_SOURCE = `#version 300 es
 	uniform float staleMix;
 	out vec4 fragment;
 
-	// Anti-aliased 1 inside [lo, hi] and 0 outside.
-	float span(float value, float lo, float hi) {
-		float aa = max(fwidth(value), 1e-4);
+	// Anti-aliased 1 inside [lo, hi] and 0 outside, using precomputed screen derivatives.
+	float spanAa(float value, float lo, float hi, float aa) {
 		return smoothstep(lo - aa, lo + aa, value) * (1.0 - smoothstep(hi - aa, hi + aa, value));
 	}
 
 	void main() {
+		// Compute derivatives in uniform control flow before per-part / per-fragment branches (GLSL ES 3.00).
+		float ax = abs(vLocalXY.x);
+		float aaX = max(fwidth(ax), 1e-4);
+		float aaY = max(fwidth(vLocalXY.y), 1e-4);
+		float aaZ = max(fwidth(vLocalZ), 1e-4);
+		float aaBand = max(fwidth(vBand), 0.02);
+
 		if (vPart > 3.5) {
 			if (vHasHeading < 0.5) discard;
 			// Foreground ink on a background backing, the 2D heading pair, dimmed with a stale feed.
@@ -280,8 +287,7 @@ export const LIVE_VEHICLE_3D_FRAGMENT_SOURCE = `#version 300 es
 		if (vPart < 0.5) {
 			// Ground halo plinth, or the casing and ring of a hovered or selected vehicle.
 			if (vHighlight > 0.5) {
-				float aa = max(fwidth(vBand), 0.02);
-				float ring = smoothstep(${glsl(HIGHLIGHT_RING_START)} - aa, ${glsl(HIGHLIGHT_RING_START)} + aa, vBand);
+				float ring = smoothstep(${glsl(HIGHLIGHT_RING_START)} - aaBand, ${glsl(HIGHLIGHT_RING_START)} + aaBand, vBand);
 				fragment = vec4(mix(highlightCasingColor, highlightRingColor, ring), 1.0);
 			} else {
 				fragment = vec4(vHaloColor, 1.0);
@@ -324,9 +330,8 @@ export const LIVE_VEHICLE_3D_FRAGMENT_SOURCE = `#version 300 es
 		if (vPart > 2.5) {
 			// Recessed glazing in the contrast-checked ink: the windshield reads darkest (or
 			// brightest), the rear glass lighter, the side windows one continuous band.
-			float edgeAa = max(fwidth(vLocalXY.y), 1e-4);
-			float front = vHasHeading * smoothstep(0.44 - edgeAa, 0.44 + edgeAa, vLocalXY.y);
-			float rear = vHasHeading * smoothstep(0.44 - edgeAa, 0.44 + edgeAa, -vLocalXY.y);
+			float front = vHasHeading * smoothstep(0.44 - aaY, 0.44 + aaY, vLocalXY.y);
+			float rear = vHasHeading * smoothstep(0.44 - aaY, 0.44 + aaY, -vLocalXY.y);
 			float tint = 0.82 + 0.1 * front - 0.08 * rear;
 			vec3 glass = mix(vBodyColor, vDetailColor, tint) * mix(0.86, 1.02, light);
 			// Sky reflection toward the roof line gives the glazing depth.
@@ -338,13 +343,13 @@ export const LIVE_VEHICLE_3D_FRAGMENT_SOURCE = `#version 300 es
 		vec3 lit = vBodyColor * mix(0.78, 1.0, light) + sheen * light;
 		// Soft occlusion toward the street, then a dark undercarriage recess that seats the coach.
 		lit *= mix(0.88, 1.0, smoothstep(${glsl(SKIRT_TOP_Z)}, 0.4, vLocalZ));
-		lit = mix(lit, vBodyColor * 0.45, 1.0 - step(${glsl(SKIRT_TOP_Z - 0.002)}, vLocalZ));
+		float aboveSkirt = smoothstep(${glsl(SKIRT_TOP_Z)} - aaZ, ${glsl(SKIRT_TOP_Z)} + aaZ, vLocalZ);
+		lit = mix(vBodyColor * 0.45, lit, aboveSkirt);
 		if (vHasHeading > 0.5 && vLocalXY.y > 0.47) {
 			// Nose face only: twin headlight strips and a destination strip under the roof line.
-			float ax = abs(vLocalXY.x);
-			float lamps = span(ax, 0.2, 0.37) * span(vLocalZ, 0.18, 0.32);
-			float destination = (1.0 - smoothstep(0.29, 0.31, ax))
-				* span(vLocalZ, ${glsl(GLAZING_TOP_Z + 0.015)}, ${glsl(FASCIA_TOP_Z - 0.015)});
+			float lamps = spanAa(ax, 0.2, 0.37, aaX) * spanAa(vLocalZ, 0.18, 0.32, aaZ);
+			float destination = (1.0 - smoothstep(0.29 - aaX, 0.31 + aaX, ax))
+				* spanAa(vLocalZ, ${glsl(GLAZING_TOP_Z + 0.015)}, ${glsl(FASCIA_TOP_Z - 0.015)}, aaZ);
 			lit = mix(lit, vDetailColor, max(lamps * 0.9, destination * 0.75));
 		}
 		fragment = vec4(lit, 1.0);
@@ -954,6 +959,7 @@ export function createLiveVehicle3dLayer(
 
 	// CPU-side staging buffers reused across frames to keep 60fps gliding GC-free.
 	let origin: readonly [number, number] = [0, 0];
+	let hasOrigin = false;
 	let instanceBufferData = new Float32Array(0);
 	let stagedCount = 0;
 	let stagedPickItems: LiveVehicle3dPickItem[] = [];
@@ -984,10 +990,18 @@ export function createLiveVehicle3dLayer(
 			return;
 		}
 		const firstCoord = list[matchedIndices[0]!]!.geometry.coordinates;
-		const nextOrigin = lonLatToMercator(firstCoord[0], firstCoord[1]);
-		origin = nextOrigin;
-		const originX = nextOrigin[0];
-		const originY = nextOrigin[1];
+		const candidateOrigin = lonLatToMercator(firstCoord[0], firstCoord[1]);
+		// Keep local Mercator origin stable across 30 fps live ticks so stationary vehicles never re-quantize in Float32.
+		if (
+			!hasOrigin ||
+			Math.abs(candidateOrigin[0] - origin[0]) > ORIGIN_REANCHOR_DISTANCE ||
+			Math.abs(candidateOrigin[1] - origin[1]) > ORIGIN_REANCHOR_DISTANCE
+		) {
+			origin = candidateOrigin;
+			hasOrigin = true;
+		}
+		const originX = origin[0];
+		const originY = origin[1];
 
 		const requiredFloats = stagedCount * INSTANCE_STRIDE;
 		if (instanceBufferData.length < requiredFloats) {
@@ -1225,12 +1239,9 @@ export function createLiveVehicle3dLayer(
 			if (gpuDirty) {
 				const upload = instanceBufferData.subarray(0, stagedCount * INSTANCE_STRIDE);
 				gl.bindBuffer(gl.ARRAY_BUFFER, gpu.instanceBuffer);
-				if (upload.length <= gpu.instanceCapacity && typeof gl.bufferSubData === 'function') {
-					gl.bufferSubData(gl.ARRAY_BUFFER, 0, upload);
-				} else {
-					gl.bufferData(gl.ARRAY_BUFFER, instanceBufferData, gl.DYNAMIC_DRAW);
-					gpu.instanceCapacity = instanceBufferData.length;
-				}
+				// Orphan the instance buffer on update so mobile tile GPUs can rename it without stalling on an in-flight draw.
+				gl.bufferData(gl.ARRAY_BUFFER, upload, gl.DYNAMIC_DRAW);
+				gpu.instanceCapacity = upload.length;
 				gpuDirty = false;
 			}
 
@@ -1286,8 +1297,7 @@ export function createLiveVehicle3dLayer(
 			gl.depthFunc(gl.LEQUAL);
 			gl.disable(gl.CULL_FACE);
 			gl.disable(gl.BLEND);
-			gl.enable(gl.POLYGON_OFFSET_FILL);
-			gl.polygonOffset(-1, -1);
+			gl.disable(gl.POLYGON_OFFSET_FILL);
 			gl.drawElementsInstanced(
 				gl.TRIANGLES,
 				geometry.indices.length,
@@ -1295,7 +1305,6 @@ export function createLiveVehicle3dLayer(
 				0,
 				stagedCount,
 			);
-			gl.disable(gl.POLYGON_OFFSET_FILL);
 			gl.bindVertexArray(null);
 
 			drawnActive = true;

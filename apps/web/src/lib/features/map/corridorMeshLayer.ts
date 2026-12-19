@@ -696,10 +696,8 @@ export function attachCorridorMesh(
 			gl.depthFunc(gl.LEQUAL);
 			gl.disable(gl.CULL_FACE);
 			gl.disable(gl.BLEND);
-			gl.enable(gl.POLYGON_OFFSET_FILL);
-			gl.polygonOffset(-1, -1);
-			gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_INT, 0);
 			gl.disable(gl.POLYGON_OFFSET_FILL);
+			gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_INT, 0);
 			gl.bindVertexArray(null);
 			if (indices.length > 0 && getCorridorSurface(map) !== surface) {
 				setCorridorSurface(map, surface);

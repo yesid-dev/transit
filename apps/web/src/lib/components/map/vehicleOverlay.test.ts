@@ -608,6 +608,27 @@ describe('vehicle moving foreground', () => {
 		expect(overlay.receipt.bodyRenderer).toBe('2d');
 		expect(calls.some((c) => c.kind === 'sprite' && c.id === 'body-a')).toBe(true);
 
+		// Steady-state full 3D with no 2D badges or pin clears the 2D canvas once, then skips clearRect on subsequent glide frames.
+		mockUnavailable = false;
+		mockReady = true;
+		setCamera({ zoom: 11, pitch: 50 });
+		overlay.draw({ type: 'FeatureCollection', features: [feature('a', 0, { stale: 0 })] });
+		calls.length = 0;
+		handlers.get('render')?.forEach((handler) => handler());
+		expect(calls.filter((c) => c.kind === 'clear')).toHaveLength(1);
+		expect(calls.filter((c) => c.kind === 'sprite')).toHaveLength(0);
+
+		calls.length = 0;
+		overlay.draw({ type: 'FeatureCollection', features: [feature('a', 0.001, { stale: 0 })] });
+		handlers.get('render')?.forEach((handler) => handler());
+		expect(calls.filter((c) => c.kind === 'clear')).toHaveLength(0);
+		expect(calls.filter((c) => c.kind === 'sprite')).toHaveLength(0);
+		expect(overlay.receipt).toMatchObject({
+			bodyRenderer: '3d',
+			threeDReady: true,
+			paintedBodyCount: 1,
+		});
+
 		overlay.destroy();
 		expect(destroy3d).toHaveBeenCalledTimes(1);
 	});

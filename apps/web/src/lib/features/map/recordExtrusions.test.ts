@@ -437,8 +437,8 @@ it('expands 3D corridor ribbons to screen-space minimum width at far zooms and s
 	expect(enable).toHaveBeenCalledWith(12);
 	expect(depthMask).toHaveBeenCalledWith(true);
 	expect(depthFunc).toHaveBeenCalledWith(9);
-	expect(enable).toHaveBeenCalledWith(14);
-	expect(polygonOffset).toHaveBeenCalledWith(-1, -1);
+	expect(enable).not.toHaveBeenCalledWith(14);
+	expect(polygonOffset).not.toHaveBeenCalled();
 	expect(disable).toHaveBeenCalledWith(14);
 	detach();
 

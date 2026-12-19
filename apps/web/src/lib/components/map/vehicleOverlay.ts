@@ -189,6 +189,7 @@ export function createVehicleOverlay(
 	let mesh3dLoading: Promise<void> | null = null;
 	let mesh3dLoadFailed = false;
 	let renderDirty = false;
+	let canvasHasContent = false;
 	const visible: ProjectedVehicle[] = [];
 	let hits: BodyHit[] = [];
 	const generation = ++nextGeneration;
@@ -349,6 +350,7 @@ export function createVehicleOverlay(
 		if (canvas.width !== glCanvas.width || canvas.height !== glCanvas.height) {
 			canvas.width = glCanvas.width;
 			canvas.height = glCanvas.height;
+			canvasHasContent = false;
 		}
 		const cssWidth = `${width}px`;
 		const cssHeight = `${height}px`;
@@ -371,6 +373,7 @@ export function createVehicleOverlay(
 			currentAlpha = opacity;
 		}
 		ctx.drawImage(image, x - size / 2, y - size / 2, size, size);
+		canvasHasContent = true;
 		return true;
 	}
 
@@ -393,11 +396,6 @@ export function createVehicleOverlay(
 			return;
 		}
 		renderDirty = false;
-		const { width, height, scaleX, scaleY } = sizeCanvas();
-		if (!width || !height) return;
-		transform = commitTransformKey();
-		ctx.clearRect(0, 0, width, height);
-		hits.length = 0;
 		const pitchDeg = map.getPitch();
 		if (options.enable3d && pitchDeg > MAP_3D_PITCH_START && !forcedColors.matches) {
 			ensure3dLoaded();
@@ -406,12 +404,48 @@ export function createVehicleOverlay(
 			mesh3d && mesh3d.active && !forcedColors.matches && pitchDeg > MAP_3D_PITCH_START,
 		);
 		const list = features.features;
-		if (list.length === 0 && !nearTarget) {
+		const zoom = map.getZoom();
+		const fade3d = using3d ? map3dBlendFactor(pitchDeg) : 0;
+		const body2dAlpha = 1 - fade3d;
+		const draw2dBodies = body2dAlpha > 0.01;
+		let needs2d = Boolean(nearTarget);
+		if (!needs2d && list.length > 0) {
+			if (draw2dBodies) {
+				needs2d = true;
+			} else {
+				const showCrowding = zoom >= CROWDING_BADGE_MIN_ZOOM;
+				for (let index = 0; index < list.length; index++) {
+					const props = list[index]!.properties;
+					if (props.matched !== 1) continue;
+					if ((showCrowding && props.mark) || (!stale && props.stale === 1)) {
+						needs2d = true;
+						break;
+					}
+				}
+			}
+		}
+		if (!needs2d) {
+			if (canvasHasContent) {
+				const { width, height } = sizeCanvas();
+				if (!width || !height) return;
+				if (canvasHasContent) {
+					ctx.clearRect(0, 0, width, height);
+					canvasHasContent = false;
+				}
+			} else {
+				const width =
+					Number.parseFloat(glCanvas.style.width) || glCanvas.getBoundingClientRect().width;
+				const height =
+					Number.parseFloat(glCanvas.style.height) || glCanvas.getBoundingClientRect().height;
+				if (!(width > 0 && height > 0)) return;
+			}
+			transform = commitTransformKey();
+			hits.length = 0;
 			receipt = {
 				generation,
 				drawSequence: receipt.drawSequence + 1,
-				projectedCount: 0,
-				paintedBodyCount: 0,
+				projectedCount: list.length,
+				paintedBodyCount: using3d ? mesh3d!.drawnCount : 0,
 				transform,
 				drawable: true,
 				destroyed: false,
@@ -421,10 +455,14 @@ export function createVehicleOverlay(
 			onPaint?.(receipt);
 			return;
 		}
-		const zoom = map.getZoom();
-		const fade3d = using3d ? map3dBlendFactor(pitchDeg) : 0;
-		const body2dAlpha = 1 - fade3d;
-		const draw2dBodies = body2dAlpha > 0.01;
+		const { width, height, scaleX, scaleY } = sizeCanvas();
+		if (!width || !height) return;
+		transform = commitTransformKey();
+		if (canvasHasContent) {
+			ctx.clearRect(0, 0, width, height);
+			canvasHasContent = false;
+		}
+		hits.length = 0;
 		const pitchRad = pitchDeg * RAD;
 		const tanPitch = pitchDeg === 0 ? 0 : Math.tan(pitchRad);
 		const cosPitch = pitchDeg === 0 ? 1 : Math.cos(pitchRad);
@@ -527,6 +565,7 @@ export function createVehicleOverlay(
 				ctx.lineWidth = strokeWidth;
 				ctx.strokeStyle = highlightRing;
 				ctx.stroke();
+				canvasHasContent = true;
 			}
 		}
 
@@ -617,6 +656,7 @@ export function createVehicleOverlay(
 			const pinHeight = (pinCanvas.height / 2) * pinSize;
 			ctx.globalAlpha = 1;
 			ctx.drawImage(pinCanvas, point.x - pinWidth / 2, point.y - pinHeight, pinWidth, pinHeight);
+			canvasHasContent = true;
 		}
 		ctx.globalAlpha = 1;
 		receipt = {
@@ -667,6 +707,7 @@ export function createVehicleOverlay(
 	};
 	const onCanvasRestored = () => {
 		canvasLost = false;
+		canvasHasContent = false;
 		atlas = spriteAtlas(spriteBytes);
 		pinCanvas = imageCanvas(pinBytes);
 		if (mapLost || stopping) return;
