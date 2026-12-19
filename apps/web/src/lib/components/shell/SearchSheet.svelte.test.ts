@@ -189,3 +189,58 @@ it('opens from the icon button beside the page links and gives focus back to it'
 	await view.findByRole('dialog', { name: 'Search' });
 	expect(replaceState).not.toHaveBeenCalled();
 });
+
+it('pads cleanly for overlay keyboards and avoids double-padding when the layout viewport resizes', async () => {
+	const target = new EventTarget();
+	let height = 800;
+	let offsetTop = 0;
+	let innerHeight = 800;
+	const viewport = Object.defineProperties(target, {
+		height: { get: () => height },
+		offsetTop: { get: () => offsetTop },
+		scale: { value: 1 },
+	});
+	const originalViewport = window.visualViewport;
+	const originalInnerHeight = Object.getOwnPropertyDescriptor(window, 'innerHeight');
+	Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport });
+	Object.defineProperty(window, 'innerHeight', { configurable: true, get: () => innerHeight });
+	try {
+		const view = open();
+		const { dialog } = await show(view);
+		expect(dialog.style.getPropertyValue('--search-sheet-top')).toBe('0px');
+		expect(dialog.style.getPropertyValue('--search-sheet-bottom')).toBe('0px');
+
+		// Overlay keyboard (iOS Safari): layout viewport stays 800 px while visualViewport shrinks and shifts.
+		height = 460;
+		offsetTop = 24;
+		target.dispatchEvent(new Event('resize'));
+		await waitFor(() => {
+			expect(dialog.style.getPropertyValue('--search-sheet-top')).toBe('24px');
+			expect(dialog.style.getPropertyValue('--search-sheet-bottom')).toBe('316px');
+		});
+
+		// Visual viewport scroll moves the visible band back to the top.
+		offsetTop = 0;
+		target.dispatchEvent(new Event('scroll'));
+		await waitFor(() => {
+			expect(dialog.style.getPropertyValue('--search-sheet-top')).toBe('0px');
+			expect(dialog.style.getPropertyValue('--search-sheet-bottom')).toBe('340px');
+		});
+
+		// Native layout-resizing keyboard (interactive-widget=resizes-content): zero extra bottom padding.
+		innerHeight = 460;
+		window.dispatchEvent(new Event('resize'));
+		await waitFor(() => {
+			expect(dialog.style.getPropertyValue('--search-sheet-top')).toBe('0px');
+			expect(dialog.style.getPropertyValue('--search-sheet-bottom')).toBe('0px');
+		});
+	} finally {
+		Object.defineProperty(window, 'visualViewport', {
+			configurable: true,
+			value: originalViewport,
+		});
+		if (originalInnerHeight) {
+			Object.defineProperty(window, 'innerHeight', originalInnerHeight);
+		}
+	}
+});

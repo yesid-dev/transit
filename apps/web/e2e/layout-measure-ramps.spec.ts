@@ -2,67 +2,15 @@ import { expect, type Page } from '@playwright/test';
 import { vectorStyleFromBasemap } from '../src/lib/components/map/basemap';
 import { isoUtc } from '../src/lib/schemas/types';
 import { recordCorridorSideShade } from '../src/lib/features/map/recordMarkSizes';
-import { deltaE00, labHue, simulateCvd, type CvdType } from './colour-distance';
+import { deltaE00 } from './colour-distance';
+import {
+	expectCvdSeparation,
+	expectOrderedSpectrumRamp,
+	rgbLuminance,
+} from './measure-ramp-checks';
 import { test } from './layout-test';
 
 const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-
-function luminance(rgb: readonly number[]) {
-	return rgb.reduce((sum, channel, index) => {
-		const s = channel / 255;
-		const linear = s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-		return sum + linear * [0.2126, 0.7152, 0.0722][index]!;
-	}, 0);
-}
-
-function expectOrderedRamp(
-	fills: readonly (readonly number[])[],
-	theme: 'light' | 'dark',
-	shaded = false,
-) {
-	expect(fills).toHaveLength(5);
-	const hues = fills.map((rgb) => labHue(rgb)).map((hue) => (hue < 180 ? hue + 360 : hue));
-	// Steps 0 and 1 stay unmistakably blue (B > G > R) so calm/low delay never shifts purple.
-	expect(fills[0]![2]).toBeGreaterThan(fills[0]![1]!);
-	expect(fills[0]![1]).toBeGreaterThan(fills[0]![0]!);
-	expect(fills[1]![2]).toBeGreaterThan(fills[1]![1]!);
-	expect(fills[1]![1]).toBeGreaterThan(fills[1]![0]!);
-	// Step 2 is the purple intermediate step.
-	expect(Math.min(fills[2]![0]!, fills[2]![2]!)).toBeGreaterThan(fills[2]![1]!);
-	// Step 3 is crimson-magenta (R > B > G) and never brighter than worst-tier Step 4 in dark mode.
-	expect(fills[3]![0]).toBeGreaterThan(fills[3]![2]!);
-	expect(fills[3]![2]).toBeGreaterThan(fills[3]![1]!);
-	// Step 4 is saturated true red (never washed-out pastel coral or muddy maroon).
-	expect(fills[4]![0]).toBeGreaterThanOrEqual(shaded ? 160 : 200);
-	expect(Math.max(fills[4]![1]!, fills[4]![2]!)).toBeLessThanOrEqual(60);
-	if (theme === 'dark') {
-		expect(luminance(fills[4]!)).toBeGreaterThan(luminance(fills[3]!));
-	}
-	for (let step = 1; step < fills.length; step++) {
-		expect(hues[step], `step ${step} hue`).toBeGreaterThan(hues[step - 1]!);
-		expect(
-			deltaE00(fills[step - 1]!, fills[step]!),
-			`step ${step} separation`,
-		).toBeGreaterThanOrEqual(10);
-	}
-	if (!shaded) {
-		for (const cvd of [
-			'protanopia',
-			'deuteranopia',
-			'tritanopia',
-		] as const satisfies readonly CvdType[]) {
-			const simulated = fills.map((rgb) => simulateCvd(rgb, cvd));
-			for (let first = 0; first < simulated.length; first++) {
-				for (let second = first + 1; second < simulated.length; second++) {
-					expect(
-						deltaE00(simulated[first]!, simulated[second]!),
-						`${cvd} step ${first} vs ${second} separation`,
-					).toBeGreaterThanOrEqual(10);
-				}
-			}
-		}
-	}
-}
 
 /** sRGB channels and relative luminance of each CSS colour, as the page resolves it. */
 function resolveColours(page: Page, values: readonly string[], scope?: string) {
@@ -147,7 +95,7 @@ test('the late-share hour grid has five contrasting, ordered swatches @layout', 
 		expect(contrast(edge, card)).toBeGreaterThanOrEqual(3);
 		expect(contrast(fill.luminance, ink)).toBeGreaterThanOrEqual(4.5);
 	}
-	expectOrderedRamp(
+	expectOrderedSpectrumRamp(
 		steps.map(({ fill }) => fill.rgb),
 		theme,
 	);
@@ -195,7 +143,7 @@ test('map fills share the grid’s hue order, stay distinct from early, and sepa
 	await page.goto('/map?provider=stm&mapLayer=corridors');
 	await expect(page.locator('[data-map-runtime]')).toBeAttached();
 	expect(await resolveColours(page, tokens)).toEqual(fills);
-	expectOrderedRamp(
+	expectOrderedSpectrumRamp(
 		fills.map(({ rgb }) => rgb),
 		theme,
 	);
@@ -203,7 +151,7 @@ test('map fills share the grid’s hue order, stay distinct from early, and sepa
 	const sides = fills.map(({ rgb }) =>
 		rgb.map((channel) => Math.round(channel * recordCorridorSideShade)),
 	);
-	expectOrderedRamp(sides, theme, true);
+	expectOrderedSpectrumRamp(sides, theme, true);
 	const earth = backgrounds[1]!;
 	for (const ground of backgrounds) {
 		expect(contrast(outline!.luminance, ground.luminance)).toBeGreaterThanOrEqual(3);
@@ -216,10 +164,72 @@ test('map fills share the grid’s hue order, stay distinct from early, and sepa
 	}
 	for (const [step, side] of sides.entries()) {
 		expect(
-			contrast(luminance(side), earth.luminance),
+			contrast(rgbLuminance(side), earth.luminance),
 			`step ${step} shaded side on earth`,
 		).toBeGreaterThanOrEqual(3);
 	}
+});
+
+test('all coloured data scales share the standardized CVD-safe spectrum and card contrast @layout', async ({
+	page,
+}) => {
+	await page.goto('/network?provider=stm');
+	const [card] = await resolveColours(page, ['var(--card)']);
+	const severity = await resolveColours(
+		page,
+		[0, 1, 2, 3, 4].map((level) => `var(--chart-severity-${level})`),
+	);
+	const occupancy = await resolveColours(page, [
+		'var(--dataviz-occupancy-empty)',
+		'var(--dataviz-occupancy-many-seats)',
+		'var(--dataviz-occupancy-few-seats)',
+		'var(--dataviz-occupancy-standing)',
+		'var(--dataviz-occupancy-full)',
+	]);
+	const heatmap = await resolveColours(
+		page,
+		[0, 1, 2, 3, 4].map((level) => `var(--dataviz-heatmap-${level})`),
+	);
+	expect(occupancy).toEqual(severity);
+	expect(heatmap).toEqual(severity);
+
+	const alertTokens = [
+		'var(--dataviz-severity-watch)',
+		'var(--dataviz-severity-high)',
+		'var(--dataviz-severity-critical)',
+	] as const;
+	const alerts = await resolveColours(page, alertTokens);
+	expect(alerts).toEqual([severity[1]!, severity[3]!, severity[4]!]);
+	for (const [index, swatch] of alerts.entries()) {
+		expect(
+			contrast(swatch.luminance, card!.luminance),
+			`alert ${index} vs card`,
+		).toBeGreaterThanOrEqual(3);
+	}
+	expectCvdSeparation(
+		alerts.map(({ rgb }) => rgb),
+		['watch', 'high', 'critical'],
+	);
+
+	const status = await resolveColours(page, [
+		'var(--dataviz-status-early)',
+		'var(--dataviz-status-on-time)',
+		'var(--dataviz-status-late)',
+		'var(--dataviz-status-unknown)',
+		'var(--dataviz-status-severe)',
+	]);
+	expect(status[2]).toEqual(severity[4]);
+	expect(status[4]).toEqual(severity[4]);
+	for (const [index, swatch] of status.slice(0, 4).entries()) {
+		expect(
+			contrast(swatch.luminance, card!.luminance),
+			`status ${index} vs card`,
+		).toBeGreaterThanOrEqual(3);
+	}
+	expectCvdSeparation(
+		status.slice(0, 4).map(({ rgb }) => rgb),
+		['early', 'on_time', 'late', 'unknown'],
+	);
 });
 
 test('Data health cells keep >= 4.5:1 ink contrast on present, incomplete, and missing steps @layout', async ({

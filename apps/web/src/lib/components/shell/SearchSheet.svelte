@@ -136,16 +136,44 @@
 	});
 	$effect(() => () => restore?.());
 
-	// Phones keep the page under their keyboard: fit the sheet to what stays visible.
+	let topInset = $state(0);
+	let bottomInset = $state(0);
+
+	// Keep the full-screen sheet opaque to the bottom edge so the dimmed page never peeks through
+	// above a mobile keyboard. Android Chrome/Brave/Firefox resize the layout viewport natively via
+	// `interactive-widget=resizes-content` (leaving bottomInset at 0); iOS Safari and browsers that
+	// keep the layout viewport under the keyboard fall back to visualViewport padding.
 	$effect(() => {
 		const viewport = window.visualViewport;
 		const sheet = content;
-		if (!open || !sheet || !viewport) return;
-		const fit = () =>
-			sheet.style.setProperty('--search-sheet-h', `${viewport.height * viewport.scale}px`);
-		fit();
-		viewport.addEventListener('resize', fit);
-		return () => viewport.removeEventListener('resize', fit);
+		if (!open || !sheet || !viewport) {
+			topInset = 0;
+			bottomInset = 0;
+			return;
+		}
+		let frame = 0;
+		const fit = () => {
+			// offsetHeight ignores the slide-in transform and matches the fixed inset: 0 box.
+			const layoutHeight = sheet.offsetHeight || window.innerHeight;
+			const visibleBottom = viewport.offsetTop + viewport.height;
+			topInset = Math.max(0, Math.round(viewport.offsetTop));
+			bottomInset = Math.max(0, Math.round(layoutHeight - visibleBottom));
+		};
+		const schedule = () => {
+			fit();
+			cancelAnimationFrame(frame);
+			frame = requestAnimationFrame(fit);
+		};
+		schedule();
+		viewport.addEventListener('resize', schedule);
+		viewport.addEventListener('scroll', schedule);
+		window.addEventListener('resize', schedule);
+		return () => {
+			cancelAnimationFrame(frame);
+			viewport.removeEventListener('resize', schedule);
+			viewport.removeEventListener('scroll', schedule);
+			window.removeEventListener('resize', schedule);
+		};
 	});
 </script>
 
@@ -164,7 +192,7 @@
 		showCloseButton={false}
 		portalProps={{ to: portal }}
 		class="search-sheet"
-		style="z-index: calc(var(--z-nav) + 1)"
+		style={`z-index: calc(var(--z-nav) + 1); --search-sheet-top: ${topInset}px; --search-sheet-bottom: ${bottomInset}px`}
 		data-slot="search-sheet"
 		onOpenAutoFocus={(event) => {
 			event.preventDefault();
@@ -262,14 +290,16 @@
 		display: none;
 	}
 
-	/* Full screen, above the header; the field and its list stay clear of notches and home bars. */
+	/* Full screen, above the header; the field and its list stay clear of notches, home bars and mobile keyboards. */
 	:global([data-slot='search-sheet'].search-sheet) {
 		inset: 0;
-		height: var(--search-sheet-h, 100dvh);
+		height: auto;
 		max-height: none;
 		gap: 0;
-		padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
-			env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+		padding: calc(env(safe-area-inset-top, 0px) + var(--search-sheet-top, 0px))
+			env(safe-area-inset-right, 0px)
+			max(env(safe-area-inset-bottom, 0px), var(--search-sheet-bottom, 0px))
+			env(safe-area-inset-left, 0px);
 		border: 0;
 		border-radius: 0;
 		overscroll-behavior: contain;
