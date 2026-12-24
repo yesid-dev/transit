@@ -6,8 +6,9 @@ Layout under the spool root, per provider and archive feed:
   the same relative key a legacy per-poll object uses, so a local reader can treat
   the spool as a raw bucket.
 - ``{city}/{feed}/polls/{day}T{HH}.jsonl``: one line per poll attempt in that hour.
-- ``{city}/{feed}/packed/{day}T{HH}.json``: written only after the hour's pack and
-  manifest are stored and read back from raw storage.
+- ``{city}/{feed}/packed/{day}T{HH}.json``: written only after raw storage holds
+  exactly the hour's pack and manifest bytes, proven by the upload's SHA-256 checksum
+  or by reading back an object that already existed.
 
 Only hours with a packed marker whose objects are still present in raw storage
 are ever pruned. The current and previous hours always stay on disk.
@@ -447,17 +448,19 @@ class RawSpool:
     def ship_hour(
         self, storage: BronzeStorage, prefix: str, hour: SpoolHour, feed_kind: str
     ) -> HourManifest:
-        """Store one hour's pack and manifest, read them back, then mark the hour packed."""
+        """Store one hour's pack and manifest exactly, then mark the hour packed.
+
+        Each create-only upload carries its SHA-256, which raw storage checks before it
+        accepts the object, and an object already present is read back and compared. So
+        no further read or existence check is needed before the marker is written.
+        """
         manifest, pack_bytes, manifest_bytes = self.build_hour(hour, feed_kind)
+        if decode_hour_manifest(manifest_bytes).content_sha256 != manifest.content_sha256:
+            raise SpoolError("Encoded hour manifest differs from the spool")
         pack_key, manifest_key = hour_keys(self.city, hour.feed, hour.day, hour.hour)
         if pack_bytes is not None:
             _put_same(storage, prefix + pack_key, pack_bytes)
         _put_same(storage, prefix + manifest_key, manifest_bytes)
-        stored = decode_hour_manifest(storage.read_bytes(prefix + manifest_key))
-        if stored.content_sha256 != manifest.content_sha256:
-            raise SpoolError("Stored hour manifest differs from the spool")
-        if pack_bytes is not None and not storage.exists(prefix + pack_key):
-            raise SpoolError("Stored hour pack is missing")
         write_atomic(
             self.marker_path(hour),
             json.dumps(
@@ -593,7 +596,11 @@ class RawSpool:
 
 
 def _put_same(storage: BronzeStorage, key: str, data: bytes) -> None:
-    """Create ``key`` once; an existing object must hold exactly these bytes."""
+    """Create ``key`` once; an existing object must hold exactly these bytes.
+
+    Returning means raw storage holds exactly ``data`` at ``key``: a new object was
+    accepted against its SHA-256 checksum, or the existing one was read and matched.
+    """
     digest = hashlib.sha256(data).hexdigest()
     try:
         storage.put_bytes_if_absent(data, key, sha256_hex=digest)

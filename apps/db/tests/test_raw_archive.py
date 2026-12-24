@@ -1,6 +1,6 @@
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -24,7 +24,11 @@ from transit_ops.raw_archive import (
     verify_day,
     write_status,
 )
-from transit_ops.raw_archive.archive import verified_day
+from transit_ops.raw_archive.archive import (
+    RECHECK_BEFORE_SETTLED,
+    SETTLE_AFTER,
+    verified_day,
+)
 from transit_ops.raw_archive.bundle import BundleInvalid, verify_bundle, write_bundle
 from transit_ops.raw_archive.store import MARKER_BUNDLE, MARKER_KEY
 from transit_ops.vm_health_probe import Decision, raw_archive_decision
@@ -250,7 +254,7 @@ def test_an_upload_whose_checksum_differs_is_never_counted_as_archived(tmp_path:
 
 
 def test_objects_added_after_archiving_are_a_conflict_never_a_replacement(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _raw(tmp_path / "raw")
     raw = _storage(tmp_path / "raw")
@@ -259,11 +263,30 @@ def test_objects_added_after_archiving_are_a_conflict_never_a_replacement(
     for key in _pack_keys("stm", "vehicle_positions", "2026-12-15", 23):
         _put(tmp_path / "raw", key, b"a late spool hour")
 
-    result = _archive(raw, store, tmp_path)
+    # A verified day is not listed again on every run, only as it nears settling.
+    listed: list[str] = []
+    original = LocalBronzeStorage.list_keys
+
+    def counting(self: LocalBronzeStorage, prefix: str) -> Iterator[str]:
+        listed.append(prefix)
+        return original(self, prefix)
+
+    monkeypatch.setattr(LocalBronzeStorage, "list_keys", counting)
+    assert survey(raw, "", store, now=NOW).conflicts == []
+    assert listed == []
+
+    recheck = STM_RECENT.end + SETTLE_AFTER - RECHECK_BEFORE_SETTLED
+    result = run(raw, "", store, now=recheck, work_dir=tmp_path / "work", min_free_bytes=0)
 
     assert result.survey.conflicts == [(STM_RECENT, "changed_after_archive")]
-    assert (result.archived, store.uploads) == ([], 4)
+    # Only the day that closed since then is archived; the conflicted one is never replaced.
+    assert STM_RECENT not in result.archived and len(result.archived) == store.uploads - 4
     assert status_document(result)["conflict_count"] == 1
+    assert any("2026-12-15" in prefix for prefix in listed)
+    # Once settled, the day is trusted and no longer listed.
+    listed.clear()
+    assert survey(raw, "", store, now=STM_RECENT.end + SETTLE_AFTER).conflicts == []
+    assert not any("2026-12-15" in prefix for prefix in listed)
 
 
 def test_verify_reads_every_byte_and_finds_keys_the_archive_lacks(tmp_path: Path) -> None:

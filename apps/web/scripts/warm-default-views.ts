@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFile, rename, writeFile } from 'node:fs/promises';
+import { readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
@@ -57,6 +57,8 @@ export type WarmRunSummary = {
 	awaitingFirstDay: string[];
 	skippedCities: string[];
 	savedCities: string[];
+	/** Cities whose default views were warmed and saved this run, ahead of their later passes. */
+	defaultSavedCities: string[];
 	budgetReached: boolean;
 	pressureYielded: boolean;
 	sent: number;
@@ -349,11 +351,12 @@ export async function warmQuestions(
 			busyRetries: urlBusyRetries,
 			elapsedMs: Math.round(now() - sent),
 		});
-		// Carry engine backpressure across batch boundaries too, and apply inter-request pacing.
+		// Carry engine backpressure across batch boundaries too, and pace only after a view the
+		// Engine answered: a cache hit never reached it, so the next view can go at once.
 		const nextPauseMs =
 			backoffMs > 0
 				? Math.max(backoffMs, pacingMs)
-				: pacingMs > 0 && index + 1 < urls.length
+				: pacingMs > 0 && index + 1 < urls.length && !hit
 					? pacingMs
 					: 0;
 		if (nextPauseMs > 0) {
@@ -401,12 +404,7 @@ async function publicCatalog(fetcher: FetchQuestion) {
 	) {
 		throw new Error('Invalid public city catalog');
 	}
-	return {
-		providers,
-		answer_revision,
-		cleaning_version,
-		receiptsRevision: response.headers.get('x-transit-record-receipts'),
-	};
+	return { providers, answer_revision, cleaning_version };
 }
 
 async function scheduledLines(
@@ -459,6 +457,65 @@ function sha256Hex(value: string | Uint8Array): string {
 	return createHash('sha256').update(value).digest('hex');
 }
 
+const DAY_FOLDER = /^\d{4}-\d{2}-\d{2}$/;
+const VERSION_FOLDER = /^v([1-9][0-9]*)$/;
+const STRETCH_MONTH_FOLDER = /^\d{4}-\d{2}/;
+
+async function folders(path: string): Promise<string[]> {
+	try {
+		const entries = await readdir(path, { withFileTypes: true });
+		return entries
+			.filter((entry) => entry.isDirectory())
+			.map(({ name }) => name)
+			.sort();
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+		throw error;
+	}
+}
+
+/**
+ * One city's own Record and stretch receipts on this host, as the Engine reads them: every
+ * day manifest up to the cleaning version, and every stretch day and month manifest. A
+ * change in another city leaves this digest, and so this city's warm state, as it was.
+ */
+export async function cityReceiptsDigest(
+	root: string,
+	city: string,
+	version: number,
+): Promise<string> {
+	const manifests: string[] = [];
+	for (const day of await folders(join(root, city))) {
+		if (!DAY_FOLDER.test(day)) continue;
+		for (const edition of await folders(join(root, city, day))) {
+			const match = VERSION_FOLDER.exec(edition);
+			if (match && Number(match[1]) <= version) manifests.push(join(city, day, edition));
+		}
+	}
+	for (const stretch of await folders(join(root, 'stretch'))) {
+		if (!VERSION_FOLDER.test(stretch)) continue;
+		const base = join('stretch', stretch, city);
+		for (const day of await folders(join(root, base))) {
+			if (DAY_FOLDER.test(day)) manifests.push(join(base, day));
+		}
+		for (const month of await folders(join(root, base, 'months'))) {
+			if (STRETCH_MONTH_FOLDER.test(month)) manifests.push(join(base, 'months', month));
+		}
+	}
+	const receipts = await Promise.all(
+		manifests.map(async (folder) => {
+			try {
+				const bytes = await readFile(join(root, folder, 'manifest.json'));
+				return `${folder.replaceAll('\\', '/')}:${sha256Hex(bytes)}`;
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+				throw error;
+			}
+		}),
+	);
+	return sha256Hex(receipts.filter((line) => line !== null).join('\n'));
+}
+
 type WarmBatch = {
 	city: string | null;
 	pass: 'default' | 'follow-up' | 'extended screens' | 'extended lines';
@@ -468,6 +525,8 @@ type WarmBatch = {
 type CityTracker = {
 	statePath: string | null;
 	generation: string;
+	defaultStatePath: string | null;
+	defaultGeneration: string;
 	expectedBatches: number;
 	completedBatches: number;
 	healthy: boolean;
@@ -498,6 +557,7 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 	const awaitingFirstDay: string[] = [];
 	const skippedCities: string[] = [];
 	const savedCities: string[] = [];
+	const defaultSavedCities: string[] = [];
 	const defaults: WarmBatch[] = [];
 	const followUps: WarmBatch[] = [];
 	const extraScreens: WarmBatch[] = [];
@@ -516,6 +576,7 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 			continue;
 		}
 		let manifestSha: string | null = null;
+		let receipts: string | null = null;
 		if (root && version && !options.dryRun) {
 			try {
 				const manifestBytes = await readFile(
@@ -526,6 +587,7 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 				unready.push(city.id);
 				continue;
 			}
+			receipts = await cityReceiptsDigest(root, city.id, Number(version));
 		}
 
 		const defaultUrls = defaultCityQuestions(city, period);
@@ -561,16 +623,22 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 		allReadyDefaults.push({ city: city.id, pass: 'default', urls: defaultUrls });
 
 		const statePath = stateDir ? join(stateDir, `city-${city.id}.generation`) : null;
+		const defaultStatePath = stateDir ? join(stateDir, `city-${city.id}.default.generation`) : null;
+		// Keyed on this city's own receipts, never on a revision that any city's new day changes.
+		const cityInputs = [
+			catalog.cleaning_version ?? null,
+			catalog.answer_revision ?? null,
+			receipts,
+			city.id,
+			city.record_through ?? null,
+			manifestSha,
+			period.from,
+			period.to,
+		];
+		const defaultGeneration = sha256Hex(JSON.stringify([...cityInputs, defaultUrls]));
 		const generation = sha256Hex(
 			JSON.stringify([
-				catalog.cleaning_version ?? null,
-				catalog.answer_revision ?? null,
-				catalog.receiptsRevision ?? null,
-				city.id,
-				city.record_through ?? null,
-				manifestSha,
-				period.from,
-				period.to,
+				...cityInputs,
 				options.extended,
 				options.maxLinesPerCity,
 				defaultUrls,
@@ -580,16 +648,22 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 			]),
 		);
 
-		if (!options.dryRun && statePath && !options.force && !options.verifyCache) {
+		const useSavedState = !options.dryRun && !options.force && !options.verifyCache;
+		if (useSavedState && statePath) {
 			const saved = await readSavedGeneration(statePath);
 			if (saved === generation) {
 				skippedCities.push(city.id);
 				continue;
 			}
 		}
+		// A run that stopped after this city's default views resumes with its later passes.
+		const defaultsWarm =
+			useSavedState &&
+			defaultStatePath !== null &&
+			(await readSavedGeneration(defaultStatePath)) === defaultGeneration;
 
 		let expectedBatches = 0;
-		if (defaultUrls.length) {
+		if (defaultUrls.length && !defaultsWarm) {
 			defaults.push({ city: city.id, pass: 'default', urls: defaultUrls });
 			expectedBatches++;
 		}
@@ -606,9 +680,18 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 			expectedBatches++;
 		}
 
+		if (expectedBatches === 0 && statePath) {
+			// Only the default views were left to warm, and they already are.
+			await writeSavedGeneration(statePath, generation);
+			skippedCities.push(city.id);
+			continue;
+		}
+
 		trackers.set(city.id, {
 			statePath,
 			generation,
+			defaultStatePath,
+			defaultGeneration,
 			expectedBatches,
 			completedBatches: 0,
 			healthy: true,
@@ -650,6 +733,7 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 			awaitingFirstDay,
 			skippedCities,
 			savedCities,
+			defaultSavedCities,
 			budgetReached: false,
 			pressureYielded: false,
 			sent: 0,
@@ -694,6 +778,8 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 	let stored = 0;
 	let storedBytes = 0;
 	let incompleteExtended = false;
+	// Whether the last view sent was a cache hit: then the next batch needs no pacing pause.
+	let lastWasHit = false;
 
 	for (let batchIndex = 0; batchIndex < orderedBatches.length; batchIndex++) {
 		const { city, pass, urls } = orderedBatches[batchIndex]!;
@@ -706,7 +792,7 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 			}
 			break;
 		}
-		if (options.pacingMs > 0 && sent > 0) {
+		if (options.pacingMs > 0 && sent > 0 && !lastWasHit) {
 			if (deadlineMs !== null && nowMs() + options.pacingMs >= deadlineMs) {
 				budgetReached = true;
 				for (const remaining of orderedBatches.slice(batchIndex)) {
@@ -786,6 +872,7 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 			}),
 		);
 		sent += requests.length;
+		if (requests.length) lastWasHit = requests.at(-1)!.hit;
 		answered += outcomes.answered;
 		busy += outcomes.busy;
 		busyRetries += batchBusyRetries;
@@ -807,6 +894,11 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 
 		if (city !== null && tracker) {
 			tracker.completedBatches++;
+			if (pass === 'default' && tracker.healthy && tracker.defaultStatePath) {
+				// Saved now, so a run that runs out of time keeps this city's default views.
+				await writeSavedGeneration(tracker.defaultStatePath, tracker.defaultGeneration);
+				defaultSavedCities.push(city);
+			}
 			if (
 				tracker.completedBatches === tracker.expectedBatches &&
 				tracker.healthy &&
@@ -850,6 +942,7 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 			awaitingFirstDay,
 			skippedCities,
 			savedCities,
+			defaultSavedCities,
 			budgetReached,
 			pressureYielded,
 			sent,
@@ -879,6 +972,7 @@ export async function runWarm(args: string[], deps: WarmDeps = {}): Promise<Warm
 		awaitingFirstDay,
 		skippedCities,
 		savedCities,
+		defaultSavedCities,
 		budgetReached,
 		pressureYielded,
 		sent,

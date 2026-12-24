@@ -200,6 +200,58 @@ def test_prune_frees_only_verified_hours_and_keeps_recent_and_unpacked(tmp_path)
     assert spool.pending_hours(now) == [SpoolHour("trip_updates", now.date(), 14)]
 
 
+class _CountingStorage(LocalBronzeStorage):
+    """Local raw storage that counts reads and existence checks."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.reads: list[str] = []
+        self.checks: list[str] = []
+
+    def read_bytes(self, storage_path):
+        self.reads.append(storage_path)
+        return super().read_bytes(storage_path)
+
+    def exists(self, storage_path):
+        self.checks.append(storage_path)
+        return super().exists(storage_path)
+
+
+def test_ship_hour_trusts_a_verified_upload_without_reading_it_back(tmp_path):
+    storage = _CountingStorage("local", tmp_path / "raw")
+    storage.root.mkdir()
+    spool = RawSpool(tmp_path / "spool", CITY, max_bytes=1 << 30)
+    at = datetime(2026, 11, 23, 14, 5, tzinfo=UTC)
+    spool_capture(spool, "trip_updates", at, b"payload")
+    hour = SpoolHour("trip_updates", at.date(), 14)
+    manifest = spool.ship_hour(storage, "", hour, "trip_updates")
+    assert storage.reads == [] and storage.checks == []
+    pack_key, manifest_key = hour_keys(CITY, "trip_updates", at.date(), 14)
+    assert decode_hour_manifest(storage.read_bytes(manifest_key)) == manifest
+    assert storage.root.joinpath(pack_key).is_file()
+    assert spool.marker_path(hour).exists()
+
+    # Shipping the same hour again reads the existing objects back and matches them.
+    spool.marker_path(hour).unlink()
+    storage.reads.clear()
+    assert spool.ship_hour(storage, "", hour, "trip_updates") == manifest
+    assert sorted(storage.reads) == sorted([pack_key, manifest_key])
+
+
+def test_ship_hour_refuses_a_different_existing_object_and_leaves_no_marker(tmp_path):
+    storage = LocalBronzeStorage("local", tmp_path / "raw")
+    storage.root.mkdir()
+    spool = RawSpool(tmp_path / "spool", CITY, max_bytes=1 << 30)
+    at = datetime(2026, 11, 23, 14, 5, tzinfo=UTC)
+    spool_capture(spool, "trip_updates", at, b"payload")
+    hour = SpoolHour("trip_updates", at.date(), 14)
+    _, manifest_key = hour_keys(CITY, "trip_updates", at.date(), 14)
+    storage.put_bytes_if_absent(b"someone else", manifest_key)
+    with pytest.raises(raw_spool.SpoolError, match="different object"):
+        spool.ship_hour(storage, "", hour, "trip_updates")
+    assert not spool.marker_path(hour).exists()
+
+
 # Capture worker with a spool
 
 
@@ -323,6 +375,48 @@ def test_live_reader_falls_back_to_raw_storage_without_a_fresh_spool(tmp_path):
     old = NOW - timedelta(minutes=50)
     spool_capture(stale, "vehicle_positions", old, payload)
     reader = LivePublisher(manifest, raw, raw_spool=tmp_path / "spool")
+    status = reader.poll(NOW + timedelta(seconds=5)).feeds["vehicle_positions"]
+    assert status.captured_at == NOW.isoformat()
+
+
+@pytest.mark.parametrize(
+    ("status", "age"),
+    [("not_scheduled", timedelta(minutes=55)), ("failed", timedelta(seconds=30))],
+)
+def test_live_reader_makes_no_raw_listing_while_the_worker_spools_without_fresh_captures(
+    tmp_path, status, age
+):
+    manifest = load_provider_manifest(CONFIG / f"{CITY}.yaml")
+    _, samples = write_samples(tmp_path, NOW)
+    payload = samples["vehicle_positions"].read_bytes()
+    spool = RawSpool(tmp_path / "spool", CITY, max_bytes=1 << 30)
+    spool_capture(spool, "vehicle_positions", NOW - timedelta(hours=3), payload)
+    now = NOW + timedelta(seconds=5)
+    for feed in ("trip_updates", "vehicle_positions", "service_alerts"):
+        spool.record_poll(feed, now - age, status)
+    # A quiet hour or a failing source leaves nothing newer in raw storage either.
+    reader = LivePublisher(manifest, Unlisted("local", tmp_path / "raw"), raw_spool=spool.root)
+    live = reader.poll(now)
+    assert not any(feed.read_failed for feed in live.feeds.values())
+    assert not any(feed.captured_at for feed in live.feeds.values())
+
+
+def test_live_reader_reads_raw_storage_once_the_spool_stops_recording_polls(tmp_path):
+    manifest = load_provider_manifest(CONFIG / f"{CITY}.yaml")
+    _, samples = write_samples(tmp_path, NOW)
+    raw = LocalBronzeStorage("local", tmp_path / "raw")
+    raw.root.mkdir()
+    payload = samples["vehicle_positions"].read_bytes()
+    raw.put_bytes_if_absent(
+        payload,
+        build_realtime_object_storage_path(
+            CITY, "vehicle_positions", NOW, sha256(payload).hexdigest()
+        ),
+    )
+    spool = RawSpool(tmp_path / "spool", CITY, max_bytes=1 << 30)
+    # A paused poll older than an hour: the worker no longer spools this feed.
+    spool.record_poll("vehicle_positions", NOW - timedelta(minutes=70), "not_scheduled")
+    reader = LivePublisher(manifest, raw, raw_spool=spool.root)
     status = reader.poll(NOW + timedelta(seconds=5)).feeds["vehicle_positions"]
     assert status.captured_at == NOW.isoformat()
 

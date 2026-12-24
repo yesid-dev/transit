@@ -46,6 +46,7 @@ def _fake_child_script(
     *,
     hang: set[str] | None = None,
     fail: dict[str, int] | None = None,
+    built: dict[str, int] | None = None,
 ) -> str:
     return (
         "import json, os, pathlib, sys, time\n"
@@ -68,6 +69,10 @@ def _fake_child_script(
         f"fail_codes = {dict(fail or {})!r}\n"
         "if provider in fail_codes:\n"
         "    sys.exit(fail_codes[provider])\n"
+        f"built_counts = {dict(built or {})!r}\n"
+        f"report = os.environ.get({clean_days_plan.BUILT_REPORT_ENV!r}, '')\n"
+        "if report and provider in built_counts:\n"
+        "    pathlib.Path(report).write_text(json.dumps({'built': built_counts[provider]}))\n"
     )
 
 
@@ -516,3 +521,127 @@ def test_wait_for_child_falls_back_to_popen_wait_on_child_process_error(
     assert returncode == 0
     assert peak_mib is None
     assert wait_calls == [timeout]
+
+
+def _scheduled_with_reports(
+    registry: ProviderRegistry,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    built: dict[str, int],
+    catalog_exists: bool,
+) -> tuple[int, list[str]]:
+    log_path = tmp_path / "children.jsonl"
+    script = _fake_child_script(log_path, built=built)
+    open_data_calls = 0
+    catalog_checks: list[bool] = []
+
+    def record_open_data() -> None:
+        nonlocal open_data_calls
+        open_data_calls += 1
+
+    def fake_catalog_exists() -> bool:
+        catalog_checks.append(catalog_exists)
+        return catalog_exists
+
+    monkeypatch.setenv("TRANSIT_PUBLISH_OPEN_DATA", "1")
+    monkeypatch.setattr(clean_days_plan, "_run_open_data", record_open_data)
+    monkeypatch.setattr(clean_days_plan, "_open_data_catalog_exists", fake_catalog_exists)
+    result = run_scheduled(
+        registry=registry,
+        deadline_seconds=10.0,
+        provider_command=lambda provider, scheduled_at, stretch: [
+            sys.executable,
+            "-c",
+            script,
+            provider,
+            scheduled_at.isoformat(),
+            "1" if stretch else "0",
+        ],
+    )
+    assert result.exit_code == 0
+    return open_data_calls, [str(check) for check in catalog_checks]
+
+
+def test_scheduled_run_that_built_no_day_skips_the_open_data_rebuild(
+    registry: ProviderRegistry,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    calls, checks = _scheduled_with_reports(
+        registry, tmp_path, monkeypatch, built={"alpha": 0, "beta": 0}, catalog_exists=True
+    )
+    assert calls == 0
+    assert checks == ["True"]
+    assert "Skipped the open data catalog" in capsys.readouterr().out
+
+
+def test_scheduled_run_rebuilds_open_data_when_the_catalog_is_missing(
+    registry: ProviderRegistry, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls, checks = _scheduled_with_reports(
+        registry, tmp_path, monkeypatch, built={"alpha": 0, "beta": 0}, catalog_exists=False
+    )
+    assert calls == 1
+    assert checks == ["False"]
+
+
+def test_scheduled_run_rebuilds_open_data_when_any_provider_built_a_day(
+    registry: ProviderRegistry, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls, checks = _scheduled_with_reports(
+        registry, tmp_path, monkeypatch, built={"alpha": 0, "beta": 2}, catalog_exists=True
+    )
+    assert calls == 1
+    # A built day settles it without asking R2 about the catalog.
+    assert checks == []
+
+
+def test_scheduled_run_rebuilds_open_data_when_a_provider_did_not_report(
+    registry: ProviderRegistry, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls, checks = _scheduled_with_reports(
+        registry, tmp_path, monkeypatch, built={"alpha": 0}, catalog_exists=True
+    )
+    assert calls == 1
+    assert checks == []
+
+
+def test_explicit_run_open_data_rebuilds_unconditionally(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = 0
+
+    def record_open_data() -> None:
+        nonlocal calls
+        calls += 1
+
+    def refuse_check() -> bool:
+        raise AssertionError("a forced rebuild must not consult the catalog")
+
+    monkeypatch.setattr(clean_days_plan, "_run_open_data", record_open_data)
+    monkeypatch.setattr(clean_days_plan, "_open_data_catalog_exists", refuse_check)
+    monkeypatch.setattr(sys, "argv", ["clean_days_plan", "--run-open-data"])
+    clean_days_plan.main()
+    assert calls == 1
+
+
+@pytest.mark.parametrize(("returned", "expected"), [(0, {"built": 0}), (3, {"built": 3})])
+def test_run_provider_writes_its_built_count_for_the_parent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returned: int, expected: dict[str, int]
+) -> None:
+    report = tmp_path / "report.json"
+    monkeypatch.setenv(clean_days_plan.BUILT_REPORT_ENV, str(report))
+    monkeypatch.setattr(clean_days_plan, "run_clean_days", lambda *_a, **_k: returned)
+    clean_days_plan._run_provider("alpha", scheduled_at=datetime(2026, 6, 1, tzinfo=UTC))
+    assert json.loads(report.read_text(encoding="utf-8")) == expected
+    assert clean_days_plan._read_built_report(report) == returned
+
+
+@pytest.mark.parametrize("payload", ["", "{}", '{"built": -1}', '{"built": true}', "[1]"])
+def test_unreadable_built_report_counts_as_unknown(tmp_path: Path, payload: str) -> None:
+    report = tmp_path / "report.json"
+    report.write_text(payload, encoding="utf-8")
+    assert clean_days_plan._read_built_report(report) is None
+    assert clean_days_plan._read_built_report(tmp_path / "missing.json") is None
