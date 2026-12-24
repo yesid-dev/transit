@@ -62,8 +62,12 @@ LEGACY_LOOSE_FEEDS = (
 )
 # A UTC day is closed this long after it ends, so late spool hours have landed.
 CLOSE_GRACE = timedelta(hours=3)
-# Until then a verified day is listed again on every run, to catch late objects.
+# Until then late objects may still land in a verified day.
 SETTLE_AFTER = timedelta(days=7)
+# A verified day is listed again only in the runs this close to settling: a daily run
+# there sees every object that landed earlier, without a listing per partition every run.
+# Two days leave room for one missed daily run.
+RECHECK_BEFORE_SETTLED = timedelta(days=2)
 # The VM's batch rule: keep 32 GiB free, plus room for one bundle being built.
 MIN_FREE_BYTES = (32 + 4) * 1024**3
 READ_WORKERS = 4
@@ -249,7 +253,8 @@ def survey(
         elif copies:
             recorded = _recorded(copies[0])
             assert recorded is not None
-            if now < day.end + SETTLE_AFTER and (
+            settles_at = day.end + SETTLE_AFTER
+            if settles_at - RECHECK_BEFORE_SETTLED <= now < settles_at and (
                 listing_digest(day_keys(raw, prefix, partitions[day])) != recorded.listing_sha256
             ):
                 # R2 gained or lost objects after the copy: never replaced silently.
