@@ -5,6 +5,7 @@ import type { CaptureSnapshot } from './captureSnapshot.ts';
 import LiveCaptureHarness from './LiveCaptureHarness.svelte';
 import { livePause } from './livePause.ts';
 import { configureV1Runtime } from './runtime.ts';
+import { liveSourceDate } from './sourceDate.ts';
 
 const CITY = parseCityId('fixture-city');
 
@@ -159,4 +160,15 @@ it('clears to unavailable when a poll returns 503 without Retry-After', async ()
 	await vi.advanceTimersByTimeAsync(20_000);
 	expect(fetcher).toHaveBeenCalledTimes(1);
 	expect(getByTestId('state')).toHaveTextContent('refreshed:none');
+});
+
+it('answers the layout with no date when the next route has no capture and nothing was refreshed', async () => {
+	vi.useFakeTimers();
+	// A first reading that has not arrived: neither it nor a refresh is held yet.
+	const { rerender } = render(LiveCaptureHarness, {
+		city: CITY,
+		capture: new Promise<null>(() => {}),
+	});
+	await rerender({ capture: undefined });
+	expect(liveSourceDate(CITY)).toBeNull();
 });
