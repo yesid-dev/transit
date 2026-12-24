@@ -316,8 +316,11 @@ def test_store_mode_helpers_for_local_and_remote(tmp_path: Path) -> None:
         s3_endpoint="fixture.r2.cloudflarestorage.com",
     )
     assert not remote.can_cache_partials
-    assert remote.with_default_partial_results() is remote
-    assert replace(remote, partial_results=PartialResults()).can_cache_partials is False
+    # Object storage alone keeps day summaries within the same bound, never whole daily results.
+    small_remote = replace(remote, partials_max_mib=32).with_default_partial_results()
+    assert small_remote.partial_results is not None
+    assert small_remote.partial_results.stats()["max_bytes"] == 32 * 1024 * 1024
+    assert small_remote.can_cache_partials is False
     assert remote.mirror_revision() is None
     assert remote.local_receipts([{"id": "demo"}]) is None
     assert remote.stretch_stamp("demo")[1:] == ("-", "-")
