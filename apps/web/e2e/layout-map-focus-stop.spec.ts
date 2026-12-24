@@ -131,103 +131,116 @@ test.describe('with motion allowed', () => {
 	test.use({ contextOptions: { reducedMotion: 'no-preference' } });
 
 	for (const view of views) {
-		test(`phone ${view.name} focused stop never zooms out below first paint while settling @layout`, async ({
-			page,
-		}) => {
-			await page.setViewportSize({ width: 390, height: 844 });
-			await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, (route) => route.abort());
-			await view.setup(page);
-
-			await page.addInitScript(() => {
-				const win = window as typeof window & {
-					__transitMap?: Probe;
-					__stopFocusZooms?: number[];
-				};
-				const samples: number[] = [];
-				win.__stopFocusZooms = samples;
-				let recording = false;
-				const record = () => {
-					const probe = win.__transitMap;
-					if (probe && Number.isFinite(probe.zoom)) samples.push(probe.zoom);
-				};
-				const loop = () => {
-					if (
-						!recording &&
-						document
-							.querySelector('[data-testid="map-progressive"]')
-							?.getAttribute('data-map-progressive-state') === 'ready' &&
-						win.__transitMap
-					) {
-						recording = true;
-					}
-					if (recording) record();
-					requestAnimationFrame(loop);
-				};
-				const observer = new MutationObserver(() => {
-					if (
-						!recording &&
-						document
-							.querySelector('[data-testid="map-progressive"]')
-							?.getAttribute('data-map-progressive-state') === 'ready' &&
-						win.__transitMap
-					) {
-						recording = true;
-						record();
-					}
-				});
-				if (document.documentElement) {
-					observer.observe(document.documentElement, {
-						subtree: true,
-						attributes: true,
-						attributeFilter: ['data-map-progressive-state'],
+		for (const delayStops of [false, true] as const) {
+			const suffix = delayStops ? ' when stops index arrives last' : '';
+			test(`phone ${view.name} focused stop is already at zoom 16 on first paint${suffix} @layout`, async ({
+				page,
+			}) => {
+				await page.setViewportSize({ width: 390, height: 844 });
+				await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, (route) => route.abort());
+				await view.setup(page);
+				if (delayStops) {
+					await page.route('**/api/stops/slim*', async (route) => {
+						await new Promise((resolve) => setTimeout(resolve, 450));
+						await route.fallback();
 					});
 				}
-				requestAnimationFrame(loop);
+
+				await page.addInitScript(() => {
+					const win = window as typeof window & {
+						__transitMap?: Probe;
+						__stopFocusZooms?: number[];
+					};
+					const samples: number[] = [];
+					win.__stopFocusZooms = samples;
+					let recording = false;
+					const record = () => {
+						const probe = win.__transitMap;
+						if (probe && Number.isFinite(probe.zoom)) samples.push(probe.zoom);
+					};
+					const loop = () => {
+						if (
+							!recording &&
+							document
+								.querySelector('[data-testid="map-progressive"]')
+								?.getAttribute('data-map-progressive-state') === 'ready' &&
+							win.__transitMap
+						) {
+							recording = true;
+						}
+						if (recording) record();
+						requestAnimationFrame(loop);
+					};
+					const observer = new MutationObserver(() => {
+						if (
+							!recording &&
+							document
+								.querySelector('[data-testid="map-progressive"]')
+								?.getAttribute('data-map-progressive-state') === 'ready' &&
+							win.__transitMap
+						) {
+							recording = true;
+							record();
+						}
+					});
+					if (document.documentElement) {
+						observer.observe(document.documentElement, {
+							subtree: true,
+							attributes: true,
+							attributeFilter: ['data-map-progressive-state'],
+						});
+					}
+					requestAnimationFrame(loop);
+				});
+
+				await page.goto(view.url, { waitUntil: 'networkidle' });
+				await waitForMapReady(page);
+
+				const sheet = page.locator('[data-slot="map-mobile-sheet"]');
+				await expect(sheet).toBeVisible();
+				await expect(sheet).toHaveAttribute('data-state', 'open');
+				await expect(sheet).toHaveAttribute('data-map-sheet-mode', 'detail');
+
+				const coord: [number, number] = [view.stop.lon, view.stop.lat];
+				await expect
+					.poll(async () => {
+						const geometry = await readFocusedStopGeometry(page, coord);
+						return Boolean(
+							geometry &&
+							geometry.loaded &&
+							!geometry.moving &&
+							geometry.zoom >= 15.9 &&
+							geometry.pointY < geometry.sheetTop &&
+							geometry.pointY > geometry.topChromeBottom,
+						);
+					})
+					.toBe(true);
+
+				const samples = await page.evaluate(
+					() => (window as typeof window & { __stopFocusZooms?: number[] }).__stopFocusZooms ?? [],
+				);
+				expect(samples.length, `${view.name}: zoom samples from first paint`).toBeGreaterThan(0);
+				const firstPaintZoom = samples[0];
+				expect(firstPaintZoom, `${view.name}: first-paint zoom sample`).toBeDefined();
+				if (firstPaintZoom === undefined) throw new Error(`${view.name}: missing first-paint zoom`);
+				expect(
+					firstPaintZoom,
+					`${view.name}${suffix}: first frame after ready must already be at stop focus zoom`,
+				).toBeGreaterThanOrEqual(15.9);
+				const lowestZoom = Math.min(...samples);
+				expect(lowestZoom).toBeGreaterThanOrEqual(firstPaintZoom - 0.01);
+
+				const settled = await requireFocusedStopGeometry(
+					page,
+					coord,
+					`${view.name} settled stop with motion${suffix}`,
+				);
+				expect(settled.zoom).toBeGreaterThanOrEqual(15.9);
+				expect(settled.pointY).toBeLessThan(settled.sheetTop);
+				expect(settled.pointY).toBeGreaterThan(settled.topChromeBottom);
+				expect(settled.handleFocusVisible).toBe(false);
+				expect(settled.handleBoxShadow).toBe('none');
 			});
-
-			await page.goto(view.url, { waitUntil: 'networkidle' });
-			await waitForMapReady(page);
-
-			const sheet = page.locator('[data-slot="map-mobile-sheet"]');
-			await expect(sheet).toBeVisible();
-			await expect(sheet).toHaveAttribute('data-state', 'open');
-			await expect(sheet).toHaveAttribute('data-map-sheet-mode', 'detail');
-
-			const coord: [number, number] = [view.stop.lon, view.stop.lat];
-			await expect
-				.poll(async () => {
-					const geometry = await readFocusedStopGeometry(page, coord);
-					return Boolean(
-						geometry &&
-						geometry.loaded &&
-						!geometry.moving &&
-						geometry.zoom >= 15.9 &&
-						geometry.pointY < geometry.sheetTop &&
-						geometry.pointY > geometry.topChromeBottom,
-					);
-				})
-				.toBe(true);
-
-			const samples = await page.evaluate(
-				() => (window as typeof window & { __stopFocusZooms?: number[] }).__stopFocusZooms ?? [],
-			);
-			expect(samples.length, `${view.name}: zoom samples from first paint`).toBeGreaterThan(0);
-			const firstPaintZoom = samples[0];
-			expect(firstPaintZoom, `${view.name}: first-paint zoom sample`).toBeDefined();
-			if (firstPaintZoom === undefined) throw new Error(`${view.name}: missing first-paint zoom`);
-			const lowestZoom = Math.min(...samples);
-			expect(lowestZoom).toBeGreaterThanOrEqual(firstPaintZoom - 0.01);
-
-			const settled = await requireFocusedStopGeometry(
-				page,
-				coord,
-				`${view.name} settled stop with motion`,
-			);
-			expect(settled.zoom).toBeGreaterThanOrEqual(15.9);
-			expect(settled.pointY).toBeLessThan(settled.sheetTop);
-			expect(settled.pointY).toBeGreaterThan(settled.topChromeBottom);
-			expect(settled.handleFocusVisible).toBe(false);
-			expect(settled.handleBoxShadow).toBe('none');
-		});
+		}
 	}
 });

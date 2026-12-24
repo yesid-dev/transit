@@ -699,13 +699,51 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 		untrack(() => core.syncFittedLine({ isRecordLayer: record, chosenLine: choice, route }));
 	});
 	$effect(() => {
+		const pending = focusController.pending;
+		void recovering;
+		void map;
+		if (!pending) return;
+		if (!selectionSession.focusReady(pending)) return;
+		const compactStop = pending.kind === 'stop' && !options.wide();
+		const deferSheetOffset = compactStop && !(options.controlsVisible?.() ?? true);
+		untrack(() =>
+			core.consumeUrlFocusIfReady({
+				pending,
+				isFocusReady: selectionSession.focusReady,
+				consumeOnce: focusController.consumeOnce,
+				resolveTargets,
+				animate: compactStop ? false : undefined,
+				// While the poster still hides the map, jump immediately with zero inset so the
+				// camera is already at zoom 16 before oninitialdata removes the poster.
+				insets: deferSheetOffset ? 0 : undefined,
+				onFocusedStop: (stopId) => {
+					const stop = stopList.find((entry) => entry.id === stopId);
+					if (!stop) return;
+					if (isRecordLayer) {
+						recordFocusedStop = { id: stopId, nonce: (recordFocusedStop?.nonce ?? 0) + 1 };
+						recordFocusDetail = true;
+						recordSelectedId = stopId;
+					} else commitPickedSelection({ kind: 'stop', id: stopId });
+					if (!options.wide()) {
+						// Move to the stop behind the poster first; once the phone sheet can mount,
+						// adjust only the vertical offset so it clears the sheet with no zoom-out.
+						if (deferSheetOffset) pendingCompactStopRefocus = [stop.lon, stop.lat];
+						options.callbacks.onOpenMobilePanel?.('list', { auto: true });
+					}
+				},
+			}),
+		);
+	});
+	$effect(() => {
 		const { phase, lastGoodAt, error } = live.familyStates.vehicles;
 		const liveReadingSettled =
 			phase === 'ready' || phase === 'failed' || lastGoodAt !== null || Boolean(error);
+		const waitStopsForCompactFocus =
+			!options.wide() && focusController.pending?.kind === 'stop' && !referenceData.stopsSettled;
 		options.callbacks.oninitialdata?.(
 			isRecordLayer
 				? referenceData.stopsSettled && reportState.recordDataSettled
-				: liveReadingSettled,
+				: liveReadingSettled && !waitStopsForCompactFocus,
 		);
 	});
 	$effect(() => reportState.attachMap(map));
@@ -747,39 +785,6 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 				if (route?.directions?.some((direction) => direction.shape)) vehicleMotion.remember(route);
 			}
 		});
-	});
-	$effect(() => {
-		const pending = focusController.pending;
-		void recovering;
-		void map;
-		if (!pending) return;
-		if (!selectionSession.focusReady(pending)) return;
-		const compactStop = pending.kind === 'stop' && !options.wide();
-		const deferSheetOffset = compactStop && !(options.controlsVisible?.() ?? true);
-		untrack(() =>
-			core.consumeUrlFocusIfReady({
-				pending,
-				isFocusReady: selectionSession.focusReady,
-				consumeOnce: focusController.consumeOnce,
-				resolveTargets,
-				animate: compactStop ? false : undefined,
-				onFocusedStop: (stopId) => {
-					const stop = stopList.find((entry) => entry.id === stopId);
-					if (!stop) return;
-					if (isRecordLayer) {
-						recordFocusedStop = { id: stopId, nonce: (recordFocusedStop?.nonce ?? 0) + 1 };
-						recordFocusDetail = true;
-						recordSelectedId = stopId;
-					} else commitPickedSelection({ kind: 'stop', id: stopId });
-					if (!options.wide()) {
-						// Move to the stop behind the poster first; once the phone sheet can mount,
-						// adjust only the vertical offset so it clears the sheet with no zoom-out.
-						if (deferSheetOffset) pendingCompactStopRefocus = [stop.lon, stop.lat];
-						options.callbacks.onOpenMobilePanel?.('list', { auto: true });
-					}
-				},
-			}),
-		);
 	});
 	$effect(() => {
 		const coord = pendingCompactStopRefocus;

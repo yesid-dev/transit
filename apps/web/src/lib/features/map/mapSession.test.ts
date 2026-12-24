@@ -124,7 +124,12 @@ interface FakeSessionPortState {
 		destroyError: Error | null;
 		pickVehicleId: string | null;
 	}>;
-	readonly focusedCoords: Array<{ coord: [number, number]; minZoom: number; animate?: boolean }>;
+	readonly focusedCoords: Array<{
+		coord: [number, number];
+		minZoom: number;
+		animate?: boolean;
+		insets?: unknown;
+	}>;
 	readonly fittedRouteIds: string[];
 	readonly perspectives: Array<{ raised: boolean; reducedMotion: boolean }>;
 	northResets: number;
@@ -430,6 +435,7 @@ function createFakeMapSessionPort() {
 				coord,
 				minZoom,
 				...(focusOptions?.animate !== undefined ? { animate: focusOptions.animate } : {}),
+				...(focusOptions?.insets !== undefined ? { insets: focusOptions.insets } : {}),
 			});
 			return true;
 		},
@@ -1031,6 +1037,7 @@ describe('mapSession focus intent precedence, recovery, and camera rules', () =>
 				consumeOnce,
 				resolveTargets: targets,
 				animate: false,
+				insets: 0,
 				onFocusedStop: (id) => {
 					order.push('onFocusedStop');
 					focusedStopId = id;
@@ -1047,6 +1054,7 @@ describe('mapSession focus intent precedence, recovery, and camera rules', () =>
 				consumeOnce,
 				resolveTargets: targets,
 				animate: false,
+				insets: 0,
 				onFocusedStop: (id) => {
 					order.push('onFocusedStop');
 					focusedStopId = id;
@@ -1054,7 +1062,9 @@ describe('mapSession focus intent precedence, recovery, and camera rules', () =>
 			}),
 		).toBe(true);
 		expect(pending).toBeNull();
-		expect(state.focusedCoords).toEqual([{ coord: [-73.57, 45.51], minZoom: 16, animate: false }]);
+		expect(state.focusedCoords).toEqual([
+			{ coord: [-73.57, 45.51], minZoom: 16, animate: false, insets: 0 },
+		]);
 		expect(focusedStopId).toBe('stop-1');
 		expect(order).toEqual(['onFocusedStop', 'focusCoordinate']);
 
