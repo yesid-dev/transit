@@ -79,3 +79,17 @@ it('treats a blank vehicle label as missing when building the SEO title', async 
 		seoTitle: `Vehicle ID ${id}`,
 	});
 });
+
+it.each([
+	['en', 'This vehicle is temporarily unavailable.'],
+	['fr', 'Ce véhicule est temporairement indisponible.'],
+] as const)(
+	'marks an unconfirmed vehicle as temporarily unavailable (%s)',
+	async (lang, message) => {
+		getRecordAnswer.mockResolvedValueOnce({ kind: 'unreachable' });
+		await expect(loadVehicle('40061', lang)).rejects.toMatchObject({
+			status: 503,
+			body: { code: 'TEMPORARILY_UNAVAILABLE', message },
+		});
+	},
+);

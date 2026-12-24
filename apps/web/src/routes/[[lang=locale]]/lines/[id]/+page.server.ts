@@ -55,6 +55,7 @@ export const load: PageServerLoad = async (event) => {
 				lang === 'fr'
 					? 'Cette ligne est temporairement indisponible.'
 					: 'This line is temporarily unavailable.',
+				{ code: 'TEMPORARILY_UNAVAILABLE' },
 			);
 	}
 	const outsideCurrentTimetable = schedule != null && !knownLine;

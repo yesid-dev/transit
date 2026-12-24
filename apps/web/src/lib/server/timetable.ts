@@ -36,7 +36,7 @@ const timetables = new Map<
 >();
 
 function ensureCatalogRead(visitorIp: string | null, waitUntil?: (work: Promise<void>) => void) {
-	if (!catalogRead && Date.now() >= catalogRetryAt) {
+	if (!catalogRead && (!catalog || Date.now() >= catalogRetryAt)) {
 		catalogRead = query(citiesQuestion, catalogSchema, visitorIp)
 			.then((result) => {
 				discoveryFailed = result.kind !== 'answer';
@@ -72,7 +72,7 @@ function readEdition(
 	const prior = timetables.get(city);
 	const state = prior ?? { edition: null, retryAt: 0 };
 	if (prior?.read) return prior;
-	if (revision && prior && prior.revision === revision && Date.now() < prior.retryAt) {
+	if (revision && prior?.edition && prior.revision === revision && Date.now() < prior.retryAt) {
 		return prior;
 	}
 	if (provider) timetables.set(city, state);

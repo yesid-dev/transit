@@ -5,7 +5,7 @@ import ErrorPage from './+error.svelte';
 const pageState = vi.hoisted(() => ({
 	value: {
 		status: 404,
-		error: null as { message?: string; code?: 'STOP_NOT_FOUND' } | null,
+		error: null as { message?: string; code?: App.Error['code'] } | null,
 		url: new URL('https://transit.yesid.dev/missing'),
 	},
 }));
@@ -103,6 +103,52 @@ describe('error route', () => {
 		expect(link.closest('[data-sveltekit-reload]')).not.toBeNull();
 		expect(screen.getByRole('link', { name: home })).toHaveAttribute('href', homePath);
 	});
+
+	it.each([
+		[
+			'en',
+			'/stop/57135?provider=stm',
+			'This stop is temporarily unavailable.',
+			'Try again in a moment.',
+			'Try again',
+			'Back to the overview',
+			'/',
+			'503 · Temporarily unavailable · Transit',
+		],
+		[
+			'fr',
+			'/fr/stop/57135?provider=stm',
+			'Cet arrêt est temporairement indisponible.',
+			'Réessayez dans un instant.',
+			'Réessayer',
+			'Retour à l’aperçu',
+			'/fr',
+			'503 · Temporairement indisponible · Transit',
+		],
+	] as const)(
+		'draws the load’s own sentence and no out-of-service sign for a temporarily unavailable page (%s)',
+		(_locale, path, heading, body, retry, home, homePath, title) => {
+			const url = new URL(path, 'https://transit.yesid.dev');
+			pageState.value = {
+				status: 503,
+				error: { code: 'TEMPORARILY_UNAVAILABLE', message: heading },
+				url,
+			};
+
+			render(ErrorPage);
+
+			expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
+			expect(screen.getByText(body)).toBeInTheDocument();
+			expect(screen.getByRole('alert')).toHaveTextContent('503');
+			expect(screen.queryByTestId('error-label')).not.toBeInTheDocument();
+			expect(screen.queryByTestId('construction-scene')).not.toBeInTheDocument();
+			const retryLink = screen.getByRole('link', { name: retry });
+			expect(retryLink).toHaveAttribute('href', url.href);
+			expect(retryLink.closest('[data-sveltekit-reload]')).not.toBeNull();
+			expect(screen.getByRole('link', { name: home })).toHaveAttribute('href', homePath);
+			expect(document.title).toBe(title);
+		},
+	);
 
 	it('preserves the generic error treatment and never presents a 500 as a 404 construction sign', () => {
 		pageState.value = {

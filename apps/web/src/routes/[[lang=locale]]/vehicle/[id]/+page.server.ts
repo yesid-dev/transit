@@ -38,6 +38,7 @@ export const load: PageServerLoad = async ({ parent, url, request, params, fetch
 			lang === 'fr'
 				? 'Ce véhicule est temporairement indisponible.'
 				: 'This vehicle is temporarily unavailable.',
+			{ code: 'TEMPORARILY_UNAVAILABLE' },
 		);
 	const vehicleLabel = resolved.label;
 	// A feed code is titled as an ID, never as the vehicle's number.

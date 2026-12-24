@@ -134,3 +134,47 @@ it('passes caller AbortSignal through cachedScheduleEdition without leaving a sh
 	await expect(cachedScheduleEdition(DEMO, null)).resolves.toBe(edition);
 	expect(query).toHaveBeenCalledTimes(2);
 });
+
+it('asks for the timetable again on the next request when the last read brought none', async () => {
+	let schedule: unknown = { kind: 'unreachable' };
+	query.mockImplementation(({ path }) =>
+		Promise.resolve(path === '/cities' ? answer(catalog) : schedule),
+	);
+
+	const first = readTimetable(options);
+	await first.loadCatalog();
+	await expect(first.loadEdition(DEMO)).resolves.toBeNull();
+	// The next speculative read sees the known revision; let it also fail once.
+	const second = readTimetable(options);
+	await expect(second.loadEdition(DEMO)).resolves.toBeNull();
+
+	await vi.advanceTimersByTimeAsync(1_000);
+	query.mockClear();
+	schedule = answer({ schedule: edition });
+	await expect(readTimetable(options).loadEdition(DEMO)).resolves.toBe(edition);
+	expect(query.mock.calls.map(([question]) => question.path)).toEqual(['/demo/schedule-index']);
+
+	// Once a timetable is held, the next request reuses it without asking again.
+	query.mockClear();
+	await expect(readTimetable(options).loadEdition(DEMO)).resolves.toBe(edition);
+	expect(query).not.toHaveBeenCalled();
+});
+
+it('asks for the catalogue again on the next request when the last read brought none', async () => {
+	query.mockResolvedValueOnce({ kind: 'unreachable' });
+	const first = readTimetable({ ...options, needsSchedule: false });
+	await expect(first.loadCatalog()).rejects.toThrow('Provider catalog unavailable');
+
+	await vi.advanceTimersByTimeAsync(1_000);
+	query.mockResolvedValueOnce(answer(catalog));
+	const next = readTimetable({ ...options, needsSchedule: false });
+	await expect(next.loadCatalog()).resolves.toBe(catalog);
+	expect(query.mock.calls.map(([question]) => question.path)).toEqual(['/cities', '/cities']);
+
+	// Once a catalogue is held, the next request inside the 30 s window reuses it.
+	query.mockClear();
+	await expect(readTimetable({ ...options, needsSchedule: false }).loadCatalog()).resolves.toBe(
+		catalog,
+	);
+	expect(query).not.toHaveBeenCalled();
+});

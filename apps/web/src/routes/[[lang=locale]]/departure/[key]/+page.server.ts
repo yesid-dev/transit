@@ -51,6 +51,7 @@ export const load: PageServerLoad = async (event) => {
 			lang === 'fr'
 				? 'Ce départ est temporairement indisponible.'
 				: 'This departure is temporarily unavailable.',
+			{ code: 'TEMPORARILY_UNAVAILABLE' },
 		);
 	if (onlyTrip) {
 		if (mode !== 'live')

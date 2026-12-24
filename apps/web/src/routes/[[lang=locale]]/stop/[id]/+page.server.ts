@@ -64,6 +64,7 @@ export const load: PageServerLoad = async (event) => {
 				lang === 'fr'
 					? 'Cet arrêt est temporairement indisponible.'
 					: 'This stop is temporarily unavailable.',
+				{ code: 'TEMPORARILY_UNAVAILABLE' },
 			);
 		if (identity && fast === undefined) stopIdentity = identity;
 	}
