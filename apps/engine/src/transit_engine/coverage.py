@@ -18,16 +18,21 @@ from transit_engine.capture import (
     REALTIME_FEED_PATTERN,
     capture_gap_seconds,
     poll_coverage_sql,
-    provider_declaration,
     set_poll_age_limits,
 )
-from transit_engine.cities import public_declaration, service_query, service_zone
+from transit_engine.cities import service_query
 from transit_engine.clean_manifest import (
     FEED_POLLS,
     STOP_ELIGIBILITY_VERSION,
     STOP_EVENTS,
     TRIP_DAYS,
     source_date,
+)
+from transit_engine.declarations import (
+    declared_feeds,
+    provider_declaration,
+    public_declaration,
+    service_zone,
 )
 from transit_engine.measures.model import (
     PUNCTUALITY_COVERAGE,
@@ -225,12 +230,9 @@ def rollup_method_versions(city: str, manifest: dict[str, Any] | None) -> tuple[
     if manifest is None:
         return (MISSING_DATA_METHOD_VERSION,)
     recorded = manifest.get("scorecard_declaration") or {}
-    feeds = provider_declaration(city).get("feeds")
-    split = isinstance(feeds, list) and any(
-        isinstance(feed, dict)
-        and feed.get("endpoint")
-        and re.match(REALTIME_FEED_PATTERN, str(feed.get("family", "")))
-        for feed in feeds
+    split = any(
+        feed.get("endpoint") and re.match(REALTIME_FEED_PATTERN, str(feed.get("family", "")))
+        for feed in declared_feeds(provider_declaration(city))
     )
     if (
         split

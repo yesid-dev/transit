@@ -26,12 +26,8 @@ from transit_engine.cancellation import (
     check_query,
     current_query,
 )
-from transit_engine.cities import (
-    ANSWER_REVISION,
-    UnknownCity,
-    city_catalog,
-    public_declaration,
-)
+from transit_engine.cities import ANSWER_REVISION, city_catalog
+from transit_engine.declarations import UnknownCity, public_declaration
 from transit_engine.measures import (
     Language,
     NetworkCorridorsUnavailable,

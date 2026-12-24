@@ -10,8 +10,9 @@ from typing import Any
 import duckdb
 
 from transit_engine.cancellation import check_query
-from transit_engine.cities import public_declaration, service_query
+from transit_engine.cities import service_query
 from transit_engine.clean_manifest import SCHEDULED_STOP_TIMES
+from transit_engine.declarations import public_declaration
 from transit_engine.measures.model import STATES, Language, Text, format_gtfs_time, render_csv
 from transit_engine.schedule import PERIODS
 from transit_engine.series import DAY_TYPES

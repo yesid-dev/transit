@@ -8,7 +8,7 @@ from collections.abc import Collection, Sequence
 from datetime import date
 
 from transit_engine.cancellation import check_query
-from transit_engine.cities import UnknownCity, public_declaration
+from transit_engine.declarations import UnknownCity, public_declaration
 from transit_engine.store import CITY, ProbeSession, Store
 
 VEHICLE_LABELS_PREFIX = "vehicle_labels/v1"

@@ -26,10 +26,10 @@ from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from transit_ops.core.models import FeedConfig, ProviderManifest
 from transit_ops.history.manifest import HOUR_PACK_ROOT, decode_hour_manifest
 from transit_ops.ingestion.common import project_root
 from transit_ops.ingestion.storage import BronzeStorage, BronzeStorageScope
+from transit_ops.providers.declaration import Declaration, FeedDeclaration
 from transit_ops.providers.registry import ProviderRegistry
 from transit_ops.raw_capture import (
     HEARTBEAT_ROOT,
@@ -251,8 +251,8 @@ def _latest_pack(storage: BronzeStorage, city: str, feed: str, now: datetime) ->
 
 
 def _quiet_pause_applies(
-    manifest: ProviderManifest,
-    feed: FeedConfig,
+    manifest: Declaration,
+    feed: FeedDeclaration,
     beat: dict[str, object],
     heartbeat: Heartbeat,
     now: datetime,
@@ -265,10 +265,10 @@ def _quiet_pause_applies(
     that resume slot (allowing a short poll-start margin). Anything else is judged on
     capture evidence like any feed.
     """
-    quiet = manifest.capture_quiet_hours
+    quiet = manifest.quiet_hours
     if quiet is None or quiet.interval_seconds is not None:
         return False
-    zone = ZoneInfo(manifest.provider.timezone)
+    zone = ZoneInfo(manifest.timezone)
     if in_quiet_hours(quiet, zone, now):
         return True
     recorded = _parse_utc(beat.get("last_poll_at_utc")) or heartbeat.updated_at
@@ -276,9 +276,9 @@ def _quiet_pause_applies(
         return False
     ended = quiet_hours_end(quiet, zone, recorded)
     resume = ended
-    if feed.refresh_phase_seconds is not None:
-        interval = feed.refresh_interval_seconds
-        resume += timedelta(seconds=(feed.refresh_phase_seconds - ended.timestamp()) % interval)
+    if feed.phase_seconds is not None:
+        interval = feed.interval_seconds
+        resume += timedelta(seconds=(feed.phase_seconds - ended.timestamp()) % interval)
     if heartbeat.updated_at > resume + timedelta(seconds=60):
         return False
     return now <= resume + timedelta(seconds=heartbeat.interval_seconds)
@@ -309,9 +309,7 @@ def check_capture_freshness(
             heartbeat = _heartbeat(storage, city, now)
         except Exception:
             heartbeat = None
-        for endpoint, feed in manifest.feeds.items():
-            if not feed.is_enabled:
-                continue
+        for endpoint, feed in manifest.endpoints.items():
             limit = capture_fresh_for_seconds(feed)
             realtime = feed.feed_kind not in STATIC
             if realtime:

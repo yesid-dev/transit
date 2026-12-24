@@ -5,7 +5,6 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from transit_ops.providers.compat import manifest_from_declaration
 from transit_ops.providers.declaration import SITE_LOCALES, DeclarationError, load_declaration
 
 
@@ -32,22 +31,25 @@ def refuses(tmp_path, payload, key):
 
 def test_unpublished_vehicle_fields_are_retained_for_clean_days(tmp_path, payload):
     payload["unpublished_vehicle_fields"] = ["stop", "occupancy"]
-    manifest = manifest_from_declaration(load(tmp_path, payload))
-    assert manifest.realtime.unpublished_vehicle_fields == ["stop", "occupancy"]
+    manifest = load(tmp_path, payload)
+    assert manifest.unpublished_vehicle_fields == ["stop", "occupancy"]
     payload["unpublished_vehicle_fields"] = ["unrecognized"]
     refuses(tmp_path, payload, "unpublished_vehicle_fields")
 
 
 def test_name_separators_are_optional_and_retained_in_public_config(tmp_path, payload):
-    public = manifest_from_declaration(load(tmp_path, payload)).public
-    assert "name_separators" not in public.model_dump(mode="json")
+    from transit_ops.providers.display import provider_display
+    from transit_ops.settings import Settings
+
+    settings = Settings(_env_file=None)
+    assert "name_separators" not in provider_display(load(tmp_path, payload), settings)["public"]
     rule = {"ends": "<>", "languages": "~", "language_order": ["en", "fr"]}
     payload["name_separators"] = rule
-    public = manifest_from_declaration(load(tmp_path, payload)).public
-    assert public.model_dump(mode="json")["name_separators"] == rule
+    public = provider_display(load(tmp_path, payload), settings)["public"]
+    assert public["name_separators"] == rule
     payload["name_separators"] = {"ends": "<>"}
-    public_ends = manifest_from_declaration(load(tmp_path, payload)).public
-    assert public_ends.model_dump(mode="json")["name_separators"] == {"ends": "<>"}
+    public_ends = provider_display(load(tmp_path, payload), settings)["public"]
+    assert public_ends["name_separators"] == {"ends": "<>"}
 
 
 @pytest.mark.parametrize(
@@ -187,7 +189,7 @@ def test_schedule_only_declaration_is_valid(tmp_path, payload):
     declaration = load(tmp_path, payload)
     assert declaration.feeds[0].format is None
     assert declaration.feeds[0].every_seconds is None
-    assert declaration.live_source_lag_seconds is None
+    assert declaration.live_source_lag_seconds == 0
 
 
 def test_fixture_city_declaration_is_valid(tmp_path, payload):
@@ -430,7 +432,7 @@ def test_interface_is_exported_from_the_package():
     from transit_ops import providers
 
     for name in ("load_providers", "Providers", "Provider", "Feed", "DeclarationError",
-                 "SITE_LOCALES", "ProviderRegistry", "load_provider_manifest"):
+                 "SITE_LOCALES", "ProviderRegistry", "Declaration", "load_declaration"):
         assert getattr(providers, name) is not None
         assert name in providers.__all__
 
@@ -448,27 +450,26 @@ def test_validate_provider_id_preserves_valid_identity_and_refuses_invalid_ids()
 def test_capture_resilience_settings_are_optional_and_projected(tmp_path, payload):
     from datetime import time
 
-    manifest = manifest_from_declaration(load(tmp_path, payload))
-    assert manifest.capture_quiet_hours is None
-    assert manifest.capture_rate_limit_groups == {}
-    assert manifest.realtime.max_gap_seconds is None
-    assert "max_gap_seconds" not in manifest.model_dump()["realtime"]
+    manifest = load(tmp_path, payload)
+    assert manifest.quiet_hours is None
+    assert manifest.rate_limit_groups == {}
+    assert manifest.max_gap_seconds is None
 
     payload["max_gap_seconds"] = 300
     payload["quiet_hours"] = {"start_local": "01:30", "end_local": "04:30"}
     payload["rate_limit_groups"] = {"shared-key": {"requests": 1000, "window_seconds": 86400}}
     payload["feeds"][1]["rate_limit_group"] = "shared-key"
     payload["feeds"][2]["rate_limit_group"] = "shared-key"
-    manifest = manifest_from_declaration(load(tmp_path, payload))
-    assert manifest.realtime.max_gap_seconds == 300
-    assert manifest.capture_quiet_hours is not None
-    assert (manifest.capture_quiet_hours.start_local, manifest.capture_quiet_hours.end_local) == (
+    manifest = load(tmp_path, payload)
+    assert manifest.max_gap_seconds == 300
+    assert manifest.quiet_hours is not None
+    assert (manifest.quiet_hours.start_time, manifest.quiet_hours.end_time) == (
         time(1, 30),
         time(4, 30),
     )
-    assert manifest.capture_quiet_hours.interval_seconds is None
-    assert manifest.capture_rate_limit_groups["shared-key"].window_seconds == 86400
-    assert {k: f.rate_limit_group for k, f in manifest.feeds.items()} == {
+    assert manifest.quiet_hours.interval_seconds is None
+    assert manifest.rate_limit_groups["shared-key"].window_seconds == 86400
+    assert {k: f.rate_limit_group for k, f in manifest.endpoints.items()} == {
         "static_schedule": None,
         "trip_updates": "shared-key",
         "vehicle_positions": "shared-key",

@@ -17,8 +17,7 @@ BROKEN_CLOCK = 11_199_232
 
 def _manifest(*hidden: str):
     manifest = declaration_for("stm")
-    realtime = manifest.realtime.model_copy(update={"unpublished_vehicle_fields": list(hidden)})
-    return manifest.model_copy(update={"realtime": realtime})
+    return manifest.model_copy(update={"unpublished_vehicle_fields": list(hidden)})
 
 
 def _vehicle_feed(**fields: object) -> FeedMessage:
@@ -162,13 +161,7 @@ def test_vehicle_display_label_wire_omission_and_uniqueness():
 
     # Labelled declaration emits "label" only for unique labels differing from vehicle_id.
     labelled_manifest = _manifest()
-    labelled_manifest = labelled_manifest.model_copy(
-        update={
-            "realtime": labelled_manifest.realtime.model_copy(
-                update={"vehicle_label_source": "label"}
-            )
-        }
-    )
+    labelled_manifest = labelled_manifest.model_copy(update={"vehicle_label_source": "label"})
     labelled_rows = _vehicles(feed, CAPTURED, HEADER, labelled_manifest)
     wires = {row.id: row.to_wire() for row in labelled_rows}
     assert wires["e1"]["label"] == "101"

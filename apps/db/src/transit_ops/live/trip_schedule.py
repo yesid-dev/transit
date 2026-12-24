@@ -24,13 +24,13 @@ from zoneinfo import ZoneInfo
 
 from botocore.exceptions import BotoCoreError, ClientError
 
-from transit_ops.core.models import ProviderManifest
 from transit_ops.edition_in_force import Edition, choose_edition, discover_editions
 from transit_ops.gtfs.rt_identity import RouteIdentity
 from transit_ops.gtfs.types import normalize_route_type, parse_gtfs_date, parse_gtfs_service_time
 from transit_ops.ingestion.storage import BronzeStorage
 from transit_ops.live.models import ScheduleEvidence
 from transit_ops.live.silent_trips import TripSpan
+from transit_ops.providers.declaration import Declaration
 from transit_ops.providers.schedule import check_unstopped_trips
 from transit_ops.providers.schedule_ids import ScheduleIdNormalizer
 from transit_ops.providers.schedule_merge import merge_schedule_archives
@@ -202,7 +202,7 @@ def _calendar(
 
 def _selected_trips(
     archive: ZipFile,
-    manifest: ProviderManifest,
+    manifest: Declaration,
     services: set[str],
     *,
     id_normalizer: Callable[[str], str] | None = None,
@@ -214,7 +214,7 @@ def _selected_trips(
         route_id = norm(_require_field(row, "route_id"))
         routes[route_id] = normalize_route_type(int(_require_field(row, "route_type")))
         aliases.append((route_id, (row.get("route_short_name") or "").strip() or None))
-    excluded_routes = manifest.realtime.excluded_route_ids(routes)
+    excluded_routes = manifest.excluded_route_ids(routes)
     selected = {}
     excluded_trips: set[str] = set()
     for row in _archive_rows(archive, "trips.txt"):
@@ -286,7 +286,7 @@ def _stop_rows(
 
 
 def build_days(
-    source: Path, target: Path, manifest: ProviderManifest, days: list[date]
+    source: Path, target: Path, manifest: Declaration, days: list[date]
 ) -> dict[date, DaySchedule | None]:
     """Store the selected service days' stop calls in a compact indexed scratch file."""
     normalizer = ScheduleIdNormalizer.from_pattern(manifest.schedule_id_prefix_pattern)
@@ -304,7 +304,7 @@ def build_days(
             frozenset(
                 norm(_require_field(row, "stop_id")) for row in _archive_rows(archive, "stops.txt")
             )
-            if manifest.realtime.realtime_scope == "static"
+            if manifest.realtime_scope == "static"
             else frozenset()
         )
         with closing(sqlite3.connect(target)) as conn, conn:
@@ -326,7 +326,7 @@ def build_days(
                 )
             }
     if tracker is not None:
-        tracker.finish(LOGGER, provider_id=manifest.provider.provider_id)
+        tracker.finish(LOGGER, provider_id=manifest.id)
     by_service: dict[str, list[TripSpan]] = defaultdict(list)
     skipped_unstopped = 0
     for trip, (service, route, direction, headsign) in trips.items():
@@ -362,7 +362,7 @@ def build_days(
 class LiveTripSchedule:
     def __init__(
         self,
-        manifest: ProviderManifest,
+        manifest: Declaration,
         raw: BronzeStorage,
         prefix: str,
         executor: Executor,
@@ -373,7 +373,7 @@ class LiveTripSchedule:
         self.prefix = prefix
         self.executor = executor
         self.workspace = workspace
-        self.zone = ZoneInfo(manifest.provider.timezone)
+        self.zone = ZoneInfo(manifest.timezone)
         self._cache: dict[tuple[str, date], DaySchedule | None] = {}
         self._pending: Future[dict[date, DaySchedule | None]] | None = None
         self._checked: datetime | None = None
@@ -463,7 +463,7 @@ class LiveTripSchedule:
                 )
                 # This is the same ZIP already read and verified to build the index.
                 size = (self.workspace / f"{edition.sha256}.zip").stat().st_size
-                excluded = self.manifest.realtime.excluded_route_ids(schedule.route_types)
+                excluded = self.manifest.excluded_route_ids(schedule.route_types)
                 routes_total = sum(
                     1 for route_id in schedule.route_types if route_id not in excluded
                 )

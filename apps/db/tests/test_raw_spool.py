@@ -23,7 +23,7 @@ from transit_ops import clean_days, raw_capture, raw_spool
 from transit_ops.capture_coverage.rules import PollFacts, covered_intervals
 from transit_ops.clean_days import day_captures, run_clean_days
 from transit_ops.cli import app
-from transit_ops.core.models import CaptureDownloadLimit, CaptureQuietHours
+from transit_ops.core.models import CaptureDownloadLimit
 from transit_ops.history.manifest import (
     ManifestInvalid,
     decode_hour_manifest,
@@ -38,7 +38,7 @@ from transit_ops.ingestion.common import (
 )
 from transit_ops.ingestion.storage import LocalBronzeStorage
 from transit_ops.live.playback import LivePublisher
-from transit_ops.providers.registry import load_provider_manifest
+from transit_ops.providers.declaration import QuietHours, load_declaration
 from transit_ops.raw_capture import (
     CaptureRunner,
     backoff_after_429,
@@ -360,7 +360,7 @@ def test_hourly_packs_match_per_poll_objects_for_clean_days(feeds, tmp_path, mon
 
 
 def test_live_reader_falls_back_to_raw_storage_without_a_fresh_spool(tmp_path):
-    manifest = load_provider_manifest(CONFIG / f"{CITY}.yaml")
+    manifest = load_declaration(CONFIG / f"{CITY}.yaml")
     _, samples = write_samples(tmp_path, NOW)
     raw = LocalBronzeStorage("local", tmp_path / "raw")
     raw.root.mkdir()
@@ -386,7 +386,7 @@ def test_live_reader_falls_back_to_raw_storage_without_a_fresh_spool(tmp_path):
 def test_live_reader_makes_no_raw_listing_while_the_worker_spools_without_fresh_captures(
     tmp_path, status, age
 ):
-    manifest = load_provider_manifest(CONFIG / f"{CITY}.yaml")
+    manifest = load_declaration(CONFIG / f"{CITY}.yaml")
     _, samples = write_samples(tmp_path, NOW)
     payload = samples["vehicle_positions"].read_bytes()
     spool = RawSpool(tmp_path / "spool", CITY, max_bytes=1 << 30)
@@ -402,7 +402,7 @@ def test_live_reader_makes_no_raw_listing_while_the_worker_spools_without_fresh_
 
 
 def test_live_reader_reads_raw_storage_once_the_spool_stops_recording_polls(tmp_path):
-    manifest = load_provider_manifest(CONFIG / f"{CITY}.yaml")
+    manifest = load_declaration(CONFIG / f"{CITY}.yaml")
     _, samples = write_samples(tmp_path, NOW)
     raw = LocalBronzeStorage("local", tmp_path / "raw")
     raw.root.mkdir()
@@ -424,8 +424,8 @@ def test_live_reader_reads_raw_storage_once_the_spool_stops_recording_polls(tmp_
 def test_quiet_hours_pause_realtime_polls_and_pack_not_scheduled(feeds, tmp_path):  # noqa: F811
     manifest, clock, calls, _, _, _ = feeds
     # NOW is 13:00 in Toronto.
-    quiet = CaptureQuietHours(start_local=time(12), end_local=time(14))
-    manifest = manifest.model_copy(update={"capture_quiet_hours": quiet})
+    quiet = QuietHours(start_local="12:00", end_local="14:00")
+    manifest = manifest.model_copy(update={"quiet_hours": quiet})
     storage = LocalBronzeStorage("local", tmp_path / "raw")
     storage.root.mkdir()
     spool = RawSpool(tmp_path / "spool", CITY, max_bytes=1 << 30)
@@ -453,8 +453,8 @@ def test_quiet_hours_pause_realtime_polls_and_pack_not_scheduled(feeds, tmp_path
 
 def test_quiet_hours_with_an_interval_poll_slowly(feeds, tmp_path):  # noqa: F811
     manifest, clock, calls, _, _, _ = feeds
-    quiet = CaptureQuietHours(start_local=time(12), end_local=time(14), interval_seconds=120)
-    manifest = manifest.model_copy(update={"capture_quiet_hours": quiet})
+    quiet = QuietHours(start_local="12:00", end_local="14:00", interval_seconds=120)
+    manifest = manifest.model_copy(update={"quiet_hours": quiet})
     storage = LocalBronzeStorage("local", tmp_path)
     runner = CaptureRunner(manifest, storage, clock=clock, wall=clock.wall)
     _run_until(runner, clock, 300)
@@ -474,10 +474,10 @@ def test_quiet_hours_with_an_interval_poll_slowly(feeds, tmp_path):  # noqa: F81
     ],
 )
 def test_quiet_hours_wrap_and_local_timezone(local, inside):
-    quiet = CaptureQuietHours(start_local=time(1, 30), end_local=time(4, 30))
+    quiet = QuietHours(start_local="01:30", end_local="04:30")
     at = datetime.combine(NOW.date(), local, tzinfo=ZONE).astimezone(UTC)
     assert in_quiet_hours(quiet, ZONE, at) is inside
-    night = CaptureQuietHours(start_local=time(23), end_local=time(5))
+    night = QuietHours(start_local="23:00", end_local="05:00")
     assert in_quiet_hours(night, ZONE, datetime(2026, 11, 24, 4, tzinfo=UTC))  # 23:00 local
     assert in_quiet_hours(night, ZONE, datetime(2026, 11, 24, 9, tzinfo=UTC))  # 04:00 local
     assert not in_quiet_hours(night, ZONE, datetime(2026, 11, 24, 10, tzinfo=UTC))  # 05:00
@@ -506,12 +506,12 @@ def test_retry_after_is_parsed_and_capped():
 def test_a_429_pauses_only_its_group_and_never_for_the_quota_window(feeds, tmp_path):  # noqa: F811
     manifest, clock, calls, failed, _, _ = feeds
     day = CaptureDownloadLimit(requests=100_000, window_seconds=86_400)
-    shared = manifest.feeds["trip_updates"].model_copy(update={"rate_limit_group": "shared"})
+    shared = manifest.endpoints["trip_updates"].model_copy(update={"rate_limit_group": "shared"})
     manifest = manifest.model_copy(
         update={
             "capture_download_limit": CaptureDownloadLimit(requests=1000, window_seconds=600),
-            "capture_rate_limit_groups": {"shared": day},
-            "feeds": {**manifest.feeds, "trip_updates": shared},
+            "rate_limit_groups": {"shared": day},
+            "feeds": [shared if f.endpoint_key == "trip_updates" else f for f in manifest.feeds],
         }
     )
     failed["/trip_updates"] = 429
@@ -532,14 +532,14 @@ def test_a_429_pauses_only_its_group_and_never_for_the_quota_window(feeds, tmp_p
 
 def test_budget_groups_do_not_hold_up_other_feeds(feeds, tmp_path):  # noqa: F811
     manifest, clock, calls, _, _, _ = feeds
-    shared = manifest.feeds["trip_updates"].model_copy(update={"rate_limit_group": "shared"})
+    shared = manifest.endpoints["trip_updates"].model_copy(update={"rate_limit_group": "shared"})
     manifest = manifest.model_copy(
         update={
             "capture_download_limit": None,
-            "capture_rate_limit_groups": {
+            "rate_limit_groups": {
                 "shared": CaptureDownloadLimit(requests=1, window_seconds=3600)
             },
-            "feeds": {**manifest.feeds, "trip_updates": shared},
+            "feeds": [shared if f.endpoint_key == "trip_updates" else f for f in manifest.feeds],
         }
     )
     storage = LocalBronzeStorage("local", tmp_path / "raw")
@@ -634,9 +634,8 @@ def test_schedule_check_reads_an_optional_city_environment():
 def test_clean_days_use_the_declared_max_gap(monkeypatch, declared, used):
     from transit_ops import clean_day_inputs
 
-    manifest = load_provider_manifest(CONFIG / f"{CITY}.yaml")
-    realtime = manifest.realtime.model_copy(update={"max_gap_seconds": declared})
-    manifest = manifest.model_copy(update={"realtime": realtime})
+    manifest = load_declaration(CONFIG / f"{CITY}.yaml")
+    manifest = manifest.model_copy(update={"max_gap_seconds": declared})
     seen = {}
 
     class Stop(Exception):
@@ -663,9 +662,8 @@ def test_clean_day_receipt_records_only_a_declared_max_gap(monkeypatch, declared
 
     from transit_ops import clean_day_inputs
 
-    manifest = load_provider_manifest(CONFIG / f"{CITY}.yaml")
-    realtime = manifest.realtime.model_copy(update={"max_gap_seconds": declared})
-    manifest = manifest.model_copy(update={"realtime": realtime})
+    manifest = load_declaration(CONFIG / f"{CITY}.yaml")
+    manifest = manifest.model_copy(update={"max_gap_seconds": declared})
 
     class Schedule:
         route_types: dict[str, int] = {}
@@ -743,7 +741,7 @@ def test_spool_ships_and_prunes_oldest_hours_first_across_feeds(tmp_path):
 
 
 def test_quiet_hours_end_finds_the_repeated_hour_on_a_fall_back_night():
-    quiet = CaptureQuietHours(start_local=time(0, 30), end_local=time(1, 30))
+    quiet = QuietHours(start_local="00:30", end_local="01:30")
     # 06:15 UTC on 2026-11-01 is 01:15 EST, the second 01:15 of the night.
     at = datetime(2026, 11, 1, 6, 15, tzinfo=UTC)
     assert in_quiet_hours(quiet, ZONE, at)

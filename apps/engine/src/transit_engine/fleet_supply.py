@@ -9,13 +9,14 @@ from typing import Any
 
 from transit_engine.cancellation import check_query
 from transit_engine.capture import poll_coverage_sql, set_poll_age_limits
-from transit_engine.cities import public_declaration, service_query, service_zone
+from transit_engine.cities import service_query
 from transit_engine.clean_manifest import (
     FEED_POLLS,
     SCHEDULED_STOP_TIMES,
     TRIP_DAYS,
     VEHICLE_POSITIONS,
 )
+from transit_engine.declarations import declared_families, public_declaration, service_zone
 from transit_engine.measures.families.vehicles import (
     _tracked_vehicles_ctes,
     vehicle_cadence_join,
@@ -89,13 +90,6 @@ _REASON_LABELS: dict[str, Text] = {
 
 def _day_type(day: date) -> str:
     return DAY_TYPES[day.weekday()]
-
-
-def _has_vehicle_positions_feed(declaration: dict[str, Any]) -> bool:
-    feeds = declaration.get("feeds") or ()
-    return any(
-        isinstance(feed, dict) and feed.get("family") == "vehicle_positions" for feed in feeds
-    )
 
 
 def _day_info(day: date, version: str, resolved: ResolvedDay) -> dict[str, Any]:
@@ -237,7 +231,7 @@ def fleet_supply(
     declaration, _ = public_declaration(city)
     version = str(store.cleaning_version)
 
-    if not _has_vehicle_positions_feed(declaration):
+    if "vehicle_positions" not in declared_families(declaration):
         return _unmeasured_answer(
             city=city,
             day=day,

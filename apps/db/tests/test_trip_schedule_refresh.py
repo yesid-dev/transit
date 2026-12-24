@@ -6,7 +6,6 @@ from concurrent.futures import Future
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -53,8 +52,7 @@ def schedule(
 
 
 def _local(live: LiveTripSchedule, day: date, hour: int, minute: int = 0) -> datetime:
-    zone = ZoneInfo(live.manifest.provider.timezone)
-    return datetime(day.year, day.month, day.day, hour, minute, tzinfo=zone).astimezone(UTC)
+    return datetime(day.year, day.month, day.day, hour, minute, tzinfo=live.zone).astimezone(UTC)
 
 
 def test_daytime_refresh_keeps_loaded_editions_without_listing_again(

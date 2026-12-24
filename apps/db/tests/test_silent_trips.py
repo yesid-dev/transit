@@ -9,8 +9,8 @@ from zipfile import ZipFile
 from zoneinfo import ZoneInfo
 
 import pytest
+from declaration_fixtures import build_declaration
 
-from transit_ops.core.models import ProviderManifest
 from transit_ops.ingestion.storage import LocalBronzeStorage
 from transit_ops.live.models import (
     FeedStatus,
@@ -313,28 +313,13 @@ def install_edition(raw_root, city, *, pinned=True):
 def test_published_city_answer_requires_a_schedule_and_trip_ids(
     tmp_path, monkeypatch, edition, identified
 ):
-    manifest = ProviderManifest.model_validate(
-        {
-            "provider": {"provider_id": "demo", "display_name": "Demo", "timezone": ZONE.key},
-            "public": {"enabled": True},
-            "realtime": {
-                "lines_without_live_data": [
-                    {"gap_id": "untracked", "route_types": [1], "route_ids": ["D"]}
-                ]
-            },
-            "feeds": {
-                "static_schedule": {
-                    "endpoint_key": "static_schedule",
-                    "feed_kind": "static_schedule",
-                    "source_format": "gtfs_schedule_zip",
-                    "source_url": "https://example.test/schedule.zip",
-                    "auth": {"auth_type": "none"},
-                    "refresh_interval_seconds": 86400,
-                }
-            },
-        }
+    manifest = build_declaration(
+        stage="public",
+        timezone=ZONE.key,
+        lines_without_live_data=[{"gap_id": "untracked", "route_types": [1], "route_ids": ["D"]}],
+        feeds=[{"family": "schedule", "url": "https://example.test/schedule.zip"}],
     )
-    city = manifest.provider.provider_id
+    city = manifest.id
     raw = LocalBronzeStorage("local", tmp_path)
     if edition:
         archive_size = install_edition(tmp_path, city, pinned=not identified)

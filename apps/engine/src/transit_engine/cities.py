@@ -4,14 +4,19 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import duckdb
 
 from transit_engine.cancellation import track_connection
-from transit_engine.capture import provider_declaration, provider_directory
+from transit_engine.declarations import (
+    UnknownCity,
+    declared_feeds,
+    provider_directory,
+    public_declaration,
+    service_zone,
+)
 from transit_engine.revision import compute_answer_revision
-from transit_engine.store import CITY, Store
+from transit_engine.store import Store
 
 ANSWER_REVISION = compute_answer_revision(Path(__file__).parent, provider_directory())
 
@@ -23,25 +28,6 @@ FEED_KINDS = (
     "i3_alerts",
     "service_alerts",
 )
-
-
-class UnknownCity(ValueError):
-    """The city has no active public declaration."""
-
-
-def public_declaration(city: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    declaration = provider_declaration(city) if CITY.fullmatch(city) else {}
-    if declaration.get("stage") == "public":
-        overrides = declaration.get("overrides")
-        return declaration, overrides if isinstance(overrides, dict) else {}
-    raise UnknownCity("unknown city")
-
-
-def service_zone(declaration: dict[str, Any]) -> ZoneInfo:
-    zone = declaration.get("timezone")
-    if not isinstance(zone, str):
-        raise RuntimeError("missing service timezone")
-    return ZoneInfo(zone)
 
 
 @contextmanager
@@ -89,7 +75,7 @@ def city_catalog() -> dict[str, Any]:
         }
         map_info = declaration.get("map") or {}
         name_separators = declaration.get("name_separators")
-        inputs = _inputs(declaration.get("feeds"))
+        inputs = _inputs(declared_feeds(declaration))
         # A vehicle field the feed declares unpublished is a gap of the agency, not of Transit.
         unpublished = sorted(
             {

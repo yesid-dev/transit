@@ -97,9 +97,9 @@ def test_city_is_active_private_and_planned_privately(
 ) -> None:
     manifest = registry.get_provider(city)
     assert city in registry.list_active_provider_ids()
-    assert manifest.capture_enabled and manifest.public.enabled is False
+    assert manifest.capture_enabled and manifest.is_public is False
     assert {"provider": city, "private": True} in plan_entries(registry)
-    assert manifest.realtime.realtime_scope == ("static" if city in SHARED_FEED else "all")
+    assert manifest.realtime_scope == ("static" if city in SHARED_FEED else "all")
 
 
 def test_phases_are_distinct_and_schedules_run_in_the_local_small_hours() -> None:

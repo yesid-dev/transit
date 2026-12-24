@@ -37,11 +37,11 @@ from transit_ops.clean_day_output import (
     version_key,
 )
 from transit_ops.clean_day_realtime import DayCapture, FeedPoll
-from transit_ops.core.models import ProviderManifest
 from transit_ops.edition_in_force import Edition, archive_for_checksum, discover_editions
 from transit_ops.history.manifest import Manifest, decode_manifest
 from transit_ops.ingestion.storage import BronzeStorage, storage_for_location
 from transit_ops.lake.objects import ObjectKeyTaken, put_create_only
+from transit_ops.providers.declaration import Declaration
 from transit_ops.providers.schedule import service_day_start
 from transit_ops.providers.schedule_archive import ArchiveScheduleContext
 from transit_ops.rollups import build_daily_rollup_from_dir, publish_daily_rollup
@@ -65,11 +65,11 @@ _MAX_OVERNIGHT_SECONDS = 48 * 3600
 def _capture_manifests(
     storage: BronzeStorage,
     prefix: str,
-    declaration: ProviderManifest,
+    declaration: Declaration,
     start: datetime,
     end: datetime,
 ) -> Iterator[tuple[Manifest, str]]:
-    provider = declaration.provider.provider_id
+    provider = declaration.id
     for endpoint, family in capture_feeds(declaration).items():
         day = start.date()
         while day <= end.date():
@@ -160,7 +160,7 @@ def _publish_vehicle_labels(
 
 
 def publish_schedule_index(
-    declaration: ProviderManifest,
+    declaration: Declaration,
     raw: BronzeStorage,
     raw_prefix: str,
     clean: BronzeStorage,
@@ -174,8 +174,8 @@ def publish_schedule_index(
     its first clean day. This publishes the index of the local service day in force now,
     from the same edition a clean day of that date selects, with create-only writes.
     """
-    provider = declaration.provider.provider_id
-    day = now.astimezone(ZoneInfo(declaration.provider.timezone)).date()
+    provider = declaration.id
+    day = now.astimezone(ZoneInfo(declaration.timezone)).date()
     recent = (day - timedelta(days=offset) for offset in range(SCHEDULE_INDEX_DAYS))
     if any(
         clean.exists(f"{clean_prefix}search/v1/{version_key(provider, d)}.json") for d in recent
@@ -192,7 +192,7 @@ def publish_schedule_index(
 
 
 def _build_day(
-    declaration: ProviderManifest,
+    declaration: Declaration,
     day: date,
     editions: dict[date, tuple[Edition, ...]],
     raw: BronzeStorage,
@@ -237,7 +237,7 @@ def _build_day(
             clean_prefix,
             schedules[day],
             day,
-            declaration.provider.provider_id,
+            declaration.id,
         )
     except ObjectKeyTaken as exc:
         # publish_schedule_index may have indexed this day early, from an edition that a
@@ -251,7 +251,7 @@ def _build_day(
                 clean,
                 clean_prefix,
                 day,
-                declaration.provider.provider_id,
+                declaration.id,
                 cleaned.vehicle_labels,
             )
         except ObjectKeyTaken as exc:
@@ -264,7 +264,7 @@ def _build_day(
             rollup_payload = build_daily_rollup_from_dir(declaration, day, staged_dir)
         except Exception as exc:
             typer.echo(
-                f"Warning: rollup build skipped for {declaration.provider.provider_id} "
+                f"Warning: rollup build skipped for {declaration.id} "
                 f"{day.isoformat()}: {exc}",
                 err=True,
             )
@@ -281,7 +281,7 @@ def _build_day(
             publish_daily_rollup(rollup_payload, clean, clean_prefix)
         except Exception as exc:
             typer.echo(
-                f"Warning: rollup publish skipped for {declaration.provider.provider_id} "
+                f"Warning: rollup publish skipped for {declaration.id} "
                 f"{day.isoformat()}: {exc}",
                 err=True,
             )
@@ -289,7 +289,7 @@ def _build_day(
 
 
 def _build_stretch_day(
-    declaration: ProviderManifest,
+    declaration: Declaration,
     day: date,
     editions: dict[date, tuple[Edition, ...]],
     raw: BronzeStorage,
@@ -297,7 +297,7 @@ def _build_stretch_day(
     clean_prefix: str,
     archives: dict[str, bytes],
 ) -> None:
-    provider = declaration.provider.provider_id
+    provider = declaration.id
     with TemporaryDirectory(prefix="stretch-source-") as temporary:
         folder = Path(temporary)
         manifest = fetch_clean_day(clean, clean_prefix, provider, day, folder)
@@ -311,14 +311,14 @@ def _build_stretch_day(
             folder,
             schedule_id_prefix_pattern=declaration.schedule_id_prefix_pattern,
         )
-        zone = ZoneInfo(declaration.provider.timezone)
+        zone = ZoneInfo(declaration.timezone)
         publish_stretch_day(built, manifest, zone, clean, clean_prefix)
 
 
 def day_captures(
     raw: BronzeStorage,
     raw_prefix: str,
-    declaration: ProviderManifest,
+    declaration: Declaration,
     start: datetime,
     end: datetime,
 ) -> tuple[bool, Iterator[DayCapture | FeedPoll]]:
@@ -369,7 +369,7 @@ def run_clean_days(
                 raise ValueError("--from must be on or before --to")
         declaration = declaration_for(provider)
         if scheduled_at is not None:
-            zone = ZoneInfo(declaration.provider.timezone)
+            zone = ZoneInfo(declaration.timezone)
             end_day = scheduled_at.astimezone(zone).date()
             start_day = end_day - timedelta(days=_LOOKBACK_DAYS)
         if declaration.clean_days_from is not None:
@@ -531,7 +531,7 @@ def run_clean_days(
         # Once a month has closed, its days are added up into one rollup in R2.
         local_today = (
             (scheduled_at or datetime.now(UTC))
-            .astimezone(ZoneInfo(declaration.provider.timezone))
+            .astimezone(ZoneInfo(declaration.timezone))
             .date()
         )
         window = (

@@ -7,7 +7,6 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from transit_ops.clean_days_plan import plan_entries
-from transit_ops.core.models import AuthType
 from transit_ops.providers.basemap_plan import basemap_plan
 from transit_ops.providers.declaration import load_declaration, load_providers
 from transit_ops.providers.registry import ProviderRegistry
@@ -137,20 +136,20 @@ def test_metrolinx_feeds_use_shared_query_param_auth_and_disjoint_phases(
 
         assert city in registry.list_active_provider_ids()
         assert manifest.capture_enabled is True
-        assert manifest.provider.is_active is True
-        assert manifest.public.enabled is False
+        assert manifest.is_active is True
+        assert manifest.is_public is False
         assert {"provider": city, "private": True} in plan_entries(registry)
-        assert set(manifest.feeds) == {
+        assert set(manifest.endpoints) == {
             "static_schedule",
             "trip_updates",
             "vehicle_positions",
             "service_alerts",
         }
 
-        schedule_feed = manifest.feeds["static_schedule"]
-        assert schedule_feed.auth.auth_type is AuthType.NONE
-        assert schedule_feed.source_url is not None
-        assert str(schedule_feed.source_url).startswith(
+        schedule_feed = manifest.endpoints["static_schedule"]
+        assert schedule_feed.auth is None
+        assert schedule_feed.url is not None
+        assert str(schedule_feed.url).startswith(
             "https://assets.metrolinx.com/raw/upload/Documents/Metrolinx/Open%20Data/"
         )
 
@@ -169,15 +168,15 @@ def test_metrolinx_feeds_use_shared_query_param_auth_and_disjoint_phases(
             assert 60 <= minutes <= 150, f"{city} local schedule time {local_dt.isoformat()}"
 
         for key in ("vehicle_positions", "trip_updates", "service_alerts"):
-            feed = manifest.feeds[key]
-            assert feed.source_url is not None
-            assert str(feed.source_url).startswith(
+            feed = manifest.endpoints[key]
+            assert feed.url is not None
+            assert str(feed.url).startswith(
                 "https://api.openmetrolinx.com/OpenDataAPI/api/V1/"
             )
-            assert feed.auth.auth_type is AuthType.API_KEY
-            assert feed.auth.auth_query_param == "key"
-            assert feed.auth.auth_header_name is None
-            assert feed.auth.credential_env_var == "METROLINX_API_KEY"
+            assert feed.auth is not None and feed.auth.signature is None
+            assert feed.auth.query == "key"
+            assert feed.auth.header is None
+            assert feed.auth.secret_env == "METROLINX_API_KEY"
 
         for family in ("vehicle_positions", "trip_updates"):
             rt_feed = provider.feed(family)

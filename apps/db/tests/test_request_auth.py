@@ -6,8 +6,9 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from pydantic import ValidationError
 
-from transit_ops.core.models import AuthConfig, AuthType, SignatureScheme
+from transit_ops.core.models import SignatureScheme
 from transit_ops.ingestion.common import build_request_details
+from transit_ops.providers.declaration import FeedAuth
 from transit_ops.providers.registry import ProviderRegistry
 from transit_ops.settings import Settings
 
@@ -37,11 +38,7 @@ def test_env_value_undeclared_resolves_from_process_env(
 
 def test_build_request_details_api_key_header() -> None:
     settings = Settings(_env_file=None, STM_API_KEY="secret")
-    auth = AuthConfig(
-        auth_type=AuthType.API_KEY,
-        credential_env_var="STM_API_KEY",
-        auth_header_name="apiKey",
-    )
+    auth = FeedAuth(secret_env="STM_API_KEY", header="apiKey")
     details = build_request_details(
         source_url="https://api.example/feed", auth=auth, settings=settings
     )
@@ -70,13 +67,16 @@ def test_build_request_details_signed_appends_key_and_minute_hash(
     monkeypatch.setenv("FIXTURE_PUBLIC_KEY", "pub-key")
     monkeypatch.setenv("FIXTURE_PRIVATE_KEY", "fixture-secret")
     settings = Settings(_env_file=None)
-    auth = AuthConfig(
-        auth_type=AuthType.API_KEY_SIGNED,
-        credential_env_var="FIXTURE_PUBLIC_KEY",
-        auth_query_param="key",
-        signing_secret_env_var="FIXTURE_PRIVATE_KEY",
-        signature_query_param="hash",
-        signature_scheme=SignatureScheme(scheme),
+    auth = FeedAuth.model_validate(
+        {
+            "secret_env": "FIXTURE_PUBLIC_KEY",
+            "query": "key",
+            "signature": {
+                "secret_env": "FIXTURE_PRIVATE_KEY",
+                "query": "hash",
+                "scheme": SignatureScheme(scheme),
+            },
+        }
     )
     now = datetime(2026, 6, 19, 10, 30, 45, tzinfo=timezone(timedelta(hours=-4)))
 
@@ -101,13 +101,16 @@ def test_build_request_details_signed_requires_secret(
     monkeypatch.setenv("STO_PUBLIC_KEY", "pub-key")
     monkeypatch.delenv("STO_PRIVATE_KEY", raising=False)
     settings = Settings(_env_file=None)
-    auth = AuthConfig(
-        auth_type=AuthType.API_KEY_SIGNED,
-        credential_env_var="STO_PUBLIC_KEY",
-        auth_query_param="key",
-        signing_secret_env_var="STO_PRIVATE_KEY",
-        signature_query_param="hash",
-        signature_scheme=SignatureScheme.SHA256_UTC_MINUTE,
+    auth = FeedAuth.model_validate(
+        {
+            "secret_env": "STO_PUBLIC_KEY",
+            "query": "key",
+            "signature": {
+                "secret_env": "STO_PRIVATE_KEY",
+                "query": "hash",
+                "scheme": SignatureScheme.SHA256_UTC_MINUTE,
+            },
+        }
     )
     with pytest.raises(ValueError, match="STO_PRIVATE_KEY"):
         build_request_details(source_url="https://x/y", auth=auth, settings=settings)
@@ -121,11 +124,11 @@ def test_private_provider_movement_declaration_signs_each_feed_at_its_cadence(mo
     start = datetime(2026, 6, 19, 14, 30, 0, tzinfo=UTC)
     expected = "87D41350B2B7477DD5FFE217E346A887AA07A438FC62DCFF5E2B9B2AA4A78F2B"
     for endpoint in ("vehicle_positions", "trip_updates"):
-        feed = declaration.feeds[endpoint]
-        assert feed.refresh_interval_seconds == 30
-        assert feed.source_url_env_var is not None
-        monkeypatch.delenv(feed.source_url_env_var, raising=False)
-        source_url = feed.resolved_source_url(settings)
+        feed = declaration.endpoints[endpoint]
+        assert feed.interval_seconds == 30
+        assert feed.url_env is not None
+        monkeypatch.delenv(feed.url_env, raising=False)
+        source_url = feed.resolved_url(settings)
         assert source_url is not None
         for offset in (0, 30, 60):
             url = build_request_details(
@@ -141,10 +144,26 @@ def test_private_provider_movement_declaration_signs_each_feed_at_its_cadence(mo
             assert (signature == expected) == (offset < 60)
 
 
-def test_auth_config_signed_requires_signature_fields() -> None:
+def test_feed_auth_refuses_incomplete_or_header_signed_keys() -> None:
     with pytest.raises(ValidationError):
-        AuthConfig(
-            auth_type=AuthType.API_KEY_SIGNED,
-            credential_env_var="STO_PUBLIC_KEY",
-            auth_query_param="key",
+        FeedAuth.model_validate({"secret_env": "STO_PUBLIC_KEY"})
+    with pytest.raises(ValidationError, match="signed auth requires query"):
+        FeedAuth.model_validate(
+            {
+                "secret_env": "STO_PUBLIC_KEY",
+                "header": "key",
+                "signature": {
+                    "secret_env": "STO_PRIVATE_KEY",
+                    "query": "hash",
+                    "scheme": "sha256_utc_minute",
+                },
+            }
         )
+
+
+def test_keyless_feed_requests_the_url_unchanged() -> None:
+    details = build_request_details(
+        source_url="https://example.test/feed", auth=None, settings=Settings(_env_file=None)
+    )
+    assert details.request_url == "https://example.test/feed"
+    assert details.request_headers == {}

@@ -14,7 +14,6 @@ import duckdb
 
 from transit_engine.cancellation import check_query
 from transit_engine.capture import set_poll_age_limits
-from transit_engine.cities import public_declaration
 from transit_engine.clean_manifest import (
     ALERTS,
     FEED_POLLS,
@@ -26,6 +25,7 @@ from transit_engine.clean_manifest import (
     TRIP_DAYS,
     VEHICLE_POSITIONS,
 )
+from transit_engine.declarations import public_declaration
 
 if TYPE_CHECKING:
     from transit_engine.coverage import DayCoverageSummary

@@ -199,7 +199,7 @@ def test_frozen_ducklake_publishes_public_providers_and_attaches_over_http(
 
         registry = ProviderRegistry.from_project_root()
         expected_public = [
-            pid for pid in registry.list_provider_ids() if registry.get_public_config(pid).enabled
+            pid for pid in registry.list_provider_ids() if registry.get_provider(pid).is_public
         ]
         assert summary["providers"] == len(expected_public)
         assert summary["days"] == 3

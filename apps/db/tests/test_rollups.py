@@ -374,9 +374,7 @@ def test_rollup_joins_polls_at_the_declared_spacing(
     # TransLink polls trip updates every 300 s and declares max_gap_seconds: 360.
     day = date(2026, 11, 19)
     base = declaration_for("stm")
-    declaration = base.model_copy(
-        update={"realtime": base.realtime.model_copy(update={"max_gap_seconds": declared})}
-    )
+    declaration = base.model_copy(update={"max_gap_seconds": declared})
     day_dir, _ = _write_measured_clean_day(
         tmp_path, "stm", day, poll_every_seconds=300, scorecard_declaration=recorded
     )
@@ -392,11 +390,9 @@ def test_build_daily_rollup_sets_gps_integrity_null_without_vehicle_positions_fe
     base = declaration_for("stm")
     declaration = base.model_copy(
         update={
-            "feeds": {
-                key: feed
-                for key, feed in base.feeds.items()
-                if feed.feed_kind != FeedKind.VEHICLE_POSITIONS
-            }
+            "feeds": [
+                feed for feed in base.feeds if feed.feed_kind != FeedKind.VEHICLE_POSITIONS
+            ]
         }
     )
     day_dir, _ = _write_measured_clean_day(

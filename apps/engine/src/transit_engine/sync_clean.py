@@ -15,8 +15,8 @@ from pathlib import Path
 from typing import BinaryIO
 from uuid import uuid4
 
-from transit_engine.capture import provider_declaration, provider_directory
 from transit_engine.clean_manifest import STRETCH_VERSION, file_identities
+from transit_engine.declarations import provider_declaration, provider_directory
 from transit_engine.store import (
     CITY,
     COLD_MARKER,

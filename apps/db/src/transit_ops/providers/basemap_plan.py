@@ -17,30 +17,23 @@ def basemap_plan(
     del plan_only
     jobs: list[dict[str, str]] = []
     for provider_id in [requested] if requested else registry.list_provider_ids():
-        manifest = registry.get_provider(provider_id)
-        public = manifest.public
-        if not (public.enabled and manifest.provider.is_active) and not requested:
+        declaration = registry.get_provider(provider_id)
+        if not declaration.is_public and not requested:
             continue
-        bounds = public.basemap_bounds
-        if not bounds or not public.basemap_url:
+        map_block = declaration.map
+        if map_block is None:
             raise ValueError(f"Missing basemap configuration: {provider_id}")
         prefix = f"/data/v1/{provider_id}/static/basemap/"
-        file = PurePosixPath(public.basemap_url).name
-        if public.basemap_url != prefix + file or not re.fullmatch(
+        file = PurePosixPath(map_block.basemap_url).name
+        if map_block.basemap_url != prefix + file or not re.fullmatch(
             r"[a-zA-Z0-9_-]+\.pmtiles", file
         ):
             raise ValueError(f"Foreign basemap path: {provider_id}")
-        coordinates = (
-            bounds.min_longitude,
-            bounds.min_latitude,
-            bounds.max_longitude,
-            bounds.max_latitude,
-        )
         jobs.append(
             {
                 "provider": provider_id,
-                "bbox": ",".join(map(str, coordinates)),
-                "key": public.basemap_url.removeprefix("/data/"),
+                "bbox": ",".join(map(str, map_block.basemap_bounds)),
+                "key": map_block.basemap_url.removeprefix("/data/"),
                 "file": file,
             }
         )

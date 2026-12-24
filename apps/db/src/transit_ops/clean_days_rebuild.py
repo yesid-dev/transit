@@ -16,9 +16,9 @@ from transit_ops.clean_day_inputs import declaration_for, load_contexts, realtim
 from transit_ops.clean_day_lock import claim_clean_day
 from transit_ops.clean_day_output import version_key
 from transit_ops.clean_days import day_captures, parse_date, run_clean_days
-from transit_ops.core.models import ProviderManifest
 from transit_ops.edition_in_force import Edition, discover_editions
 from transit_ops.ingestion.storage import BronzeStorage, storage_for_location
+from transit_ops.providers.declaration import Declaration
 from transit_ops.providers.schedule_archive import ArchiveScheduleContext
 from transit_ops.rollups import rollup_key
 from transit_ops.s3 import format_storage_error
@@ -137,7 +137,7 @@ def plan_clean_day_deletes(
         raise ValueError("--from must be on or before --to")
     clean, clean_prefix = storage_for_location(dest, "DEST")
     plan = RebuildPlan(
-        provider=declaration.provider.provider_id,
+        provider=declaration.id,
         first=start_day.isoformat(),
         last=end_day.isoformat(),
         cleaning_version=CLEANING_VERSION,
@@ -148,7 +148,7 @@ def plan_clean_day_deletes(
         plan.keys_by_day[day.isoformat()] = _day_clean_keys(
             clean,
             clean_prefix,
-            declaration.provider.provider_id,
+            declaration.id,
             day,
             include_stretch=include_stretch,
         )
@@ -156,7 +156,7 @@ def plan_clean_day_deletes(
 
 
 def _preflight_rebuild_days(
-    declaration: ProviderManifest,
+    declaration: Declaration,
     raw: BronzeStorage,
     raw_prefix: str,
     start_day: date,

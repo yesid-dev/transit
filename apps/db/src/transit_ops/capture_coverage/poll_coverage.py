@@ -14,7 +14,7 @@ from typing import Any
 
 import duckdb
 
-from transit_ops.core.models import ProviderManifest
+from transit_ops.providers.declaration import Declaration
 
 # Keep identical to apps/engine/src/transit_engine/capture.py.
 MAX_POLL_AGE_SECONDS = 120
@@ -35,17 +35,17 @@ def _recorded(manifest: Mapping[str, Any], name: str) -> object:
     return manifest.get(name)
 
 
-def poll_age_limit(manifest: Mapping[str, Any], declaration: ProviderManifest) -> int:
+def poll_age_limit(manifest: Mapping[str, Any], declaration: Declaration) -> int:
     """The oldest usable publication: the base age plus the day's recorded source lag."""
     lag = _recorded(manifest, "live_source_lag_seconds")
     if lag is None:
-        lag = declaration.provider.live_source_lag_seconds
+        lag = declaration.live_source_lag_seconds
     if isinstance(lag, bool) or not isinstance(lag, int) or lag < 0:
         raise ValueError("live_source_lag_seconds must be a nonnegative integer")
     return MAX_POLL_AGE_SECONDS + lag
 
 
-def capture_gap_seconds(manifest: Mapping[str, Any], declaration: ProviderManifest) -> int:
+def capture_gap_seconds(manifest: Mapping[str, Any], declaration: Declaration) -> int:
     """The longest spacing between usable polls that still counts as continuous capture.
 
     A day receipt records the spacing its cleaner used; an older receipt falls back to
@@ -53,7 +53,7 @@ def capture_gap_seconds(manifest: Mapping[str, Any], declaration: ProviderManife
     """
     gap = _recorded(manifest, "max_gap_seconds")
     if gap is None:
-        gap = declaration.realtime.max_gap_seconds
+        gap = declaration.max_gap_seconds
     if gap is None:
         return MAX_POLL_SPACING_SECONDS
     if isinstance(gap, bool) or not isinstance(gap, int) or gap <= 0:
@@ -65,7 +65,7 @@ def set_capture_limits(
     conn: duckdb.DuckDBPyConnection,
     day: str,
     manifest: Mapping[str, Any],
-    declaration: ProviderManifest,
+    declaration: Declaration,
 ) -> None:
     """Set the day's age and spacing limits and its split-endpoint facts for the SQL."""
     recorded = manifest.get("scorecard_declaration")

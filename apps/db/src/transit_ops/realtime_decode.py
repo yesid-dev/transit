@@ -15,9 +15,9 @@ from google.transit.gtfs_realtime_pb2 import (
     VehiclePosition,
 )
 
-from transit_ops.core.models import ProviderBoundsConfig, ProviderManifest
 from transit_ops.gtfs.types import validate_wgs84_position
 from transit_ops.gtfs.vehicle_instance_rule import SANITY_DELAY_SECONDS
+from transit_ops.providers.declaration import Bounds, Declaration
 
 # A source timestamp further than this from its capture is a broken clock, not a late
 # or early report, for example a vehicle clock counting from 1970.
@@ -190,7 +190,7 @@ class DecodePolicy:
     """Caller-selected policy knobs for decoding realtime vehicle positions."""
 
     unpublished_vehicle_fields: frozenset[str] = frozenset()
-    bounds: ProviderBoundsConfig | None = None
+    bounds: Bounds | None = None
     stable_vehicle_ids: bool | None = None
     vehicle_label_source: Literal["label"] | None = None
     mask_unpublished: bool = False
@@ -200,12 +200,12 @@ class DecodePolicy:
     respect_stable_vehicle_ids: bool = False
 
     @classmethod
-    def for_live(cls, manifest: ProviderManifest) -> DecodePolicy:
+    def for_live(cls, manifest: Declaration) -> DecodePolicy:
         return cls(
-            unpublished_vehicle_fields=frozenset(manifest.realtime.unpublished_vehicle_fields),
-            bounds=manifest.provider.bounds,
-            stable_vehicle_ids=manifest.public.stable_vehicle_ids,
-            vehicle_label_source=manifest.realtime.vehicle_label_source,
+            unpublished_vehicle_fields=frozenset(manifest.unpublished_vehicle_fields),
+            bounds=manifest.bounds,
+            stable_vehicle_ids=manifest.stable_vehicle_ids,
+            vehicle_label_source=manifest.vehicle_label_source,
             mask_unpublished=True,
             filter_bounds=True,
             require_coords=True,
@@ -348,10 +348,8 @@ def decode_vehicle_positions(
             continue
         if bounds is not None and coords is not None:
             lat, lon = coords
-            if not (
-                bounds.min_latitude <= lat <= bounds.max_latitude
-                and bounds.min_longitude <= lon <= bounds.max_longitude
-            ):
+            west, south, east, north = bounds
+            if not (south <= lat <= north and west <= lon <= east):
                 continue
         has_trip = live.HasField("trip")
         raw_trip_id = (live.trip.trip_id or None) if has_trip else None

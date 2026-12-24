@@ -8,8 +8,9 @@ from hashlib import sha256
 from google.protobuf.message import DecodeError  # type: ignore[import-untyped]
 
 from transit_ops.clean_day_realtime import DayCapture, FeedPoll, PollResult
-from transit_ops.core.models import ProviderManifest, SourceFormat
+from transit_ops.core.models import SourceFormat
 from transit_ops.providers.alert_record import AlertRecord, Period
+from transit_ops.providers.declaration import Declaration
 from transit_ops.providers.formats import decode_gtfs_rt
 from transit_ops.providers.formats.alerts_gtfs_rt import gtfs_rt_alerts
 from transit_ops.providers.formats.alerts_stm_json import stm_json_alerts
@@ -22,11 +23,11 @@ ALERT_SOURCES: dict[SourceFormat, str] = {
 }
 
 
-def alert_sources(manifest: ProviderManifest) -> dict[str, AlertSource]:
+def alert_sources(manifest: Declaration) -> dict[str, AlertSource]:
     return {
         endpoint: (feed.source_format, ALERT_SOURCES[feed.source_format])
-        for endpoint, feed in manifest.feeds.items()
-        if feed.is_enabled and feed.source_format in ALERT_SOURCES
+        for endpoint, feed in manifest.endpoints.items()
+        if feed.source_format in ALERT_SOURCES
     }
 
 

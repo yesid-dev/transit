@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 import typer
 
 from transit_ops.providers import ProviderRegistry
+from transit_ops.providers.display import provider_display
 from transit_ops.settings import Settings, get_settings
 
 app = typer.Typer(
@@ -98,7 +99,7 @@ def stretch_passes_command(
         if service_date.isoformat() != day:
             raise ValueError("Expected a service date in YYYY-MM-DD form")
         declaration = declaration_for(provider)
-        zone = ZoneInfo(declaration.provider.timezone)
+        zone = ZoneInfo(declaration.timezone)
         started = time.perf_counter()
         with TemporaryDirectory(prefix="stretch-") as temporary:
             built = build_from_clean_dir(
@@ -266,12 +267,7 @@ def publish_schedule_index_command(
         if provider:
             selected = list(provider)
         else:
-            registry = _provider_registry(get_settings())
-            selected = [
-                item
-                for item in registry.list_active_provider_ids()
-                if registry.get_public_config(item).enabled
-            ]
+            selected = _provider_registry(get_settings()).list_public_provider_ids()
     except (ValueError, OSError, BotoCoreError, ClientError) as error:
         typer.echo(format_storage_error(error), err=True)
         raise typer.Exit(1) from None
@@ -587,7 +583,7 @@ def show_provider(provider_id: str) -> None:
         provider = registry.get_provider(provider_id)
     except KeyError as exc:
         raise typer.BadParameter(str(exc)) from exc
-    typer.echo(json.dumps(provider.to_display_dict(settings), indent=2))
+    typer.echo(json.dumps(provider_display(provider, settings), indent=2))
 
 
 if __name__ == "__main__":

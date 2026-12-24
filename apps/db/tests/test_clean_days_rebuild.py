@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 import typer
+from declaration_fixtures import build_declaration
 from google.transit.gtfs_realtime_pb2 import FeedMessage
 from typer.testing import CliRunner
 
@@ -20,16 +21,8 @@ from transit_ops import clean_days_rebuild
 from transit_ops.clean_day import CLEANING_VERSION
 from transit_ops.clean_day_output import version_key
 from transit_ops.cli import app
-from transit_ops.core.models import (
-    AuthConfig,
-    ProviderConfig,
-    ProviderManifest,
-    ProviderPublicConfig,
-    ProviderRealtimeConfig,
-    StaticFeedConfig,
-    VehiclePositionsFeedConfig,
-)
 from transit_ops.ingestion.storage import LocalBronzeStorage
+from transit_ops.providers.declaration import Declaration
 from transit_ops.rollups import rollup_key
 from transit_ops.stretch_day import SOURCE_FILES, stretch_key_prefix
 
@@ -43,39 +36,19 @@ def _manifest(
     *,
     clean_days_from: date | None = None,
     with_realtime: bool = False,
-) -> ProviderManifest:
-    feeds: dict[str, StaticFeedConfig | VehiclePositionsFeedConfig] = {
-        "static_schedule": StaticFeedConfig(
-            endpoint_key="static_schedule",
-            feed_kind="static_schedule",
-            source_format="gtfs_schedule_zip",
-            enabled=True,
-            source_url="https://example.invalid/gtfs.zip",
-            auth=AuthConfig(auth_type="none"),
-            refresh_interval_seconds=86400,
-        )
-    }
+) -> Declaration:
+    feeds: list[dict[str, object]] = [
+        {"family": "schedule", "url": "https://example.invalid/gtfs.zip"}
+    ]
     if with_realtime:
-        feeds["vehicle_positions"] = VehiclePositionsFeedConfig(
-            endpoint_key="vehicle_positions",
-            feed_kind="vehicle_positions",
-            source_format="gtfs_rt_vehicle_positions",
-            enabled=True,
-            source_url="https://example.invalid/vp.pb",
-            auth=AuthConfig(auth_type="none"),
-            refresh_interval_seconds=20,
+        feeds.append(
+            {
+                "family": "vehicle_positions",
+                "url": "https://example.invalid/vp.pb",
+                "every_seconds": 20,
+            }
         )
-    return ProviderManifest(
-        provider=ProviderConfig(
-            provider_id=provider_id,
-            display_name="Demo Transit",
-            timezone="America/Toronto",
-        ),
-        realtime=ProviderRealtimeConfig(),
-        public=ProviderPublicConfig(),
-        clean_days_from=clean_days_from,
-        feeds=feeds,
-    )
+    return build_declaration(id=provider_id, clean_days_from=clean_days_from, feeds=feeds)
 
 
 def _measured_manifest_bytes(provider: str, day: date) -> bytes:

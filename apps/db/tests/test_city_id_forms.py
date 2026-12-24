@@ -39,10 +39,6 @@ WIDER = (
         "!/^[a-z0-9][a-z0-9_-]*$/u.test(providerId)",
     ),
     (
-        "apps/db/src/transit_ops/core/models.py",
-        'provider_id: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]*$")',
-    ),
-    (
         "apps/db/src/transit_ops/providers/declaration.py",
         'id: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]*$")]',
     ),

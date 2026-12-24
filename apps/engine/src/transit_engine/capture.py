@@ -1,20 +1,13 @@
 """Continuous capture evidence from usable realtime feed polls."""
 
-import copy
 import json
-import os
-import threading
-from collections import OrderedDict
 from collections.abc import Mapping
 from datetime import datetime
-from functools import cache
-from pathlib import Path
-from stat import S_ISREG
 from typing import Any
 
 import duckdb
-import yaml  # type: ignore[import-untyped]
 
+from transit_engine.declarations import provider_declaration
 from transit_engine.store import parquet_relation, parquet_scope
 
 # Match the cleaner's base freshness and usable-poll spacing limits. A city that polls
@@ -24,58 +17,6 @@ MAX_POLL_SPACING_SECONDS = 120
 # Bucket poll coverage runs so joins stream through a small hash table.
 # Disjoint coverage intervals within a service day match each observation at most once.
 COVERAGE_BUCKET_MS = 15 * 60 * 1000
-_MAX_DECLARATION_CACHE = 256
-_DECLARATION_CACHE: OrderedDict[tuple[str, int, int], dict[str, object]] = OrderedDict()
-_DECLARATION_LOCK = threading.Lock()
-
-
-def provider_directory() -> Path:
-    path = Path(
-        os.environ.get("ENGINE_PROVIDER_DECLARATIONS")
-        or Path(__file__).resolve().parents[3] / "db" / "config" / "providers"
-    )
-    return _resolve_declarations(path)
-
-
-@cache
-def _resolve_declarations(path: Path) -> Path:
-    # Keep a running engine on its own declarations when the VM activates a release.
-    return path.resolve()
-
-
-def provider_declaration(provider: str) -> dict[str, object]:
-    declaration = provider_directory() / f"{provider}.yaml"
-    try:
-        info = declaration.stat()
-    except OSError:
-        return {}
-    if not S_ISREG(info.st_mode):
-        return {}
-    path_key = declaration.as_posix()
-    stat_key = (path_key, info.st_mtime_ns, info.st_size)
-    with _DECLARATION_LOCK:
-        cached = _DECLARATION_CACHE.get(stat_key)
-        if cached is not None:
-            _DECLARATION_CACHE.move_to_end(stat_key)
-            return copy.deepcopy(cached)
-    try:
-        with declaration.open("rb") as handle:
-            opened_info = os.fstat(handle.fileno())
-            if not S_ISREG(opened_info.st_mode):
-                return {}
-            raw = handle.read()
-    except OSError:
-        return {}
-    loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
-    data = yaml.load(raw.decode("utf-8"), Loader=loader)
-    parsed: dict[str, object] = data if isinstance(data, dict) else {}
-    opened_key = (path_key, opened_info.st_mtime_ns, len(raw))
-    with _DECLARATION_LOCK:
-        _DECLARATION_CACHE[opened_key] = parsed
-        _DECLARATION_CACHE.move_to_end(opened_key)
-        while len(_DECLARATION_CACHE) > _MAX_DECLARATION_CACHE:
-            _DECLARATION_CACHE.popitem(last=False)
-    return copy.deepcopy(parsed)
 
 
 def _declared_lag(provider: str) -> int:

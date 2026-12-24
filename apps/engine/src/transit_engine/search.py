@@ -10,8 +10,8 @@ from typing import Any, Literal
 import duckdb
 
 from transit_engine.cancellation import check_query, track_connection
-from transit_engine.cities import public_declaration, service_zone
 from transit_engine.clean_manifest import TRIP_DAYS, VEHICLE_POSITIONS
+from transit_engine.declarations import public_declaration, service_zone
 from transit_engine.measures.families.vehicles import (
     MIN_STABLE_ID_READINGS,
     MIN_STABLE_READING_SHARE,

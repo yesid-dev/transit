@@ -4,8 +4,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from transit_ops.core.models import ProviderManifest
-from transit_ops.providers.registry import ProviderRegistry, load_provider_manifest
+from transit_ops.providers.declaration import Declaration, load_declaration
+from transit_ops.providers.registry import ProviderRegistry
 from transit_ops.settings import Settings
 
 FIXTURES = Path(__file__).parent / "fixtures" / "providers"
@@ -26,11 +26,12 @@ def test_registry_loads_declaration_v2_files(tmp_path):
     registry = ProviderRegistry(tmp_path, Settings(_env_file=None))
     assert registry.list_provider_ids() == ["fixture_city", "second_city"]
     assert registry.list_active_provider_ids() == []
+    assert registry.list_public_provider_ids() == []
     actual = registry.get_provider("fixture_city")
-    assert isinstance(actual, ProviderManifest)
-    assert load_provider_manifest(path) == actual
-    assert (actual.provider.is_active, actual.public.enabled) == (False, False)
-    assert list(actual.feeds) == [
+    assert isinstance(actual, Declaration)
+    assert load_declaration(path) == actual
+    assert (actual.is_active, actual.is_public) == (False, False)
+    assert list(actual.endpoints) == [
         "static_schedule",
         "trip_updates",
         "vehicle_positions",
@@ -53,7 +54,7 @@ def test_registry_rejects_mixed_or_invalid_declarations(tmp_path, changes, match
     if changes == {"declaration": None}:
         path.write_text(path.read_text().replace("declaration: null\n", ""), encoding="utf-8")
     with pytest.raises(ValueError, match=match) as error:
-        load_provider_manifest(path)
+        load_declaration(path)
     assert "private-payload" not in str(error.value)
     assert path.name in str(error.value)
 
@@ -62,10 +63,10 @@ def test_registry_refuses_legacy_files_and_sanitizes_yaml(tmp_path):
     legacy = tmp_path / "other.yaml"
     legacy.write_text("provider:\n  provider_id: other\n", encoding="utf-8")
     with pytest.raises(ValueError, match="declaration"):
-        load_provider_manifest(legacy)
+        load_declaration(legacy)
     legacy.write_text("id: [private-payload", encoding="utf-8")
     with pytest.raises(ValueError, match="other.yaml: file") as error:
-        load_provider_manifest(legacy)
+        load_declaration(legacy)
     assert "private-payload" not in str(error.value)
 
 

@@ -11,8 +11,9 @@ from typing import Any, Literal
 import duckdb
 
 from transit_engine.cancellation import check_query
-from transit_engine.cities import public_declaration, service_query
+from transit_engine.cities import service_query
 from transit_engine.clean_manifest import VEHICLE_POSITIONS, source_date
+from transit_engine.declarations import declared_families, public_declaration
 from transit_engine.measures.model import Language, Text, render_csv
 from transit_engine.rollups import (
     hydrate_day_gps_integrity,
@@ -120,13 +121,6 @@ def _declared_bounds(overrides: dict[str, Any]) -> tuple[float, float, float, fl
         if west < east and south < north:
             return (west, south, east, north)
     return None
-
-
-def _has_vehicle_positions_feed(declaration: dict[str, Any]) -> bool:
-    feeds = declaration.get("feeds") or ()
-    return any(
-        isinstance(feed, dict) and feed.get("family") == "vehicle_positions" for feed in feeds
-    )
 
 
 def _format_epoch_us(value: object) -> str:
@@ -457,7 +451,7 @@ def gps_integrity(store: Store, city: str, start: date, end: date) -> dict[str, 
     version = str(store.cleaning_version)
     bounds = _declared_bounds(overrides)
 
-    if not _has_vehicle_positions_feed(declaration):
+    if "vehicle_positions" not in declared_families(declaration):
         return {
             "city": city,
             "from": start.isoformat(),

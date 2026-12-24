@@ -11,8 +11,8 @@ import yaml  # type: ignore[import-untyped]
 from conftest import FakeStoreIO
 from test_engine import _build_store, http
 
-from transit_engine import capture
-from transit_engine.cities import UnknownCity, city_catalog, public_declaration
+from transit_engine.cities import city_catalog
+from transit_engine.declarations import UnknownCity, provider_declaration, public_declaration
 from transit_engine.health import data_health
 from transit_engine.server import Engine
 from transit_engine.store import Store
@@ -439,6 +439,39 @@ def test_provider_declaration_caches_by_stat_isolates_mutations_and_invalidates_
 
     # Deleting the file returns empty / UnknownCity immediately.
     alpha_path.unlink()
-    assert capture.provider_declaration("alpha") == {}
+    assert provider_declaration("alpha") == {}
     with pytest.raises(UnknownCity):
         public_declaration("alpha")
+
+
+def test_declaration_files_are_parsed_only_by_the_declarations_seam() -> None:
+    import re
+
+    source = Path(__file__).resolve().parents[1] / "src" / "transit_engine"
+    parsers = sorted(
+        path.relative_to(source).as_posix()
+        for path in source.rglob("*.py")
+        if re.search(r"^\s*(?:import yaml|from yaml\b)", path.read_text(encoding="utf8"), re.M)
+    )
+    assert parsers == ["declarations.py"]
+
+
+def test_declared_feed_helpers_skip_malformed_entries() -> None:
+    from transit_engine.declarations import declared_families, declared_feeds
+
+    declaration: dict[str, Any] = {
+        "feeds": [
+            {"family": "schedule"},
+            "not a feed",
+            {"family": "vehicle_positions", "endpoint": "rail"},
+            {"family": 7},
+        ]
+    }
+    assert [feed.get("family") for feed in declared_feeds(declaration)] == [
+        "schedule",
+        "vehicle_positions",
+        7,
+    ]
+    assert declared_families(declaration) == {"schedule", "vehicle_positions"}
+    assert declared_families({}) == frozenset()
+    assert declared_feeds({"feeds": None}) == []

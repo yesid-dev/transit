@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 
-from transit_ops.core.models import AuthType
 from transit_ops.providers import load_providers
 from transit_ops.providers.declaration import load_declaration
 from transit_ops.providers.registry import ProviderRegistry
@@ -50,16 +49,16 @@ def test_wave3_declarations_load_and_validate_at_public_stage() -> None:
         assert declaration.currency == "CAD"
 
         assert manifest.capture_enabled is True
-        assert manifest.provider.is_active is True
-        assert manifest.public.enabled is True
+        assert manifest.is_active is True
+        assert manifest.is_public is True
 
         assert provider.feed("schedule") is not None
         assert provider.feed("trip_updates") is not None
         assert provider.feed("vehicle_positions") is not None
         for feed in declaration.feeds:
             assert feed.auth is None
-        for feed_cfg in manifest.feeds.values():
-            assert feed_cfg.auth.auth_type is AuthType.NONE
+        for feed_cfg in manifest.feeds:
+            assert feed_cfg.auth is None
 
 
 def test_wave3_phases_are_staggered_for_schedule_and_realtime() -> None:
@@ -108,9 +107,9 @@ def test_london_rt_feeds_use_opt_in_allow_http_without_auth() -> None:
         assert decl_feed.auth is None
         assert str(decl_feed.url).startswith("http://")
 
-        manifest_feed = manifest.feeds[endpoint_key]
+        manifest_feed = manifest.endpoints[endpoint_key]
         assert manifest_feed.allow_http is True
-        assert manifest_feed.auth.auth_type is AuthType.NONE
+        assert manifest_feed.auth is None
 
     assert declaration.overrides is not None
     assert declaration.overrides.occupancy is True
@@ -122,7 +121,7 @@ def test_drt_omits_stale_alerts_feed_and_links_alerts_page() -> None:
     manifest = ProviderRegistry.from_project_root().get_provider("drt")
 
     assert drt.feed("alerts") is None
-    assert "service_alerts" not in manifest.feeds
+    assert "service_alerts" not in manifest.endpoints
     assert drt.alert_links is not None
     assert set(drt.alert_links) == {"en", "fr"}
 

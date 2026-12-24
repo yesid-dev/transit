@@ -19,8 +19,8 @@ from typing import Any, Literal, overload
 from zipfile import BadZipFile
 from zoneinfo import ZoneInfo
 
-from transit_ops.core.models import ProviderManifest
 from transit_ops.ingestion.storage import BronzeStorage
+from transit_ops.providers.declaration import Declaration
 from transit_ops.providers.schedule import InvalidScheduleEdition
 from transit_ops.providers.schedule_archive import archive_service_span
 from transit_ops.providers.schedule_merge import merged_schedule_archive
@@ -131,14 +131,13 @@ def edition_index(value: object, provider: str) -> dict[date, Edition]:
 
 
 def discover_editions(
-    storage: BronzeStorage, prefix: str, declaration: ProviderManifest
+    storage: BronzeStorage, prefix: str, declaration: Declaration
 ) -> dict[date, tuple[Edition, ...]]:
     """List dated schedule editions from pinned archive index or Bronze originals."""
-    provider = declaration.provider
-    archive = f"{prefix}archive/v1/schedules/{provider.provider_id}/"
+    archive = f"{prefix}archive/v1/schedules/{declaration.id}/"
     index = archive + "editions.json"
     if storage.exists(index):
-        pinned = edition_index(json.loads(storage.read_bytes(index)), provider.provider_id)
+        pinned = edition_index(json.loads(storage.read_bytes(index)), declaration.id)
         for edition in pinned.values():
             if edition.key != f"{edition.sha256}.zip":
                 raise ValueError("Archive edition index paths must be sibling checksum ZIPs")
@@ -151,13 +150,13 @@ def discover_editions(
     for key in storage.list_keys(archive):
         if match := _ZIP.fullmatch(key.removeprefix(archive)):
             archived.setdefault(match[1][:12], []).append(Edition(key, match[1]))
-    zone = ZoneInfo(provider.timezone)
+    zone = ZoneInfo(declaration.timezone)
     by_endpoint: dict[str, dict[date, dict[datetime, Edition]]] = {}
-    for endpoint, feed in declaration.feeds.items():
-        if not feed.is_enabled or feed.feed_kind.value != "static_schedule":
+    for endpoint, feed in declaration.endpoints.items():
+        if feed.feed_kind.value != "static_schedule":
             continue
         originals = by_endpoint.setdefault(endpoint, {})
-        original = f"{prefix}{provider.provider_id}/{endpoint}/ingested_at_utc="
+        original = f"{prefix}{declaration.id}/{endpoint}/ingested_at_utc="
         for key in storage.list_keys(original):
             if not (match := _ORIGINAL.fullmatch(key.removeprefix(original))):
                 continue

@@ -10,13 +10,14 @@ from typing import Any
 import duckdb
 
 from transit_engine.cancellation import check_query
-from transit_engine.cities import public_declaration, service_query
+from transit_engine.cities import service_query
 from transit_engine.clean_manifest import (
     BLOCK_ID_VERSION,
     SCHEDULED_STOP_TIMES,
     STOP_EVENTS,
     TRIP_DAYS,
 )
+from transit_engine.declarations import public_declaration
 from transit_engine.measures.diagnostics import BLOCK_SHIFT_CSV_COLUMNS
 from transit_engine.measures.model import (
     STATES,

@@ -7,7 +7,6 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from transit_ops.clean_days_plan import plan_entries
-from transit_ops.core.models import AuthType
 from transit_ops.providers.basemap_plan import basemap_plan
 from transit_ops.providers.declaration import load_declaration, load_providers
 from transit_ops.providers.registry import ProviderRegistry
@@ -117,10 +116,10 @@ def test_translink_keyed_feeds_use_the_query_key_and_one_shared_budget(
 
     assert "translink" in registry.list_active_provider_ids()
     assert manifest.capture_enabled is True
-    assert manifest.provider.is_active is True
-    assert manifest.public.enabled is False
+    assert manifest.is_active is True
+    assert manifest.is_public is False
     assert {"provider": "translink", "private": True} in plan_entries(registry)
-    assert set(manifest.feeds) == {
+    assert set(manifest.endpoints) == {
         "static_schedule",
         "trip_updates",
         "vehicle_positions",
@@ -138,11 +137,12 @@ def test_translink_keyed_feeds_use_the_query_key_and_one_shared_budget(
         assert str(feed.url).startswith("https://gtfsapi.translink.ca/v3/")
         assert feed.allow_http is False
     for key in ("trip_updates", "vehicle_positions", "service_alerts"):
-        assert manifest.feeds[key].auth.auth_type is AuthType.API_KEY
-        assert manifest.feeds[key].rate_limit_group == "translink_api"
+        assert manifest.endpoints[key].auth is not None
+        assert manifest.endpoints[key].auth.signature is None
+        assert manifest.endpoints[key].rate_limit_group == "translink_api"
 
-    schedule = manifest.feeds["static_schedule"]
-    assert schedule.auth.auth_type is AuthType.NONE
+    schedule = manifest.endpoints["static_schedule"]
+    assert schedule.auth is None
     assert schedule.rate_limit_group is None
     assert str(next(f for f in declaration.feeds if f.family == "schedule").url) == (
         "https://gtfs-static.translink.ca/gtfs/google_transit.zip"
@@ -157,9 +157,9 @@ def test_translink_steady_state_daily_requests_stay_under_the_key_quota(
     manifest = registry.get_provider("translink")
     provider = load_providers()["translink"]
 
-    quiet = manifest.capture_quiet_hours
+    quiet = manifest.quiet_hours
     assert quiet is not None
-    assert (quiet.start_local, quiet.end_local) == (time(2, 0), time(4, 0))
+    assert (quiet.start_time, quiet.end_time) == (time(2, 0), time(4, 0))
     assert quiet.interval_seconds is None  # a pause: the keyed feeds are not polled at all
     paused = 2 * 3600
     active = 86400 - paused
@@ -173,7 +173,7 @@ def test_translink_steady_state_daily_requests_stay_under_the_key_quota(
     assert sum(steady.values()) <= 900 < DAILY_QUOTA
 
     # Retries and restarts are counted too: the rolling window caps every attempt.
-    limit = manifest.capture_rate_limit_groups["translink_api"]
+    limit = manifest.rate_limit_groups["translink_api"]
     assert limit.window_seconds == 86400
     assert sum(steady.values()) <= limit.requests < DAILY_QUOTA
 

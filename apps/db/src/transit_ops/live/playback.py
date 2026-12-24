@@ -33,7 +33,6 @@ from transit_ops.clean_day_realtime import (
     DayCapture,
     read_capture,
 )
-from transit_ops.core.models import ProviderManifest
 from transit_ops.gtfs.rt_identity import RouteIdentity, resolve_trip_ids
 from transit_ops.gtfs.rt_scope import alert_in_scope
 from transit_ops.gtfs.types import normalize_route_type
@@ -80,6 +79,7 @@ from transit_ops.live.trip_schedule import (
     LiveTripSchedule,
 )
 from transit_ops.providers.alert_record import AlertRecord
+from transit_ops.providers.declaration import Declaration
 from transit_ops.providers.schedule import service_day_start
 from transit_ops.raw_capture import (
     LIVE_BACKOFF_SECONDS,
@@ -142,7 +142,7 @@ def _vehicles(
     message: FeedMessage,
     captured: datetime,
     header: datetime | None,
-    manifest: ProviderManifest,
+    manifest: Declaration,
     route_types: Mapping[str, int] | None = None,
     trip_routes: Mapping[str, str] | None = None,
     excluded_trips: Collection[str] = (),
@@ -150,7 +150,7 @@ def _vehicles(
 ) -> tuple[LiveVehiclePosition, ...]:
     """Decoded live vehicles; with ``scope_trips``, only those naming one of these trips."""
     kept: list[tuple[DecodedVehicle, str | None]] = []
-    gap_routes = manifest.realtime.excluded_route_ids(route_types or {})
+    gap_routes = manifest.excluded_route_ids(route_types or {})
     for decoded in decode_vehicle_positions(
         message, captured, header, DecodePolicy.for_live(manifest)
     ):
@@ -180,7 +180,7 @@ def _vehicles(
         kept.append((decoded, route_id))
     labels = (
         unique_vehicle_labels((d.vehicle_id, d.vehicle_label) for d, _ in kept)
-        if manifest.realtime.vehicle_label_source == "label"
+        if manifest.vehicle_label_source == "label"
         else {}
     )
     rows: list[LiveVehiclePosition] = []
@@ -489,7 +489,7 @@ def _spool_records_polls(feed_dir: Path, now: datetime, *, active_seconds: float
 class LivePublisher:
     def __init__(
         self,
-        manifest: ProviderManifest,
+        manifest: Declaration,
         raw: BronzeStorage,
         prefix: str = "",
         *,
@@ -529,7 +529,7 @@ class LivePublisher:
         self._route_identity = RouteIdentity()
         # With realtime_scope "static", the loaded editions' routes and stops that
         # alerts must name; vehicles and trip updates must name a scheduled trip.
-        self._static_scope = manifest.realtime.realtime_scope == "static"
+        self._static_scope = manifest.realtime_scope == "static"
         self._scheduled_routes: frozenset[str] = frozenset()
         self._scheduled_stops: frozenset[str] = frozenset()
 
@@ -703,7 +703,7 @@ class LivePublisher:
         return None
 
     def poll(self, now: datetime) -> LiveSnapshot:
-        city = self.manifest.provider.provider_id
+        city = self.manifest.id
         vehicles: list[LiveVehiclePosition] | None = None
         updates: list[LiveTripUpdate] | None = None
         alerts: list[dict[str, object]] | None = None
@@ -714,7 +714,7 @@ class LivePublisher:
             is_alert = endpoint in self.alerts
             family = "alerts" if is_alert else kind
             cadence = ALERT_POLL_SECONDS if is_alert else MOTION_POLL_SECONDS
-            interval = self.manifest.feeds[endpoint].refresh_interval_seconds
+            interval = self.manifest.endpoints[endpoint].interval_seconds
             fresh_for = max(60, 3 * interval)
             observed = self.captures.get(endpoint)
             if (
@@ -806,7 +806,7 @@ class LivePublisher:
                 captured_at=_iso(observed.captured) if observed else None,
                 source_at=_iso(observed.source_time) if observed else None,
                 fresh_for_seconds=fresh_for,
-                source_lag_seconds=self.manifest.provider.live_source_lag_seconds,
+                source_lag_seconds=self.manifest.live_source_lag_seconds,
                 read_failed=endpoint in self.failures,
                 expected_every_seconds=interval,
                 bytes=observed.payload_bytes if observed else None,
@@ -829,7 +829,7 @@ class LivePublisher:
                         item for item in observed.rows if isinstance(item, LiveTripUpdate)
                     )
                     updates = [*(updates or ()), *update_rows]
-        if vehicles is not None and self.manifest.realtime.vehicle_label_source == "label":
+        if vehicles is not None and self.manifest.vehicle_label_source == "label":
             vp_endpoints = sum(1 for kind in self.feeds.values() if kind == "vehicle_positions")
             if vp_endpoints > 1:
                 unique = unique_vehicle_labels((v.vehicle_id, v.label) for v in vehicles)
@@ -844,7 +844,7 @@ class LivePublisher:
                 ]
         return LiveSnapshot(
             city=city,
-            stable_vehicle_ids=self.manifest.public.stable_vehicle_ids,
+            stable_vehicle_ids=self.manifest.stable_vehicle_ids,
             feeds=feeds,
             vehicle_positions=None if vehicles is None else tuple(vehicles),
             trip_updates=None if updates is None else tuple(updates),
@@ -868,7 +868,7 @@ class LivePublisher:
     def inspect_delays(self, now: datetime) -> dict[str, object]:
         started = time.perf_counter()
         coverage: Counter[str] = Counter()
-        reporting = TripReporting(self.manifest.provider.live_source_lag_seconds)
+        reporting = TripReporting(self.manifest.live_source_lag_seconds)
         with self._schedule_workspace() as schedule:
             # Read captures with the schedule's trips and routes already known.
             self.use_schedule(schedule.at(now, wait=True), now.astimezone(schedule.zone).date())
@@ -890,7 +890,7 @@ class LivePublisher:
             publication = None
             if updates is not None and trip_feed is not None and trip_feed.captured_at:
                 publication = _inspect_trip_publication(
-                    self.manifest.provider.provider_id,
+                    self.manifest.id,
                     trip_feed,
                     updates,
                     positions,
@@ -939,7 +939,7 @@ class LivePublisher:
         With ``local``, trip bundles are content-addressed in both places and ``destination``
         receives the current publication only every ``r2_fallback_seconds`` (0 is every tick).
         """
-        if not self.manifest.public.enabled or not self.manifest.provider.is_active:
+        if not self.manifest.is_public or not self.manifest.is_active:
             raise ValueError("Live publication requires an active public city")
         if r2_fallback_seconds < 0:
             raise ValueError("The fallback interval cannot be negative")
@@ -963,8 +963,8 @@ class LivePublisher:
         once: bool,
         require_captures: bool,
     ) -> None:
-        city = self.manifest.provider.provider_id
-        reporting = TripReporting(self.manifest.provider.live_source_lag_seconds)
+        city = self.manifest.id
+        reporting = TripReporting(self.manifest.live_source_lag_seconds)
         while True:
             exit_code = 0
             try:
@@ -1029,7 +1029,7 @@ def _scheduled_snapshot(
     reporting: TripReporting,
     now: datetime,
     *,
-    manifest: ProviderManifest | None = None,
+    manifest: Declaration | None = None,
     wait: bool,
     coverage: Counter[str] | None = None,
     idle_out: set[str] | None = None,
@@ -1060,7 +1060,7 @@ def _scheduled_snapshot(
     if today not in days:
         days = {}
     if vehicles is not None and manifest is not None and today in days:
-        excluded = manifest.realtime.excluded_route_ids(days[today].route_types)
+        excluded = manifest.excluded_route_ids(days[today].route_types)
         excluded_trips = days[today].excluded_trips
         if excluded or excluded_trips:
             vehicles = tuple(
@@ -1146,7 +1146,7 @@ def _scheduled_snapshot(
 
 
 def idle_endpoints(
-    manifest: ProviderManifest,
+    manifest: Declaration,
     days: Mapping[date, DaySchedule],
     zone: ZoneInfo,
     now: datetime,
@@ -1158,7 +1158,7 @@ def idle_endpoints(
     """
     declared = {
         key: frozenset(normalize_route_type(kind) for kind in feed.route_types)
-        for key, feed in manifest.feeds.items()
+        for key, feed in manifest.endpoints.items()
         if feed.route_types
     }
     if not declared or not days:

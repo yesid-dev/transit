@@ -23,7 +23,6 @@ from transit_ops.clean_day_inputs import (
     load_contexts,
 )
 from transit_ops.clean_day_realtime import DayCapture
-from transit_ops.core.models import ProviderManifest
 from transit_ops.gtfs.rt_identity import RouteIdentity
 from transit_ops.gtfs.types import normalize_route_type
 from transit_ops.ingestion.storage import LocalBronzeStorage
@@ -38,8 +37,7 @@ from transit_ops.live.playback import (
 from transit_ops.live.silent_trips import feed_is_fresh
 from transit_ops.live.trip_schedule import _calendar
 from transit_ops.providers.alert_record import AlertIdentityInputs, AlertRecord, InformedEntity
-from transit_ops.providers.compat import manifest_from_declaration
-from transit_ops.providers.declaration import DeclarationError, load_declaration
+from transit_ops.providers.declaration import Declaration, DeclarationError, load_declaration
 from transit_ops.providers.schedule import InvalidScheduleEdition
 from transit_ops.providers.schedule_archive import ArchiveScheduleContext
 from transit_ops.providers.schedule_merge import merged_schedule_archive
@@ -86,12 +84,12 @@ def _context(archive: bytes, days=(DAY,), zone=WINNIPEG) -> ArchiveScheduleConte
     )
 
 
-def _declare(tmp_path: Path, feeds: list[dict]) -> ProviderManifest:
+def _declare(tmp_path: Path, feeds: list[dict]) -> Declaration:
     payload = yaml.safe_load(FIXTURE.read_text(encoding="utf-8"))
     payload["feeds"] = feeds
     path = tmp_path / "fixture_city.yaml"
     path.write_text(yaml.safe_dump(payload), encoding="utf-8")
-    return manifest_from_declaration(load_declaration(path))
+    return load_declaration(path)
 
 
 # A city whose buses run all night and whose metro closes overnight.
@@ -195,7 +193,7 @@ def test_the_day_receipt_names_split_endpoints_and_their_idle_times(tmp_path):
             },
         ],
     )
-    assert manifest.feeds["trip_updates_metro"].route_types == (1,)
+    assert manifest.endpoints["trip_updates_metro"].route_types == [1]
     clean = clean_from_inputs(manifest, DAY, {DAY: _context(NIGHT_CITY)}, _night_city_captures())
     declared = clean.scorecard_declaration or {}
     assert declared["feed_endpoints"] == {"trip_updates": sorted(ENDPOINTS)}
@@ -583,7 +581,7 @@ def test_alert_route_short_names_name_their_route():
 
 def test_live_alerts_carry_resolved_routes(tmp_path):
     manifest = declaration_for("sto")
-    endpoint = next(key for key, feed in manifest.feeds.items() if key == "service_alerts")
+    endpoint = next(key for key, feed in manifest.endpoints.items() if key == "service_alerts")
     message = FeedMessage()
     message.header.gtfs_realtime_version = "2.0"
     message.header.timestamp = int(LIVE_NOW.timestamp()) - 10
@@ -669,8 +667,8 @@ def test_http_feeds_need_an_explicit_declaration(tmp_path, allow, monkeypatch):
             _declare(tmp_path, [schedule, feed])
         return
     manifest = _declare(tmp_path, [schedule, {**feed, "allow_http": True}])
-    assert _source(manifest.feeds["trip_updates"]) == "http://example.org/t.pb"
-    refused = manifest.feeds["trip_updates"].model_copy(update={"allow_http": False})
+    assert _source(manifest.endpoints["trip_updates"]) == "http://example.org/t.pb"
+    refused = manifest.endpoints["trip_updates"].model_copy(update={"allow_http": False})
     with pytest.raises(CaptureError, match="HTTPS"):
         _source(refused)
     with pytest.raises(DeclarationError, match="cannot be combined with auth"):
