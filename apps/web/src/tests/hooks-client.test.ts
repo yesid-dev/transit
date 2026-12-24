@@ -220,4 +220,33 @@ describe('client init', () => {
 			where: null,
 		});
 	});
+
+	it('drops non-template route values such as SvelteKit page-data navigation keys', async () => {
+		const sendBeacon = vi.fn(() => true);
+		vi.stubGlobal('navigator', { sendBeacon });
+
+		for (const rawRoute of ['/search?provider=stm&q=123+Main+Street', '/stop/57135']) {
+			sendBeacon.mockClear();
+			handleError({
+				kind: 'unknown',
+				error: new TypeError('Failed to fetch'),
+				event: {
+					params: {},
+					// SvelteKit 3.1.1 passes get_page_key(url) here when load_data throws.
+					route: { id: rawRoute as unknown as '/[[lang=locale]]/search' },
+					url: new URL(`https://transit.yesid.dev${rawRoute}`),
+				},
+			});
+			expect(sendBeacon).toHaveBeenCalledOnce();
+			const raw = await (sendBeacon.mock.calls[0] as unknown as [string, Blob])[1].text();
+			expect(raw).not.toContain('Main');
+			expect(raw).not.toContain('57135');
+			expect(JSON.parse(raw)).toMatchObject({
+				kind: 'unknown',
+				status: 500,
+				name: 'TypeError',
+				route: null,
+			});
+		}
+	});
 });

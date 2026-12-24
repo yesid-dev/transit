@@ -69,6 +69,16 @@ describe('/api/client-error POST handler', () => {
 		]);
 		expect(JSON.stringify(log.mock.calls)).not.toContain('private');
 
+		// The root localized route template is also accepted.
+		log.mockClear();
+		const rootRes = await POST(
+			event({ body: JSON.stringify({ ...validReport, route: '/[[lang=locale]]' }) }),
+		);
+		expect(rootRes.status).toBe(204);
+		expect(log.mock.calls).toEqual([
+			[{ event: 'client_error', ...validReport, route: '/[[lang=locale]]' }],
+		]);
+
 		// A page-data retry omits status and still logs cleanly.
 		log.mockClear();
 		const retryRes = await POST(
@@ -118,6 +128,11 @@ describe('/api/client-error POST handler', () => {
 		['non-integer status', JSON.stringify({ ...validReport, status: 500.5 })],
 		['message in name', JSON.stringify({ ...validReport, name: 'TypeError: secret' })],
 		['query in route', JSON.stringify({ ...validReport, route: '/search?q=123+Main' })],
+		['path without template prefix', JSON.stringify({ ...validReport, route: '/stop/57135' })],
+		[
+			'malformed template prefix',
+			JSON.stringify({ ...validReport, route: '/[[lang=locale]]extra' }),
+		],
 		[
 			'origin in where',
 			JSON.stringify({
