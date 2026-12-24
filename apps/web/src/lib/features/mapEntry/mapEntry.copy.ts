@@ -66,7 +66,7 @@ export const mapEntryCopy = {
 			`Prochain véhicule\u00a0: ligne ${line}${due ? '' : ' dans'}`,
 		due: 'maintenant',
 		mostLate: 'Le plus de retards\u00a0:',
-		atStop: (stop: string) => `à l’arrêt ${stop}`,
+		atStop: (stop: string) => `à ${stop}`,
 		furthestBehind: 'Plus en retard\u00a0:',
 		nextStop: (stop: string) => `, prochain arrêt ${stop}`,
 	},

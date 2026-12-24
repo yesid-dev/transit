@@ -185,7 +185,7 @@ describe('latestStop', () => {
 			expect(latestStopFact(latest, locale)?.number).toBe(leader.figure);
 		}
 		expect(said(latestStopFact(latest, 'en'))).toBe('Most late arrivals: 20.5% at Stop B');
-		expect(said(latestStopFact(latest, 'fr'))).toBe('Le plus de retards : 20,5 % à l’arrêt Stop B');
+		expect(said(latestStopFact(latest, 'fr'))).toBe('Le plus de retards : 20,5 % à Stop B');
 	});
 
 	it('names nobody when the map may lead with a stop the line no longer serves', () => {

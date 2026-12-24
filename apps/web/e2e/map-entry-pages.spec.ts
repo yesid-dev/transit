@@ -39,10 +39,7 @@ const cards = [
 	{
 		path: '/lines/24',
 		view: 'record',
-		fact: [
-			'Most late arrivals: 12.0% at B9 Atwater',
-			'Le plus de retards : 12,0 % à l’arrêt B9 Atwater',
-		],
+		fact: ['Most late arrivals: 12.0% at B9 Atwater', 'Le plus de retards : 12,0 % à B9 Atwater'],
 		opens: { mapLayer: 'stops', recordLine: '24' },
 		// Its stops as dots, outlined, and the latest one ringed.
 		draws: { ...nothing, rings: 1, dots: 2 },
@@ -66,6 +63,17 @@ const cards = [
 	},
 ] as const;
 
+/** Every capture has one late vehicle of line 24. The returned call brings the next capture. */
+async function installLateVehicle(page: Page) {
+	const refresh = await installStopCapture(page, 'stm', 'S1', at);
+	await page.route(captureUrl, async (route) => {
+		const now = await page.evaluate(() => Date.now());
+		const vehicle_positions = [captureVehicle(now, { delay: 510, stop_id: '52095' })];
+		await route.fulfill({ json: captureFixture(now, { vehicle_positions }) });
+	});
+	return refresh;
+}
+
 async function settled(page: Page) {
 	await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
 	await expect(page.locator('[data-slot="screen-answer"] [data-slot="answer-lead"]')).toBeVisible();
@@ -77,12 +85,7 @@ for (const locale of PUBLISHED_LOCALES)
 			const t = mapEntryCopy[locale];
 			const stop = path.startsWith('/stop');
 			const staticLine = stop ? t.stop[view] : t.line[view];
-			const refresh = await installStopCapture(page, 'stm', 'S1', at);
-			await page.route(captureUrl, async (route) => {
-				const now = await page.evaluate(() => Date.now());
-				const vehicle_positions = [captureVehicle(now, { delay: 510, stop_id: '52095' })];
-				await route.fulfill({ json: captureFixture(now, { vehicle_positions }) });
-			});
+			const refresh = await installLateVehicle(page);
 			await page.route('**/api/schedule-map?*', (route) => {
 				const coordinates = [
 					[-73.62, 45.48],
@@ -199,6 +202,48 @@ test('a card keeps its height whatever its title, its sentence and its picture',
 			}
 	}
 	expect(heights.failed).toEqual(heights.pictured);
+});
+
+test('a long stop name is cut before the card grows, never its figure', async ({ page }) => {
+	const refresh = await installLateVehicle(page);
+	await page.goto('/fr/lines/24?provider=stm&frameMode=live');
+	await settled(page);
+	await refresh();
+	const card = page.locator('[data-slot="map-entry"]');
+	const sentence = card.locator('.fact');
+	await expect(sentence).toHaveText('Plus en retard : 8,5 min, prochain arrêt B9 Atwater');
+	const heights = async () => {
+		const measured = [];
+		for (const width of [360, 390, 1440]) {
+			await page.setViewportSize({ width, height: 900 });
+			measured.push((await card.boundingBox())!.height);
+		}
+		return measured;
+	};
+	const before = await heights();
+	await sentence.evaluate((node) => {
+		const words = [...node.childNodes].filter((child) => child instanceof Text).at(-1)!;
+		words.data = ', prochain arrêt Édouard-Montpetit / Vincent-d’Indy';
+	});
+	await expect(sentence).toHaveText(
+		'Plus en retard : 8,5 min, prochain arrêt Édouard-Montpetit / Vincent-d’Indy',
+	);
+	expect(await heights()).toEqual(before);
+	for (const width of [360, 390]) {
+		await page.setViewportSize({ width, height: 900 });
+		const shown = await sentence.evaluate((node) => {
+			const box = node.getBoundingClientRect();
+			const lines = [...node.querySelector('strong')!.getClientRects()];
+			return {
+				nameCut: node.scrollHeight > node.clientHeight,
+				figureLines: lines.length,
+				figureInside: lines.every(
+					({ right, bottom }) => right <= box.right && bottom <= box.bottom,
+				),
+			};
+		});
+		expect(shown, `${width}px`).toEqual({ nameCut: true, figureLines: 1, figureInside: true });
+	}
 });
 
 test('a picture that fails after the first paint moves nothing', async ({ page }) => {
