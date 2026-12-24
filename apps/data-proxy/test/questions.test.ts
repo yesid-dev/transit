@@ -2415,12 +2415,8 @@ function kpiSampleState(
   ) {
     return null;
   }
-  return body.avgDelayS !== null &&
-    body.coverage !== null &&
-    body.routesTotal !== null &&
-    body.topRoutes.some((route) => isRecord(route) && route.avgDelayS !== null)
-    ? "live"
-    : "demo";
+  // The website shows LIVE while vehicles run, and leaves out a delay it does not get.
+  return body.vehicles > 0 && body.routesLive > 0 ? "live" : "demo";
 }
 
 test("live KPIs bill admission once on cold miss and match kpis-v1 examples", async (t) => {
