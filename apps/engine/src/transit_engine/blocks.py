@@ -27,7 +27,7 @@ from transit_engine.measures.model import (
     render_csv,
 )
 from transit_engine.series import DAY_TYPES
-from transit_engine.store import CITY, ProbeSession, Store
+from transit_engine.store import CITY, ResolvedDay, Store, parquet_has_column
 from transit_engine.vehicle_labels import load_vehicle_labels
 
 BLOCKS_METHOD_VERSION = "blocks-v1"
@@ -95,26 +95,14 @@ def _day_type(day: date) -> str:
     return DAY_TYPES[day.weekday()]
 
 
-def _probe_day(
-    store: Store,
-    session: ProbeSession | duckdb.DuckDBPyConnection | None,
-    city: str,
-    version: str,
-    day: date,
-) -> tuple[dict[str, Any], dict[str, str] | None]:
-    inspection = store.inspect_day(session, city, day, _REQUIRED_TABLES, version=version)
-    base: dict[str, Any] = {
+def _day_info(day: date, version: str, resolved: ResolvedDay) -> dict[str, Any]:
+    return {
         "service_date": day.isoformat(),
         "day_type": _day_type(day),
         "cleaning_version": version,
-        "status": inspection.status,
-        "reason": inspection.reason,
+        "status": resolved.status,
+        "reason": resolved.reason,
     }
-    if inspection.status != "present":
-        return base, None
-    assert inspection.data_directory is not None
-    paths = {table: f"{inspection.data_directory}/{table}" for table in _REQUIRED_TABLES}
-    return base, paths
 
 
 def _empty_answer(
@@ -467,7 +455,8 @@ def block_shifts(
     blocks_supported = store.cleaning_version >= BLOCK_ID_VERSION
 
     with store.probe_session() as probe_session:
-        day_info, paths = _probe_day(store, probe_session, city, version, day)
+        resolved = store.resolve_day(probe_session, city, day, _REQUIRED_TABLES, version=version)
+    day_info, paths = _day_info(day, version, resolved), resolved.paths
 
     if paths is None:
         days_pending = 1 if day_info["status"] in ("missing", "incomplete") else 0
@@ -487,7 +476,7 @@ def block_shifts(
 
     with service_query(store, city) as conn:
         store.prepare_paths(conn, paths.values())
-        has_block_col = blocks_supported and store.parquet_has_column(
+        has_block_col = blocks_supported and parquet_has_column(
             conn, paths[TRIP_DAYS], "block_id"
         )
         if mode == "block" and not has_block_col:

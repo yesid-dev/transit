@@ -36,17 +36,6 @@ def _week_start_iso(day: date) -> str:
     return (day - timedelta(days=day.weekday())).isoformat()
 
 
-def inspect_local_cold_manifest(
-    store: Store,
-    city: str,
-    day: date,
-    version: str,
-    required_tables: tuple[str, ...],
-) -> tuple[dict[str, Any], str] | None:
-    """Validate a local cold day's manifest and .cold-r2 marker without touching R2."""
-    return store.read_local_cold_manifest(city, day, version, required_tables)
-
-
 def load_validated_rollup(
     store: Store,
     conn: duckdb.DuckDBPyConnection | None,

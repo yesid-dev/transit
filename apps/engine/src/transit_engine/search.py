@@ -46,7 +46,7 @@ def _recent_vehicles(
     day_entries: list[dict[str, str]] = []
     for day in days:
         check_query()
-        files = store.files(conn, city, day, (VEHICLE_POSITIONS, TRIP_DAYS))
+        files = store.query_day(conn, city, day, (VEHICLE_POSITIONS, TRIP_DAYS)).files
         if files is None:
             continue
         positions, trips = files

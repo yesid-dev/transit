@@ -601,14 +601,14 @@ def attach_punctuality_coverage(
         if TRIP_DAYS in window.paths and len(window.paths[TRIP_DAYS]) == len(stop_paths):
             trip_path: str | None = window.paths[TRIP_DAYS][idx]
         elif TRIP_DAYS in files_meta:
-            resolved_trips = source.files(conn, question.city, day_date, (TRIP_DAYS,))
+            resolved_trips = source.query_day(conn, question.city, day_date, (TRIP_DAYS,)).files
             trip_path = resolved_trips[0] if resolved_trips else None
         else:
             trip_path = None
         if FEED_POLLS in window.paths and len(window.paths[FEED_POLLS]) == len(stop_paths):
             polls_path: str | None = window.paths[FEED_POLLS][idx]
         elif FEED_POLLS in files_meta:
-            resolved_polls = source.files(conn, question.city, day_date, (FEED_POLLS,))
+            resolved_polls = source.query_day(conn, question.city, day_date, (FEED_POLLS,)).files
             polls_path = resolved_polls[0] if resolved_polls else None
         else:
             polls_path = None

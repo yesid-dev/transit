@@ -16,10 +16,9 @@ from transit_engine.clean_manifest import VEHICLE_POSITIONS, source_date
 from transit_engine.measures.model import Language, Text, render_csv
 from transit_engine.rollups import (
     hydrate_day_gps_integrity,
-    inspect_local_cold_manifest,
     load_validated_rollup,
 )
-from transit_engine.store import CITY, ProbeSession, Store
+from transit_engine.store import CITY, Store
 from transit_engine.vehicle_labels import load_vehicle_labels
 
 GPS_INTEGRITY_METHOD_VERSION = "gps-integrity-v1"
@@ -445,26 +444,6 @@ def compute_day_gps_integrity(
     return _compute()
 
 
-def _probe_positions(
-    store: Store,
-    session: ProbeSession | duckdb.DuckDBPyConnection | None,
-    city: str,
-    version: str,
-    day: date,
-) -> tuple[str, str | None, str | None, dict[str, Any] | None, str | None]:
-    inspection = store.inspect_day(session, city, day, (VEHICLE_POSITIONS,), version=version)
-    if inspection.status != "present":
-        return inspection.status, inspection.reason, None, inspection.manifest, None
-    assert inspection.data_directory is not None
-    return (
-        "present",
-        None,
-        f"{inspection.data_directory}/{VEHICLE_POSITIONS}",
-        inspection.manifest,
-        inspection.manifest_sha256,
-    )
-
-
 def gps_integrity(store: Store, city: str, start: date, end: date) -> dict[str, Any]:
     """Compute daily, weekly, and example GPS integrity diagnostics for a city and date range."""
     started = perf_counter()
@@ -519,9 +498,7 @@ def gps_integrity(store: Store, city: str, start: date, end: date) -> dict[str, 
         for offset in range((end - start).days + 1):
             day = start + timedelta(days=offset)
             hydrated: DayGpsIntegrity | None = None
-            cold_local = inspect_local_cold_manifest(
-                store, city, day, version, (VEHICLE_POSITIONS,)
-            )
+            cold_local = store.read_local_cold_manifest(city, day, version, (VEHICLE_POSITIONS,))
             if cold_local is not None:
                 cold_manifest, cold_sha = cold_local
                 hydrated = _try_load_day_gps_rollup(
@@ -531,9 +508,13 @@ def gps_integrity(store: Store, city: str, start: date, end: date) -> dict[str, 
                     probed.append((day, "present", None, None, cold_manifest, cold_sha, hydrated))
                     continue
 
-            status, reason, path, manifest, receipt_sha = _probe_positions(
-                store, probe_session, city, version, day
+            resolved = store.resolve_day(
+                probe_session, city, day, (VEHICLE_POSITIONS,), version=version
             )
+            status: str = resolved.status
+            reason = resolved.reason
+            path = resolved.paths[VEHICLE_POSITIONS] if resolved.paths is not None else None
+            manifest, receipt_sha = resolved.manifest, resolved.present_receipt
             if status == "present" and receipt_sha is not None:
                 hydrated = _try_load_day_gps_rollup(
                     store,

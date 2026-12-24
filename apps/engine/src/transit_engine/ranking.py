@@ -59,7 +59,7 @@ from transit_engine.measures import (
 from transit_engine.measures.model import VEHICLE_NUMBER_COLUMN
 from transit_engine.schedule import FREQUENT_HEADWAY_SECONDS, FREQUENT_SPAN_SECONDS
 from transit_engine.series import day_type_matches, local_hour_sql, local_offset_periods
-from transit_engine.store import Store, table_scan
+from transit_engine.store import Store, has_route_type, table_scan
 from transit_engine.vehicle_labels import load_vehicle_labels
 
 # One worst-first list per kind. Compare like lines, show the uncertainty and
@@ -210,7 +210,7 @@ def _line_schedules(
     *,
     periods: tuple[tuple[int, int, int], ...] | None = None,
 ) -> None:
-    route_type = "route_type" if store.supports_route_type() else "NULL::INTEGER"
+    route_type = "route_type" if has_route_type(store.cleaning_version) else "NULL::INTEGER"
     rt_clause, rt_params = route_type_clause(question.route_type, str(store.cleaning_version))
     hour = local_hour_sql(
         conn, "scheduled_start_utc", question.start, question.end, periods=periods
