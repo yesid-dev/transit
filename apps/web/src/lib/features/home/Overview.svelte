@@ -120,7 +120,7 @@
 		routeTypesById?: ReadonlyMap<string, number | null | undefined>;
 		/** The agency publishes no real-time data for the chosen vehicle type. */
 		modeNotice?: { short: string; long: string };
-		/** The city's basemap picture for the doors to the map. */
+		/** The city's basemap picture for the door to the map. */
 		mapPicture?: MapEntryPicture | null;
 		record: {
 			period: DateWindow;

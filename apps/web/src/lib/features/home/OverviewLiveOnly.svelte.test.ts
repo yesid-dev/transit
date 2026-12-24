@@ -88,8 +88,8 @@ describe.each(['en', 'fr'] as const)('the Overview of a city with no record yet 
 			expect(within(live).getByText(t.reporting)).toBeVisible();
 
 			// One door to the live map, with the late count the Live now card reads; no Record map yet.
-			const doors = mapEntryCopy[locale].network;
-			const door = screen.getByRole('link', { name: doors.live.title });
+			const maps = mapEntryCopy[locale].network;
+			const door = screen.getByRole('link', { name: maps.live.title });
 			expect(live).not.toContainElement(door);
 			const map = door.getAttribute('href')!;
 			expect(map).toContain('/map?');
@@ -98,7 +98,7 @@ describe.each(['en', 'fr'] as const)('the Overview of a city with no record yet 
 			expect(door).toHaveAccessibleDescription(
 				locale === 'fr' ? '1 véhicule en retard' : '1 vehicle late now',
 			);
-			expect(screen.queryByRole('link', { name: doors.record.title })).toBeNull();
+			expect(screen.queryByRole('link', { name: maps.record.title })).toBeNull();
 
 			const about = screen.getByRole('article', { name: t.aboutLive });
 			expect(within(about).getByRole('link', { name: t.dataHealth })).toHaveAttribute(

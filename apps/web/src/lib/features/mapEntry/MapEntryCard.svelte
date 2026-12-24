@@ -2,28 +2,25 @@
 	import { Card } from '@yesid/ui/card';
 	import { mapCredit } from '#lib/features/map/mapCredit.ts';
 	import { trackMapOpen } from '#lib/site/analytics.ts';
-	import type { MapEntry, MapEntryDoor } from './mapEntry.ts';
+	import type { MapEntry } from './mapEntry.ts';
 	import type { MapEntryFact } from './mapEntryFacts.ts';
 	import MapEntryPicture from './MapEntryPicture.svelte';
 
 	/*
-	 * One or two doors to the map beside a picture of the city. The first door's link covers the
-	 * card, picture included; the second door stays above it. The picture's credit is words, not
-	 * links: the map itself links both sources.
+	 * One door to the map beside a picture of the city. Its link covers the card, picture included.
+	 * The picture's credit is words, not links: the map itself links both sources.
 	 */
 	let {
 		entry,
 		fact = null,
 	}: {
 		entry: MapEntry;
-		/** A live reading that takes the static line's place under the first door. */
+		/** A live reading that takes the static line's place under the title. */
 		fact?: MapEntryFact | null;
 	} = $props();
 
 	const uid = $props.id();
 	const lineId = `${uid}-line`;
-	const first = $derived(entry.doors[0]);
-	const second = $derived(entry.doors[1]);
 	// Kept by address, so new page data for the same city doesn't ask for a failed file again.
 	let failedPoster = $state<string | null>(null);
 	const picture = $derived(
@@ -32,38 +29,30 @@
 			: null,
 	);
 
-	function open(event: MouseEvent, { view }: MapEntryDoor) {
+	function open(event: MouseEvent) {
 		// A middle click opens a new tab and sends auxclick; so does a right click, which opens nothing.
 		if (event.type === 'auxclick' && event.button !== 1) return;
-		trackMapOpen(view, entry.placement);
+		trackMapOpen(entry.door.view, entry.placement);
 	}
 </script>
-
-{#snippet door(target: MapEntryDoor, describedBy?: string)}
-	<a
-		href={target.href}
-		aria-describedby={describedBy}
-		onclick={(event) => open(event, target)}
-		onauxclick={(event) => open(event, target)}>{target.title}</a
-	>
-{/snippet}
 
 <div class="map-entry print:hidden" data-slot="map-entry">
 	<Card interactive textSize="inherit" class="gap-0 py-0">
 		<div class="layout" class:pictured={picture}>
 			<div class="text">
-				<div class="door first">
-					<h2>{@render door(first, lineId)}</h2>
-					{#if fact}
-						<p id={lineId} class="line fact">
-							{#if fact.number}<strong>{fact.number}</strong>{/if}
-							{fact.words}
-						</p>
-					{:else}
-						<p id={lineId} class="line">{first.staticLine}</p>
-					{/if}
-				</div>
-				{#if second}<p class="door second">{@render door(second)}</p>{/if}
+				<h2>
+					<a href={entry.door.href} aria-describedby={lineId} onclick={open} onauxclick={open}
+						>{entry.door.title}</a
+					>
+				</h2>
+				{#if fact}
+					<p id={lineId} class="line fact">
+						{#if fact.number}<strong>{fact.number}</strong>{/if}
+						{fact.words}
+					</p>
+				{:else}
+					<p id={lineId} class="line">{entry.door.staticLine}</p>
+				{/if}
 			</div>
 			{#if picture}
 				<p class="credit">
@@ -90,16 +79,11 @@
 	}
 	.text {
 		--side: 1.5rem;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		align-content: center;
 		min-inline-size: 0;
-		padding: 0.75rem var(--side);
-	}
-	.door {
-		display: flex;
-		flex-direction: column;
-		align-items: flex-start;
-		justify-content: center;
-		min-block-size: var(--size-tap-min);
-		padding-block: 0.25rem;
+		padding: 1rem var(--side);
 	}
 	h2,
 	p {
@@ -110,7 +94,7 @@
 		font-weight: 600;
 		line-height: 1.5;
 	}
-	/* Each link is at least a finger tall on its own. The extra room is taken back by the margin, so
+	/* The link is at least a finger tall on its own. The extra room is taken back by the margin, so
 	   it moves nothing, and the focus ring still hugs the words. */
 	a {
 		--room: max(0px, (var(--size-tap-min) - 1lh) / 2);
@@ -133,13 +117,8 @@
 		inset: 0;
 		z-index: 1;
 	}
-	.second {
-		position: relative;
-		z-index: 2;
-	}
 	/* Written to fit on one line; a longer one is cut rather than run over the picture. */
 	.line {
-		max-inline-size: 100%;
 		margin-block-start: 0.125rem;
 		overflow: hidden;
 		color: var(--muted-foreground);
@@ -166,14 +145,15 @@
 		display: grid;
 	}
 
-	/* With a picture: words, then the credit, centred beside a picture as tall as the card. */
+	/* With a picture: words, then the credit, centred beside a picture as tall as the card, which is
+	   8.5rem with its border whatever the words say. */
 	.pictured {
 		grid-template: 1fr auto auto 1fr / minmax(0, 1fr) min(30%, 16rem);
-		min-block-size: 8.5rem;
+		min-block-size: 8.25rem;
 	}
 	.pictured .text {
 		grid-area: 2 / 1;
-		padding-block-end: 0;
+		padding-block-end: 0.25rem;
 	}
 	.credit {
 		grid-area: 3 / 1;
@@ -226,7 +206,7 @@
 			min-block-size: 0;
 		}
 		.pictured .text {
-			padding-block-end: 0.75rem;
+			padding-block-end: 1rem;
 		}
 		.credit,
 		.picture {

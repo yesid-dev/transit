@@ -4,7 +4,7 @@ import { singularCount } from '#lib/site/presenter.ts';
 import { tally } from '../record/recordText.ts';
 import { mapEntryCopy } from './mapEntry.copy.ts';
 
-/** A live reading that replaces the first door's static line; the card sets the number in bold. */
+/** A live reading that replaces the door's static line; the card sets the number in bold. */
 export interface MapEntryFact {
 	readonly number?: string;
 	readonly words: string;

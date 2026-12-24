@@ -7,9 +7,9 @@
 	import OverviewIntro from './OverviewIntro.svelte';
 
 	/*
-	 * What follows the Overview's title, with or without a record: the introduction, the doors to
-	 * the map, then the answer cards. The doors sit beside the introduction where the cards make
-	 * two columns, and between the two elsewhere.
+	 * What follows the Overview's title, with or without a record: the introduction, the door to
+	 * the map, then the answer cards. The door sits beside the introduction where the cards make two
+	 * columns, and between the two elsewhere.
 	 */
 	let {
 		locale,
@@ -29,7 +29,7 @@
 	} = $props();
 
 	const fact = $derived(
-		entry?.doors[0].view === 'live'
+		entry?.door.view === 'live'
 			? lateVehiclesFact(network, { locale, unavailable: noLiveData })
 			: null,
 	);
@@ -58,13 +58,13 @@
 	.screen-content :global(.overview-cards) {
 		grid-template-columns: repeat(auto-fill, minmax(min(var(--min-tile), 100%), 1fr));
 	}
-	/* The doors aren't printed, so paper keeps one column. */
+	/* The door isn't printed, so paper keeps one column. */
 	@media print {
 		.overview-content {
 			container-type: normal;
 		}
 	}
-	/* Two 22rem cards and their gap. The last row of the opening takes what the doors need, so the
+	/* Two 22rem cards and their gap. The last row of the opening takes what the door needs, so the
 	   introduction keeps its place against the title. */
 	@container overview (inline-size >= 45.5rem) {
 		.screen-content {

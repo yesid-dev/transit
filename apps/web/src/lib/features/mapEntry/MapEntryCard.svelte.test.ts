@@ -26,20 +26,19 @@ const entry = (view: 'live' | 'record', page: Partial<MapEntryPage> = {}) =>
 		...page,
 	})!;
 
-it('opens each map from one link named by its visible title', () => {
+it('opens the map from one link named by its visible title', () => {
 	const { container } = render(MapEntryCard, { props: { entry: entry('record') } });
 	const root = container.querySelector('[data-slot="map-entry"]')!;
 	// A strip, not one of the page's answers: those are the articles.
 	expect(root.querySelector('article')).toBeNull();
 	expect(root.querySelector('[data-slot="card"]')).toHaveAttribute('data-interactive', 'true');
 
-	const record = screen.getByRole('link', { name: 'Open the Record map' });
-	const live = screen.getByRole('link', { name: 'Open the live map' });
-	expect(screen.getByRole('heading', { level: 2 })).toContainElement(record);
-	expect(record).toHaveAttribute('href', expect.stringContaining('frameMode=record'));
-	expect(live).toHaveAttribute('href', expect.stringContaining('frameMode=live'));
-	expect(record).toHaveAccessibleDescription('Where service ran late');
-	expect(live).not.toHaveAttribute('aria-describedby');
+	// The only link: a second one would point to the map twice.
+	const door = screen.getByRole('link');
+	expect(door).toHaveAccessibleName('Open the Record map');
+	expect(screen.getByRole('heading', { level: 2 })).toContainElement(door);
+	expect(door).toHaveAttribute('href', expect.stringContaining('frameMode=record'));
+	expect(door).toHaveAccessibleDescription('Where service ran late');
 	expect(root.querySelector('[aria-label]')).toBeNull();
 });
 
@@ -55,10 +54,10 @@ it('draws both themes of the picture as decoration, with its credit in words', (
 		expect(image).toHaveAttribute('loading', 'lazy');
 		expect(image.closest('[aria-hidden="true"]')).not.toBeNull();
 	}
-	// The credit is read beside the picture; the only links are the two doors.
+	// The credit is read beside the picture; the only link is the door.
 	expect(screen.getByText('© OpenStreetMap contributors')).toBeVisible();
 	expect(screen.getByText('© Protomaps')).toBeVisible();
-	expect(screen.getAllByRole('link')).toHaveLength(2);
+	expect(screen.getAllByRole('link')).toHaveLength(1);
 });
 
 /** A card in words only: no picture, no credit, and none of the picture's layout. */
@@ -68,13 +67,11 @@ function expectWordsOnly(container: HTMLElement) {
 	expect(container).not.toHaveTextContent('©');
 }
 
-it('is words only without a picture, and with a single door', () => {
+it('is words only without a picture', () => {
 	const { container } = render(MapEntryCard, {
-		props: { entry: entry('record', { picture: null, hasRecord: false }) },
+		props: { entry: entry('live', { picture: null }) },
 	});
-	expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual([
-		'Open the live map',
-	]);
+	expect(screen.getByRole('link')).toHaveAccessibleName('Open the live map');
 	expectWordsOnly(container);
 });
 
@@ -85,7 +82,7 @@ it.each([
 	const { container, rerender } = render(MapEntryCard, { props: { entry: entry('live') } });
 	await fireEvent.error(container.querySelectorAll('img')[index]!);
 	await waitFor(() => expectWordsOnly(container));
-	expect(screen.getAllByRole('link')).toHaveLength(2);
+	expect(screen.getByRole('link')).toHaveAccessibleName('Open the live map');
 
 	// A client navigation brings the same addresses in new data: they are not asked for again.
 	await rerender({ entry: entry('record', { picture: structuredClone(picture) }) });
@@ -112,14 +109,14 @@ it('puts the live fact in the static line’s place', async () => {
 });
 
 it('counts a click and a middle click with the view opened, never a right click', async () => {
-	render(MapEntryCard, { props: { entry: entry('record') } });
-	const record = screen.getByRole('link', { name: 'Open the Record map' });
-	const live = screen.getByRole('link', { name: 'Open the live map' });
+	const { rerender } = render(MapEntryCard, { props: { entry: entry('record') } });
+	const door = screen.getByRole('link');
 	const auxiliary = (button: number) => new MouseEvent('auxclick', { bubbles: true, button });
-	await fireEvent(record, auxiliary(2));
+	await fireEvent(door, auxiliary(2));
 	expect(trackMapOpen).not.toHaveBeenCalled();
-	await fireEvent.click(record);
-	await fireEvent(live, auxiliary(1));
+	await fireEvent.click(door);
+	await rerender({ entry: entry('live') });
+	await fireEvent(door, auxiliary(1));
 	expect(trackMapOpen.mock.calls).toEqual([
 		['record', 'overview'],
 		['live', 'overview'],
