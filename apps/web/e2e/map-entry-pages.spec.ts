@@ -247,6 +247,19 @@ test('a line’s card is in the first HTML of a cold visit, and stays for every 
 	}
 });
 
+test('a departure opens the same live map as its line, without the dates of its record', async ({
+	page,
+}) => {
+	const door = page.locator('[data-slot="map-entry"] a');
+	const opened = [];
+	for (const path of ['/lines/24', '/departure/24-0-0700']) {
+		await page.goto(`${path}?provider=stm&frameMode=live`);
+		await settled(page);
+		opened.push(await door.getAttribute('href'));
+	}
+	expect(opened).toEqual(Array(2).fill('/map?provider=stm&frameMode=live&line=24'));
+});
+
 test('a page without a card never asks for a route', async ({ page }) => {
 	const asked: string[] = [];
 	page.on('request', (request) => {

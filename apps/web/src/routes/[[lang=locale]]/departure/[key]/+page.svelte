@@ -153,7 +153,7 @@
 			{
 				locale: data.lang,
 				city: data.city,
-				source: pinned,
+				source: new URL(page.url.href),
 				placement: 'departure',
 				realTime: data.realTime,
 				picture: data.mapPicture,
