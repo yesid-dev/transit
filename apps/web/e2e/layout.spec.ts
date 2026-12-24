@@ -1,8 +1,8 @@
 import { test } from './layout-test';
-import { readFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
 import { chartOverlaps } from './layout-helpers';
 import { expectLayout } from './layout-debt';
+import { epoch, fixture, line, pages } from './layout-pages';
 import { waitForMapReady } from './map-frame-controls';
 import { localizeHref } from '../src/lib/i18n/routing';
 import {
@@ -14,32 +14,6 @@ import {
 	layoutCapture,
 } from './capture-fixture';
 import { defined } from '../src/tests/defined';
-
-const fixture = (name: string) =>
-	JSON.parse(readFileSync(new URL(`./${name}.json`, import.meta.url), 'utf8'));
-const epoch = Date.parse(fixture('departures').generated_utc);
-const line = fixture('routes-index').routes[0].id;
-const stop = Object.keys(fixture('departures').stops)[0];
-const pages = [
-	'/',
-	'/map?provider=stm&vehicle=layout-bus',
-	'/lines',
-	'/stops',
-	'/stops?q=Fixture',
-	`/stops?route=${line}`,
-	`/lines/${line}`,
-	`/lines/${line}?tab=detail`,
-	`/stop/${stop}`,
-	`/stop/${stop}?tab=detail`,
-	'/network',
-	'/rankings',
-	'/alerts',
-	'/receipt',
-	'/receipt?date=2026-08-30',
-	'/status',
-	'/vehicle/40061?frameMode=live',
-	`/search?q=${encodeURIComponent(fixture('stops-index').stops[0].name)}`,
-];
 
 for (const locale of ['en', 'fr'] as const)
 	for (const state of ['fresh', 'stale', 'missing']) {

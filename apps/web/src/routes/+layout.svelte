@@ -478,6 +478,7 @@
 		{mapCreditHeight}
 		{locale}
 		url={currentMirrorUrl(new URL(page.url.href))}
+		routeId={page.route.id}
 		providerId={data.providerId}
 		provider={data.provider}
 		providers={data.providers}

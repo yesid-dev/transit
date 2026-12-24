@@ -2,7 +2,7 @@
 	import { observedSize } from '#lib/utils/observedSize.ts';
 	import type { LivePresentation } from '#lib/live/livePresentation.ts';
 	import type { NavigationLifecycle } from '@yesid/ui/brand';
-	import { setContext, type Snippet } from 'svelte';
+	import { setContext, untrack, type Snippet } from 'svelte';
 	import { DEFAULT_LOCALE, getLocale, type Locale } from '#lib/i18n/index.ts';
 	import { frameRouteForPath } from '#lib/site/frameRoutes.ts';
 	import { providerHasAlerts } from '#lib/providers/providers.ts';
@@ -51,6 +51,7 @@
 		mapCreditHeight?: number;
 		locale?: Locale;
 		url: URL;
+		routeId?: string | null;
 		providerId?: string;
 		provider: PublicCity | null;
 		providers?: PublicProvider[];
@@ -72,6 +73,7 @@
 		mapCreditHeight = 0,
 		locale: localeProp,
 		url,
+		routeId,
 		providerId,
 		provider,
 		providers,
@@ -229,16 +231,23 @@
 				recordEndNotice(frame.afterRecord, locale)),
 	);
 	let surfaceControls = $state.raw<
-		{ rail: Snippet<[SurfaceRailContext]>; summary?: () => string | undefined }[]
+		{
+			rail: Snippet<[SurfaceRailContext]>;
+			summary?: () => string | undefined;
+			owner?: string | null;
+		}[]
 	>([]);
 	const registerSurfaceControls: RegisterFrameSurfaceRail = (rail, summary) => {
-		const entry = { rail, summary };
+		const entry = { rail, summary, owner: untrack(() => routeId) };
 		surfaceControls = [...surfaceControls, entry];
 		return () => {
 			surfaceControls = surfaceControls.filter((control) => control !== entry);
 		};
 	};
-	const surfaceSummary = $derived(surfaceControls.at(-1)?.summary?.());
+	// The shell draws before the page. On a move to another route the old page's controls would be
+	// read again with the next page's data, so they leave in the update that changes the route.
+	const lentControls = $derived(surfaceControls.filter((entry) => entry.owner === routeId));
+	const surfaceSummary = $derived(lentControls.at(-1)?.summary?.());
 	setContext(frameSurfaceRailContext, registerSurfaceControls);
 	let controlsExtension = $state.raw<FrameControlsExtension>();
 	setContext(FrameControlsExtensionContext, (extension: FrameControlsExtension) => {
@@ -281,7 +290,7 @@
 {#snippet railContents(context: SurfaceRailContext)}
 	<FrameControls {context} {locale} {url} {clock} {frame} extension={controlsExtension}>
 		{#snippet beforeCuts()}
-			{#each surfaceControls as { rail } (rail)}
+			{#each lentControls as { rail } (rail)}
 				{@render rail(context)}
 			{/each}
 		{/snippet}
@@ -290,7 +299,7 @@
 		{@render controlsExtension?.after?.()}
 	{/if}
 	{#if controlsExtension}
-		{#each surfaceControls as { rail } (rail)}
+		{#each lentControls as { rail } (rail)}
 			{@render rail(context)}
 		{/each}
 	{/if}
