@@ -456,13 +456,18 @@ class Store:
             raise ValueError("partials_max_mib and partials_max_entries must be nonnegative")
 
     @property
+    def direct_storage(self) -> bool:
+        """Whether every read is an object storage request, with no local mirror."""
+        return self.s3_endpoint is not None
+
+    @property
     def can_cache_partials(self) -> bool:
+        """Whether whole daily results are kept too, which only a local mirror does."""
         return self.partial_results is not None and self.s3_endpoint is None
 
     def with_default_partial_results(self) -> Store:
         if (
-            self.s3_endpoint is not None
-            or self.partial_results is not None
+            self.partial_results is not None
             or self.partials_max_mib == 0
             or self.partials_max_entries == 0
         ):

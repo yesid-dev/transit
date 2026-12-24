@@ -580,7 +580,7 @@ def attach_punctuality_coverage(
     """Attach daily hours-covered summaries and optionally exclude <25% days from multi-day runs."""
     if not window.included or STOP_EVENTS not in window.paths:
         return
-    from transit_engine.coverage import compute_day_coverage
+    from transit_engine.coverage import compute_day_coverage, kept_day_coverage
 
     declaration, _ = public_declaration(question.city)
     stop_paths = window.paths[STOP_EVENTS]
@@ -592,39 +592,48 @@ def attach_punctuality_coverage(
         version_num = window.versions.get(day_iso, store.cleaning_version)
         version = str(version_num)
         day_date = date.fromisoformat(day_iso)
-        source = (
-            store
-            if version_num == store.cleaning_version
-            else replace(store, cleaning_version=version_num)
-        )
-        files_meta = manifest.get("files") or {}
-        if TRIP_DAYS in window.paths and len(window.paths[TRIP_DAYS]) == len(stop_paths):
-            trip_path: str | None = window.paths[TRIP_DAYS][idx]
-        elif TRIP_DAYS in files_meta:
-            resolved_trips = source.query_day(conn, question.city, day_date, (TRIP_DAYS,)).files
-            trip_path = resolved_trips[0] if resolved_trips else None
-        else:
-            trip_path = None
-        if FEED_POLLS in window.paths and len(window.paths[FEED_POLLS]) == len(stop_paths):
-            polls_path: str | None = window.paths[FEED_POLLS][idx]
-        elif FEED_POLLS in files_meta:
-            resolved_polls = source.query_day(conn, question.city, day_date, (FEED_POLLS,)).files
-            polls_path = resolved_polls[0] if resolved_polls else None
-        else:
-            polls_path = None
-        summary = compute_day_coverage(
-            conn,
-            store,
-            question.city,
-            version,
-            day_date,
-            declaration,
-            stop_events_path=stop_paths[idx],
-            trip_days_path=trip_path,
-            feed_polls_path=polls_path,
-            manifest=manifest,
-            receipt_sha=window.day_receipt_shas.get(day_iso),
-        )
+        receipt_sha = window.day_receipt_shas.get(day_iso)
+        summary = None
+        if store.direct_storage and receipt_sha is not None:
+            # Finding the poll log and the rollup costs five requests a day. This question
+            # just read the day's receipt, so a summary kept under that receipt holds.
+            summary = kept_day_coverage(store, question.city, version, day_date, receipt_sha)
+        if summary is None:
+            source = (
+                store
+                if version_num == store.cleaning_version
+                else replace(store, cleaning_version=version_num)
+            )
+            files_meta = manifest.get("files") or {}
+            if TRIP_DAYS in window.paths and len(window.paths[TRIP_DAYS]) == len(stop_paths):
+                trip_path: str | None = window.paths[TRIP_DAYS][idx]
+            elif TRIP_DAYS in files_meta:
+                resolved_trips = source.query_day(conn, question.city, day_date, (TRIP_DAYS,)).files
+                trip_path = resolved_trips[0] if resolved_trips else None
+            else:
+                trip_path = None
+            if FEED_POLLS in window.paths and len(window.paths[FEED_POLLS]) == len(stop_paths):
+                polls_path: str | None = window.paths[FEED_POLLS][idx]
+            elif FEED_POLLS in files_meta:
+                resolved_polls = source.query_day(
+                    conn, question.city, day_date, (FEED_POLLS,)
+                ).files
+                polls_path = resolved_polls[0] if resolved_polls else None
+            else:
+                polls_path = None
+            summary = compute_day_coverage(
+                conn,
+                store,
+                question.city,
+                version,
+                day_date,
+                declaration,
+                stop_events_path=stop_paths[idx],
+                trip_days_path=trip_path,
+                feed_polls_path=polls_path,
+                manifest=manifest,
+                receipt_sha=receipt_sha,
+            )
         window.day_coverage[day_iso] = summary
         if exclude_low_coverage_days and summary.below_min_coverage:
             excluded_indices.add(idx)
