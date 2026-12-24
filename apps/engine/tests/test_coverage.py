@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from test_engine import FRIDAY, THURSDAY, Trip, _build_store, http
+from test_engine import FRIDAY, SUNDAY, THURSDAY, Trip, _build_store, http
 from test_historical_measures import _write_table
 
 from transit_engine.answer_contract import MissingDataAnswer, RankingAnswer, violations
@@ -305,6 +305,56 @@ def test_punctuality_rankings_are_empty_when_every_day_is_low_and_keep_a_single_
         "s1": "not_measured",
         "s2": "not_measured",
     }
+
+
+def test_a_day_filter_that_leaves_one_low_day_keeps_it_everywhere(tmp_path: Path) -> None:
+    store = _low_day_store(tmp_path, (FRIDAY, True), (SUNDAY, False))
+    selections: tuple[tuple[dict[str, Any], date, list[str] | None], ...] = (
+        ({"day_type": "weekday"}, FRIDAY, None),
+        ({}, SUNDAY, [FRIDAY.isoformat()]),
+    )
+    for cuts, included, excluded in selections:
+        page = ask(store, Question("late", "stm", FRIDAY, SUNDAY, stop="s1", **cuts))
+        stops = _late_map(store, FRIDAY, SUNDAY, **cuts)
+        ranking = rank(store, Ranking(Question("late", "stm", FRIDAY, SUNDAY, **cuts), "stop"))
+        for answer in (page, stops, ranking):
+            assert answer["evidence"]["days_included"] == [included.isoformat()]
+            assert answer["evidence"].get("days_excluded_low_coverage") == excluded
+        sample = page["evidence"]["counts"]["classified"]
+        assert stops["sample"][stops["stop"].index("s1")] == sample
+        (ranked,) = (
+            row for row in (*ranking["rows"], *ranking["excluded"]) if row["id"] == "s1"
+        )
+        assert ranked["sample"] == sample
+
+
+def test_departure_ranking_matches_its_page_when_a_low_day_is_left_out(tmp_path: Path) -> None:
+    start = THURSDAY + timedelta(days=4)
+    low = start + timedelta(days=5)
+
+    def trips(day: date) -> tuple[Trip, ...]:
+        # 8 stops on each of 4 departures. The low day saw 7 of its 32, all late, on the first.
+        good = (400, 400, 0, 0, 0, 0, 0, 0)
+        seen = {0: (900,) * 7 + (None,)}
+        return tuple(
+            Trip(
+                f"D{index}", "10", 0, "ran", None, True,
+                seen.get(index, (None,) * 8) if day == low else good, 60 * index,
+            )
+            for index in range(4)
+        )
+
+    days = [start + timedelta(days=offset) for offset in range(6)]
+    store = _build_store(tmp_path, 13, {day: trips(day) for day in days})
+    ranking = rank(store, Ranking(Question("late", "stm", start, low), "departure"))
+    assert ranking["evidence"]["days_excluded_low_coverage"] == [low.isoformat()]
+    assert len(ranking["rows"]) == 4
+    for row in ranking["rows"]:
+        cut = {key: row[key] for key in ("line", "direction", "departure")}
+        page = ask(store, Question("late", "stm", start, low, **cut))
+        assert row["value"] == page["value"]["late"] == 0.25
+        assert row["sample"] == page["evidence"]["counts"]["classified"] == 40
+        assert row["counts"]["observed_service_dates"] == 5
 
 
 def test_weekly_grouping_and_http_missing_data_endpoint_and_csv(tmp_path: Path) -> None:
