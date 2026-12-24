@@ -353,6 +353,41 @@ def test_schedule_check_stores_each_edition_once_and_only_the_named_feed(feeds, 
         CaptureRunner(manifest, storage, endpoints=frozenset({"nope"}), once=True)
 
 
+def test_daemon_stores_an_unchanged_schedule_archive_once(feeds, tmp_path):
+    # Daily re-uploads of one archive used to add an edition a day, pushing the
+    # editions in force out of the schedule lookback (Burlington and Saskatoon).
+    manifest, clock, calls, _, paths, _ = feeds
+    static = manifest.feeds["static_schedule"].model_copy(
+        update={"refresh_interval_seconds": 86400, "refresh_phase_seconds": None}
+    )
+    manifest = manifest.model_copy(update={"feeds": {"static_schedule": static}})
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    storage = LocalBronzeStorage("local", raw)
+
+    def zips():
+        return sorted(p.name for p in raw.rglob("*.zip"))
+
+    runner = CaptureRunner(manifest, storage, clock=clock, wall=clock.wall)
+    _run_until(runner, clock, 2 * 86400 + 1)
+    first = zips()
+    assert len(calls) == 3 and len(first) == 1
+
+    # A restarted daemon finds the newest stored capture by its content digest.
+    restarted = CaptureRunner(manifest, storage, clock=clock, wall=clock.wall)
+    _run_until(restarted, clock, 3 * 86400 + 1)
+    assert len(calls) == 4 and zips() == first
+
+    edition = BytesIO()
+    with ZipFile(BytesIO(paths["/GTFS.zip"])) as previous, ZipFile(edition, "w") as following:
+        for member in previous.infolist():
+            following.writestr(member, previous.read(member))
+        following.writestr("feed_info.txt", "feed_version\nnext\n")
+    paths["/GTFS.zip"] = edition.getvalue()
+    _run_until(restarted, clock, 4 * 86400 + 1)
+    assert len(calls) == 5 and len(zips()) == 2 and set(first) < set(zips())
+
+
 def test_static_schedule_conditional_get_skips_download_and_storage_on_304(
     tmp_path, monkeypatch
 ):

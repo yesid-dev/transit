@@ -525,6 +525,17 @@ def test_units_share_the_spool_with_a_static_account():
         assert "ReadOnlyPaths=-/var/lib/transit-capture/spool" in text
 
 
+def test_schedule_check_reads_an_optional_city_environment():
+    schedule = (CAPTURE_SCRIPT.parent / "transit-schedule-capture@.service").read_text(
+        encoding="utf-8"
+    )
+    lines = schedule.splitlines()
+    # Keyed static sources get their secret; a keyless city without a file still starts.
+    assert "EnvironmentFile=-/etc/transit-capture/%i.env" in lines
+    assert "EnvironmentFile=/etc/transit-capture/%i.env" not in lines
+    assert "EnvironmentFile=/etc/transit-capture/r2-write.env" in lines
+
+
 @pytest.mark.parametrize(("declared", "used"), [(None, 120), (300, 300)])
 def test_clean_days_use_the_declared_max_gap(monkeypatch, declared, used):
     from transit_ops import clean_day_inputs
