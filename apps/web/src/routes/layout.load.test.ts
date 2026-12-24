@@ -12,14 +12,17 @@ vi.mock('#lib/live/boot.ts', () => ({
 }));
 
 import { load as loadServerLayout } from './+layout.server';
-vi.mock('#lib/server/timetable.ts', () => ({
+vi.mock('#lib/server/timetable.ts', async (importOriginal) => ({
+	...(await importOriginal<typeof import('#lib/server/timetable.ts')>()),
 	readTimetable: ({ visitorIp }: { visitorIp: string | null }) => ({
 		loadCatalog: async () => {},
 		loadEdition: (city: string) => harness.getScheduleEdition(city, visitorIp),
 	}),
 }));
+import { layoutScheduleEdition } from '#lib/server/timetable.ts';
 import { load as loadUniversalLayout } from './+layout';
 import { directionHeadsigns } from '#lib/features/lines/directions.ts';
+import { normalizeRoutePath } from '#lib/site/frameRoutes.ts';
 
 const manifest = {
 	provider: 'stm',
@@ -69,13 +72,54 @@ function serverUrl(pathname: string): URL {
 	return url;
 }
 
+/**
+ * A server load address that records what it is asked, as SvelteKit's does: single search params
+ * by name, and `whole` when anything reads the full address.
+ */
+function trackedUrl(pathname: string) {
+	const url = new URL(`https://transit.yesid.dev${pathname}`);
+	const tracked = new URL(url);
+	const params = new Set<string>();
+	let whole = false;
+	Object.defineProperty(tracked, 'searchParams', {
+		value: new Proxy(url.searchParams, {
+			get(target, key) {
+				if (key === 'get' || key === 'getAll' || key === 'has') {
+					return (name: string) => {
+						params.add(name);
+						return target[key](name);
+					};
+				}
+				whole = true;
+				const value = Reflect.get(target, key);
+				return typeof value === 'function' ? value.bind(target) : value;
+			},
+		}),
+	});
+	for (const property of ['href', 'pathname', 'search', 'toString', 'toJSON'] as const) {
+		Object.defineProperty(tracked, property, {
+			get() {
+				whole = true;
+				return url[property];
+			},
+		});
+	}
+	return { url: tracked, uses: () => ({ whole, params: [...params].sort() }) };
+}
+
+/** The SvelteKit route id of a static screen address: `/fr` and `/` are both the root route. */
+function routeId(pathname: string): string {
+	const path = normalizeRoutePath(new URL(pathname, 'http://localhost').pathname);
+	return '/[[lang=locale]]' + (path === '/' ? '' : path);
+}
+
 function serverEvent(lang: 'fr' | undefined, pathname: string, binding = true) {
 	return {
 		params: lang ? { lang } : {},
 		url: new URL(`https://transit.yesid.dev${pathname}`),
 		fetch: vi.fn(),
 		request: new Request(`https://transit.yesid.dev${pathname}`),
-		route: { id: '/[[lang=locale]]' + new URL(pathname, 'http://localhost').pathname },
+		route: { id: routeId(pathname) },
 		locals: {},
 		platform: binding ? { env: { DATA: { fetch: vi.fn() } } } : undefined,
 	} as unknown as Parameters<typeof loadServerLayout>[0];
@@ -217,8 +261,9 @@ describe('root server layout boot', () => {
 			...(route === '/lines/[id]' ? { route_directions: { A: [direction] } } : {}),
 			...(route === '/departure/[key]' ? { route_directions: { B: [direction] } } : {}),
 		});
-		expect(request.locals.stopsSchedule).toBe(route === '/stops' ? schedule : undefined);
-		expect(request.locals.rankingsSchedule).toBe(route === '/rankings' ? schedule : undefined);
+		// Page loaders read the whole timetable from the same request, not from the slice.
+		expect(layoutScheduleEdition(request.request)).toBe(schedule);
+		expect(request.locals).toEqual({});
 	});
 	it('passes request-only location to provider selection without returning coordinates', async () => {
 		const request = serverEvent('fr', '/network');
@@ -338,6 +383,62 @@ describe('root server layout boot', () => {
 			providerId: 'city_a',
 			loadSnapshots: false,
 		});
+	});
+
+	it.each([
+		['/lines', '/lines?provider=city_a&grain=week&q=24', ['provider']],
+		[
+			'/network',
+			'/network?provider=city_a&frameMode=record&day_type=weekday',
+			['frameMode', 'provider'],
+		],
+		[
+			'/schedule-changes',
+			'/schedule-changes?provider=city_a&line=24&sort=name',
+			['line', 'provider'],
+		],
+	])(
+		'reruns on %s only for the address parts that change its data',
+		async (route, path, expected) => {
+			const { bootProvider: realBootProvider } =
+				await vi.importActual<typeof import('#lib/live/boot.ts')>('#lib/live/boot.ts');
+			const catalog = { default_provider: 'city_a', providers: [{ ...city, id: 'city_a' }] };
+			harness.bootProvider.mockImplementation((url: URL) =>
+				realBootProvider(url, async () => catalog as never),
+			);
+			const address = trackedUrl(path);
+			const request = { ...serverEvent(undefined, path), url: address.url };
+			Object.assign(request.route, { id: '/[[lang=locale]]' + route });
+
+			await expect(loadServerLayout(request)).resolves.toMatchObject({ providerId: 'city_a' });
+
+			expect(address.uses()).toEqual({ whole: false, params: expected });
+		},
+	);
+
+	it('sends the other cities without the selected city’s detail', async () => {
+		const detailed = {
+			...city,
+			lines_without_live_data: [{ route_types: [1], route_ids: [] }],
+			unpublished_vehicle_fields: ['bearing'],
+			download_licence: { attribution: { en: 'Data', fr: 'Données' } },
+		};
+		harness.bootProvider.mockResolvedValue({
+			...selection(null),
+			provider: detailed,
+			providers: [detailed],
+		});
+		const result = await loadServerLayout(serverEvent(undefined, '/status'));
+		expect(result?.provider).toMatchObject({ timezone: 'America/Toronto' });
+		expect(result?.providers).toEqual([
+			{
+				id: 'stm',
+				labels: city.labels,
+				alert_links: {},
+				inputs: city.inputs,
+				download_licence: detailed.download_licence,
+			},
+		]);
 	});
 
 	it('does not redirect unmatched 404 routes for a first-day city', async () => {

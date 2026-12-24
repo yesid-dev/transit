@@ -183,7 +183,7 @@ export async function readScreenAgain(again: ScreenAgain, only: ReadonlySet<stri
 				{
 					url: pinnedPage(again, rankingPath),
 					request,
-					locals: { rankingsSchedule: only.has('answer') ? edition : undefined },
+					schedule: only.has('answer') ? edition : undefined,
 					parent: async () => ({ providerId: city, provider, routeTypes }),
 				},
 				only,

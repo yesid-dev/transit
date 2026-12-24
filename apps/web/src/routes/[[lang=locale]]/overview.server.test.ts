@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { READY_WAIT_MS } from '#lib/server/readyAnswers.ts';
+import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
+import { rememberRequestEdition } from '#lib/server/timetable.ts';
+
+/** A request the root layout already answered with this timetable. */
+function layoutRequest(request: Request, edition: ScheduleEdition | null): Request {
+	rememberRequestEdition(request, edition);
+	return request;
+}
 
 const engine = vi.hoisted(() => ({
 	getCityCatalog: vi.fn(async () => ({
@@ -111,22 +119,19 @@ it('sends Live now and the timetable size, and asks no reading, before a city ha
 	const visit = (provider: object | null) =>
 		load({
 			url,
-			request: new Request(url),
 			// The layout keeps the whole timetable for this page; its own copy carries no stops.
-			locals: {
-				overviewSchedule: {
-					date: '2099-01-01',
-					routes: [
-						{ id: '1', short: '1', type: 1 },
-						{ id: '29', short: '29', type: 3 },
-					],
-					stops: [
-						{ id: 'S1', name: 'A', routes: ['1'] },
-						{ id: 'S2', name: 'B', routes: ['29'] },
-						{ id: 'S3', name: 'C', routes: ['29'] },
-					],
-				},
-			},
+			request: layoutRequest(new Request(url), {
+				date: '2099-01-01',
+				routes: [
+					{ id: '1', short: '1', type: 1 },
+					{ id: '29', short: '29', type: 3 },
+				],
+				stops: [
+					{ id: 'S1', name: 'A', lat: 45.5, lon: -73.6, routes: ['1'] },
+					{ id: 'S2', name: 'B', lat: 45.5, lon: -73.6, routes: ['29'] },
+					{ id: 'S3', name: 'C', lat: 45.5, lon: -73.6, routes: ['29'] },
+				],
+			}),
 			parent: async () => ({
 				providerId: 'fixture',
 				provider,

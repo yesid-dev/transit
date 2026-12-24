@@ -15,9 +15,6 @@ declare global {
 		interface Locals {
 			locale?: 'en' | 'fr';
 			approximateLocation?: import('#lib/providers/requestLocation').ApproximateLocation | null;
-			overviewSchedule?: import('#lib/search/searchIndex.ts').ScheduleEdition | null;
-			rankingsSchedule?: import('#lib/search/searchIndex.ts').ScheduleEdition | null;
-			stopsSchedule?: import('#lib/search/searchIndex.ts').ScheduleEdition | null;
 		}
 		/** What every page receives: the root layout's city selection, plus a page's own title. */
 		interface PageData {

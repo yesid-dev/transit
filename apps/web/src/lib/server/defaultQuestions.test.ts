@@ -17,6 +17,7 @@ import {
 	sharedDefaultQuestion,
 } from './defaultQuestions.ts';
 import { frameClock, frameHref, presetPeriod } from '#lib/site/frameState.ts';
+import { rememberRequestEdition } from '#lib/server/timetable.ts';
 import { parseCityId } from '#lib/engine/cityId.ts';
 import { lineIdSchema } from '#lib/schemas/types.ts';
 import { getScheduleEdition } from './engine.ts';
@@ -60,6 +61,8 @@ it.each(
 	const period = (preset === 'default' ? defaultPeriod(clock) : presetPeriod(preset, clock))!;
 	const origin = 'https://transit1.yesid.dev';
 	const request = new Request(origin);
+	// The root layout ran on this request and found no timetable.
+	rememberRequestEdition(request, null);
 	const label = { city: 'Fixture', operator: 'Fixture' };
 	const parent = async () => ({
 		providerId: provider.id,
@@ -77,7 +80,6 @@ it.each(
 			parent,
 			params: {},
 			fetch: captureFetch,
-			locals: { overviewSchedule: null },
 		} as T);
 	const receipt =
 		preset === 'default'

@@ -69,6 +69,33 @@ export interface BreadcrumbParent {
 	readonly label: BilingualText;
 }
 
+/**
+ * The copy of the timetable a screen receives. The full edition stays on the server for page
+ * loaders; the browser gets only what the screen reads.
+ * - `routes`: every line, no stops.
+ * - `none`: the date alone (the page loader projects its own rows).
+ * - `network`: every line, plus direction headsigns in Live.
+ * - `line`: the line named by `params.id`, its stops, and its directions (with stops in Live).
+ * - `stop`: the stop named by `params.id`, plus its lines' headsigns in Live.
+ * - `departure`: the line of the departure named by `params.key`, its stops and headsigns.
+ * - `query-line`: the line named by `?line=`, its stops and headsigns.
+ */
+export type ScheduleSlice =
+	| 'routes'
+	| 'none'
+	| 'network'
+	| 'line'
+	| 'stop'
+	| 'departure'
+	| 'query-line';
+
+/**
+ * The lines whose termini the root layout derives, so a screen can name a direction by where it
+ * goes: `all` lines, `live` (every line, Live view only), or the one `line`, `stop`, `departure`
+ * or `query-line` the address names.
+ */
+export type ScheduleTermini = 'all' | 'live' | 'line' | 'stop' | 'departure' | 'query-line';
+
 export interface FrameRoute {
 	readonly id: ScreenId;
 	readonly routeId: string;
@@ -101,6 +128,10 @@ export interface FrameRoute {
 	/** Server hook streaming and HTML edge-cache bypass rule. */
 	readonly streamedRecord: 'always' | 'record' | 'never';
 	readonly needsSchedule: boolean;
+	/** The copy of the timetable the root layout sends this screen. Defaults to `'routes'`. */
+	readonly scheduleSlice?: ScheduleSlice;
+	/** The lines whose termini name each direction on this screen. Defaults to none. */
+	readonly termini?: ScheduleTermini;
 	readonly needsRecordSourceDate: boolean;
 	readonly liveSnapshots: 'always' | 'live' | 'never';
 	readonly dataIndependent?: boolean;
@@ -173,6 +204,7 @@ export const FRAME_ROUTES: readonly FrameRoute[] = [
 		dayOneLive: 'never',
 		streamedRecord: 'never',
 		needsSchedule: true,
+		termini: 'all',
 		needsRecordSourceDate: true,
 		liveSnapshots: 'always',
 		seo: {
@@ -205,6 +237,8 @@ export const FRAME_ROUTES: readonly FrameRoute[] = [
 		dayOneLive: 'always',
 		streamedRecord: 'record',
 		needsSchedule: true,
+		scheduleSlice: 'network',
+		termini: 'live',
 		needsRecordSourceDate: true,
 		liveSnapshots: 'never',
 		seo: {
@@ -224,6 +258,7 @@ export const FRAME_ROUTES: readonly FrameRoute[] = [
 		dayOneLive: 'never',
 		streamedRecord: 'always',
 		needsSchedule: true,
+		termini: 'all',
 		needsRecordSourceDate: true,
 		liveSnapshots: 'never',
 		seo: {
@@ -245,6 +280,8 @@ export const FRAME_ROUTES: readonly FrameRoute[] = [
 		citySwitchPath: '/lines',
 		streamedRecord: 'always',
 		needsSchedule: true,
+		scheduleSlice: 'line',
+		termini: 'line',
 		needsRecordSourceDate: true,
 		liveSnapshots: 'never',
 		seo: {
@@ -266,6 +303,7 @@ export const FRAME_ROUTES: readonly FrameRoute[] = [
 		dayOneLive: 'never',
 		streamedRecord: 'always',
 		needsSchedule: true,
+		scheduleSlice: 'none',
 		needsRecordSourceDate: true,
 		liveSnapshots: 'never',
 		seo: {
@@ -287,6 +325,8 @@ export const FRAME_ROUTES: readonly FrameRoute[] = [
 		citySwitchPath: '/map',
 		streamedRecord: 'always',
 		needsSchedule: true,
+		scheduleSlice: 'stop',
+		termini: 'stop',
 		needsRecordSourceDate: true,
 		liveSnapshots: 'never',
 		seo: {
@@ -308,6 +348,7 @@ export const FRAME_ROUTES: readonly FrameRoute[] = [
 		dayOneLive: 'vehicles',
 		streamedRecord: 'record',
 		needsSchedule: true,
+		termini: 'all',
 		needsRecordSourceDate: true,
 		liveSnapshots: 'live',
 		seo: {
@@ -333,6 +374,7 @@ export const FRAME_ROUTES: readonly FrameRoute[] = [
 		citySwitchPath: '/vehicles',
 		streamedRecord: 'record',
 		needsSchedule: true,
+		termini: 'all',
 		needsRecordSourceDate: true,
 		liveSnapshots: 'live',
 		seo: {
@@ -357,6 +399,7 @@ export const FRAME_ROUTES: readonly FrameRoute[] = [
 		dayOneLive: 'never',
 		streamedRecord: 'always',
 		needsSchedule: true,
+		termini: 'query-line',
 		needsRecordSourceDate: true,
 		liveSnapshots: 'never',
 		seo: {
@@ -378,6 +421,8 @@ export const FRAME_ROUTES: readonly FrameRoute[] = [
 		citySwitchPath: '/network',
 		streamedRecord: 'always',
 		needsSchedule: true,
+		scheduleSlice: 'departure',
+		termini: 'departure',
 		needsRecordSourceDate: true,
 		liveSnapshots: 'live',
 		seo: {
@@ -402,6 +447,7 @@ export const FRAME_ROUTES: readonly FrameRoute[] = [
 		dayOneLive: 'never',
 		streamedRecord: 'always',
 		needsSchedule: true,
+		termini: 'all',
 		needsRecordSourceDate: true,
 		liveSnapshots: 'never',
 		seo: {
@@ -442,6 +488,8 @@ export const FRAME_ROUTES: readonly FrameRoute[] = [
 		dayOneLive: 'never',
 		streamedRecord: 'always',
 		needsSchedule: true,
+		scheduleSlice: 'query-line',
+		termini: 'query-line',
 		needsRecordSourceDate: true,
 		liveSnapshots: 'never',
 		seo: {
