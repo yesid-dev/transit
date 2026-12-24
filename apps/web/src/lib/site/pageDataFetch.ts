@@ -29,20 +29,42 @@ function isAborted(
 	);
 }
 
+function isJsonResponse(response: Response): boolean {
+	return (
+		response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() ===
+		'application/json'
+	);
+}
+
 async function fetchPageData(
 	fetcher: typeof fetch,
 	input: RequestInfo | URL,
 	init: RequestInit | undefined,
 ): Promise<Response> {
 	const response = await fetcher(input, init);
-	if (
-		response.ok &&
-		response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() ===
-			'application/json'
-	) {
+	if (response.ok && isJsonResponse(response)) {
 		await response.clone().json();
 	}
 	return response;
+}
+
+function reportNonJsonServerError(
+	response: Response,
+	onServerError: ((status: number) => void) | undefined,
+): Response {
+	if (response.status >= 500 && response.status <= 599 && !isJsonResponse(response)) {
+		try {
+			onServerError?.(response.status);
+		} catch {
+			// Reporting must not alter the response handed back to SvelteKit.
+		}
+	}
+	return response;
+}
+
+export interface PageDataFetchObservers {
+	readonly onRetry?: (error: unknown) => void;
+	readonly onServerError?: (status: number) => void;
 }
 
 /**
@@ -52,25 +74,33 @@ async function fetchPageData(
  *
  * One immediate re-ask for a lost or cut page-data GET is safe because any server
  * or app failure arrives as an HTTP response, which is never re-asked. Each re-ask
- * is reported so a rising transport loss rate stays visible instead of hidden.
+ * is reported so a rising transport loss rate or malformed body stays visible.
+ * Non-JSON 5xx answers (for example an edge 502 HTML page) skip SvelteKit's
+ * handleError hook, so they are reported here without re-asking.
  */
 export function pageDataFetch(
 	fetcher: typeof fetch,
 	origin: string,
-	onRetry?: () => void,
+	observers?: PageDataFetchObservers,
 ): typeof fetch {
 	return async (input, init) => {
 		if (!isPageDataGet(input, init, origin)) return fetcher(input, init);
 		try {
-			return await fetchPageData(fetcher, input, init);
+			return reportNonJsonServerError(
+				await fetchPageData(fetcher, input, init),
+				observers?.onServerError,
+			);
 		} catch (error) {
 			if (isAborted(error, input, init)) throw error;
 			try {
-				onRetry?.();
+				observers?.onRetry?.(error);
 			} catch {
 				// Reporting must not stop the single re-ask.
 			}
-			return await fetchPageData(fetcher, input, init);
+			return reportNonJsonServerError(
+				await fetchPageData(fetcher, input, init),
+				observers?.onServerError,
+			);
 		}
 	};
 }

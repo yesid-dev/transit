@@ -6,9 +6,13 @@ const mocks = vi.hoisted(() => ({
 	configureRuntime: vi.fn(),
 	configureUi: vi.fn(),
 	preciseClock: vi.fn((clock: unknown) => ({ precise: clock })),
+	navigating: {
+		to: null as { url: URL; route: { id: string | null } } | null,
+	},
 }));
 
 vi.mock('$app/env', () => ({ version: '1798141110099' }));
+vi.mock('$app/state', () => ({ navigating: mocks.navigating }));
 vi.mock('@yesid/ui/state', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@yesid/ui/state')>()),
 	clock: mocks.clock,
@@ -20,7 +24,10 @@ vi.mock('#lib/live/preciseClock.ts', () => ({ preciseServerClock: mocks.preciseC
 
 import { handleError, init } from '../hooks.client';
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+	vi.clearAllMocks();
+	mocks.navigating.to = null;
+});
 afterEach(() => vi.unstubAllGlobals());
 
 function stubReportFetch() {
@@ -73,8 +80,17 @@ describe('client init', () => {
 		])(`installs fixed-JSON protection for ${dataPath}: %s`, async (_kind, body) => {
 			const response = new Response(body, { headers: { 'content-type': 'application/json' } });
 			const fetcher = initializeFetch(response);
+			const reportFetch = stubReportFetch();
 			await expect(window.fetch(`https://transit.test${dataPath}`)).rejects.toThrow(SyntaxError);
 			expect(fetcher).toHaveBeenCalledTimes(2);
+			expect(reportFetch).toHaveBeenCalledOnce();
+			expect(JSON.parse(lastReportCall(reportFetch))).toEqual({
+				kind: 'retry',
+				name: 'page_data_malformed_body',
+				route: null,
+				where: null,
+				version: '1798141110099',
+			});
 		});
 	}
 
@@ -95,7 +111,7 @@ describe('client init', () => {
 		expect(reportFetch).toHaveBeenCalledOnce();
 		expect(JSON.parse(lastReportCall(reportFetch))).toEqual({
 			kind: 'retry',
-			name: 'page_data_retry',
+			name: 'page_data_lost_connection',
 			route: null,
 			where: null,
 			version: '1798141110099',
@@ -108,9 +124,43 @@ describe('client init', () => {
 			headers: { 'content-type': 'application/json' },
 		});
 		const fetcher = initializeFetch(response);
+		const reportFetch = stubReportFetch();
 
 		expect(await window.fetch('https://transit.test/lines/24/__data.json')).toBe(response);
 		expect(fetcher).toHaveBeenCalledOnce();
+		expect(reportFetch).not.toHaveBeenCalled();
+	});
+
+	it('reports a non-JSON 5xx page-data answer without asking again', async () => {
+		const response = new Response('<html>Bad Gateway</html>', {
+			status: 502,
+			headers: { 'content-type': 'text/html; charset=utf-8' },
+		});
+		const fetcher = initializeFetch(response);
+		const reportFetch = stubReportFetch();
+
+		expect(await window.fetch('https://transit.test/lines/24/__data.json')).toBe(response);
+		expect(fetcher).toHaveBeenCalledOnce();
+		expect(reportFetch).toHaveBeenCalledOnce();
+		expect(JSON.parse(lastReportCall(reportFetch))).toEqual({
+			kind: 'framework',
+			status: 502,
+			name: 'page_data_http_error',
+			route: null,
+			where: null,
+			version: '1798141110099',
+		});
+
+		// A non-JSON 404 is not a server failure and stays quiet.
+		reportFetch.mockClear();
+		fetcher.mockResolvedValueOnce(
+			new Response('<html>Not Found</html>', {
+				status: 404,
+				headers: { 'content-type': 'text/html' },
+			}),
+		);
+		await window.fetch('https://transit.test/missing/__data.json');
+		expect(reportFetch).not.toHaveBeenCalled();
 	});
 
 	it('does not ask again for an aborted request', async () => {
@@ -196,11 +246,18 @@ describe('client init', () => {
 			version: '1798141110099',
 		});
 
-		// App errors below 500 are expected navigation outcomes and stay quiet.
+		// App and framework errors below 500 are expected navigation outcomes and stay quiet.
 		reportFetch.mockClear();
 		expect(
 			handleError({
 				kind: 'app',
+				error: { status: 404, message: 'Not found' },
+				event,
+			}),
+		).toBeUndefined();
+		expect(
+			handleError({
+				kind: 'framework',
 				error: { status: 404, message: 'Not found' },
 				event,
 			}),
@@ -239,11 +296,57 @@ describe('client init', () => {
 		});
 	});
 
-	it('drops non-template route values such as SvelteKit page-data navigation keys', () => {
+	it('drops non-template route values and skips failed preloads', () => {
 		const reportFetch = stubReportFetch();
 
+		// A failed tap preload targets another page while navigating.to is null, so no error page draws.
+		vi.stubGlobal('window', {
+			location: new URL('https://transit.yesid.dev/lines?provider=stm'),
+		});
+		handleError({
+			kind: 'unknown',
+			error: new TypeError('Failed to fetch'),
+			event: {
+				params: {},
+				route: { id: '/lines/24?provider=stm' as unknown as '/[[lang=locale]]/lines/[id]' },
+				url: new URL('https://transit.yesid.dev/lines/24?provider=stm'),
+			},
+		});
+		expect(reportFetch).not.toHaveBeenCalled();
+
+		// A committed navigation with SvelteKit's page-key bug recovers the route template without query text.
+		const searchUrl = new URL('https://transit.yesid.dev/search?provider=stm&q=123+Main+Street');
+		mocks.navigating.to = {
+			url: searchUrl,
+			route: { id: '/[[lang=locale]]/search' },
+		};
+		handleError({
+			kind: 'unknown',
+			error: new TypeError('Failed to fetch'),
+			event: {
+				params: {},
+				route: {
+					id: '/search?provider=stm&q=123+Main+Street' as unknown as '/[[lang=locale]]/search',
+				},
+				url: searchUrl,
+			},
+		});
+		expect(reportFetch).toHaveBeenCalledOnce();
+		const committedRaw = lastReportCall(reportFetch);
+		expect(committedRaw).not.toContain('Main');
+		expect(JSON.parse(committedRaw)).toMatchObject({
+			kind: 'unknown',
+			status: 500,
+			name: 'TypeError',
+			route: '/[[lang=locale]]/search',
+		});
+
+		// Without a matching route template (for example an invalidation on the current page), send null.
+		mocks.navigating.to = null;
 		for (const rawRoute of ['/search?provider=stm&q=123+Main+Street', '/stop/57135']) {
 			reportFetch.mockClear();
+			const url = new URL(`https://transit.yesid.dev${rawRoute}`);
+			vi.stubGlobal('window', { location: url });
 			handleError({
 				kind: 'unknown',
 				error: new TypeError('Failed to fetch'),
@@ -251,7 +354,7 @@ describe('client init', () => {
 					params: {},
 					// SvelteKit 3.1.1 passes get_page_key(url) here when load_data throws.
 					route: { id: rawRoute as unknown as '/[[lang=locale]]/search' },
-					url: new URL(`https://transit.yesid.dev${rawRoute}`),
+					url,
 				},
 			});
 			expect(reportFetch).toHaveBeenCalledOnce();

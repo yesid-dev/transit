@@ -85,7 +85,7 @@ describe('/api/client-error POST handler', () => {
 			event({
 				body: JSON.stringify({
 					kind: 'retry',
-					name: 'page_data_retry',
+					name: 'page_data_lost_connection',
 					route: null,
 					where: null,
 					version: '1798141110099',
@@ -98,7 +98,7 @@ describe('/api/client-error POST handler', () => {
 				{
 					event: 'client_error',
 					kind: 'retry',
-					name: 'page_data_retry',
+					name: 'page_data_lost_connection',
 					route: null,
 					where: null,
 					version: '1798141110099',
