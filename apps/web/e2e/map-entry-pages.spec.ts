@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { mapEntryCopy } from '../src/lib/features/mapEntry/mapEntry.copy';
 import { PUBLISHED_LOCALES } from '../src/lib/i18n/config';
@@ -189,6 +190,60 @@ test('a card keeps its height whatever its title, its sentence and its picture',
 					expect(await heightWith(title, `${late} ${late}`), where).toBe(plain);
 				}
 			}
+	}
+});
+
+test('a line’s card is in the first HTML of a cold visit, and stays for every direction', async ({
+	page,
+	request,
+}) => {
+	const host = `http://127.0.0.1:${process.env.TRANSIT_E2E_DATA_PORT ?? '4318'}/__overview`;
+	/** Keeps the page's readings waiting until the returned release. */
+	const hold = async () => {
+		const fixture = `map-entry:${randomUUID()}`;
+		expect((await request.post(`${host}/hold?fixture=${fixture}`)).status()).toBe(204);
+		await page.setExtraHTTPHeaders({ 'x-transit-fixture-hold': fixture });
+		return () => request.post(`${host}/release?fixture=${fixture}`);
+	};
+	const card = page.locator('[data-slot="map-entry"]');
+	const height = async () => (await card.boundingBox())!.height;
+	const waiting = page.locator('#punctuality [data-record-pending]');
+	const t = mapEntryCopy.en.line;
+
+	for (const [path, view, reading] of [
+		['/lines/9003', 'live', t.live],
+		['/lines/24', 'record', 'Most late arrivals: 12.0% at B9 Atwater'],
+	] as const) {
+		const release = await hold();
+		// No script runs on the streamed page before its readings are let go.
+		const script = '**/_app/immutable/**';
+		await page.route(script, (route) => route.abort());
+		await page.goto(`${path}?provider=stm&frameMode=${view}`, { waitUntil: 'commit' });
+		await expect(card.locator('.line')).toHaveText(t[view]);
+		await page.unroute(script);
+		await release();
+
+		const later = await hold();
+		await page.goto(`${path}?provider=stm&frameMode=${view}`, { waitUntil: 'commit' });
+		await expect(card.locator('.line')).toHaveText(t[view]);
+		const [first, before] = [await card.elementHandle(), await height()];
+		await later();
+		await settled(page);
+		await expect(card.locator('.line')).toHaveText(reading);
+		expect(await height()).toBe(before);
+		if (view === 'live') continue;
+		expect(await first!.evaluate((node) => node.isConnected)).toBe(true);
+
+		const direction = await hold();
+		const choice = page.getByRole('radiogroup', { name: 'Filter by direction' });
+		await choice.getByRole('radio').nth(1).click();
+		await expect(waiting).toBeVisible();
+		expect(await first!.evaluate((node) => node.isConnected)).toBe(true);
+		expect(await height()).toBe(before);
+		await direction();
+		await expect(waiting).toHaveCount(0);
+		await expect(card).toHaveCount(1);
+		expect(await first!.evaluate((node) => node.isConnected)).toBe(true);
 	}
 });
 

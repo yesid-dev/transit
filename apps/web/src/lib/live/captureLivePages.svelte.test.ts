@@ -293,14 +293,28 @@ describe('the map entry card on Line Live', () => {
 		expect(view.container.querySelector('#line-detail-live')?.textContent).toContain('8.5 min');
 	});
 
+	it('shows its static line at once, and goes only when the line is timetable only', async () => {
+		const quiet = capture(vehicle('1', 0, null, null));
+		for (const [answer, shown] of [
+			[measure('measured', 900), true],
+			[{ kind: 'busy' }, true],
+			[measure('not_measured', 0), false],
+		] as const) {
+			const pending = Promise.withResolvers<unknown>();
+			const view = show({ record: punctuality(pending.promise), capture: quiet });
+			expect(card(view)).toHaveTextContent('Where its vehicles are');
+			pending.resolve(answer);
+			await vi.waitFor(() => expect(card(view) !== null).toBe(shown));
+			view.unmount();
+		}
+	});
+
 	it('is absent without real-time data, published positions, or a measured record', () => {
 		const inputs = page.data.provider!.inputs;
 		expect(card(show({ realTime: false }))).toBeNull();
 		inputs.vehicle_positions = false;
 		expect(card(show({}))).toBeNull();
 		delete (inputs as Partial<typeof inputs>).vehicle_positions;
-		// Nothing says yet whether the line is measured.
-		expect(card(show({ record: punctuality(new Promise(() => {})) }))).toBeNull();
 		// Timetable only: its record has no arrival to count, and no vehicle is on a trip now.
 		const record = punctuality(measure('not_measured', 0));
 		expect(card(show({ record, capture: capture(vehicle('1', 0, null, null)) }))).toBeNull();

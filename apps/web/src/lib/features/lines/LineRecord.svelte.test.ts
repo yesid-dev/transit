@@ -166,19 +166,40 @@ describe('the sentence and the door to the Record map', () => {
 	});
 
 	it.each([
-		['the line is measured', answer('measure', 'too_few_to_judge', 3), true, true],
-		['the line is timetable only', answer('measure', 'not_measured', 0), true, false],
-		['no real-time data is published', answer('measure', 'too_few_to_judge', 3), false, false],
-	])('wait for the record to say that %s', async (_, punctuality, realTime, shown) => {
+		['the line is measured', answer('measure', 'too_few_to_judge', 3), true],
+		['the Engine is busy', { kind: 'busy' }, true],
+		['the line is timetable only', answer('measure', 'not_measured', 0), false],
+	])('are there from the start, and once %s', async (_, punctuality, shown) => {
 		const pending = Promise.withResolvers<unknown>();
-		const view = show({ punctuality: pending.promise }, realTime);
-		await tick();
-		expect(card(view)).toBeNull();
+		const view = show({ punctuality: pending.promise });
+		const first = card(view);
+		expect(first).toHaveTextContent('Where this line ran late');
 		pending.resolve(punctuality);
 		await vi.waitFor(() =>
 			expect(view.container.querySelector('#punctuality [data-record-pending]')).toBeNull(),
 		);
 		await tick();
-		expect(card(view) !== null).toBe(shown);
+		expect(card(view)).toBe(shown ? first : null);
+	});
+
+	it('stay the same card while another direction is read', async () => {
+		const view = show({ punctuality: answer('measure', 'measured', 900) });
+		const first = card(view);
+		await tick();
+		const sections = record.sections.map(({ section }) => ({
+			section,
+			answer: new Promise(() => {}),
+		}));
+		await view.rerender({ record: { ...record, direction: '1', sections } } as never);
+		expect(view.container.querySelector('#punctuality [data-record-pending]')).not.toBeNull();
+		expect(card(view)).toBe(first);
+		expect(first!.querySelector('a')).toHaveAttribute(
+			'href',
+			expect.stringContaining('recordDirection=1'),
+		);
+	});
+
+	it('are absent where no real-time data is published', () => {
+		expect(card(show({ punctuality: new Promise(() => {}) }, false))).toBeNull();
 	});
 });

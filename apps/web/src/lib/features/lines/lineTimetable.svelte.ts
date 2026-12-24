@@ -8,19 +8,19 @@ const saysTimetableOnly = (result: Reading) =>
 	result.kind === 'answer' && result.answer.form === 'measure' && lineTimetableOnly(result.answer);
 
 /**
- * Whether a line is timetable only, by its punctuality answer: null until an answer can say. A new
- * answer for the same line leaves the last word standing until it arrives, so nothing drawn on it
- * comes and goes. A page that doesn't ask for the answer has no reason to call the line so.
+ * Whether a line is timetable only, by its punctuality answer: false until an answer says so. A new
+ * answer for the same line, such as for one of its directions, leaves the last word standing until it
+ * arrives, so nothing drawn on it comes and goes.
  */
 export function timetableOnlyReading(
 	read: () => { readonly line: string; readonly answer: Awaitable<Reading> | undefined },
-): () => boolean | null {
+): () => boolean {
 	let last = $state.raw<{ line: string; only: boolean }>();
 	const current = $derived.by(() => {
 		const { line, answer } = read();
 		if (answer === undefined) return false;
 		if (isSettled(answer) && !isWaitingResult(answer)) return saysTimetableOnly(answer);
-		return last?.line === line ? last.only : null;
+		return last?.line === line && last.only;
 	});
 	$effect(() => {
 		const { line, answer } = read();

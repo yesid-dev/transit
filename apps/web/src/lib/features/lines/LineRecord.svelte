@@ -156,10 +156,10 @@
 	const outcomeOf = readings.outcome;
 	const answerOf = readings.answer;
 	const timetable = timetableOnlyReading(() => ({
-		line: JSON.stringify([record.city, record.line, record.direction]),
+		line: `${record.city}/${record.line}`,
 		answer: scheduleOnly ? undefined : punctualityAnswer,
 	}));
-	const timetableOnly = $derived(timetable() === true);
+	const timetableOnly = $derived(timetable());
 	const wide = new MediaQuery('(min-width: 40rem)', true);
 	const stopRows = $derived(Object.keys(stopNames).length);
 	const shapes = $derived({
@@ -425,7 +425,7 @@
 		{pinned}
 		{headsigns}
 		{stops}
-		realTime={realTime && timetable() === false}
+		realTime={realTime && !timetableOnly}
 		{mapPicture}
 		{operator}
 	/>

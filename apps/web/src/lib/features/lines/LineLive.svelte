@@ -144,7 +144,7 @@
 	}));
 	const onTrips = (snapshot: CaptureSnapshot | null) =>
 		!!snapshot?.vehicle_positions?.some(({ route_id, trip_id }) => route_id === line && trip_id);
-	/** No card until the line's record, or a vehicle on a trip now, says the map can show the line. */
+	/** The map has nothing of a line that is timetable only, unless a vehicle is on a trip now. */
 	const entryFor = (snapshot: CaptureSnapshot | null) =>
 		mapEntry(
 			{
@@ -160,7 +160,7 @@
 				city,
 				source: url,
 				placement: 'line',
-				realTime: realTime && (timetableOnly() === false || onTrips(snapshot)),
+				realTime: realTime && (!timetableOnly() || onTrips(snapshot)),
 				picture: mapPicture,
 			},
 		);
