@@ -285,3 +285,24 @@ it.each([
 		}
 	},
 );
+
+it('knows whether the live map can show the departure’s line', async () => {
+	const routes = [
+		{ id: 'A', short: 'A', type: 3 },
+		{ id: 'M', short: 'M', type: 1 },
+	];
+	const realTime = async (line: string, published = true) => {
+		const request = event('recordFrom=2026-11-16&recordTo=2026-11-19', `${line}-1-0742`);
+		const provider = {
+			inputs: { vehicle_positions: published, trip_updates: published },
+			lines_without_live_data: [{ route_ids: [], route_types: [1] }],
+		};
+		const schedule = { date: '2026-11-19', routes, stops: [] };
+		const parent = async () => ({ ...(await request.parent()), provider, schedule });
+		return (await load({ ...request, parent } as unknown as typeof request))?.realTime;
+	};
+	expect(await realTime('A')).toBe(true);
+	expect(await realTime('A', false)).toBe(false);
+	expect(await realTime('M')).toBe(false);
+	expect(await realTime('GONE')).toBe(false);
+});

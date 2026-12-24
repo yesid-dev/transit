@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { mapEntry, type MapEntryPage } from './mapEntry.ts';
+import { mapEntry, type MapEntryDrawing, type MapEntryPage } from './mapEntry.ts';
 import MapEntryCard from './MapEntryCard.svelte';
 import { WHOLE_POSTER } from './posterProjection.ts';
 
@@ -61,34 +61,33 @@ it('draws both themes of the picture as decoration, with its credit in words', (
 	expect(screen.getAllByRole('link')).toHaveLength(1);
 });
 
-/** A card in words only: no picture, no credit, and none of the picture's layout. */
-function expectWordsOnly(container: HTMLElement) {
-	expect(container.querySelector('img, .picture, .credit')).toBeNull();
-	expect(container.querySelector('.pictured')).toBeNull();
-	expect(container).not.toHaveTextContent('©');
-}
-
 it('is words only without a picture', () => {
 	const { container } = render(MapEntryCard, {
 		props: { entry: entry('live', { picture: null }) },
 	});
 	expect(screen.getByRole('link')).toHaveAccessibleName('Open the live map');
-	expectWordsOnly(container);
+	expect(container.querySelector('.pictured, .picture, .credit')).toBeNull();
+	expect(container).not.toHaveTextContent('©');
 });
 
 it.each([
 	['light', 0],
 	['dark', 1],
-] as const)('is words only once the %s picture fails', async (_, index) => {
+] as const)('shows words alone in the same room once the %s picture fails', async (_, index) => {
 	const { container, rerender } = render(MapEntryCard, { props: { entry: entry('live') } });
+	const expectWordsAlone = () => {
+		expect(container.querySelector('img, .picture')).toBeNull();
+		expect(container.querySelector('.pictured')).not.toBeNull();
+		expect(screen.getByText('© Protomaps')).not.toBeVisible();
+	};
 	await fireEvent.error(container.querySelectorAll('img')[index]!);
-	await waitFor(() => expectWordsOnly(container));
+	await waitFor(expectWordsAlone);
 	expect(screen.getByRole('link')).toHaveAccessibleName('Open the live map');
 
 	// A client navigation brings the same addresses in new data: they are not asked for again.
 	await rerender({ entry: entry('record', { picture: structuredClone(picture) }) });
 	expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Open the Record map');
-	expectWordsOnly(container);
+	expectWordsAlone();
 
 	const other = { ...picture, posters: { light: '/map/b-light.avif', dark: '/map/b-dark.avif' } };
 	await rerender({ entry: entry('live', { picture: other }) });
@@ -104,9 +103,26 @@ it('puts the live fact in the static line’s place', async () => {
 	expect(link).toHaveAccessibleDescription('14 vehicles late now');
 	expect(container.querySelector('strong')).toHaveTextContent(/^14$/u);
 	expect(screen.queryByText('Where vehicles are')).toBeNull();
+	const behind = { lead: 'Furthest behind:', number: '8.5 min', words: ', next stop X' };
+	await rerender({ fact: behind });
+	expect(container.querySelector('.fact')).toHaveTextContent(
+		'Furthest behind: 8.5 min, next stop X',
+	);
 	await rerender({ fact: { words: 'No vehicle late now' } });
 	expect(link).toHaveAccessibleDescription('No vehicle late now');
 	expect(container.querySelector('strong')).toBeNull();
+});
+
+it('keeps a figure with its unit, and adds no space after the last word', async () => {
+	const { container, rerender } = render(MapEntryCard, {
+		props: { entry: entry('live'), fact: { lead: 'Next: line 69 in', number: '4 min' } },
+	});
+	const words = () => container.querySelector('.fact')!.textContent;
+	expect(words()).toBe('Next: line 69 in 4\u00a0min');
+	await rerender({ fact: { lead: 'Furthest behind:', number: '1,5 min', words: ', next stop X' } });
+	expect(words()).toBe('Furthest behind: 1,5\u00a0min, next stop X');
+	await rerender({ fact: { lead: 'Most late arrivals:', number: '12.2%', words: 'at X' } });
+	expect(words()).toBe('Most late arrivals: 12.2% at X');
 });
 
 it('counts a click and a middle click with the view opened, never a right click', async () => {
@@ -122,4 +138,44 @@ it('counts a click and a middle click with the view opened, never a right click'
 		['record', 'overview'],
 		['live', 'overview'],
 	]);
+});
+
+it('draws a line’s route or stops, and its vehicles by their status', async () => {
+	const line = { ...entry('live'), subject: 'line' } as const;
+	const drawn = (drawing: MapEntryDrawing) => ({ entry: line, drawing });
+	const { container, rerender } = render(MapEntryCard, {
+		props: drawn({
+			routes: ['M1 1L2 2'],
+			vehicles: [
+				{ at: [195, 211], status: 'late' },
+				{ at: [39, 422], status: 'on_time' },
+			],
+		}),
+	});
+	expect(container.querySelector('.ink')).toHaveAttribute('d', 'M1 1L2 2');
+	// The kit's own status marks, as in the page's list of vehicles.
+	const marks = [...container.querySelectorAll<HTMLElement>('.vehicle [data-slot="status-mark"]')];
+	expect(
+		marks.map(({ dataset, parentElement }) => [
+			dataset.status,
+			parentElement!.style.left,
+			parentElement!.style.top,
+		]),
+	).toEqual([
+		['late', '50%', '25%'],
+		['on_time', '10%', '50%'],
+	]);
+	await rerender(
+		drawn({
+			stops: [
+				[10, 20],
+				[30.04, 40],
+			],
+		}),
+	);
+	expect(container.querySelector('.ink')).toHaveAttribute('d', 'M10.0 20.0h0M30.0 40.0h0');
+	expect(container.querySelector('.vehicle, .ring')).toBeNull();
+	await rerender({ entry: { ...line, subject: 'stop' } });
+	expect(container.querySelector('.ink')).toBeNull();
+	expect(container.querySelector<HTMLElement>('.ring')!.style.left).toBe('50%');
 });

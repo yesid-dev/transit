@@ -18,7 +18,9 @@ import { scheduledClock } from '#lib/site/presenter.ts';
 import { frameClock, parseAnswerFrameState } from '#lib/site/frameState.ts';
 import { detailNotFoundCopy } from '#lib/site/errorPage.ts';
 import { localizeHref } from '#lib/i18n/index.ts';
+import { subjectPicture } from '#lib/server/cityPicture.ts';
 import { validTripId } from '#lib/server/entityIdentity.ts';
+import { linesHaveRealTime } from '#lib/site/providerCapabilities.ts';
 import { READY_WAIT_MS, readyAnswers, streamed } from '#lib/server/readyAnswers.ts';
 import { fetchCaptureTripScope } from '#lib/live/captureSnapshot.ts';
 import { captureFeedHealth } from '#lib/live/feedHealth.ts';
@@ -132,6 +134,9 @@ export const load: PageServerLoad = async (event) => {
 		}
 	}
 
+	const route = schedule?.routes.find(({ id }) => id === identity?.line);
+	const lineMissing = identity !== null && schedule != null && !route;
+
 	// Record answers ready by the first byte are drawn on the server, so the head and cards are in
 	// the first paint instead of growing under the reader.
 	return readyAnswers(
@@ -144,16 +149,20 @@ export const load: PageServerLoad = async (event) => {
 				: lang === 'fr'
 					? 'Départ'
 					: 'Departure',
-			lineMissing:
+			lineMissing,
+			realTime:
 				identity !== null &&
-				schedule != null &&
-				!schedule.routes.some(({ id }) => id === identity.line),
+				!lineMissing &&
+				linesHaveRealTime(provider, [{ id: identity.line, type: route?.type ?? null }]),
 			lang,
 			city: providerId,
 			period,
 			day,
 			fallbackDay,
 			mode,
+			// The layout sends this screen the stops of its own line.
+			mapPicture:
+				identity && mode === 'live' ? subjectPicture(provider, schedule?.stops ?? []) : null,
 			headsigns: directionHeadsigns(
 				identity ? schedule?.route_directions?.[identity.line] : undefined,
 			),

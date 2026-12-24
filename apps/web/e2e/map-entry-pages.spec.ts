@@ -1,0 +1,351 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test, type Page } from '@playwright/test';
+import { mapEntryCopy } from '../src/lib/features/mapEntry/mapEntry.copy';
+import { PUBLISHED_LOCALES } from '../src/lib/i18n/config';
+import { localizeHref } from '../src/lib/i18n/routing';
+import { captureFixture, captureUrl, captureVehicle, installStopCapture } from './capture-fixture';
+
+test.use({ bypassCSP: true });
+test.beforeEach(async ({ browserName, page }, info) => {
+	test.skip(browserName !== 'chromium' || info.project.name !== 'desktop');
+	await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, (route) => route.abort());
+});
+
+const at = Date.parse('2026-11-25T13:12:00Z');
+const controls = {
+	recordFrom: '2026-11-08',
+	recordTo: '2026-11-14',
+	day_type: 'weekday',
+	time_band: 'morning',
+};
+const line24 = { number: '24', label: '24' };
+const nothing = { rings: 0, dots: 0, routes: 0, late: 0 };
+/** Each page with a card: what it says once it has a reading, what it opens, and what it draws. */
+const cards = [
+	{
+		path: '/stop/S1',
+		view: 'record',
+		fact: ['15.0% of arrivals here were late', '15,0 % des passages ici étaient en retard'],
+		opens: { mapLayer: 'stops', focus: 'stop:S1' },
+		draws: { ...nothing, rings: 1 },
+	},
+	{
+		path: '/stop/S1',
+		view: 'live',
+		fact: ['Next: line 24 in 5 min', 'Prochain véhicule : ligne 24 dans 5 min'],
+		opens: { focus: 'stop:S1' },
+		draws: { ...nothing, rings: 1 },
+	},
+	{
+		path: '/lines/24',
+		view: 'record',
+		fact: ['Most late arrivals: 12.0% at B9 Atwater', 'Le plus de retards : 12,0 % à B9 Atwater'],
+		opens: { mapLayer: 'stops', recordLine: '24' },
+		// Its stops as dots, outlined, and the latest one ringed.
+		draws: { ...nothing, rings: 1, dots: 2 },
+	},
+	{
+		path: '/lines/24',
+		view: 'live',
+		fact: [
+			'Furthest behind: 8.5 min, next stop B9 Atwater',
+			'Plus en retard : 8,5 min, prochain arrêt B9 Atwater',
+		],
+		opens: { line: '24' },
+		draws: { ...nothing, routes: 2, late: 1 },
+	},
+	{
+		path: '/departure/24-0-0700',
+		view: 'live',
+		fact: null,
+		opens: { line: '24' },
+		draws: { ...nothing, routes: 2 },
+	},
+] as const;
+
+/** Every capture has one late vehicle of line 24. The returned call brings the next capture. */
+async function installLateVehicle(page: Page) {
+	const refresh = await installStopCapture(page, 'stm', 'S1', at);
+	await page.route(captureUrl, async (route) => {
+		const now = await page.evaluate(() => Date.now());
+		const vehicle_positions = [captureVehicle(now, { delay: 510, stop_id: '52095' })];
+		await route.fulfill({ json: captureFixture(now, { vehicle_positions }) });
+	});
+	return refresh;
+}
+
+async function settled(page: Page) {
+	await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
+	await expect(page.locator('[data-slot="screen-answer"] [data-slot="answer-lead"]')).toBeVisible();
+}
+
+for (const locale of PUBLISHED_LOCALES)
+	for (const { path, view, fact, opens, draws } of cards)
+		test(`${locale}: ${path} opens the ${view} map from one card`, async ({ page }) => {
+			const t = mapEntryCopy[locale];
+			const stop = path.startsWith('/stop');
+			const staticLine = stop ? t.stop[view] : t.line[view];
+			const refresh = await installLateVehicle(page);
+			await page.route('**/api/schedule-map?*', (route) => {
+				const coordinates = [
+					[-73.62, 45.48],
+					[-73.58, 45.53],
+				];
+				const route_shapes = { 24: [{ dir: 0, shape: { type: 'LineString', coordinates } }] };
+				return route.fulfill({ json: { schedule: { date: '2026-11-21', route_shapes } } });
+			});
+			const query = new URLSearchParams({ frameMode: view, ...controls }).toString();
+			await page.goto(localizeHref(`${path}?${query}`, locale, 'stm'));
+			const card = page.locator('[data-slot="map-entry"]');
+			const link = card.getByRole('link');
+			await expect(link).toHaveAccessibleName(
+				t.on[view](stop ? t.stop.name(null) : t.line.name(line24)),
+			);
+			await expect(card.locator('img')).toHaveCount(2);
+			await settled(page);
+			if (view === 'live' && fact) {
+				await expect(link).toHaveAccessibleDescription(staticLine);
+				await refresh();
+			}
+			await expect(link).toHaveAccessibleDescription(fact?.[locale === 'fr' ? 1 : 0] ?? staticLine);
+
+			await expect(card.locator('.ring')).toHaveCount(draws.rings);
+			await expect(card.locator('path[d*="h0"]')).toHaveCount(draws.dots);
+			await expect(card.locator('path[d*="L"]')).toHaveCount(draws.routes);
+			await expect(card.locator('[data-status="late"]')).toHaveCount(draws.late);
+
+			await expect(page.getByRole('main').locator('a[href*="/map?"]')).toHaveCount(1);
+			const target = new URL((await link.getAttribute('href'))!, page.url());
+			expect(target.pathname).toBe(locale === 'fr' ? '/fr/map' : '/map');
+			expect(Object.fromEntries(target.searchParams)).toEqual({
+				provider: 'stm',
+				frameMode: view,
+				...controls,
+				...opens,
+			});
+
+			// The whole sentence shows at every width, and nothing pushes the page sideways.
+			const sentence = page.locator(`[id="${await link.getAttribute('aria-describedby')}"]`);
+			for (const [width, text] of [
+				[360, 100],
+				[390, 100],
+				[390, 200],
+				[1440, 100],
+			]) {
+				await page.setViewportSize({ width: width!, height: 900 });
+				await page.evaluate((text) => (document.documentElement.style.fontSize = `${text}%`), text);
+				const cut = await sentence.evaluate((node) => ({
+					sentence: node.scrollHeight > node.clientHeight || node.scrollWidth > node.clientWidth,
+					page: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+				}));
+				expect(cut, `${width}px at ${text}%`).toEqual({ sentence: false, page: false });
+			}
+		});
+
+test('a card keeps its height whatever its title, its sentence and its picture', async ({
+	page,
+}) => {
+	const heightWith = (title: string, sentence: string) =>
+		card.evaluate(
+			(card, [title, sentence]) => {
+				const link = card.querySelector('a')!;
+				link.textContent = title!;
+				document.getElementById(link.getAttribute('aria-describedby')!)!.textContent = sentence!;
+				return card.getBoundingClientRect().height;
+			},
+			[title, sentence],
+		);
+	const t = mapEntryCopy.fr;
+	const named = { number: null, label: 'Montmorency / Côte-Vertu / Bois-Franc par Snowdon' };
+	const late = `${t.furthestBehind} 12,5 min${t.nextStop('Édouard-Montpetit / Vincent-d’Indy')}`;
+
+	const card = page.locator('[data-slot="map-entry"]');
+	const heights: Record<string, number[]> = {};
+	for (const state of ['pictured', 'failed', 'words only']) {
+		// A picture that fails keeps its room. A card that never had one is words alone.
+		if (state === 'failed') await page.route('**/map/*.avif', (route) => route.abort());
+		await page.goto('/fr/lines/24?provider=stm&frameMode=live');
+		await settled(page);
+		await card.scrollIntoViewIfNeeded();
+		await expect(card.locator('img')).toHaveCount(state === 'pictured' ? 2 : 0);
+		if (state === 'words only')
+			await card.evaluate((node) => {
+				node.querySelector('.credit')!.remove();
+				node.querySelector('.pictured')!.classList.remove('pictured');
+			});
+		const measured: number[] = (heights[state] = []);
+		for (const density of ['compact', 'default'])
+			for (const [width, text] of [
+				[360, 100],
+				[390, 100],
+				[390, 200],
+				[768, 100],
+				[1440, 100],
+				[1920, 100],
+			]) {
+				await page.setViewportSize({ width: width!, height: 900 });
+				await page.locator('html').evaluate(
+					(html, [density, text]) => {
+						html.dataset.density = `${density}`;
+						html.style.fontSize = `${text}%`;
+					},
+					[density, text],
+				);
+				for (const line of [line24, named]) {
+					const title = t.on.live(t.line.name(line));
+					const plain = await heightWith(title, t.line.live);
+					measured.push(plain);
+					const where = [width, text, density, state, title].join(', ');
+					expect(await heightWith(title, late), where).toBe(plain);
+					expect(await heightWith(title, `${late} ${late}`), where).toBe(plain);
+				}
+			}
+	}
+	expect(heights.failed).toEqual(heights.pictured);
+});
+
+test('a long stop name is cut before the card grows, never its figure', async ({ page }) => {
+	const refresh = await installLateVehicle(page);
+	await page.goto('/fr/lines/24?provider=stm&frameMode=live');
+	await settled(page);
+	await refresh();
+	const card = page.locator('[data-slot="map-entry"]');
+	const sentence = card.locator('.fact');
+	await expect(sentence).toHaveText('Plus en retard : 8,5 min, prochain arrêt B9 Atwater');
+	const heights = async () => {
+		const measured = [];
+		for (const width of [360, 390, 1440]) {
+			await page.setViewportSize({ width, height: 900 });
+			measured.push((await card.boundingBox())!.height);
+		}
+		return measured;
+	};
+	const before = await heights();
+	await sentence.evaluate((node) => {
+		const words = [...node.childNodes].filter((child) => child instanceof Text).at(-1)!;
+		words.data = ', prochain arrêt Édouard-Montpetit / Vincent-d’Indy';
+	});
+	await expect(sentence).toHaveText(
+		'Plus en retard : 8,5 min, prochain arrêt Édouard-Montpetit / Vincent-d’Indy',
+	);
+	expect(await heights()).toEqual(before);
+	for (const width of [360, 390]) {
+		await page.setViewportSize({ width, height: 900 });
+		const shown = await sentence.evaluate((node) => {
+			const box = node.getBoundingClientRect();
+			const lines = [...node.querySelector('strong')!.getClientRects()];
+			return {
+				nameCut: node.scrollHeight > node.clientHeight,
+				figureLines: lines.length,
+				figureInside: lines.every(
+					({ right, bottom }) => right <= box.right && bottom <= box.bottom,
+				),
+			};
+		});
+		expect(shown, `${width}px`).toEqual({ nameCut: true, figureLines: 1, figureInside: true });
+	}
+});
+
+test('a picture that fails after the first paint moves nothing', async ({ page }) => {
+	let fail = () => {};
+	const failing = new Promise<void>((resolve) => (fail = resolve));
+	await page.route('**/map/*.avif', async (route) => {
+		await failing;
+		await route.abort();
+	});
+	await page.goto('/lines/24?provider=stm&frameMode=live');
+	await settled(page);
+	const card = page.locator('[data-slot="map-entry"]');
+	const boxes = async () => [await card.boundingBox(), await card.locator('a').boundingBox()];
+	await expect(card.locator('img')).toHaveCount(2);
+	const before = await boxes();
+	fail();
+	await expect(card.locator('img')).toHaveCount(0);
+	expect(await boxes()).toEqual(before);
+});
+
+test('a line’s card is in the first HTML of a cold visit, and stays for every direction', async ({
+	page,
+	request,
+}) => {
+	const host = `http://127.0.0.1:${process.env.TRANSIT_E2E_DATA_PORT ?? '4318'}/__overview`;
+	/** Keeps the page's readings waiting until the returned release. */
+	const hold = async () => {
+		const fixture = `map-entry:${randomUUID()}`;
+		expect((await request.post(`${host}/hold?fixture=${fixture}`)).status()).toBe(204);
+		await page.setExtraHTTPHeaders({ 'x-transit-fixture-hold': fixture });
+		return () => request.post(`${host}/release?fixture=${fixture}`);
+	};
+	const card = page.locator('[data-slot="map-entry"]');
+	const height = async () => (await card.boundingBox())!.height;
+	const waiting = page.locator('#punctuality [data-record-pending]');
+	const t = mapEntryCopy.en.line;
+
+	for (const [path, view, reading] of [
+		['/lines/9003', 'live', t.live],
+		['/lines/24', 'record', 'Most late arrivals: 12.0% at B9 Atwater'],
+	] as const) {
+		const release = await hold();
+		// No script runs on the streamed page before its readings are let go.
+		const script = '**/_app/immutable/**';
+		await page.route(script, (route) => route.abort());
+		await page.goto(`${path}?provider=stm&frameMode=${view}`, { waitUntil: 'commit' });
+		await expect(card.locator('.line')).toHaveText(t[view]);
+		await page.unroute(script);
+		await release();
+
+		const later = await hold();
+		await page.goto(`${path}?provider=stm&frameMode=${view}`, { waitUntil: 'commit' });
+		await expect(card.locator('.line')).toHaveText(t[view]);
+		const [first, before] = [await card.elementHandle(), await height()];
+		await later();
+		await settled(page);
+		await expect(card.locator('.line')).toHaveText(reading);
+		expect(await height()).toBe(before);
+		if (view === 'live') continue;
+		expect(await first!.evaluate((node) => node.isConnected)).toBe(true);
+
+		const direction = await hold();
+		const choice = page.getByRole('radiogroup', { name: 'Filter by direction' });
+		await choice.getByRole('radio').nth(1).click();
+		await expect(waiting).toBeVisible();
+		expect(await first!.evaluate((node) => node.isConnected)).toBe(true);
+		expect(await height()).toBe(before);
+		await direction();
+		await expect(waiting).toHaveCount(0);
+		await expect(card).toHaveCount(1);
+		expect(await first!.evaluate((node) => node.isConnected)).toBe(true);
+	}
+});
+
+test('a departure opens the same live map as its line, without the dates of its record', async ({
+	page,
+}) => {
+	const door = page.locator('[data-slot="map-entry"] a');
+	const opened = [];
+	for (const path of ['/lines/24', '/departure/24-0-0700']) {
+		await page.goto(`${path}?provider=stm&frameMode=live`);
+		await settled(page);
+		opened.push(await door.getAttribute('href'));
+	}
+	expect(opened).toEqual(Array(2).fill('/map?provider=stm&frameMode=live&line=24'));
+});
+
+test('a page without a card never asks for a route', async ({ page }) => {
+	const asked: string[] = [];
+	page.on('request', (request) => {
+		if (new URL(request.url()).pathname === '/api/schedule-map') asked.push(request.url());
+	});
+	const cardsOn = async (path: string) => {
+		await page.goto(`${path}&provider=stm`);
+		await settled(page);
+		await page.waitForLoadState('networkidle');
+		return page.locator('[data-slot="map-entry"]').count();
+	};
+	// A schedule-only line, then a departure in Record view.
+	expect(await cardsOn('/lines/9004?frameMode=live')).toBe(0);
+	expect(await cardsOn('/departure/24-0-0700?frameMode=record')).toBe(0);
+	expect(asked).toEqual([]);
+	expect(await cardsOn('/lines/24?frameMode=live')).toBe(1);
+	expect(asked).toHaveLength(1);
+});

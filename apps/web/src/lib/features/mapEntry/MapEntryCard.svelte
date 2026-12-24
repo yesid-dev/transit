@@ -2,9 +2,10 @@
 	import { Card } from '@yesid/ui/card';
 	import { mapCredit } from '#lib/features/map/mapCredit.ts';
 	import { trackMapOpen } from '#lib/site/analytics.ts';
-	import type { MapEntry } from './mapEntry.ts';
+	import type { MapEntry, MapEntryDrawing } from './mapEntry.ts';
 	import type { MapEntryFact } from './mapEntryFacts.ts';
 	import MapEntryPicture from './MapEntryPicture.svelte';
+	import { frameCentre } from './posterProjection.ts';
 
 	/*
 	 * One door to the map beside a picture of the city. Its link covers the card, picture included.
@@ -12,10 +13,13 @@
 	 */
 	let {
 		entry,
+		drawing,
 		fact = null,
 	}: {
 		entry: MapEntry;
-		/** A live reading that takes the static line's place under the title. */
+		/** What the picture shows of a line. A stop is ringed where it is: at the picture's centre. */
+		drawing?: MapEntryDrawing;
+		/** A reading that takes the static line's place under the title. */
 		fact?: MapEntryFact | null;
 	} = $props();
 
@@ -29,6 +33,13 @@
 			: null,
 	);
 
+	const drawn = $derived(
+		picture && entry.subject === 'stop' ? { ring: frameCentre(picture.frame) } : drawing,
+	);
+	// A figure stays on one line with its unit, and a comma after it hugs it.
+	const figure = $derived(fact?.number?.replaceAll(' ', '\u00a0'));
+	const gap = $derived(!fact?.words || fact.words.startsWith(',') ? '' : ' ');
+
 	function open(event: MouseEvent) {
 		// A middle click opens a new tab and sends auxclick; so does a right click, which opens nothing.
 		if (event.type === 'auxclick' && event.button !== 1) return;
@@ -38,7 +49,7 @@
 
 <div class="map-entry print:hidden" data-slot="map-entry">
 	<Card interactive textSize="inherit" class="gap-0 py-0">
-		<div class="layout" class:pictured={picture}>
+		<div class="layout" class:pictured={entry.picture} class:named={entry.subject !== 'network'}>
 			<div class="text">
 				<h2>
 					<a href={entry.door.href} aria-describedby={lineId} onclick={open} onauxclick={open}
@@ -47,20 +58,27 @@
 				</h2>
 				{#if fact}
 					<p id={lineId} class="line fact">
-						{#if fact.number}<strong>{fact.number}</strong>{/if}
-						{fact.words}
+						{fact.lead}
+						{#if figure}<strong>{figure}</strong>{/if}{gap}{fact.words}
 					</p>
 				{:else}
 					<p id={lineId} class="line">{entry.door.staticLine}</p>
 				{/if}
 			</div>
-			{#if picture}
-				<p class="credit">
+			{#if entry.picture}
+				<!-- A picture that fails leaves its room, and its credit's, so nothing on the page moves. -->
+				<p class="credit" style:visibility={picture ? undefined : 'hidden'}>
 					<span>{mapCredit.data.label}</span>
 					<span>{mapCredit.tiles.label}</span>
 				</p>
+			{/if}
+			{#if picture}
 				<div class="picture">
-					<MapEntryPicture {...picture} onfail={(poster) => (failedPoster = poster)} />
+					<MapEntryPicture
+						{...picture}
+						drawing={drawn}
+						onfail={(poster) => (failedPoster = poster)}
+					/>
 				</div>
 			{/if}
 		</div>
@@ -124,6 +142,17 @@
 		color: var(--muted-foreground);
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+	/* A stop's or a line's sentence has room for two lines, kept whichever sentence is shown, so the
+	   card never changes height. Its number comes first, so only a stop's name is ever cut. */
+	.named .line {
+		--lines: 2;
+		display: -webkit-box;
+		min-block-size: calc(var(--lines) * 1lh);
+		white-space: normal;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: var(--lines);
+		line-clamp: var(--lines);
 	}
 	.fact {
 		color: var(--foreground);
@@ -220,6 +249,10 @@
 			overflow: visible;
 			text-overflow: clip;
 			white-space: normal;
+		}
+		.named .line {
+			--lines: 3;
+			overflow: hidden;
 		}
 	}
 </style>

@@ -1,5 +1,5 @@
 import { render } from '@testing-library/svelte';
-import { createRawSnippet } from 'svelte';
+import { createRawSnippet, tick } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { readMapRecordCuts } from '#lib/filters/mapReadings.ts';
 import { dayOneRecordContext } from '#lib/site/dayOneRecordContext.ts';
@@ -47,6 +47,9 @@ const props = {
 	headsigns: { 0: 'North', 1: 'South' },
 	stopNames: { S1: 'Main Street' },
 	stopCodes: { S1: '1001' },
+	stops: [{ id: 'S1', name: 'Main Street', lat: 45.5, lon: -73.6 }],
+	realTime: true,
+	mapPicture: null,
 	operator: 'New City Transit',
 } as unknown as Parameters<typeof LineRecord>[1];
 const dayOne = {
@@ -70,7 +73,7 @@ describe('LineRecord on Day 1', () => {
 	});
 });
 
-describe('the link to the schedule delay map', () => {
+describe('the door to the Record map', () => {
 	const mapLink = (query: string) => {
 		const directory = createLineDirectory([{ id: '10', short: '10', type: 3 }], {
 			line: (id) => id,
@@ -83,7 +86,12 @@ describe('the link to the schedule delay map', () => {
 			} as unknown as typeof props,
 			context: new Map([[Symbol.for('transit.line-directory'), () => directory]]),
 		});
-		const link = view.getByRole('link', { name: 'See schedule delay on the map' });
+		const link = view.getByRole('link', { name: 'Line 10 on the Record map' });
+		expect(link).toHaveAccessibleDescription('Where this line ran late');
+		// After the first two charts, and the page's only door to the map.
+		const card = view.container.querySelector('.paired-line-readings')?.nextElementSibling;
+		expect(card).toContainElement(link);
+		expect(view.container.querySelectorAll('a[href*="/map"]')).toHaveLength(1);
 		const target = new URL(link.getAttribute('href')!, 'https://transit.yesid.dev');
 		view.unmount();
 		return target;
@@ -99,7 +107,7 @@ describe('the link to the schedule delay map', () => {
 			recordTo: '2026-12-04',
 			day_type: 'weekday',
 			time_band: 'morning',
-			mapLayer: 'corridors',
+			mapLayer: 'stops',
 			recordLine: '10',
 			recordDirection: '1',
 		});
@@ -113,5 +121,85 @@ describe('the link to the schedule delay map', () => {
 	it('keeps the vehicle type only when the line has it', () => {
 		expect(mapLink('route_type=3').searchParams.get('route_type')).toBe('3');
 		expect(mapLink('route_type=1').searchParams.has('route_type')).toBe(false);
+	});
+});
+
+describe('the sentence and the door to the Record map', () => {
+	const dates = { start_date: '2026-12-04', end_date: '2026-12-04', days_measured: ['2026-12-04'] };
+	const answer = (form: 'measure' | 'series', state: string, classified: number, late = 0) => {
+		const counts = { late, classified, scheduled: classified };
+		const evidence = { ...dates, days_included: ['2026-12-04'], days_not_measured: [], counts };
+		const reading = { state, state_text: { en: state, fr: state }, value: {}, evidence };
+		return {
+			kind: 'answer',
+			answer: {
+				form,
+				...reading,
+				coverage_note: null,
+				info: [{ minimum_sample: 30, minimum_coverage: 0.25 }],
+				cells: [{ ...reading, key: { direction: 0, stop_sequence: 1, stop: 'S1' } }],
+			},
+		};
+	};
+	const show = (answers: Record<string, unknown>, realTime = true) =>
+		render(LineRecord, {
+			props: {
+				...props,
+				realTime,
+				record: {
+					...record,
+					sections: sections.map((section) => ({
+						section,
+						answer: answers[section] ?? unanswered,
+					})),
+				},
+			} as unknown as typeof props,
+		});
+	const card = ({ container }: ReturnType<typeof show>) =>
+		container.querySelector('[data-slot="map-entry"]');
+
+	it('name the stop with the most late arrivals once the readings arrive', async () => {
+		const view = show({ stops: Promise.resolve(answer('series', 'measured', 1000, 122)) });
+		await vi.waitFor(() =>
+			expect(card(view)).toHaveTextContent('Most late arrivals: 12.2% at Main Street'),
+		);
+	});
+
+	it.each([
+		['the line is measured', answer('measure', 'too_few_to_judge', 3), true],
+		['the Engine is busy', { kind: 'busy' }, true],
+		['the line is timetable only', answer('measure', 'not_measured', 0), false],
+	])('are there from the start, and once %s', async (_, punctuality, shown) => {
+		const pending = Promise.withResolvers<unknown>();
+		const view = show({ punctuality: pending.promise });
+		const first = card(view);
+		expect(first).toHaveTextContent('Where this line ran late');
+		pending.resolve(punctuality);
+		await vi.waitFor(() =>
+			expect(view.container.querySelector('#punctuality [data-record-pending]')).toBeNull(),
+		);
+		await tick();
+		expect(card(view)).toBe(shown ? first : null);
+	});
+
+	it('stay the same card while another direction is read', async () => {
+		const view = show({ punctuality: answer('measure', 'measured', 900) });
+		const first = card(view);
+		await tick();
+		const sections = record.sections.map(({ section }) => ({
+			section,
+			answer: new Promise(() => {}),
+		}));
+		await view.rerender({ record: { ...record, direction: '1', sections } } as never);
+		expect(view.container.querySelector('#punctuality [data-record-pending]')).not.toBeNull();
+		expect(card(view)).toBe(first);
+		expect(first!.querySelector('a')).toHaveAttribute(
+			'href',
+			expect.stringContaining('recordDirection=1'),
+		);
+	});
+
+	it('are absent where no real-time data is published', () => {
+		expect(card(show({ punctuality: new Promise(() => {}) }, false))).toBeNull();
 	});
 });

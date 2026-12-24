@@ -3,12 +3,17 @@ import { stopPageTitle } from '#lib/seo/riderPageTitle.ts';
 import { error, redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { canonicalDetailTabLocation } from '#lib/site/detailTabs.ts';
+import { subjectPicture } from '#lib/server/cityPicture.ts';
 import { loadStopRecord } from '#lib/server/stopRecord.ts';
 import { archivedIdentity, validStopId, type EntityIdentity } from '#lib/server/entityIdentity.ts';
 import { withinBootBudget } from '#lib/server/timetable.ts';
 import { frameClock, parseAnswerFrameState } from '#lib/site/frameState.ts';
 import { stopFrameView, stopViewHref } from '#lib/site/stopFrame.ts';
-import { lineIsScheduleOnly, providerHasAlerts } from '#lib/site/providerCapabilities.ts';
+import {
+	lineIsScheduleOnly,
+	linesHaveRealTime,
+	providerHasAlerts,
+} from '#lib/site/providerCapabilities.ts';
 import { fetchCaptureSnapshot, fetchCaptureTripScope } from '#lib/live/captureSnapshot.ts';
 import { readyAnswers, streamed } from '#lib/server/readyAnswers.ts';
 
@@ -31,15 +36,13 @@ export const load: PageServerLoad = async (event) => {
 	const outsideCurrentTimetable = schedule != null && !scheduledStop;
 	const name = scheduledStop?.name.trim();
 	const lines = scheduledStop?.routes ?? [];
+	const servedBy = lines.map((line) => ({
+		id: line,
+		type: schedule?.routes.find((route) => route.id === line)?.type ?? null,
+	}));
 	const scheduleOnly =
-		lines.length > 0 &&
-		lines.every((line) =>
-			lineIsScheduleOnly(
-				provider,
-				line,
-				schedule?.routes.find((route) => route.id === line)?.type ?? null,
-			),
-		);
+		servedBy.length > 0 &&
+		servedBy.every(({ id: line, type }) => lineIsScheduleOnly(provider, line, type));
 	const hasAlerts = providerHasAlerts(provider);
 	const tripUpdatesPublished = provider?.inputs.trip_updates !== false;
 	const live = frameLive && !outsideCurrentTimetable && provider;
@@ -80,6 +83,8 @@ export const load: PageServerLoad = async (event) => {
 		scheduleOnly,
 		tripUpdatesPublished,
 		hasAlerts,
+		realTime: linesHaveRealTime(provider, servedBy),
+		mapPicture: subjectPicture(provider, scheduledStop ? [scheduledStop] : []),
 		...(name ? { seoTitle: stopPageTitle(stopDisplayName(name), scheduledStop?.code, lang) } : {}),
 		stopIdentity,
 		record: period

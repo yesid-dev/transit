@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Awaitable } from '#lib/site/ready.ts';
-	import type { Snippet } from 'svelte';
+	import { onMount, type Snippet } from 'svelte';
 	import './stopCards.css';
 	import { page } from '$app/state';
 	import type { Locale } from '#lib/i18n/index.ts';
@@ -34,6 +34,9 @@
 	} from '#lib/site/presenter.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import LineLiveNotices from '../lines/LineLiveNotices.svelte';
+	import { mapEntry, type MapEntryPicture } from '../mapEntry/mapEntry.ts';
+	import MapEntryCard from '../mapEntry/MapEntryCard.svelte';
+	import { nextVehicleFact } from '../mapEntry/mapEntryFacts.ts';
 	import AboutLiveFigures from '../record/AboutLiveFigures.svelte';
 	import { aboutTransitHref } from '../record/aboutMethodRow.ts';
 	import RecordAnswer from '../record/RecordAnswer.svelte';
@@ -49,7 +52,10 @@
 
 	let {
 		id,
+		code,
 		lines,
+		realTime,
+		mapPicture,
 		name,
 		operator,
 		locale,
@@ -66,7 +72,13 @@
 		heading,
 	}: {
 		id: StopId;
+		/** The code on the stop's sign, if it has one. */
+		code: string | null;
 		lines: readonly string[];
+		/** The agency publishes real-time data for a line that stops here. */
+		realTime: boolean;
+		/** The city's basemap picture framed on this stop. */
+		mapPicture: MapEntryPicture | null;
 		name: string;
 		operator: string;
 		locale: Locale;
@@ -89,6 +101,21 @@
 	const link = (path: string, mode?: 'live' | 'record') =>
 		frameLink(path, { locale, city, source: url, ...(mode ? { mode } : {}) });
 	const display = transitDisplay();
+	const entry = $derived(
+		mapEntry({ kind: 'stop', id, code, live: tripUpdatesPublished }, 'live', {
+			locale,
+			city,
+			source: url,
+			placement: 'stop',
+			realTime,
+			picture: mapPicture,
+		}),
+	);
+	// The server sends the card with its static line; the reading takes its place in the browser.
+	let hydrated = $state(false);
+	onMount(() => {
+		hydrated = true;
+	});
 	const predictionPageSize = 6;
 	const predictionsShape = {
 		shape: 'rows',
@@ -199,6 +226,14 @@
 				/>
 			{/if}
 		</div>
+		{#if entry}
+			<MapEntryCard
+				{entry}
+				fact={hydrated
+					? nextVehicleFact(readings?.rows[0], { now, locale, lineNumber: display.line })
+					: null}
+			/>
+		{/if}
 		<div class="min-w-0" data-slot="stop-live-predictions">
 			<!-- The answer above carries this feed's Live stamp. The card holds the table's height
 			     only while it waits, never around a short settled list. -->

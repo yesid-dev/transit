@@ -3,6 +3,7 @@ import {
 	agencyCapabilities,
 	capabilitySummary,
 	hasScheduleOnlyLines,
+	linesHaveRealTime,
 	liveModeUnavailableNotice,
 	routeTypeLiveGap,
 } from './providerCapabilities.ts';
@@ -16,6 +17,26 @@ it('keeps the rail key only for a city that declares lines without live data', (
 	expect(hasScheduleOnlyLines({ lines_without_live_data: [] })).toBe(false);
 	expect(hasScheduleOnlyLines(gap([]))).toBe(false);
 	expect(hasScheduleOnlyLines(null)).toBe(true);
+});
+
+it('finds real-time data for a stop or a line only where the agency publishes some', () => {
+	const inputs = { vehicle_positions: true, trip_updates: true };
+	const provider = {
+		inputs,
+		lines_without_live_data: [{ route_types: [1], route_ids: ['shuttle'] }],
+	};
+	const bus = { id: '24', type: 3 };
+	const metro = { id: 'M1', type: 1 };
+	expect(linesHaveRealTime(provider, [bus])).toBe(true);
+	expect(linesHaveRealTime(provider, [metro, bus])).toBe(true);
+	expect(linesHaveRealTime(provider, [metro, { id: 'shuttle', type: 3 }])).toBe(false);
+	// An archived stop, or one no line serves.
+	expect(linesHaveRealTime(provider, [])).toBe(false);
+	const one = { ...provider, inputs: { vehicle_positions: false, trip_updates: true } };
+	expect(linesHaveRealTime(one, [bus])).toBe(true);
+	const none = { ...provider, inputs: { vehicle_positions: false, trip_updates: false } };
+	expect(linesHaveRealTime(none, [bus])).toBe(false);
+	expect(linesHaveRealTime(null, [bus])).toBe(true);
 });
 
 const stm = {

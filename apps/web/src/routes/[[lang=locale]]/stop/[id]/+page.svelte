@@ -107,6 +107,8 @@
 			record={stopRecord}
 			{heading}
 			lineCount={data.stopLines.length}
+			realTime={data.realTime}
+			mapPicture={data.mapPicture}
 			scheduleOnly={data.scheduleOnly}
 		/>
 	{:else}
@@ -223,8 +225,11 @@
 					<StopLive
 						{heading}
 						id={data.seed.id}
+						code={data.stopCode || null}
 						name={name ?? code}
 						lines={data.stopLines}
+						realTime={data.realTime}
+						mapPicture={data.mapPicture}
 						{operator}
 						{locale}
 						{url}

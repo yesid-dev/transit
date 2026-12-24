@@ -12,6 +12,8 @@ const vehicle = (id: string, stop: string | null, named: boolean) => ({
 	toward: null,
 	stop,
 	reportedAt: named ? now - 30_000 : null,
+	lon: 0,
+	lat: 0,
 	...(named && stop ? { nextStop: { name: 'Alpha', href: `/stop/${stop}` } } : {}),
 });
 // 8539 has a named next stop; 8540 has none; 8541 names a stop the timetable does not list.

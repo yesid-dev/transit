@@ -188,6 +188,28 @@ test('opening a map from the Overview strip names the map and the page', async (
 	expect(sent('Map Open Record')).toHaveLength(1);
 });
 
+test('opening a map from a stop, a line or a departure names the page it was on', async ({
+	page,
+}) => {
+	const payloads = await capturePlausible(page);
+	await captureBeacon(page);
+	for (const [path, view, placement] of [
+		['/stop/S1', 'Record', 'stop'],
+		['/lines/24', 'Live', 'line'],
+		['/departure/24-0-0700', 'Live', 'departure'],
+	] as const) {
+		const query = `?provider=stm&frameMode=${view.toLowerCase()}`;
+		await page.goto(`http://${domain}:${port}${path}${query}`);
+		await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
+		await page.locator('[data-slot="map-entry"]').getByRole('link').click();
+		await expect(page).toHaveURL(/\/map\?/);
+		await expect
+			.poll(() => payloads.filter(({ n }) => n.startsWith('Map Open')).at(-1))
+			.toMatchObject({ n: `Map Open ${view}`, p: { placement } });
+	}
+	expect(payloads.filter(({ n }) => n.startsWith('Map Open'))).toHaveLength(3);
+});
+
 test('opening a map from the Network page names the map and placement', async ({ page }) => {
 	const payloads = await capturePlausible(page);
 	await captureBeacon(page);

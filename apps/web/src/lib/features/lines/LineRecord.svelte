@@ -1,12 +1,12 @@
 <script lang="ts">
-	import { untrack, type Snippet } from 'svelte';
+	import type { Snippet } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import {
 		pendingBlockSize,
 		skeletonBlockSize,
 		type RecordWaiting,
 	} from '../record/recordWaiting.ts';
-	import { isSettled, type Awaitable, type Ready } from '#lib/site/ready.ts';
+	import type { Awaitable, Ready } from '#lib/site/ready.ts';
 	import { page } from '$app/state';
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
 	import { SectionsToggle } from '@yesid/ui/brand';
@@ -47,11 +47,12 @@
 		recordStamp,
 	} from '#lib/site/presenter.ts';
 	import { providerHasAlerts } from '#lib/site/providerCapabilities.ts';
+	import type { MapEntryPicture } from '#lib/features/mapEntry/mapEntry.ts';
+	import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 	import type { loadLineRecord, LineSection } from '#lib/server/lineRecord.ts';
 	import { lineSectionAnswer, type LineAnswer } from './lineSections.ts';
 	import type { EngineResult, RecordAnswer, RecordMeasure } from '#lib/server/engine.ts';
 	import { carryFrameState } from '#lib/site/frameState.ts';
-	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import { overviewCopy } from '../home/overviewRecord.copy.ts';
 	import LineRecordReadings from './LineRecordReadings.svelte';
 	import LineRecordTop from './LineRecordTop.svelte';
@@ -59,7 +60,8 @@
 	import LineMeasurementLimits from './LineMeasurementLimits.svelte';
 	import LineRecordEvidence, { lineEvidenceSample } from './LineRecordEvidence.svelte';
 	import LineStopLadder from './LineStopLadder.svelte';
-	import { lineSectionTitles, lineTimetableOnly, lineViewHref } from './lineRecordText.ts';
+	import { lineSectionTitles, lineViewHref } from './lineRecordText.ts';
+	import { timetableOnlyReading } from './lineTimetable.svelte.ts';
 
 	let {
 		heading,
@@ -72,6 +74,9 @@
 		headsigns,
 		stopNames,
 		stopCodes,
+		stops,
+		realTime,
+		mapPicture,
 		operator,
 	}: {
 		heading: Snippet;
@@ -84,6 +89,12 @@
 		headsigns: Record<number, string>;
 		stopNames: Record<string, string>;
 		stopCodes: Record<string, string>;
+		/** The line's stops in the current timetable. */
+		stops: ScheduleEdition['stops'];
+		/** The agency publishes real-time data for this line, and the timetable still places it. */
+		realTime: boolean;
+		/** The city's basemap picture framed on them. */
+		mapPicture: MapEntryPicture | null;
 		operator: string;
 	} = $props();
 
@@ -144,32 +155,11 @@
 	const recorded = $derived(readings.availability() === 'recorded');
 	const outcomeOf = readings.outcome;
 	const answerOf = readings.answer;
-	const timetableOnlyOf = (result: EngineResult<RecordAnswer>) => {
-		const answer = answerOf(result);
-		return !!answer && answer.form === 'measure' && lineTimetableOnly(answer);
-	};
-	// A reading drawn on the server decides at once, on the server and on hydration alike.
-	let timetableOnly = $state(
-		untrack(() => {
-			const first = record.sections.find(({ section }) => section === 'punctuality')?.answer;
-			return !scheduleOnly && !!first && isSettled(first) && timetableOnlyOf(first);
-		}),
-	);
-	$effect(() => {
-		if (scheduleOnly) return;
-		const pending = punctualityAnswer;
-		if (isSettled(pending)) {
-			timetableOnly = timetableOnlyOf(pending);
-			return;
-		}
-		let active = true;
-		void pending.then((result) => {
-			if (active) timetableOnly = timetableOnlyOf(result);
-		});
-		return () => {
-			active = false;
-		};
-	});
+	const timetable = timetableOnlyReading(() => ({
+		line: `${record.city}/${record.line}`,
+		answer: scheduleOnly ? undefined : punctualityAnswer,
+	}));
+	const timetableOnly = $derived(timetable());
 	const wide = new MediaQuery('(min-width: 40rem)', true);
 	const stopRows = $derived(Object.keys(stopNames).length);
 	const shapes = $derived({
@@ -187,7 +177,6 @@
 		alerts: { shape: 'notice', count: 2 },
 	} satisfies Partial<Record<LineSection, RecordWaiting>>);
 
-	const display = transitDisplay();
 	const t = (en: string, fr: string) => choose(locale, en, fr);
 	const title = (section: LineSection) => t(...lineSectionTitles[section]);
 	const term = $derived(overviewCopy[locale]);
@@ -198,17 +187,6 @@
 		}),
 	);
 	const link = (path: string) => carryFrameState(localizeHref(path, locale, record.city), pinned);
-	const corridorMap = $derived.by(() => {
-		const target = new URL(link('/map'), pinned);
-		target.searchParams.set('mapLayer', 'corridors');
-		target.searchParams.set('recordLine', record.line);
-		if (record.direction != null) target.searchParams.set('recordDirection', record.direction);
-		// This page ignores the vehicle type, but the map applies it: any type other than the
-		// line's own would leave the map empty.
-		if (target.searchParams.get('route_type') !== String(display.directory.type(record.line)))
-			target.searchParams.delete('route_type');
-		return target.pathname + target.search;
-	});
 	const stamp = $derived({ kind: 'record' as const, label: recordStamp(record.period, locale) });
 	const answerFor = <S extends LineSection>(section: S) =>
 		lineSectionAnswer(record.sections, section)!;
@@ -414,9 +392,6 @@
 			},
 		]}
 	/>
-	<a class="inline-flex min-h-11 w-fit items-center text-primary underline" href={corridorMap}
-		>{t('See schedule delay on the map', 'Voir le retard à l’horaire sur la carte')}</a
-	>
 {/snippet}
 
 <div
@@ -449,6 +424,9 @@
 		{record}
 		{pinned}
 		{headsigns}
+		{stops}
+		realTime={realTime && !timetableOnly}
+		{mapPicture}
 		{operator}
 	/>
 	{#if scheduleOnly}

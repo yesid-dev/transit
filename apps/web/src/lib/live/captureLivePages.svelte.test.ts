@@ -1,6 +1,7 @@
 import { fireEvent, render, within } from '@testing-library/svelte';
-import { createRawSnippet } from 'svelte';
+import { createRawSnippet, type ComponentProps } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { page } from '$app/state';
 import LineLive from '#lib/features/lines/LineLive.svelte';
 import { mapEntryCopy } from '#lib/features/mapEntry/mapEntry.copy.ts';
 import { WHOLE_POSTER } from '#lib/features/mapEntry/posterProjection.ts';
@@ -28,6 +29,7 @@ vi.mock('$app/state', () => ({
 		url: new URL('https://transit.yesid.dev/lines/10?provider=example-city&frameMode=live'),
 		data: {
 			provider: {
+				inputs: {},
 				labels: { en: { operator: 'Example Transit' } },
 				download_licence: { source: { fr: 'd’Example Transit' } },
 			},
@@ -192,6 +194,8 @@ describe('LineLive capture-state parity with c30d15cf, no-data wording and stamp
 				tracksVehicles: false,
 				hasAlerts: false,
 				mainStops: [],
+				realTime: true,
+				mapPicture: null,
 				capture: snap,
 				trips: null,
 				record: null,
@@ -207,6 +211,114 @@ describe('LineLive capture-state parity with c30d15cf, no-data wording and stamp
 		expect(answer.textContent).toContain(sentence);
 		expect(answer.textContent).not.toMatch(/\bShowing\b/);
 		expect(answer.querySelector('[data-slot="stamp"]')?.textContent?.trim() ?? null).toBe(stamp);
+	});
+});
+
+describe('the map entry card on Line Live', () => {
+	const vehicle = (id: string, delay: number, stop: string | null, trip: string | null = id) => ({
+		id,
+		vehicle_id: id,
+		route_id: LINE,
+		trip_id: trip,
+		direction_id: null,
+		stop_id: stop,
+		observed_at: ago(5),
+		delay,
+		latitude: 45.5,
+		longitude: -73.6,
+	});
+	const capture = (...vehicles: ReturnType<typeof vehicle>[]) =>
+		({
+			...snapshot(feed('vehicle_positions')),
+			feeds: {
+				vehicle_positions: feed('vehicle_positions'),
+				trip_updates: feed('trip_updates'),
+			},
+			vehicle_positions: vehicles,
+		}) as unknown as CaptureSnapshot;
+	const unasked = { kind: 'unconfigured' };
+	const punctuality = (answer: unknown) => ({
+		city: CITY,
+		line: LINE,
+		period: { from: '2026-06-14', to: '2026-06-20' },
+		directionalFrequency: unasked,
+		sections: [
+			{ section: 'punctuality', answer },
+			{ section: 'frequency', answer: unasked },
+			{ section: 'boundaries', answer: unasked },
+		],
+	});
+	const measure = (state: string, classified: number) => ({
+		kind: 'answer',
+		answer: {
+			form: 'measure',
+			state,
+			state_text: { en: state, fr: state },
+			evidence: { counts: { classified } },
+		},
+	});
+	const show = (props: Record<string, unknown>) =>
+		render(LineLive, {
+			props: {
+				heading,
+				line: LINE,
+				name: 'Line 10',
+				city: CITY,
+				locale: 'en',
+				url: URL_BASE,
+				operator: 'Example Transit',
+				timeZone: 'America/Toronto',
+				scheduleOnly: false,
+				knownLine: true,
+				tracksVehicles: false,
+				hasAlerts: false,
+				mainStops: [],
+				realTime: true,
+				mapPicture: null,
+				capture: capture(),
+				trips: null,
+				record: null,
+				stopNames: { [STOP]: 'Main & 1st' },
+				headsigns: {},
+				predictionHeadsigns: {},
+				...props,
+			} as unknown as ComponentProps<typeof LineLive>,
+		});
+	const card = (view: ReturnType<typeof show>) =>
+		view.container.querySelector<HTMLElement>('[data-slot="map-entry"]');
+
+	it('names the latest vehicle of the page’s own list', () => {
+		const view = show({ capture: capture(vehicle('1', 330, null), vehicle('2', 510, STOP)) });
+		expect(card(view)).toHaveTextContent('Furthest behind: 8.5 min, next stop Main & 1st');
+		expect(view.container.querySelector('#line-detail-live')?.textContent).toContain('8.5 min');
+	});
+
+	it('shows its static line at once, and goes only when the line is timetable only', async () => {
+		const quiet = capture(vehicle('1', 0, null, null));
+		for (const [answer, shown] of [
+			[measure('measured', 900), true],
+			[{ kind: 'busy' }, true],
+			[measure('not_measured', 0), false],
+		] as const) {
+			const pending = Promise.withResolvers<unknown>();
+			const view = show({ record: punctuality(pending.promise), capture: quiet });
+			expect(card(view)).toHaveTextContent('Where its vehicles are');
+			pending.resolve(answer);
+			await vi.waitFor(() => expect(card(view) !== null).toBe(shown));
+			view.unmount();
+		}
+	});
+
+	it('is absent without real-time data, published positions, or a measured record', () => {
+		const inputs = page.data.provider!.inputs;
+		expect(card(show({ realTime: false }))).toBeNull();
+		inputs.vehicle_positions = false;
+		expect(card(show({}))).toBeNull();
+		delete (inputs as Partial<typeof inputs>).vehicle_positions;
+		// Timetable only: its record has no arrival to count, and no vehicle is on a trip now.
+		const record = punctuality(measure('not_measured', 0));
+		expect(card(show({ record, capture: capture(vehicle('1', 0, null, null)) }))).toBeNull();
+		expect(card(show({ record, capture: capture(vehicle('1', 0, null)) }))).not.toBeNull();
 	});
 });
 
@@ -282,7 +394,10 @@ describe('StopLive capture-state parity with c30d15cf, not-published precedence 
 		const view = render(StopLive, {
 			props: {
 				id: STOP,
+				code: '1001',
 				lines: [LINE],
+				realTime: true,
+				mapPicture: null,
 				name: 'Main & 1st',
 				operator: 'Example Transit',
 				locale: 'en',
@@ -309,6 +424,13 @@ describe('StopLive capture-state parity with c30d15cf, not-published precedence 
 		expect(predictions.textContent).not.toMatch(/No live data|not tracked in this city/);
 		expect(answer.textContent).not.toMatch(/\bShowing\b/);
 		expect(answer.querySelector('[data-slot="stamp"]')?.textContent?.trim() ?? null).toBe(stamp);
+		// The map entry card keeps its static line without a prediction, and needs a feed of them.
+		const card = view.container.querySelector('[data-slot="map-entry"]');
+		expect(card !== null).toBe(tripUpdatesPublished);
+		if (card) {
+			expect(answer.nextElementSibling).toBe(card);
+			expect(card.textContent).toContain('Vehicles on their way to this stop');
+		}
 	});
 });
 

@@ -1,5 +1,11 @@
 <script lang="ts">
 	import { heldWhileLoading, releaseWhenDrawn } from '#lib/features/record/heldReading.ts';
+	import { createSettledAwait } from '#lib/features/record/settledRecord.svelte.ts';
+	import { mapEntry, type MapEntryPicture } from '#lib/features/mapEntry/mapEntry.ts';
+	import MapEntryCard from '#lib/features/mapEntry/MapEntryCard.svelte';
+	import { latestStop, latestStopFact } from '#lib/features/mapEntry/mapEntryFacts.ts';
+	import { cityProjection } from '#lib/features/mapEntry/posterProjection.ts';
+	import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 	import { Skeleton } from '@yesid/ui/skeleton';
 	import type { Ready } from '#lib/site/ready.ts';
 	import { FactList, FactRow } from '@yesid/ui/reporting';
@@ -61,6 +67,9 @@
 		record,
 		pinned,
 		headsigns,
+		stops,
+		realTime,
+		mapPicture,
 		operator,
 	}: {
 		name: string;
@@ -70,12 +79,19 @@
 		record: Ready<ReturnType<typeof loadLineRecord>>;
 		pinned: URL;
 		headsigns: Record<number, string>;
+		/** The line's stops in the current timetable. */
+		stops: ScheduleEdition['stops'];
+		/** The Record map has readings to show for this line, as far as the page can tell yet. */
+		realTime: boolean;
+		/** The city's basemap picture framed on them. */
+		mapPicture: MapEntryPicture | null;
 		operator: string;
 	} = $props();
 
 	const t = (en: string, fr: string) => choose(locale, en, fr);
 	const agency = $derived(agencyName(operator, page.data.provider));
-	const { directionLabel } = transitDisplay();
+	const display = transitDisplay();
+	const { directionLabel } = display;
 	const title = (section: LineSection) => t(...lineSectionTitles[section]);
 	const bands = $derived(t('Early, on time and late', 'En avance, à l’heure et en retard'));
 	const stamp = $derived({ kind: 'record' as const, label: recordStamp(record.period, locale) });
@@ -118,6 +134,33 @@
 		const answer = answerOf(result);
 		return answer && answer.form === 'series' && answer.cells.length ? answer : null;
 	}
+	const byStop = createSettledAwait(() => answerFor('stops'));
+	const latest = $derived(latestStop(answerOf(byStop()), stops));
+	const project = $derived(cityProjection(page.data.provider));
+	const entry = $derived(
+		mapEntry(
+			{
+				kind: 'line',
+				id: record.line,
+				name: display.lineName(record.line),
+				type: display.directory.type(record.line),
+				live: true,
+				direction: record.direction,
+			},
+			'record',
+			{
+				locale,
+				city: record.city,
+				source: pinned,
+				placement: 'line',
+				realTime,
+				picture: mapPicture,
+			},
+		),
+	);
+	const drawing = $derived(
+		project ? { stops: stops.map(project), ring: latest && project(latest.stop) } : undefined,
+	);
 	let dailyTable = $state(false);
 	let hoursTable = $state(false);
 	let directionField = $state<HTMLDivElement>();
@@ -468,6 +511,8 @@
 			</div>
 		</DashboardGrid>
 	</div>
+
+	{#if entry}<MapEntryCard {entry} {drawing} fact={latestStopFact(latest, locale)} />{/if}
 
 	<!-- Own collapsed card after the top pair so Day by day stays above the desktop fold. -->
 	<ThresholdExplorer {locale} card id="thresholds" />

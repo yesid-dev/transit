@@ -53,6 +53,22 @@ export function lineIsScheduleOnly(
 	);
 }
 
+/**
+ * Whether the agency publishes real-time data for at least one of these lines. Without it neither
+ * map has anything of them to show: nothing now, and nothing recorded.
+ */
+export function linesHaveRealTime(
+	provider:
+		| (NonNullable<Parameters<typeof lineIsScheduleOnly>[0]> & { inputs: Record<string, boolean> })
+		| null
+		| undefined,
+	lines: readonly { readonly id: string; readonly type: number | null }[],
+): boolean {
+	if (provider?.inputs.vehicle_positions === false && provider.inputs.trip_updates === false)
+		return false;
+	return lines.some(({ id, type }) => !lineIsScheduleOnly(provider, id, type));
+}
+
 /** Whether a city declares any line without live data; unknown cities keep the rail key. */
 export function hasScheduleOnlyLines(provider: Parameters<typeof lineIsScheduleOnly>[0]): boolean {
 	return (

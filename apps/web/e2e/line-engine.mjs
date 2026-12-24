@@ -194,10 +194,15 @@ export function lineEngine(url, { stableRanking = false } = {}) {
 						{
 							direction,
 							stop_sequence: 1,
-							stop: 'First stop',
+							stop: '52095',
 						},
-						values,
-						{ counts, share_observed: 0.5, timepoint: true },
+						// Late a little more often than the next one, so the line has one latest stop.
+						{ ...values, late: values.late + 0.02 },
+						{
+							counts: { ...counts, late: counts.late + 2 },
+							share_observed: 0.5,
+							timepoint: true,
+						},
 					),
 					cell(
 						{ direction, stop_sequence: 2, stop: 'Second stop' },
@@ -244,6 +249,7 @@ export function lineEngine(url, { stableRanking = false } = {}) {
 			body: {
 				cells,
 				coverage_note,
+				...(group === 'stop' ? { info: [{ minimum_sample: 30, minimum_coverage: 0.25 }] } : {}),
 				evidence:
 					group === 'day' && from !== to ? { ...evidence, days_not_measured: [to] } : evidence,
 			},

@@ -38,6 +38,7 @@ const props = {
 	record,
 	heading,
 	lineCount: 2,
+	realTime: true,
 } as unknown as Parameters<typeof StopEngineRecord>[1];
 const dayOne = {
 	title: 'No full day recorded yet',
@@ -154,5 +155,53 @@ describe('StopEngineRecord wheelchair boarding', () => {
 			expect(row).not.toHaveTextContent(
 				/does not declare|ne déclare|accessibility information|information d’accessibilité/,
 			);
+	});
+});
+
+describe('the door to the Record map', () => {
+	const counts = { classified: 1000, on_time: 400, late: 587, early: 13 };
+	const day = '2026-12-04';
+	const dates = { start_date: day, end_date: day, days_included: [day], days_measured: [day] };
+	const late = {
+		kind: 'answer' as const,
+		answer: {
+			form: 'measure',
+			state: 'measured',
+			value: { on_time: 0.4, late: 0.587, early: 0.013 },
+			coverage_note: null,
+			evidence: { ...dates, days_not_measured: [], counts },
+		},
+	};
+	const withPunctuality = (answer: unknown) => ({
+		...props,
+		record: {
+			...record,
+			sections: record.sections.map((entry) =>
+				entry.section === 'punctuality' ? { ...entry, answer } : entry,
+			),
+		},
+	});
+
+	it('follows the first two charts and takes the late share once it arrives', async () => {
+		const view = render(StopEngineRecord, {
+			props: withPunctuality(Promise.resolve(late)) as unknown as typeof props,
+		});
+		const link = view.getByRole('link', { name: 'Stop 1001 on the Record map' });
+		expect(view.container.querySelector('.stop-timing-cards')?.nextElementSibling).toContainElement(
+			link,
+		);
+		// The share streams in after the first screen and takes the static line's place.
+		expect(link).toHaveAccessibleDescription('Late arrivals here and at nearby stops');
+		await vi.waitFor(() =>
+			expect(link).toHaveAccessibleDescription('58.7% of arrivals here were late'),
+		);
+	});
+
+	it('is absent where only a timetable is published, or the map has nothing of the stop', () => {
+		for (const closed of [{ scheduleOnly: true }, { realTime: false }]) {
+			const view = render(StopEngineRecord, { props: { ...props, ...closed } });
+			expect(view.container.querySelector('[data-slot="map-entry"]')).toBeNull();
+			view.unmount();
+		}
 	});
 });

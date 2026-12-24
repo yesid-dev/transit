@@ -110,6 +110,8 @@
 					tracksVehicles={!vehicleTrackingDisabled(data.provider)}
 					hasAlerts={data.hasAlerts}
 					mainStops={data.mainStops}
+					realTime={data.realTime}
+					mapPicture={data.mapPicture}
 					capture={data.capture}
 					trips={data.trips}
 					{record}
@@ -129,6 +131,9 @@
 				headsigns={data.directionHeadsigns}
 				stopNames={data.stopNames}
 				stopCodes={data.stopCodes}
+				stops={data.schedule?.stops ?? []}
+				realTime={data.realTime}
+				mapPicture={data.mapPicture}
 				{operator}
 			/>
 		{:else}
