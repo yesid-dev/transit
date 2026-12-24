@@ -135,7 +135,75 @@ it('passes caller AbortSignal through cachedScheduleEdition without leaving a sh
 	expect(query).toHaveBeenCalledTimes(2);
 });
 
-it('asks for the timetable again on the next request when the last read brought none', async () => {
+it('holds a confirmed empty timetable without asking the Engine again', async () => {
+	query.mockImplementation(({ path }) =>
+		Promise.resolve(answer(path === '/cities' ? catalog : { schedule: null })),
+	);
+
+	const first = readTimetable(options);
+	await first.loadCatalog();
+	await expect(first.loadEdition(DEMO)).resolves.toBeNull();
+	// One read with the known revision records the confirmed null schedule.
+	const checked = readTimetable(options);
+	await expect(checked.loadEdition(DEMO)).resolves.toBeNull();
+
+	query.mockClear();
+	for (let i = 0; i < 20; i += 1) {
+		await vi.advanceTimersByTimeAsync(1_000);
+		await expect(readTimetable(options).loadEdition(DEMO)).resolves.toBeNull();
+	}
+	expect(query).not.toHaveBeenCalled();
+});
+
+it('honours a busy Engine retry wait for both timetables and the catalogue', async () => {
+	let schedule: unknown = { kind: 'busy', retryAfterMs: 30_000 };
+	query.mockImplementation(({ path }) =>
+		Promise.resolve(path === '/cities' ? answer(catalog) : schedule),
+	);
+
+	const first = readTimetable(options);
+	await first.loadCatalog();
+	await expect(first.loadEdition(DEMO)).resolves.toBeNull();
+	const checked = readTimetable(options);
+	await expect(checked.loadEdition(DEMO)).resolves.toBeNull();
+
+	query.mockClear();
+	for (let i = 0; i < 20; i += 1) {
+		await vi.advanceTimersByTimeAsync(1_000);
+		await expect(readTimetable(options).loadEdition(DEMO)).resolves.toBeNull();
+	}
+	expect(query).not.toHaveBeenCalled();
+
+	await vi.advanceTimersByTimeAsync(10_000);
+	schedule = answer({ schedule: edition });
+	await expect(readTimetable(options).loadEdition(DEMO)).resolves.toBe(edition);
+	expect(query.mock.calls.map(([question]) => question.path)).toEqual([
+		'/cities',
+		'/demo/schedule-index',
+	]);
+});
+
+it('honours a busy Engine retry wait when the catalogue itself has not loaded yet', async () => {
+	query.mockResolvedValueOnce({ kind: 'busy', retryAfterMs: 30_000 });
+	const first = readTimetable({ ...options, needsSchedule: false });
+	await expect(first.loadCatalog()).rejects.toThrow('Provider catalog unavailable');
+
+	query.mockClear();
+	await vi.advanceTimersByTimeAsync(10_000);
+	await expect(readTimetable({ ...options, needsSchedule: false }).loadCatalog()).rejects.toThrow(
+		'Provider catalog unavailable',
+	);
+	expect(query).not.toHaveBeenCalled();
+
+	await vi.advanceTimersByTimeAsync(20_000);
+	query.mockResolvedValueOnce(answer(catalog));
+	await expect(readTimetable({ ...options, needsSchedule: false }).loadCatalog()).resolves.toBe(
+		catalog,
+	);
+	expect(query.mock.calls.map(([question]) => question.path)).toEqual(['/cities']);
+});
+
+it('asks for the timetable again on the next request when the last read failed and none is held', async () => {
 	let schedule: unknown = { kind: 'unreachable' };
 	query.mockImplementation(({ path }) =>
 		Promise.resolve(path === '/cities' ? answer(catalog) : schedule),

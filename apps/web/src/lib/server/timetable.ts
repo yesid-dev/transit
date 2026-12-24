@@ -36,18 +36,23 @@ const timetables = new Map<
 >();
 
 function ensureCatalogRead(visitorIp: string | null, waitUntil?: (work: Promise<void>) => void) {
-	if (!catalogRead && (!catalog || Date.now() >= catalogRetryAt)) {
+	if (!catalogRead && Date.now() >= catalogRetryAt) {
 		catalogRead = query(citiesQuestion, catalogSchema, visitorIp)
 			.then((result) => {
 				discoveryFailed = result.kind !== 'answer';
-				if (result.kind !== 'answer') return;
-				catalog = result.answer;
-				for (const city of timetables.keys()) {
-					if (!catalog.providers.some(({ id }) => id === city)) timetables.delete(city);
+				if (result.kind === 'answer') {
+					catalog = result.answer;
+					catalogRetryAt = Date.now() + CATALOG_REFRESH_MS;
+					for (const city of timetables.keys()) {
+						if (!catalog.providers.some(({ id }) => id === city)) timetables.delete(city);
+					}
+				} else if (result.kind === 'busy') {
+					catalogRetryAt = Date.now() + (result.retryAfterMs ?? CATALOG_REFRESH_MS);
+				} else {
+					catalogRetryAt = catalog ? Date.now() + CATALOG_REFRESH_MS : 0;
 				}
 			})
 			.finally(() => {
-				catalogRetryAt = Date.now() + CATALOG_REFRESH_MS;
 				catalogRead = undefined;
 			});
 		waitUntil?.(catalogRead);
@@ -72,17 +77,24 @@ function readEdition(
 	const prior = timetables.get(city);
 	const state = prior ?? { edition: null, retryAt: 0 };
 	if (prior?.read) return prior;
-	if (revision && prior?.edition && prior.revision === revision && Date.now() < prior.retryAt) {
+	if (revision && prior && prior.revision === revision && Date.now() < prior.retryAt) {
 		return prior;
 	}
 	if (provider) timetables.set(city, state);
 	state.read = query(scheduleQuestion(city), scheduleIndexSchema, visitorIp)
 		.then((result) => {
 			state.revision = revision;
-			const fresh = result.kind === 'answer' && !result.lastGood && !result.cacheStale;
-			state.retryAt = Date.now() + (fresh && revision ? TIMETABLE_REFRESH_MS : CATALOG_REFRESH_MS);
-			if (result.kind === 'answer' && (fresh || !state.edition)) {
-				state.edition = result.answer.schedule;
+			if (result.kind === 'answer') {
+				const fresh = !result.lastGood && !result.cacheStale;
+				state.retryAt =
+					Date.now() + (fresh && revision ? TIMETABLE_REFRESH_MS : CATALOG_REFRESH_MS);
+				if (fresh || !state.edition) {
+					state.edition = result.answer.schedule;
+				}
+			} else if (result.kind === 'busy') {
+				state.retryAt = Date.now() + (result.retryAfterMs ?? CATALOG_REFRESH_MS);
+			} else {
+				state.retryAt = state.edition ? Date.now() + CATALOG_REFRESH_MS : 0;
 			}
 		})
 		.finally(() => {
