@@ -5,16 +5,18 @@ import json
 from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
+from typing import Any
 from zoneinfo import ZoneInfo
 
-from test_engine import FRIDAY, THURSDAY, Trip, _build_store, http
+from test_engine import FRIDAY, SUNDAY, THURSDAY, Trip, _build_store, http
 from test_historical_measures import _write_table
 
-from transit_engine.answer_contract import MissingDataAnswer, violations
+from transit_engine.answer_contract import MissingDataAnswer, RankingAnswer, violations
 from transit_engine.clean_manifest import FEED_POLLS
 from transit_engine.coverage import MISSING_DATA_METHOD_VERSION, missing_data, missing_data_csv
-from transit_engine.measures import Question, ask, methods
+from transit_engine.measures import EntityKind, Question, ask, methods
 from transit_engine.partials import PartialResults
+from transit_engine.ranking import Ranking, rank
 from transit_engine.server import Engine
 from transit_engine.store import Store
 
@@ -185,6 +187,174 @@ def test_punctuality_attaches_hours_covered_and_excludes_sub_25_day_from_multida
         FRIDAY.isoformat(),
         saturday.isoformat(),
     ]
+
+
+def _low_day_store(root: Path, *days: tuple[date, bool]) -> Store:
+    """Build days of 60 trips at stops s1 and s2: well observed, or 10% observed and all late."""
+
+    def trip(index: int, low: bool) -> Trip:
+        delays: tuple[int | None, ...] = (400 if index < 20 else 0, 400 if index < 3 else -90)
+        if low:
+            delays = (900, 900) if index < 6 else (None, None)
+        return Trip(
+            f"T{index}", "10", 0, "ran", None, True, delays, index, stop_ids=("s1", "s2")
+        )
+
+    trips = {day: tuple(trip(index, low) for index in range(60)) for day, low in days}
+    return replace(_build_store(root, 13, trips), partial_results=PartialResults())
+
+
+def _late_map(store: Store, start: date, end: date, **cuts: Any) -> dict[str, Any]:
+    return ask(store, Question("late", "stm", start, end, group="stop_id", map_view=True, **cuts))
+
+
+def test_map_late_stops_leave_out_the_low_coverage_days_their_pages_leave_out(
+    tmp_path: Path,
+) -> None:
+    store = _low_day_store(tmp_path, (THURSDAY, False), (FRIDAY, True))
+    selections: tuple[dict[str, Any], ...] = ({}, {"line": "10"}, {"day_type": "weekday"})
+    for cuts in selections:
+        stops = _late_map(store, THURSDAY, FRIDAY, **cuts)
+        assert stops["stop"] == ["s1", "s2"]
+        assert stops["value"] == [333, 50]
+        assert stops["sample"] == [60, 60]
+        assert stops["state"] == [3, 3]
+        assert stops["evidence"]["days_included"] == [THURSDAY.isoformat()]
+        for stop, value, sample in zip(
+            stops["stop"], stops["value"], stops["sample"], strict=True
+        ):
+            page = ask(store, Question("punctuality", "stm", THURSDAY, FRIDAY, stop=stop, **cuts))
+            assert value == round(1000 * page["value"]["late"])
+            assert sample == page["evidence"]["counts"]["classified"]
+            for key in ("days_included", "days_excluded_low_coverage", "hours_covered"):
+                assert stops["evidence"][key] == page["evidence"][key]
+        assert stops["evidence"]["days_excluded_low_coverage"] == [FRIDAY.isoformat()]
+
+
+def test_map_late_stops_are_empty_when_every_day_is_low_and_keep_a_single_low_day(
+    tmp_path: Path,
+) -> None:
+    monday = FRIDAY + timedelta(days=3)
+    store = _low_day_store(tmp_path, (FRIDAY, True), (monday, True))
+    low_days = [FRIDAY.isoformat(), monday.isoformat()]
+
+    empty = _late_map(store, FRIDAY, monday)
+    assert [empty[key] for key in ("stop", "value", "sample", "state")] == [[], [], [], []]
+    assert empty["evidence"]["days_included"] == []
+    assert empty["evidence"]["days_measured"] == low_days
+    assert empty["evidence"]["days_excluded_low_coverage"] == low_days
+
+    # One day alone is the reader's own choice of day: it stays, and each stop says it is too thin.
+    alone = _late_map(store, FRIDAY, FRIDAY)
+    assert "days_excluded_low_coverage" not in alone["evidence"]
+    assert alone["evidence"]["days_included"] == [FRIDAY.isoformat()]
+    assert alone["stop"] == ["s1", "s2"]
+    assert alone["sample"] == [6, 6]
+    assert alone["state"] == [0, 0]
+    page = ask(store, Question("punctuality", "stm", FRIDAY, FRIDAY, stop="s1"))
+    assert page["state"] == "not_measured"
+    assert "days_excluded_low_coverage" not in page["evidence"]
+
+
+def test_punctuality_rankings_leave_out_the_low_coverage_days_their_pages_leave_out(
+    tmp_path: Path,
+) -> None:
+    store = _low_day_store(tmp_path, (THURSDAY, False), (FRIDAY, True))
+    entities: tuple[tuple[EntityKind, str, set[str]], ...] = (
+        ("line", "line", {"10"}),
+        ("stop", "stop", {"s1", "s2"}),
+    )
+    for measure in ("early", "on_time", "late", "median_delay", "p90_delay"):
+        for kind, cut, ids in entities:
+            ranking = rank(store, Ranking(Question(measure, "stm", THURSDAY, FRIDAY), kind))
+            assert violations(RankingAnswer, ranking) == []
+            assert {row["id"] for row in ranking["rows"]} == ids
+            for row in ranking["rows"]:
+                selection: dict[str, Any] = {cut: row["id"]}
+                page = ask(store, Question(measure, "stm", THURSDAY, FRIDAY, **selection))
+                assert row["value"] == page["value"][measure]
+                assert row["sample"] == page["evidence"]["counts"]["classified"]
+                assert ranking["coverage_note"] == page["coverage_note"]
+                for key in ("days_included", "days_excluded_low_coverage", "hours_covered"):
+                    assert ranking["evidence"][key] == page["evidence"][key]
+            assert ranking["evidence"]["days_excluded_low_coverage"] == [FRIDAY.isoformat()]
+
+    # Trip measures never had the rule, so a trip ranking still counts both days.
+    trips = rank(store, Ranking(Question("trips_run", "stm", THURSDAY, FRIDAY), "line"))
+    assert trips["evidence"]["days_included"] == [THURSDAY.isoformat(), FRIDAY.isoformat()]
+    assert "days_excluded_low_coverage" not in trips["evidence"]
+
+
+def test_punctuality_rankings_are_empty_when_every_day_is_low_and_keep_a_single_low_day(
+    tmp_path: Path,
+) -> None:
+    monday = FRIDAY + timedelta(days=3)
+    store = _low_day_store(tmp_path, (FRIDAY, True), (monday, True))
+
+    empty = rank(store, Ranking(Question("late", "stm", FRIDAY, monday), "stop"))
+    assert (empty["rows"], empty["excluded"], empty["ranked_count"]) == ([], [], 0)
+    assert empty["evidence"]["days_included"] == []
+    assert empty["evidence"]["days_excluded_low_coverage"] == [
+        FRIDAY.isoformat(),
+        monday.isoformat(),
+    ]
+
+    alone = rank(store, Ranking(Question("late", "stm", FRIDAY, FRIDAY), "stop"))
+    assert "days_excluded_low_coverage" not in alone["evidence"]
+    assert {row["id"]: row["reason"] for row in alone["excluded"]} == {
+        "s1": "not_measured",
+        "s2": "not_measured",
+    }
+
+
+def test_a_day_filter_that_leaves_one_low_day_keeps_it_everywhere(tmp_path: Path) -> None:
+    store = _low_day_store(tmp_path, (FRIDAY, True), (SUNDAY, False))
+    selections: tuple[tuple[dict[str, Any], date, list[str] | None], ...] = (
+        ({"day_type": "weekday"}, FRIDAY, None),
+        ({}, SUNDAY, [FRIDAY.isoformat()]),
+    )
+    for cuts, included, excluded in selections:
+        page = ask(store, Question("late", "stm", FRIDAY, SUNDAY, stop="s1", **cuts))
+        stops = _late_map(store, FRIDAY, SUNDAY, **cuts)
+        ranking = rank(store, Ranking(Question("late", "stm", FRIDAY, SUNDAY, **cuts), "stop"))
+        for answer in (page, stops, ranking):
+            assert answer["evidence"]["days_included"] == [included.isoformat()]
+            assert answer["evidence"].get("days_excluded_low_coverage") == excluded
+        sample = page["evidence"]["counts"]["classified"]
+        assert stops["sample"][stops["stop"].index("s1")] == sample
+        (ranked,) = (
+            row for row in (*ranking["rows"], *ranking["excluded"]) if row["id"] == "s1"
+        )
+        assert ranked["sample"] == sample
+
+
+def test_departure_ranking_matches_its_page_when_a_low_day_is_left_out(tmp_path: Path) -> None:
+    start = THURSDAY + timedelta(days=4)
+    low = start + timedelta(days=5)
+
+    def trips(day: date) -> tuple[Trip, ...]:
+        # 8 stops on each of 4 departures. The low day saw 7 of its 32, all late, on the first.
+        good = (400, 400, 0, 0, 0, 0, 0, 0)
+        seen = {0: (900,) * 7 + (None,)}
+        return tuple(
+            Trip(
+                f"D{index}", "10", 0, "ran", None, True,
+                seen.get(index, (None,) * 8) if day == low else good, 60 * index,
+            )
+            for index in range(4)
+        )
+
+    days = [start + timedelta(days=offset) for offset in range(6)]
+    store = _build_store(tmp_path, 13, {day: trips(day) for day in days})
+    ranking = rank(store, Ranking(Question("late", "stm", start, low), "departure"))
+    assert ranking["evidence"]["days_excluded_low_coverage"] == [low.isoformat()]
+    assert len(ranking["rows"]) == 4
+    for row in ranking["rows"]:
+        cut = {key: row[key] for key in ("line", "direction", "departure")}
+        page = ask(store, Question("late", "stm", start, low, **cut))
+        assert row["value"] == page["value"]["late"] == 0.25
+        assert row["sample"] == page["evidence"]["counts"]["classified"] == 40
+        assert row["counts"]["observed_service_dates"] == 5
 
 
 def test_weekly_grouping_and_http_missing_data_endpoint_and_csv(tmp_path: Path) -> None:

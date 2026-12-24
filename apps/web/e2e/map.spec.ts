@@ -1,4 +1,4 @@
-import { mapControlsPill, openMapControls } from './map-frame-controls';
+import { mapControlsPill, openMapControls, waitForMapReady } from './map-frame-controls';
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { revealRefresh } from './header-refresh';
@@ -68,6 +68,7 @@ test('manual refresh stays busy until live data is received and rendered', async
 		});
 	});
 	await page.goto('/map?provider=stm');
+	await waitForMapReady(page);
 
 	const timestamp = page.locator('[data-slot="map-frame"] [data-slot="freshness-stamp"] time');
 	await expect(timestamp).toHaveAttribute('datetime', new Date(generated).toISOString());
@@ -96,6 +97,7 @@ test('a manual refresh shows its result under the button, moves nothing, then le
 	await page.clock.setFixedTime(time);
 	await page.route(captureUrl, (route) => route.fulfill({ json: captureFixture(generated) }));
 	await page.goto('/map?provider=stm', { waitUntil: 'networkidle' });
+	await waitForMapReady(page);
 
 	const stamp = page.locator(`[data-slot="map-frame"] [data-slot="freshness-stamp"]`);
 	const banner = page.getByRole('banner');
@@ -150,6 +152,7 @@ for (const reducedMotion of ['reduce', 'no-preference'] as const) {
 			route.fulfill({ json: captureFixture(generated), headers: clockHeaders }),
 		);
 		await page.goto('/map?provider=stm');
+		await waitForMapReady(page);
 
 		const stamp = page.locator(`[data-slot="map-frame"] [data-slot="freshness-stamp"]`);
 		await expect(stamp).toHaveAttribute('data-age-seconds', /^\d+$/);
@@ -226,10 +229,7 @@ for (const locale of PUBLISHED_LOCALES) {
 		await page.goto(localizeHref(map, locale));
 		await snapshot;
 		const banner = page.getByRole('status').filter({ hasText: stall });
-		await expect(page.getByTestId('map-progressive')).toHaveAttribute(
-			'data-map-progressive-state',
-			'ready',
-		);
+		await waitForMapReady(page);
 		const nearMe = (await mapControlsPill(page).isVisible())
 			? mapControlsPill(page)
 			: page.getByRole('button', { name: t.nearMe, exact: true });

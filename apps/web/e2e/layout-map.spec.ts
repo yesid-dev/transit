@@ -2,7 +2,7 @@ import { test } from './layout-test';
 import { readFileSync } from 'node:fs';
 import { expect, type Page } from '@playwright/test';
 import { captureUrl, layoutCapture } from './capture-fixture';
-import { openMapLegend } from './map-frame-controls';
+import { MAP_LOAD_TIMEOUT, openMapLegend, waitForMapReady } from './map-frame-controls';
 import { defined } from '../src/tests/defined';
 const read = (name: string) =>
 	JSON.parse(readFileSync(new URL(`./${name}.json`, import.meta.url), 'utf8'));
@@ -62,11 +62,14 @@ for (const provider of read('providers').providers)
 		await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, (route) => route.abort());
 		await page.clock.setFixedTime(epoch + 30_000);
 		await page.goto(`/map?provider=${provider.id}`, { waitUntil: 'networkidle' });
+		await waitForMapReady(page);
 		await expect
-			.poll(() =>
-				page.evaluate(() =>
-					Boolean((window as typeof window & { __transitMap?: Probe }).__transitMap?.loaded),
-				),
+			.poll(
+				() =>
+					page.evaluate(() =>
+						Boolean((window as typeof window & { __transitMap?: Probe }).__transitMap?.loaded),
+					),
+				{ timeout: MAP_LOAD_TIMEOUT },
 			)
 			.toBe(true);
 		const loaded = await framing(page, provider.fit_bounds);
@@ -153,11 +156,14 @@ test('estimated vehicle draws move before the next feed poll @layout', async ({ 
 		return route.fulfill({ json: payload });
 	});
 	await page.goto('/map', { waitUntil: 'networkidle' });
+	await waitForMapReady(page);
 	await expect
-		.poll(() =>
-			page.evaluate(() =>
-				Boolean((window as typeof window & { __transitMap?: Probe }).__transitMap?.loaded),
-			),
+		.poll(
+			() =>
+				page.evaluate(() =>
+					Boolean((window as typeof window & { __transitMap?: Probe }).__transitMap?.loaded),
+				),
+			{ timeout: MAP_LOAD_TIMEOUT },
 		)
 		.toBe(true);
 	await expect
@@ -224,6 +230,7 @@ test('mobile detail sheet keeps its header controls above the home indicator at 
 	await page.clock.setFixedTime(epoch + 30_000);
 	await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, (route) => route.abort());
 	await page.goto('/map?vehicle=layout-bus', { waitUntil: 'networkidle' });
+	await waitForMapReady(page);
 	const canvas = page.locator('[data-slot="vehicle-overlay"]');
 	await expect
 		.poll(() =>
@@ -288,10 +295,7 @@ for (const provider of read('providers').providers) {
 				await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, (route) => route.abort());
 				await page.clock.setFixedTime(epoch + 900_000);
 				await page.goto((locale === 'fr' ? '/fr' : '') + '/map?provider=' + provider.id);
-				await expect(page.getByTestId('map-progressive')).toHaveAttribute(
-					'data-map-progressive-state',
-					'ready',
-				);
+				await waitForMapReady(page);
 				const frame = page.locator('[data-slot="map-frame"]');
 				const title = frame.locator('[data-slot="map-title"]');
 				const stamp = frame.locator('[data-slot="freshness-stamp"]');
@@ -362,10 +366,7 @@ for (const locale of ['en', 'fr'] as const) {
 		await page.goto(
 			`${locale === 'fr' ? '/fr' : ''}/map?provider=stm&frameMode=record&mapLayer=stops`,
 		);
-		await expect(page.getByTestId('map-progressive')).toHaveAttribute(
-			'data-map-progressive-state',
-			'ready',
-		);
+		await waitForMapReady(page);
 		const expectedName = locale === 'fr' ? 'Carte du bilan' : 'Record map';
 		await expect(page.getByRole('heading', { name: expectedName, exact: true })).toHaveCount(1);
 		const phone = page.viewportSize()!.width < 1024;

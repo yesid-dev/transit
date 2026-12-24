@@ -5,6 +5,9 @@ export const mapRecordEvidence = z.object({
 	days_measured: z.array(z.iso.date()).optional(),
 	days_not_measured: z.array(z.iso.date()),
 	days_not_measured_reasons: z.record(z.iso.date(), z.string()).optional(),
+	days_included: z.array(z.iso.date()).optional(),
+	// Late stops only: measured days too thin for a longer total. Older engines never send it.
+	days_excluded_low_coverage: z.array(z.iso.date()).optional(),
 	source_date: z.iso.date().optional(),
 	method_version: z.string().optional(),
 	cleaning_versions: z.array(count).optional(),

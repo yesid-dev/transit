@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { revealRefresh } from './header-refresh';
+import { waitForMapReady } from './map-frame-controls';
 import { PUBLISHED_LOCALES } from '../src/lib/i18n/config';
 import { localizeHref } from '../src/lib/i18n/routing';
 import { navPillCopy } from '../src/lib/i18n/messages';
@@ -107,6 +108,7 @@ for (const locale of PUBLISHED_LOCALES) {
 			expect(response?.ok()).toBe(true);
 			await expect(page.locator('#main')).toBeVisible();
 			await page.waitForLoadState('networkidle');
+			if (path === '/map') await waitForMapReady(page);
 			await expectIdle(page);
 			await expectStaticLiveIndicators(page);
 		});
@@ -134,6 +136,7 @@ for (const locale of PUBLISHED_LOCALES) {
 		}) => {
 			await page.emulateMedia({ reducedMotion });
 			await page.goto(localizeHref('/map?frameMode=live', locale, provider));
+			await waitForMapReady(page);
 			await page.waitForLoadState('networkidle');
 			await expectIdle(page);
 			let release!: () => void;

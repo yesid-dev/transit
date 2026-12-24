@@ -270,7 +270,15 @@ it('cites a ranking with the agency’s name, its source and licence, and the ac
 	const ranked: RankingsRecord = {
 		...answer,
 		class: 'all',
-		evidence: { ...answer.evidence, start_date: '2026-11-19', end_date: '2026-11-25' },
+		evidence: {
+			...answer.evidence,
+			start_date: '2026-11-19',
+			end_date: '2026-11-25',
+			// A weekend filter over a measured week, with one weekend day left out.
+			days_measured: Array.from({ length: 7 }, (_, day) => `2026-11-${19 + day}`),
+			days_included: ['2026-11-21'],
+			days_excluded_low_coverage: ['2026-11-22'],
+		},
 	};
 	const licence = {
 		download_licence: {
@@ -295,7 +303,7 @@ it('cites a ranking with the agency’s name, its source and licence, and the ac
 		'2026-11-27',
 	);
 	expect(text).toMatch(
-		/^Transit · Lines · On-time share · OC Transpo. 19 to 25 Nov 2026. All service classes./u,
+		/^Transit · Lines · On-time share · OC Transpo. 19 to 25 Nov 2026. All service classes. Counted: 1 day. Source:/u,
 	);
 	expect(text).toContain(
 		'Source: OC Transpo open data, Open Government Licence, City of Ottawa, v2.0, computed by Transit. Accessed 27 Nov 2026. ' +
@@ -319,7 +327,7 @@ it('cites a ranking with the agency’s name, its source and licence, and the ac
 	);
 	expect(french).not.toMatch(/Method v|Méthode v|cleaning v|nettoyage v|capture-live-v/u);
 	expect(french).toContain(
-		'Source : données ouvertes d’OC Transpo, Licence du gouvernement ouvert, Ville d’Ottawa, version 2.0, calculs de Transit. Consulté le 27 nov. 2026.',
+		'Toutes les classes de service. Ce qui est compté : 1 jour. Source : données ouvertes d’OC Transpo, Licence du gouvernement ouvert, Ville d’Ottawa, version 2.0, calculs de Transit. Consulté le 27 nov. 2026.',
 	);
 });
 

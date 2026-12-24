@@ -5,6 +5,7 @@ import { test } from './layout-test';
 import { focusRing, textDefects, waitForFrameClearance } from './layout-helpers';
 import { openFrameControls } from './frame-controls';
 import { closedCardHeaders } from './closed-rail-cards';
+import { waitForMapReady } from './map-frame-controls';
 import { frameCopy } from '../src/lib/components/shell/frameCopy';
 
 const cities = {
@@ -509,6 +510,7 @@ test('Live map keeps pinned dates in the address and shows them again in Record'
 		page,
 		'/map?provider=stm&frameMode=live&period=7-days&recordFrom=2026-11-08&recordTo=2026-11-14',
 	);
+	await waitForMapReady(page);
 	const rail = page.getByRole('complementary', { name: 'Controls', exact: true });
 	// Live shows View only: the dates come back with Record.
 	await expect(rail.getByText('Period', { exact: true })).toHaveCount(0);
@@ -595,10 +597,7 @@ test('the map title and camera controls clear their neighbours at normal and enl
 	page,
 }) => {
 	await open(page, '/map?provider=stm&frameMode=live');
-	await expect(page.getByTestId('map-progressive')).toHaveAttribute(
-		'data-map-progressive-state',
-		'ready',
-	);
+	await waitForMapReady(page);
 	for (const width of [320, 390, 1024, 1440]) {
 		await page.setViewportSize({ width, height: 900 });
 		for (const scale of [100, 200]) {
@@ -634,10 +633,7 @@ test('the map title and camera controls clear their neighbours at normal and enl
 test('the compact map keeps its tools in one sheet and credits available', async ({ page }) => {
 	await page.setViewportSize({ width: 390, height: 900 });
 	await open(page, '/map?provider=stm&frameMode=live');
-	await expect(page.getByTestId('map-progressive')).toHaveAttribute(
-		'data-map-progressive-state',
-		'ready',
-	);
+	await waitForMapReady(page);
 	const peek = page.locator('[data-slot="map-mobile-peek"]');
 	const list = page.locator('[data-slot="map-mobile-primary-trigger"]');
 	const controls = page.locator('[data-slot="map-mobile-controls-trigger"]');
@@ -762,10 +758,7 @@ test('the compact map keeps its tools in one sheet and credits available', async
 
 	// French compact peek uses "Options" from 340px upward and stays free of mid-word wraps.
 	await open(page, localizeHref('/map?provider=stm&frameMode=live', 'fr'));
-	await expect(page.getByTestId('map-progressive')).toHaveAttribute(
-		'data-map-progressive-state',
-		'ready',
-	);
+	await waitForMapReady(page);
 	const frControls = page.locator('[data-slot="map-mobile-controls-trigger"]');
 	for (const width of [320, 344, 390]) {
 		await page.setViewportSize({ width, height: 900 });
@@ -795,6 +788,7 @@ test('the desktop map rail keeps one gap and one card edge from View to Legend',
 			'frameMode=record&mapLayer=stops&period=7-days&recordFrom=2026-11-08&recordTo=2026-11-14',
 		]) {
 			await open(page, `/map?provider=stm&${query}`);
+			await waitForMapReady(page);
 			await expect(page.locator('.map-rail[data-map-rail-visible="true"]')).toHaveCount(1);
 			const legend = page.locator('[data-map-legend="desktop"]');
 			await expect(legend).toBeAttached();
@@ -829,6 +823,7 @@ test('the Record layer choice keeps two columns beside a classic desktop scrollb
 	await page.setViewportSize({ width: 1440, height: 900 });
 	for (const prefix of ['', '/fr']) {
 		await open(page, `${prefix}/map?provider=stm&frameMode=record&mapLayer=stops`);
+		await waitForMapReady(page);
 		await expect(page.locator('.map-rail[data-map-rail-visible="true"]')).toHaveCount(1);
 		const rail = page.locator('.app-frame-controls-rail:not(.surface-rail--mobile)');
 		// Headless Chromium hides scrollbars; a classic Windows scrollbar takes 10 px from the rail.
@@ -890,6 +885,7 @@ test('closed rail cards keep their text clear of the card edge and the focus rin
 		'/fr?provider=stm&frameMode=record',
 	]) {
 		await open(page, href);
+		if (href.startsWith('/fr/map')) await waitForMapReady(page);
 		const rail = page.locator('.app-frame-controls-rail:not(.surface-rail--mobile)');
 		await expect(rail.locator('[data-slot="controls-rail"]').first()).toBeVisible();
 		const headers = await closedCardHeaders(rail);

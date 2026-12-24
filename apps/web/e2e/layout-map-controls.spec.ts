@@ -6,6 +6,7 @@ import {
 	openMapControls,
 	openMapLegend,
 	closeMapInView,
+	waitForMapReady,
 } from './map-frame-controls';
 import { defined } from '../src/tests/defined';
 
@@ -143,6 +144,7 @@ for (const provider of ['stm', 'octranspo'])
 for (const locale of ['en', 'fr'])
 	test(`${locale} map legend has its own aligned surface @layout`, async ({ page }) => {
 		await page.goto(`${locale === 'fr' ? '/fr' : ''}/map`, { waitUntil: 'networkidle' });
+		await waitForMapReady(page);
 		const phone = page.viewportSize()!.width < 1024;
 		const name = locale === 'fr' ? 'Légende' : 'Legend';
 		const card = page.locator(`[data-map-legend="${phone ? 'phone' : 'desktop'}"]`);
@@ -232,6 +234,7 @@ test('expanding desktop map filters keeps the rail card width stable and renders
 	page,
 }) => {
 	await page.goto('/map', { waitUntil: 'networkidle' });
+	await waitForMapReady(page);
 	const wholeNetwork = page.getByRole('button', { name: /Whole network/i });
 	await expect(wholeNetwork).toBeVisible();
 	await expect(wholeNetwork.locator('svg.lucide-maximize')).toHaveCount(1);

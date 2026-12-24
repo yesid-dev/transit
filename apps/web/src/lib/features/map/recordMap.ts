@@ -1,7 +1,12 @@
 import { MAP_RECORD_STATE, type MapRecordAnswer, type MapRecordState } from './recordMapAnswer';
 import type { RouteDirection, StopIndexEntry } from '#lib/schemas/index.ts';
 import type { Locale } from '#lib/i18n/index.ts';
-import { choose, lowCoverageLabel, tally } from '#lib/features/record/recordText.ts';
+import {
+	choose,
+	excludedLowCoverageText,
+	lowCoverageLabel,
+	tally,
+} from '#lib/features/record/recordText.ts';
 import { SEVERITY_LEVELS, severityStep } from '@yesid/ui/chart';
 import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 import { recordNoticeDates } from '#lib/site/presenter.ts';
@@ -124,55 +129,69 @@ export function recordMapSampleText(
 		: reading;
 }
 
-export function recordMapGapNotes(evidence: MapRecordAnswer['evidence'], locale: Locale): string[] {
-	const ranges: { from: string; to: string; reason: string | undefined }[] = [];
-	for (const day of [...new Set(evidence.days_not_measured)].sort()) {
-		const reason = evidence.days_not_measured_reasons?.[day];
+/** Consecutive days that share a reason, so each run reads as one dated note. */
+function dayRanges(days: readonly string[], reasons?: Record<string, string>) {
+	const ranges: { from: string; to: string; days: string[]; reason: string | undefined }[] = [];
+	for (const day of [...new Set(days)].sort()) {
+		const reason = reasons?.[day];
 		const previous = ranges.at(-1);
 		if (
 			previous &&
 			previous.reason === reason &&
 			Date.parse(day) - Date.parse(previous.to) === 86_400_000
-		)
+		) {
 			previous.to = day;
-		else ranges.push({ from: day, to: day, reason });
+			previous.days.push(day);
+		} else ranges.push({ from: day, to: day, days: [day], reason });
 	}
-	return ranges.map(({ from, to, reason }) => {
-		const dates = recordNoticeDates({ from, to }, locale, true);
-		const when = `${from === to ? 'pour le' : 'pour la période'} ${dates}`;
-		switch (reason) {
-			case 'no_schedule_edition':
-				return choose(
-					locale,
-					`Transit has no archived timetable for ${dates}.`,
-					`Transit n’a pas d’horaire archivé ${when}.`,
-				);
-			case 'schedule_archive_unreadable':
-				return choose(
-					locale,
-					`Transit couldn’t read its archived timetable for ${dates}.`,
-					`Transit n’a pas pu lire son horaire archivé ${when}.`,
-				);
-			case 'no_raw_captures':
-				return choose(
-					locale,
-					`Transit has no saved live readings for ${dates}.`,
-					`Transit n’a aucun relevé en direct archivé ${when}.`,
-				);
-			case 'stretch_timing_missing':
-				return choose(
-					locale,
-					`Transit has no stretch timing published yet for ${dates}.`,
-					`Transit n’a pas encore de temps par tronçon publié ${when}.`,
-				);
-			default:
-				return choose(
-					locale,
-					`Transit couldn’t verify readings for ${dates}.`,
-					`Transit n’a pas pu vérifier les relevés ${when}.`,
-				);
-		}
+	return ranges;
+}
+
+export function recordMapGapNotes(evidence: MapRecordAnswer['evidence'], locale: Locale): string[] {
+	const excluded = dayRanges(evidence.days_excluded_low_coverage ?? []).map((range) => {
+		const dates = recordNoticeDates(range, locale, true);
+		const lead = dates.charAt(0).toUpperCase() + dates.slice(1);
+		return `${lead}${choose(locale, ': ', '\u00a0: ')}${excludedLowCoverageText(range.days, locale)}`;
 	});
+	const notMeasured = dayRanges(evidence.days_not_measured, evidence.days_not_measured_reasons).map(
+		({ from, to, reason }) => {
+			const dates = recordNoticeDates({ from, to }, locale, true);
+			const when = `${from === to ? 'pour le' : 'pour la période'} ${dates}`;
+			switch (reason) {
+				case 'no_schedule_edition':
+					return choose(
+						locale,
+						`Transit has no archived timetable for ${dates}.`,
+						`Transit n’a pas d’horaire archivé ${when}.`,
+					);
+				case 'schedule_archive_unreadable':
+					return choose(
+						locale,
+						`Transit couldn’t read its archived timetable for ${dates}.`,
+						`Transit n’a pas pu lire son horaire archivé ${when}.`,
+					);
+				case 'no_raw_captures':
+					return choose(
+						locale,
+						`Transit has no saved live readings for ${dates}.`,
+						`Transit n’a aucun relevé en direct archivé ${when}.`,
+					);
+				case 'stretch_timing_missing':
+					return choose(
+						locale,
+						`Transit has no stretch timing published yet for ${dates}.`,
+						`Transit n’a pas encore de temps par tronçon publié ${when}.`,
+					);
+				default:
+					return choose(
+						locale,
+						`Transit couldn’t verify readings for ${dates}.`,
+						`Transit n’a pas pu vérifier les relevés ${when}.`,
+					);
+			}
+		},
+	);
+	return [...notMeasured, ...excluded];
 }
 
 const pairId = (dir: number | null, from: string, to: string) => JSON.stringify([dir, from, to]);

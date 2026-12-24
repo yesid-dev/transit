@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { captureFixture, captureUrl, captureVehicle } from './capture-fixture';
+import { waitForMapReady } from './map-frame-controls';
 import { defined } from '../src/tests/defined';
 
 test.use({ bypassCSP: true });
@@ -83,6 +84,7 @@ for (const scheme of ['light', 'dark'] as const) {
 				}),
 			);
 			await page.goto(`/map?provider=stm&mapview=${lon},${lat},${zoom},0,0`);
+			await waitForMapReady(page);
 			const painted = () => page.evaluate(() => (window as OverlayProbe).vehiclePaints ?? []);
 			const expected = zoom === 11 ? [15.6, 11.7] : [33.8, 25.35];
 			const forcedSizes = zoom === 11 ? [20.28, 15.21] : expected;
@@ -198,6 +200,7 @@ test('an on-time vehicle mark repaints with the on-time status colour in the fir
 		});
 	});
 	await page.goto(`/map?provider=stm&mapview=${lon},${lat},11,0,0`);
+	await waitForMapReady(page);
 	const onTime = () =>
 		page.evaluate(() => {
 			const probe = document.createElement('span');

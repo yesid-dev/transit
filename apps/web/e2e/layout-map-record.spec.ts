@@ -13,6 +13,7 @@ import {
 	openMapControls,
 	openMapInView,
 	openMapLegend,
+	waitForMapReady,
 } from './map-frame-controls';
 
 interface OpeningMarks {
@@ -41,10 +42,7 @@ for (const provider of ['stm', 'octranspo']) {
 		for (const layer of ['stops', 'corridors'] as const) {
 			query.set('mapLayer', layer);
 			await page.goto(`/map?${query}`);
-			await expect(page.getByTestId('map-progressive')).toHaveAttribute(
-				'data-map-progressive-state',
-				'ready',
-			);
+			await waitForMapReady(page);
 			// The map draws its marks progressively: wait for every mark read below, MR2 included,
 			// or a busy runner reads the opening view before that stop is drawn.
 			await expect
@@ -184,6 +182,7 @@ for (const locale of ['en', 'fr'] as const) {
 			).toBeVisible();
 			return;
 		}
+		await waitForMapReady(page);
 		for (const width of [1440, 1280, 1024]) {
 			await page.setViewportSize({ width, height: viewport!.height });
 			await expectAboveMapSource(page, page.locator('[data-slot="map-details"]'));

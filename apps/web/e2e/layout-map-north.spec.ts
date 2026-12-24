@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
 import { test } from './layout-test';
+import { waitForMapReady } from './map-frame-controls';
 import { copy } from '../src/lib/features/map/map.copy';
 import { localizeHref } from '../src/lib/i18n/routing';
 
 type Probe = {
-	loaded: boolean;
 	bearing: number;
 	pitch: number;
 	setOrientation(bearing: number, pitch: number): void;
@@ -26,9 +26,7 @@ for (const provider of providers)
 			await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, (route) => route.abort());
 			await page.clock.setFixedTime(epoch + 30_000);
 			await page.goto(localizeHref(`/map?provider=${provider.id}`, locale));
-			await expect
-				.poll(() => page.evaluate(() => (window as ProbeWindow).__transitMap?.loaded))
-				.toBe(true);
+			await waitForMapReady(page);
 			const t = copy[locale];
 			const north = page.getByRole('button', { name: t.northControl, exact: true });
 			const canvas = page.getByRole('region', { name: t.mapCanvasLabel, exact: true });

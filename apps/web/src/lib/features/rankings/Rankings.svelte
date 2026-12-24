@@ -62,6 +62,7 @@
 		cautiousRanking,
 		choose,
 		coverageText,
+		excludedLowCoverageText,
 		tally,
 	} from '../record/recordText.ts';
 	import {
@@ -482,6 +483,7 @@
 	{@const first = data.rows[0]}
 	{@const entry = first ? name(first, identities) : null}
 	{@const way = first ? rankingWay(first, measure, locale) : null}
+	{@const notice = excludedLowCoverageText(data.evidence.days_excluded_low_coverage, locale)}
 	{#snippet actions()}
 		<RecordActionGroup {locale} href={links.share} files={[{ href: links.csv, label: listLabel }]}>
 			{#snippet citation()}<CiteBlock
@@ -509,7 +511,7 @@
 				rankingHeadlineEnd(way)}
 			time={stamp}
 			{actions}
-			evidence={lastGood ? { sample: '', lastGood } : undefined}
+			evidence={notice || lastGood ? { sample: '', notice, lastGood } : undefined}
 			fullStatement
 		>
 			{#snippet statement()}
@@ -535,6 +537,7 @@
 			state={resultState(data)}
 			time={stamp}
 			{actions}
+			evidence={notice ? { sample: '', notice } : undefined}
 		/>
 	{/if}
 {/snippet}
@@ -862,7 +865,7 @@
 			{
 				key: 'counted',
 				label: t('Counted', 'Ce qui est compté'),
-				text: `${rankedCount(data)} · ${countedUnit(data.evidence.days_measured.length, 'day', locale)}`,
+				text: `${rankedCount(data)} · ${countedUnit(data.evidence.days_included.length, 'day', locale)}`,
 			},
 			{
 				key: 'observed',
