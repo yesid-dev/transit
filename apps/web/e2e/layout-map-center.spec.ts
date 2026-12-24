@@ -1,4 +1,5 @@
 import { test } from './layout-test';
+import { MAP_LOAD_TIMEOUT, waitForMapReady } from './map-frame-controls';
 import { expect, type Page } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -13,8 +14,6 @@ const sizes = [
 	[1280, 800],
 	[2560, 1440],
 ] as const;
-// These cases measure framing, not speed; a CI runner draws the largest map in software.
-const MAP_LOAD_TIMEOUT = 15_000;
 const phase = process.env.TRANSIT_FRAMING_PHASE ?? 'after';
 test.describe.configure({ mode: 'parallel' });
 async function sample(page: Page, bounds: readonly number[]) {
@@ -74,6 +73,7 @@ for (const provider of providers.providers)
 				await page.clock.setFixedTime(Date.parse('2026-06-15T12:00:30Z'));
 				await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, (route) => route.abort());
 				await page.goto(`${mapPath}?provider=${provider.id}`, { waitUntil: 'networkidle' });
+				await waitForMapReady(page);
 				await expect
 					.poll(
 						() =>
@@ -107,6 +107,7 @@ for (const provider of providers.providers)
 						await page.goto(`${mapPath}?provider=${provider.id}&focus=vehicle:layout-bus`, {
 							waitUntil: 'networkidle',
 						});
+						await waitForMapReady(page);
 						const coord = provider.id === 'stm' ? [-73.59, 45.51] : [-75.69, 45.41];
 						await expect
 							.poll(

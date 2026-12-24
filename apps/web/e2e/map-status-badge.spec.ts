@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { captureFixture, captureUrl, captureVehicle } from './capture-fixture';
+import { waitForMapReady } from './map-frame-controls';
 import { defined } from '../src/tests/defined';
 
 test.use({ bypassCSP: true });
@@ -75,6 +76,7 @@ for (const [scheme, forcedColors] of [
 			}),
 		);
 		await page.goto(`/map?provider=stm&mapview=${lon},${lat},12,0,0`);
+		await waitForMapReady(page);
 		const draws = () => page.evaluate(() => (window as DrawProbe).vehicleDraws ?? []);
 		await expect.poll(async () => (await draws()).length).toBe(2);
 		const drawn = await draws();

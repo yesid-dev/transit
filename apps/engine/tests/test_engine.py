@@ -1406,7 +1406,7 @@ def _long_range_answers(
 def test_long_range_matches_baseline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # These digests include the public evidence labels and both CSV header lists.
     # The fixture spans two query batches, a DST transition, and one missing day.
-    # Stop "first" (46.7% observed) is excluded for low coverage, not ranked.
+    # Stop "first" (47.9% observed) is excluded for low coverage, not ranked.
     expected = {
         "network": "a6d921e4a0d7bdcf516fb1ec284b8091c382c4d41dff76a2056455d948d04053",
         "line": "c88180a29bcfba67eecd2bdf76c0c9fce9952302192ef90e9781f81a877fae88",
@@ -1414,9 +1414,10 @@ def test_long_range_matches_baseline(tmp_path: Path, monkeypatch: pytest.MonkeyP
         "grid": "b71b776cf77e2a35ad9293d36285aade45ceb7086692b562712b8e7e07e1909c",
         # Delivery method text holds each French semicolon to its word.
         "delivery": "1f875027b0914d5f5a9c52bf7bcf633738cf67e4e706ce5cf1bb34db9ac0f8d8",
-        "line_rank": "f0a557bbbd89a83531bb513789e6c04314c5918f837dd8273922f7c5e244c407",
-        "stop_rank": "b56f0bee175e63a9433edc1fe66a6c8dab538e5b9d0268adf20e7de2af876620",
-        "departure_rank": "7be5e7bc0247676f85b5eec5a47a87f8cc761fdef4706d594bcc6f363f6b5b18",
+        # The rankings leave out 21 November (no stop observed), like the network and line answers.
+        "line_rank": "18781c79267331a073090f5dada6df707253efc3f135d91f833682fc3a0a3edb",
+        "stop_rank": "d98d52ff7ddcb4b05ec48cc73940a1b356bd4fadbc8a0c70589ef4c70787279f",
+        "departure_rank": "253efef33265bdd23b28d30a69ea6b2a3913aa68410e5935c7a896e54b404df3",
     }
     answers = _long_range_answers(tmp_path, monkeypatch)
     assert {

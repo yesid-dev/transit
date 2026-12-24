@@ -163,6 +163,27 @@ it.each([
 	expect(query.mock.lastCall?.slice(2)).toEqual([null, true, expect.any(AbortSignal)]);
 });
 
+it.each([
+	[{ days_included: [], days_excluded_low_coverage: ['2026-11-01', '2026-11-02'] }],
+	// An engine from before the rule reached the map sends neither field.
+	[{}],
+])('passes on the days late stops leave out for low coverage: %j', async (coverage) => {
+	const evidence = {
+		days_measured: ['2026-11-01', '2026-11-02'],
+		days_not_measured: [],
+		...coverage,
+	};
+	query.mockImplementationOnce(async (_question, schema) => ({
+		kind: 'answer',
+		answer: schema.parse({ measure: 'late', stop: [], state: [], value: [], sample: [], evidence }),
+	}));
+	const url = new URL(`https://transit.yesid.dev/api/map-record?city=demo&${dates}`);
+	const response = await GET({ url, request: new Request(url) } as Parameters<typeof GET>[0]);
+	expect(response.status).toBe(200);
+	expect(((await response.json()) as { evidence: unknown }).evidence).toEqual(evidence);
+	expect(query.mock.lastCall?.slice(2)).toEqual([null, false, expect.any(AbortSignal)]);
+});
+
 it('uses the selected city timezone from catalog metadata for date validation', async () => {
 	vi.useFakeTimers();
 	// 2026-11-22 01:30 in America/Toronto, 2026-11-21 22:30 in America/Los_Angeles.

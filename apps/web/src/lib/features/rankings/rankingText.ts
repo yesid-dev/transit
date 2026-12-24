@@ -2,6 +2,8 @@ import {
 	citationAccessed,
 	citationSourceSentence,
 	citeDates,
+	countedLabel,
+	countedUnit,
 	lowCoverageReason,
 	missDirection,
 	registryUnitText,
@@ -426,8 +428,8 @@ export function rankingCitation(
 ) {
 	const { evidence } = answer;
 	const dates = citeDates({ from: evidence.start_date, to: evidence.end_date }, locale);
-	const days = number(evidence.days_measured.length, locale);
-	const measured = choose(locale, `Days measured (${days}).`, `Jours mesurés (${days}).`);
+	// As the Record pages count: the days the figures use, not every day measured in the period.
+	const counted = `${countedLabel(locale)} ${countedUnit(evidence.days_included.length, 'day', locale)}.`;
 	const service =
 		answer.kind === 'line' && answer.class
 			? `${answer.class === 'all' ? choose(locale, 'All service classes', 'Toutes les classes de service') : classText(answer.class, locale)}. `
@@ -436,5 +438,5 @@ export function rankingCitation(
 	const cited = source
 		? ` ${citationSourceSentence(source, locale)} ${citationAccessed(accessed, locale)}`
 		: '';
-	return `Transit · ${title} · ${measure} · ${city}. ${dates}. ${service}${measured}${older}${cited} ${href}`;
+	return `Transit · ${title} · ${measure} · ${city}. ${dates}. ${service}${counted}${older}${cited} ${href}`;
 }

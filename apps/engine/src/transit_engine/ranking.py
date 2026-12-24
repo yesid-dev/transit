@@ -42,6 +42,7 @@ from transit_engine.measures import (
     Question,
     ReadWindow,
     Text,
+    attach_punctuality_coverage,
     coverage_evidence,
     csv_columns,
     daily_partial,
@@ -481,6 +482,12 @@ def rank(
         window = read_window(
             conn, store, question, family, selected, ranking.kind, batch_days=batch_days
         )
+        if family is PUNCTUALITY:
+            # Rank each entity on the days its own page counts.
+            attach_punctuality_coverage(
+                conn, store, question, window,
+                exclude_low_coverage_days=len(window.included) > 1,
+            )
         if (
             family is PUNCTUALITY
             and ranking.kind == "departure"

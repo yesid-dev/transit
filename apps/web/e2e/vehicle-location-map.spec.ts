@@ -8,6 +8,7 @@ import {
 	captureVehicle,
 	liveTripsUrl,
 } from './capture-fixture';
+import { waitForMapReady } from './map-frame-controls';
 
 const path = '/vehicle/40061?provider=stm&frameMode=live';
 const previewSlot = '[data-slot="vehicle-map-preview"]';
@@ -214,6 +215,7 @@ for (const [width, height, locale, scheme] of [
 				!url.searchParams.has('vehicle'),
 		);
 		if (width === 390 || width === 1440) {
+			await waitForMapReady(page);
 			await expect(page.locator('html')).toHaveAttribute('data-theme', scheme);
 			await expectSingleAttributionIcon(
 				page.locator('[data-slot="map-stage"]:not(.map-preview)').locator(attributionButton),

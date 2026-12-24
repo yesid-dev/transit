@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from '@playwright/test';
-import { openMapLegend } from './map-frame-controls';
+import { MAP_LOAD_TIMEOUT, openMapLegend, waitForMapReady } from './map-frame-controls';
 import { recordMapFixture, recordMapPeriod } from './map-record-fixture';
 
 test.use({
@@ -30,9 +30,10 @@ test('mobile touch tap opens and dismisses Record Map hover peek and legend tool
 	params.set('mapLayer', 'stops');
 	params.set('mapview', '-73.621,45.547,13.5,0,0');
 	await page.goto(`/map?${params}`);
+	await waitForMapReady(page);
 
 	await expect(page.locator('[data-slot="map-mobile-peek"]')).toContainText('55.0%', {
-		timeout: 15_000,
+		timeout: MAP_LOAD_TIMEOUT,
 	});
 	await expect
 		.poll(
@@ -42,7 +43,7 @@ test('mobile touch tap opens and dismisses Record Map hover peek and legend tool
 					const receipt = typeof inspect === 'function' ? inspect(true) : null;
 					return Boolean(receipt?.camera?.ready && !receipt.camera.moving);
 				}),
-			{ timeout: 15_000 },
+			{ timeout: MAP_LOAD_TIMEOUT },
 		)
 		.toBe(true);
 	await page.evaluate(
@@ -135,9 +136,10 @@ test('mobile touch tap on a corridor pinned card navigates via Line Record and o
 	params.set('mapLayer', 'corridors');
 	params.set('mapview', '-73.585,45.5175,13.5,0,0');
 	await page.goto(`/map?${params}`);
+	await waitForMapReady(page);
 
 	await expect(page.locator('[data-slot="map-mobile-peek"]')).toContainText('0.7 min lost', {
-		timeout: 15_000,
+		timeout: MAP_LOAD_TIMEOUT,
 	});
 	await expect
 		.poll(
@@ -147,7 +149,7 @@ test('mobile touch tap on a corridor pinned card navigates via Line Record and o
 					const receipt = typeof inspect === 'function' ? inspect(true) : null;
 					return Boolean(receipt?.camera?.ready && !receipt.camera.moving);
 				}),
-			{ timeout: 15_000 },
+			{ timeout: MAP_LOAD_TIMEOUT },
 		)
 		.toBe(true);
 	await page.evaluate(

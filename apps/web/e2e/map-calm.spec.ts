@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { captureFixture, captureUrl, captureVehicle } from './capture-fixture';
-import { mapControlsPill } from './map-frame-controls';
+import { MAP_LOAD_TIMEOUT, mapControlsPill, waitForMapReady } from './map-frame-controls';
 import { recordMapFixture, recordMapPeriod } from './map-record-fixture';
 
 function holdResponse(page: Page, url: string | RegExp) {
@@ -44,7 +44,9 @@ for (const record of [false, true]) {
 
 		try {
 			await page.goto(record ? `/fr/map?${recordMapPeriod}` : `/map?provider=${provider}`);
-			await expect(progressive).toHaveAttribute('data-map-idle-time', /\d/);
+			await expect(progressive).toHaveAttribute('data-map-idle-time', /\d/, {
+				timeout: MAP_LOAD_TIMEOUT,
+			});
 			await expect(progressive).toHaveAttribute('data-map-progressive-state', 'booting');
 			await expect(poster).toBeVisible();
 			await expect(controls).toBeHidden();
@@ -57,7 +59,7 @@ for (const record of [false, true]) {
 				await page.screenshot({ path: join(evidenceDir, `${evidence}-loading.png`) });
 
 			reading.release();
-			await expect(progressive).toHaveAttribute('data-map-progressive-state', 'ready');
+			await waitForMapReady(page);
 			await expect(controls).toBeVisible();
 			await expect(zoom).toBeEnabled();
 			await zoom.focus();
@@ -96,10 +98,7 @@ test('Live map draws its first vehicle reading while stops and timetable are pen
 			page.waitForRequest(timetableUrl),
 			page.goto('/map?provider=stm'),
 		]);
-		await expect(page.getByTestId('map-progressive')).toHaveAttribute(
-			'data-map-progressive-state',
-			'ready',
-		);
+		await waitForMapReady(page);
 		await expect(page.locator('[data-motion-vehicle-count="1"]')).toBeVisible();
 		await expect(page.getByRole('button', { name: 'Zoom in' })).toBeEnabled();
 	} finally {

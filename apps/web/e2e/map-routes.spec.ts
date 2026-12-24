@@ -8,7 +8,7 @@ import {
 	captureVehicle,
 	liveTripsUrl,
 } from './capture-fixture';
-import { openMapControls, openMapInView } from './map-frame-controls';
+import { openMapControls, openMapInView, waitForMapReady } from './map-frame-controls';
 
 type RouteMark = { route_id: string; direction: number; selected: number; muted?: boolean };
 type MapReceipt = {
@@ -157,6 +157,7 @@ for (const locale of ['en', 'fr'] as const) {
 		await expect(panel).toContainText('40061');
 		const sharedVehicle = page.url();
 		await page.goto(sharedVehicle);
+		await waitForMapReady(page);
 		await expect(panel).toContainText('Market');
 		await expect
 			.poll(() => routeMarks(page))
@@ -217,6 +218,7 @@ for (const locale of ['en', 'fr'] as const) {
 		await expect(panel).toBeHidden();
 
 		await page.goto(`${path}&selectedVehicle=not-reporting`);
+		await waitForMapReady(page);
 		await expect(
 			page.getByText(
 				fr
@@ -233,6 +235,7 @@ for (const locale of ['en', 'fr'] as const) {
 		await page.getByRole('option', { name: /^24\b/ }).click();
 		await expect(page).toHaveURL(/[?&]line=24$/);
 		await page.goto(`${path}&route=24`);
+		await waitForMapReady(page);
 		await expect
 			.poll(async () => [...new Set((await routeMarks(page)).map((mark) => mark.route_id))])
 			.toEqual(['24']);

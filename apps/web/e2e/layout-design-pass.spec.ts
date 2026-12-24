@@ -17,6 +17,7 @@ import { layoutMetrics, measureDesignPass, setWidth } from './design-pass-measur
 import { expectDesignPass } from './design-pass-debt';
 import { openFrameControls } from './frame-controls';
 import { textDefects } from './layout-helpers';
+import { waitForMapReady } from './map-frame-controls';
 import { defined } from '../src/tests/defined';
 
 const time = Date.parse('2026-11-23T16:00:00Z');
@@ -563,10 +564,7 @@ for (const { screen, provider, locale, key, href } of designPassCases) {
 		if (screen.startsWith('map-')) {
 			// The app exposes the live map and makes the poster inert at this handoff.
 			// Later source updates can make MapLibre's loaded() false again.
-			await expect(page.locator('[data-map-progressive-state]')).toHaveAttribute(
-				'data-map-progressive-state',
-				'ready',
-			);
+			await waitForMapReady(page);
 			if (screen.startsWith('map-record')) {
 				await expect(
 					page.getByRole('main').getByRole('searchbox', {
