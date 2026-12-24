@@ -267,12 +267,13 @@ def test_fallback_specs_write_three_objects_and_never_the_legacy_bundle():
     )
 
 
-def test_the_fallback_default_is_fifteen_minutes_and_the_unit_default_stays_every_tick():
-    assert R2_FALLBACK_SECONDS == 900
+def test_the_fallback_default_is_one_hour_and_the_unit_default_stays_every_tick():
+    assert R2_FALLBACK_SECONDS == 3600
     unit = Path(__file__).resolve().parents[1] / "ops" / "linux" / "transit-live@.service"
     text = unit.read_text(encoding="utf-8")
     assert "Environment=TRANSIT_LIVE_R2_FALLBACK_SECONDS=0\n" in text
-    assert "TRANSIT_LIVE_R2_FALLBACK_SECONDS=900 in /etc/transit-live/live-publisher.env" in text
+    assert "TRANSIT_LIVE_R2_FALLBACK_SECONDS=3600 in /etc/transit-live/live-publisher.env" in text
+    assert "TRANSIT_LIVE_R2_FALLBACK_SECONDS=900" not in text
     assert "TRANSIT_LIVE_R2_FALLBACK_SECONDS=300" not in text
 
 

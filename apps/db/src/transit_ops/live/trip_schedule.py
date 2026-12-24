@@ -37,6 +37,10 @@ from transit_ops.providers.schedule_merge import merge_schedule_archives
 
 LOGGER = logging.getLogger(__name__)
 REFRESH = timedelta(minutes=30)
+# Agencies publish new editions overnight, so after the first load the periodic refresh
+# lists schedule editions again only in these provider-local hours, or while today has
+# no schedule. Each listing is a raw storage request per city every REFRESH otherwise.
+ROLLOVER_HOURS = range(0, 6)
 MAX_ARCHIVE_BYTES = 128 * 1024 * 1024
 _SQLITE_IN_CHUNK = 500
 SCHEDULE_ERRORS = (
@@ -375,6 +379,7 @@ class LiveTripSchedule:
         self._checked: datetime | None = None
         self._days: dict[date, DaySchedule | None] = {}
         self._spans: dict[str, tuple[date, date] | None] = {}
+        self._loaded_for: date | None = None
 
     def _archive(self, edition: Edition) -> Path:
         path = self.workspace / f"{edition.sha256}.zip"
@@ -482,14 +487,20 @@ class LiveTripSchedule:
             if schedule is not None:
                 schedule.close()
 
+    def _refresh_due(self, now: datetime, today: date) -> bool:
+        if self._checked is None or today != self._checked.astimezone(self.zone).date():
+            return True
+        if now - self._checked < REFRESH:
+            return False
+        # Between rollovers the loaded editions still hold unless today has no schedule.
+        covered = self._loaded_for == today and self._days.get(today) is not None
+        return not covered or now.astimezone(self.zone).hour in ROLLOVER_HOURS
+
     def at(self, now: datetime, *, wait: bool = False) -> dict[date, DaySchedule | None]:
         today = now.astimezone(self.zone).date()
-        if self._pending is None and (
-            self._checked is None
-            or now - self._checked >= REFRESH
-            or today != self._checked.astimezone(self.zone).date()
-        ):
+        if self._pending is None and self._refresh_due(now, today):
             self._checked = now
+            self._loaded_for = today
             self._pending = self.executor.submit(self._load, today)
         if self._pending is not None and (wait or self._pending.done()):
             previous_days = self._days

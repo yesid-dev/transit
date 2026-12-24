@@ -41,7 +41,9 @@ BUNDLE_REFRESH_SECONDS = 6 * 3600
 # Refresh local origin published_at_utc before the proxy's 90 s stale check triggers R2 reads.
 LOCAL_HEARTBEAT_SECONDS = 60
 # How old the R2 backup may be when the tunnel origin is down while the server is up.
-R2_FALLBACK_SECONDS = 900
+# Each remote publication is three Class A writes per city, so an hourly backup keeps
+# 61 cities near 4,400 writes a day instead of about 17,600 at 15 minutes.
+R2_FALLBACK_SECONDS = 3600
 
 _STORAGE_ERRORS = (OSError, BotoCoreError, ClientError, ValueError)
 

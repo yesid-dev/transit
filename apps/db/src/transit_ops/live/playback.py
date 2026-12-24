@@ -108,6 +108,9 @@ IDLE_LEAD_SECONDS = 300
 # and stays clear of general failures (1), CLI usage errors (2), timeout/shell
 # codes (124-127), signals (128+) and systemd internal exit codes (200-242).
 NO_CAPTURES_EXIT_CODE = 75
+# In quiet hours the capture worker records one paused poll in its spool each UTC hour,
+# so a paused poll this recent still shows that it spools the feed.
+SPOOL_QUIET_POLL_SECONDS = 3600 + 300
 
 
 def _default_capture_state(city: str) -> Path:
@@ -439,6 +442,45 @@ def _recent(
     return sorted(found, reverse=True)[:limit]
 
 
+def _last_spool_poll(feed_dir: Path, now: datetime) -> tuple[datetime, str] | None:
+    """The newest poll the worker recorded for this feed in this or the previous UTC hour."""
+    for hour in (now, now - timedelta(hours=1)):
+        path = feed_dir / "polls" / f"{hour:%Y-%m-%dT%H}.jsonl"
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            continue
+        for line in reversed(lines):
+            try:
+                record = json.loads(line)
+                stamp = datetime.fromisoformat(record["time_utc"])
+                status = record["status"]
+            except (ValueError, KeyError, TypeError):
+                continue
+            if stamp.utcoffset() is None or not isinstance(status, str):
+                continue
+            return stamp.astimezone(UTC), status
+    return None
+
+
+def _spool_records_polls(feed_dir: Path, now: datetime, *, active_seconds: float) -> bool:
+    """Whether the capture worker is recording this feed's polls in the spool right now.
+
+    Every attempt, a paused one in quiet hours included, is recorded there before raw
+    storage sees anything. A worker that stopped spooling, or a spool that was turned
+    off, records nothing new, and raw storage is read again.
+    """
+    last = _last_spool_poll(feed_dir, now)
+    if last is None:
+        return False
+    stamp, status = last
+    age = (now - stamp).total_seconds()
+    if age < -_CAPTURE_STATE_FUTURE_SKEW.total_seconds():
+        return False
+    limit = SPOOL_QUIET_POLL_SECONDS if status == "not_scheduled" else active_seconds
+    return age <= limit
+
+
 class LivePublisher:
     def __init__(
         self,
@@ -631,6 +673,12 @@ class LivePublisher:
     def _spool_recent(
         self, city: str, endpoint: str, family: str, now: datetime, max_age: float
     ) -> tuple[BronzeStorage, list[LooseCapture]] | None:
+        """Fresh spool captures, newest first, or None when raw storage must be read.
+
+        An empty list means the worker spools this feed and simply holds nothing fresh,
+        as in quiet hours or while its source fails. Raw storage then cannot hold a newer
+        capture either, so no listing is made there.
+        """
         if self.raw_spool is None or not (self.raw_spool / city / endpoint).is_dir():
             return None
         spool = LocalBronzeStorage(storage_backend="local", root=self.raw_spool)
@@ -639,7 +687,15 @@ class LivePublisher:
         except OSError:
             return None
         fresh = [item for item in recent if (now - item.captured).total_seconds() <= max_age]
-        return (spool, fresh) if fresh else None
+        if fresh:
+            return spool, fresh
+        if _spool_records_polls(
+            self.raw_spool / city / endpoint,
+            now,
+            active_seconds=max(max_age, LIVE_BACKOFF_SECONDS + 120),
+        ):
+            return spool, []
+        return None
 
     def poll(self, now: datetime) -> LiveSnapshot:
         city = self.manifest.provider.provider_id
