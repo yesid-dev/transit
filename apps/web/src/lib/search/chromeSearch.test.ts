@@ -238,6 +238,14 @@ describe('searchHitHref', () => {
 		);
 	});
 
+	it('replaces the line or vehicle chosen on the Live map with the stop', () => {
+		for (const choice of ['line=24&lineTrip=9', 'selectedVehicle=40061']) {
+			expect(searchHitHref(stopResult, from('/map', `frameMode=live&${choice}`))).toBe(
+				'/map?frameMode=live&stop=52819&focus=stop%3A52819',
+			);
+		}
+	});
+
 	it('keeps Map Record mode for routes, stops, and addresses while switching cleanly to Live for vehicles', () => {
 		const recordQuery =
 			'frameMode=record&mapLayer=corridors&period=7-days&dayType=weekday&timeOfDay=morning';

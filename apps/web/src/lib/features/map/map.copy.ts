@@ -38,7 +38,7 @@ export const recordLayerTitles: Record<Locale, Record<RecordLayerKey, string>> =
 		waits: 'Extra wait at each stop',
 	},
 	fr: {
-		stops: 'Part des passages enregistrés en retard',
+		stops: 'Part des passages enregistrés qui étaient en retard',
 		corridors: 'Temps perdu entre deux arrêts, par rapport à l’horaire',
 		'clear-run': 'Temps perdu entre deux arrêts, par rapport aux passages les plus rapides',
 		speed: 'Vitesse des véhicules entre deux arrêts lorsque la circulation est fluide',
@@ -60,6 +60,26 @@ export const recordLayerListLabels: Record<Locale, Record<RecordLayerKey, string
 		'clear-run': 'Ralentissements en vue',
 		speed: 'Vitesses en vue',
 		waits: 'Attentes en plus en vue',
+	},
+};
+
+/** Late stops rows show stop codes, so the answer and the list name the line when there is one. */
+export const lateStopsCopy: Record<
+	Locale,
+	{
+		answer: (stop: string | null, name: string, line: string | null) => string;
+		list: (line: string) => string;
+	}
+> = {
+	en: {
+		answer: (stop, name, line) =>
+			`is the highest late share of recorded stop arrivals in view${line ? `: line ${line} at` : ', at'} stop ${stop}, ${name}.`,
+		list: (line) => `${recordLayerListLabels.en.stops}, line ${line}`,
+	},
+	fr: {
+		answer: (stop, name, line) =>
+			`est la part de passages enregistrés en retard la plus élevée en vue${line ? `\u00a0: ligne ${line} à` : ', à'} l’arrêt ${stop}, ${name}.`,
+		list: (line) => `${recordLayerListLabels.fr.stops}, ligne ${line}`,
 	},
 };
 

@@ -15,6 +15,7 @@ import { getRoute, getRoutesIndex, getStopsIndexSlim } from '#lib/providers/repo
 import type { SlimStopEntry } from '#lib/providers/repositories/stopsSlim.ts';
 import type { Manifest, RouteIndexEntry } from '#lib/schemas/index.ts';
 import type { PublicCity } from '#lib/schemas/providers.ts';
+import { setLiveMapChoice } from '#lib/search/liveMapChoice.ts';
 import { parseMapFocus } from '#lib/search/mapFocus.ts';
 import { nearTargetFromSearchParams } from '#lib/search/mapNear.ts';
 import { resolveCityRouteType } from '#lib/site/frameState.ts';
@@ -281,10 +282,16 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 		translations,
 	});
 
+	const hasStop = (id: string) => stopList.some((stop) => stop.id === id);
+
 	const focusController = createMapFocusController({
 		readFocus: parseMapFocus,
 		clearFocus: () => {
 			const url = urlCoordinator.currentUrl();
+			const focus = parseMapFocus(url.searchParams);
+			// In Live the stop replaces a line or vehicle beside it, in this one rewrite.
+			if (focus?.kind === 'stop' && hasStop(focus.id) && !isRecordLayer)
+				setLiveMapChoice(url.searchParams, null);
 			void urlCoordinator.goto(
 				buildFocusClearSearch(url.searchParams, url.pathname),
 				MAP_URL_REWRITE,
@@ -725,9 +732,11 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 				isFocusReady: selectionSession.focusReady,
 				consumeOnce: focusController.consumeOnce,
 				resolveTargets,
-				isRecordLayer,
-				onRecordFocusedStop: (stopId) => {
-					recordFocusedStop = { id: stopId, nonce: (recordFocusedStop?.nonce ?? 0) + 1 };
+				onFocusedStop: (stopId) => {
+					if (!hasStop(stopId)) return;
+					if (isRecordLayer)
+						recordFocusedStop = { id: stopId, nonce: (recordFocusedStop?.nonce ?? 0) + 1 };
+					else commitPickedSelection({ kind: 'stop', id: stopId });
 					if (!options.wide()) options.callbacks.onOpenMobilePanel?.('list');
 				},
 			}),

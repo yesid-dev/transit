@@ -17,7 +17,7 @@ import {
 	setLiveMapChoice,
 	type LiveMapChoice,
 } from '#lib/search/liveMapChoice.ts';
-import { MAP_FOCUS_PARAM } from '#lib/search/mapFocus.ts';
+import { MAP_FOCUS_PARAM, parseMapFocus } from '#lib/search/mapFocus.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 import { frameClock, parseAnswerFrameState } from '#lib/site/frameState.ts';
 import { mapLayerFor } from '#lib/site/mapFrame.ts';
@@ -142,7 +142,12 @@ export function createMapFilterController(
 		).period,
 	);
 
-	const liveChoice = $derived(isRecordLayer ? null : readLiveMapChoice(recordUrl.searchParams));
+	// While the address asks for a stop, a line or vehicle beside it is not applied: the stop wins.
+	const liveChoice = $derived(
+		isRecordLayer || parseMapFocus(recordUrl.searchParams)?.kind === 'stop'
+			? null
+			: readLiveMapChoice(recordUrl.searchParams),
+	);
 	const chosenLine = $derived(liveChoice?.kind === 'line' ? liveChoice : null);
 
 	const mapRouteTypes = $derived(

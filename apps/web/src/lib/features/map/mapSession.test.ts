@@ -987,7 +987,7 @@ describe('mapSession focus intent precedence, recovery, and camera rules', () =>
 		expect(state.focusedCoords).toEqual([{ coord: [-73.594764, 45.525686], minZoom: 14 }]);
 	});
 
-	it('waits for readiness before consuming a one-shot URL focus and notifies Record stop focus', () => {
+	it('waits for readiness before consuming a one-shot URL focus and reports the focused stop', () => {
 		const { port, state, registerSurface } = createFakeMapSessionPort();
 		const session = createMapSession({
 			selection: createSelectionPort(),
@@ -1000,7 +1000,7 @@ describe('mapSession focus intent precedence, recovery, and camera rules', () =>
 
 		let pending: MapFocus | null = { kind: 'stop', id: 'stop-1' };
 		let ready = false;
-		let recordStopId: string | null = null;
+		let focusedStopId: string | null = null;
 		const consumeOnce = (handle: (focus: MapFocus) => void) => {
 			if (!pending) return false;
 			const focus = pending;
@@ -1020,8 +1020,7 @@ describe('mapSession focus intent precedence, recovery, and camera rules', () =>
 				isFocusReady: () => ready,
 				consumeOnce,
 				resolveTargets: targets,
-				isRecordLayer: true,
-				onRecordFocusedStop: (id) => (recordStopId = id),
+				onFocusedStop: (id) => (focusedStopId = id),
 			}),
 		).toBe(false);
 		expect(state.focusedCoords).toEqual([]);
@@ -1033,13 +1032,12 @@ describe('mapSession focus intent precedence, recovery, and camera rules', () =>
 				isFocusReady: () => ready,
 				consumeOnce,
 				resolveTargets: targets,
-				isRecordLayer: true,
-				onRecordFocusedStop: (id) => (recordStopId = id),
+				onFocusedStop: (id) => (focusedStopId = id),
 			}),
 		).toBe(true);
 		expect(pending).toBeNull();
 		expect(state.focusedCoords).toEqual([{ coord: [-73.57, 45.51], minZoom: 16 }]);
-		expect(recordStopId).toBe('stop-1');
+		expect(focusedStopId).toBe('stop-1');
 	});
 
 	it('follows a live vehicle smoothly after first idle, fits a chosen line once, and resets north/3D perspective cleanly', () => {

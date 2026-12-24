@@ -1,8 +1,11 @@
+import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import type { Vehicle } from '#lib/schemas/vehicles.ts';
 import { isoUtc } from '#lib/schemas/types.ts';
+import { FRAME_TIME_BANDS } from '#lib/site/frameState.ts';
 import {
 	MAP_READING_KEYS,
+	MAP_TIME_BANDS,
 	mapReadingHours,
 	mapPanelReadingCount,
 	matchMapVehicleReading,
@@ -25,6 +28,16 @@ const reading: Vehicle = {
 it('uses the same named hours as the Record engine', () => {
 	expect(mapReadingHours('morning')).toEqual([5, 9]);
 	expect(mapReadingHours('evening')).toEqual([19, 24]);
+
+	const schedule = readFileSync(
+		new URL('../../../../engine/src/transit_engine/schedule.py', import.meta.url),
+		'utf8',
+	);
+	const periods = [
+		...schedule.matchAll(/^ {4}Period\("(\w+)", (\d+), (\d+), "([^"]+)", "([^"]+)"\),\r?$/gmu),
+	].map(([, id, from, to, en, fr]) => ({ id, from: Number(from), to: Number(to), en, fr }));
+	expect(MAP_TIME_BANDS).toEqual(periods);
+	expect(new Set<string>(FRAME_TIME_BANDS)).toEqual(new Set(periods.map(({ id }) => id)));
 });
 
 it('matches a live reading by published route type and direction', () => {

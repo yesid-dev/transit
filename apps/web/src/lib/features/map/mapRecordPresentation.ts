@@ -16,7 +16,7 @@ import { mapRecordDuration, mapRecordReading, searchCount } from '#lib/site/pres
 import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 import type { RouteFile, StopIndexEntry } from '#lib/schemas/index.ts';
 import type { RouteIndexEntry } from '#lib/schemas/routes_index.ts';
-import { recordLayerLabels, recordLayerListLabels } from './map.copy';
+import { lateStopsCopy, recordLayerLabels, recordLayerListLabels } from './map.copy';
 import { buildRecordHoverPeek, type RecordHoverPeek } from './mapHoverPeek';
 import type { MapReportCamera } from './mapReportCamera';
 import { recordMapSampleText, type RecordMapLayer, type RecordMark } from './recordMap';
@@ -321,6 +321,8 @@ export function createMapRecordPresentation(
 	const corridorLayer = layer === 'corridors' || stretchLayer;
 	const network = corridorLayer && !line;
 
+	const lineNumber = line ? (display.lineName(line, routeNames.get(line)).number ?? line) : null;
+
 	const tr = (en: string, fr: string) => choose(locale, en, fr);
 	const shownCount = (value: number) => searchCount(value, locale);
 	const sampleLabel = (value: number) => shownCount(value) + ' ' + tr('stop arrivals', 'passages');
@@ -430,10 +432,7 @@ export function createMapRecordPresentation(
 			const leaderStop = leader.stop ? (stopCodes.get(leader.stop) ?? leader.stop) : null;
 			return {
 				headline,
-				sentence: tr(
-					`is the highest late share of recorded stop arrivals in view, at stop ${leaderStop}, ${leader.name}.`,
-					`est la part de passages enregistrés en retard la plus élevée en vue, à l’arrêt ${leaderStop}, ${leader.name}.`,
-				),
+				sentence: lateStopsCopy[locale].answer(leaderStop, leader.name, lineNumber),
 			};
 		}
 		if (waitLayer) {
@@ -615,7 +614,12 @@ export function createMapRecordPresentation(
 	}
 
 	return {
-		listLabel: layer === 'live' ? '' : recordLayerListLabels[locale][layer],
+		listLabel:
+			layer === 'live'
+				? ''
+				: stopLayer && lineNumber
+					? lateStopsCopy[locale].list(lineNumber)
+					: recordLayerListLabels[locale][layer],
 		methodNote: recordMethodNote(layer, locale),
 		shownCount,
 		stateLabel: getStateLabel,

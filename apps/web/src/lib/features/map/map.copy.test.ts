@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { copy, mapCopy } from './map.copy';
+import { copy, mapCopy, recordLayerTitles } from './map.copy';
 
 describe('map copy', () => {
 	it.each(['en', 'fr'] as const)(
@@ -81,6 +81,10 @@ describe('map copy', () => {
 		expect(copy.en.motion.raw).toBe('Reported');
 		expect(copy.fr.motion.smooth).toBe('Estimées');
 		expect(copy.fr.motion.raw).toBe('Signalées');
+	});
+
+	it('says in French that the stop arrivals were late, not that they were recorded late', () => {
+		expect(recordLayerTitles.fr.stops).toBe('Part des passages enregistrés qui étaient en retard');
 	});
 
 	it('labels the active filters group in both languages', () => {

@@ -14,6 +14,7 @@
 	import type { PageData } from '../../../routes/[[lang=locale]]/vehicles/$types';
 	import { getLocale } from '#lib/i18n/index.ts';
 	import { compareLineLabels } from '#lib/site/lineOrder.ts';
+	import { frameLink } from '#lib/site/frameRoutes.ts';
 	import { parseFrameRouteType, recordStart, resolveCityRouteType } from '#lib/site/frameState.ts';
 	import {
 		liveModeUnavailableNotice,
@@ -140,6 +141,10 @@
 		return type != null && type !== routeType ? null : view.line;
 	});
 	const href = (path: string) => vehicleHref(path, pinned, locale, data.city);
+	// Named "Open the live map", so it opens Live from the Record view too.
+	const liveMap = $derived(
+		frameLink('/map', { locale, city: data.city, source: pinned, mode: 'live' }),
+	);
 
 	const record = $derived(
 		outcome.kind === 'measured' && 'fleet' in outcome.answer ? outcome.answer : null,
@@ -587,9 +592,8 @@
 		/>{/if}
 {/snippet}
 {#snippet actions()}
-	{#if liveMode}<a
-			href={href('/map')}
-			class="inline-flex min-h-11 items-center text-primary underline">{about.openMap}</a
+	{#if liveMode}<a href={liveMap} class="inline-flex min-h-11 items-center text-primary underline"
+			>{about.openMap}</a
 		>
 	{:else if record}<RecordActionGroup
 			{locale}
@@ -714,7 +718,7 @@
 				'La carte trace toujours ces lignes et leurs arrêts selon l’horaire.',
 			)}
 		</p>
-		<a href={href('/map')} class="inline-flex min-h-11 items-center text-primary underline"
+		<a href={liveMap} class="inline-flex min-h-11 items-center text-primary underline"
 			>{about.openMap}</a
 		>
 	{:else if untracked}
@@ -731,7 +735,7 @@
 					'La carte en direct et les bilans des lignes et des arrêts restent disponibles.',
 				)}
 			</p>
-			<a href={href('/map')} class="inline-flex min-h-11 items-center text-primary underline"
+			<a href={liveMap} class="inline-flex min-h-11 items-center text-primary underline"
 				>{about.openMap}</a
 			>
 		</div>

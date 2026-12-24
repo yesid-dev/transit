@@ -14,6 +14,7 @@ import {
 	type CaptureTripReport,
 } from './captureSnapshot';
 import { captureFeedHealth } from './feedHealth';
+import { stopPredictions } from './stopPrediction';
 
 const occupancyByCode: readonly OccupancyCode[] = [
 	'empty',
@@ -181,39 +182,25 @@ export function captureDepartures(
 	projectedTrips?: TripsFile & CaptureEvidence,
 ): StopDeparturesFile & CaptureEvidence {
 	const trips = projectedTrips ?? captureTrips(report, now);
-	const stops = new Map<string, StopDeparture[]>();
-	const descriptions = new Map<string, CaptureTripReport['trip_updates'][number]>(
-		report.trip_updates.map((trip) => [trip.trip_id, trip]),
-	);
-	for (const [tripId, trip] of Object.entries(trips.trips)) {
-		const description = descriptions.get(tripId);
-		for (const stop of trip.stops ?? []) {
-			if (Date.parse(stop.eta_utc) < now) continue;
-			const entries = stops.get(stop.stop) ?? [];
-			entries.push({
-				route: trip.route ?? null,
-				trip: tripId,
-				eta_utc: stop.eta_utc,
-				delay_min: stop.delay_min ?? null,
-				status: stop.status,
-				...(description?.start_time
-					? {
-							direction_id: description.direction_id,
-							start_time: description.start_time,
-						}
-					: {}),
-			});
-			stops.set(stop.stop, entries);
-		}
-	}
-	const sortedStops: Record<string, StopDeparture[]> = {};
-	for (const [stop, rows] of stops) {
-		sortedStops[stop] = rows.toSorted((a, b) => a.eta_utc.localeCompare(b.eta_utc));
+	const usableDelay = captureFeedHealth(report.feed, now).state === 'live';
+	const stops: Record<string, StopDeparture[]> = {};
+	for (const [id, rows] of stopPredictions(report, now)) {
+		stops[id] = rows.map((row) => {
+			const delay = usableDelay ? row.delay : null;
+			return {
+				route: row.line,
+				trip: row.trip,
+				eta_utc: asIsoUtc(new Date(row.predictedAt).toISOString()),
+				delay_min: minute(delay),
+				status: classifyDelay(delay),
+				...(row.start ? { direction_id: row.direction, start_time: row.start } : {}),
+			};
+		});
 	}
 	return {
 		generated_utc: trips.generated_utc,
 		feed_captured_utc: trips.feed_captured_utc,
-		stops: sortedStops,
+		stops,
 		captureFeed: trips.captureFeed,
 		captureRevision: trips.captureRevision,
 	};

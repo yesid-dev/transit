@@ -442,6 +442,29 @@ describe('layer-specific presentation across all 5 layers and routes in EN and F
 		expect(peek?.action?.href).toContain('/stop/s1?');
 	});
 
+	it('names the line on late stops when the map shows only its stops', () => {
+		const stopMark = makeMark({
+			name: 'Berri / Sainte-Catherine',
+			stop: 's1',
+			value: 312,
+			geometry: { type: 'Point', coordinates: [-73.56, 45.515] },
+		});
+		const en = createMapRecordPresentation(makeContext({ layer: 'stops', line: 'r24' }));
+		const fr = createMapRecordPresentation(
+			makeContext({ layer: 'stops', line: 'r24', locale: 'fr' }),
+		);
+
+		expect(en.answer(stopMark).sentence).toBe(
+			'is the highest late share of recorded stop arrivals in view: line 24 at stop 51001, Berri / Sainte-Catherine.',
+		);
+		expect(fr.answer(stopMark).sentence).toBe(
+			'est la part de passages enregistrés en retard la plus élevée en vue\u00a0: ligne 24 à l’arrêt 51001, Berri / Sainte-Catherine.',
+		);
+		// With no stop measured there is no answer, so the list still names the line.
+		expect(en.listLabel).toBe('Late stops in view, line 24');
+		expect(fr.listLabel).toBe('Arrêts en retard en vue, ligne 24');
+	});
+
 	it('presents waits layer rows, direction, low-sample detail, and answer with and without line', () => {
 		const waitMark = makeMark({
 			id: 'wait-1',

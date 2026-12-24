@@ -920,16 +920,13 @@ export function createMapSession(options: MapSessionOptions) {
 		isFocusReady: (focus: MapFocus) => boolean;
 		consumeOnce: (handle: (focus: MapFocus) => void) => boolean;
 		resolveTargets: () => MapSessionFocusTargets;
-		isRecordLayer: boolean;
-		onRecordFocusedStop?: (stopId: string) => void;
+		onFocusedStop?: (stopId: string) => void;
 	}): boolean {
 		if (recovering || !map || !args.pending) return false;
 		if (!args.isFocusReady(args.pending)) return false;
 		return args.consumeOnce((focus) => {
 			focusSelection(focus, args.resolveTargets());
-			if (args.isRecordLayer && focus.kind === 'stop') {
-				args.onRecordFocusedStop?.(focus.id);
-			}
+			if (focus.kind === 'stop') args.onFocusedStop?.(focus.id);
 		});
 	}
 
