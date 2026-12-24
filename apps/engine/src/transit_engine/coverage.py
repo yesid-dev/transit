@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
@@ -13,7 +14,11 @@ import duckdb
 from transit_engine.cancellation import check_query
 from transit_engine.capture import (
     CONTINUOUS_COVERAGE_SQL,
+    MAX_POLL_SPACING_SECONDS,
+    REALTIME_FEED_PATTERN,
+    capture_gap_seconds,
     poll_coverage_sql,
+    provider_declaration,
     set_poll_age_limits,
 )
 from transit_engine.cities import public_declaration, service_query, service_zone
@@ -37,7 +42,11 @@ from transit_engine.rollups import (
 )
 from transit_engine.store import CITY, ProbeSession, Store, scheduled_live_trip_sql
 
-MISSING_DATA_METHOD_VERSION = "missing-data-v1"
+# v2 judges each endpoint of a split family and the city's declared poll spacing.
+MISSING_DATA_METHOD_VERSION = "missing-data-v2"
+# A v1 rollup read only unsuffixed realtime feeds at the default spacing; it still
+# agrees with v2 for a city that publishes each family from one unsuffixed feed.
+_UNSPLIT_METHOD_VERSION = "missing-data-v1"
 # Match fleet_supply.py: an hour counts as covered when >= 80% has continuous feed capture.
 MIN_HOUR_CAPTURE_COVERAGE = 0.8
 # Flag a day as partial when fewer than 90% of scheduled service hours were covered.
@@ -202,7 +211,7 @@ def _coverage_partial_key(
     has_trip_days: bool,
 ) -> tuple[str, ...]:
     return (
-        "day_coverage_v1",
+        "day_coverage_v2",
         city,
         day_iso,
         version,
@@ -212,6 +221,28 @@ def _coverage_partial_key(
     )
 
 
+def rollup_method_versions(city: str, manifest: dict[str, Any] | None) -> tuple[str, ...]:
+    """Daily rollup method versions that agree with this engine for the city and day."""
+    if manifest is None:
+        return (MISSING_DATA_METHOD_VERSION,)
+    recorded = manifest.get("scorecard_declaration") or {}
+    feeds = provider_declaration(city).get("feeds")
+    split = isinstance(feeds, list) and any(
+        isinstance(feed, dict)
+        and feed.get("endpoint")
+        and re.match(REALTIME_FEED_PATTERN, str(feed.get("family", "")))
+        for feed in feeds
+    )
+    if (
+        split
+        or recorded.get("feed_endpoints")
+        or recorded.get("endpoint_idle")
+        or capture_gap_seconds(city, manifest) != MAX_POLL_SPACING_SECONDS
+    ):
+        return (MISSING_DATA_METHOD_VERSION,)
+    return (MISSING_DATA_METHOD_VERSION, _UNSPLIT_METHOD_VERSION)
+
+
 def _try_load_day_coverage_rollup(
     store: Store,
     conn: duckdb.DuckDBPyConnection | None,
@@ -219,6 +250,7 @@ def _try_load_day_coverage_rollup(
     version: str,
     day: date,
     receipt_sha: str | None,
+    manifest: dict[str, Any] | None,
 ) -> DayCoverageSummary | None:
     rollup = load_validated_rollup(store, conn, city, version, day, receipt_sha)
     if rollup is None:
@@ -226,7 +258,7 @@ def _try_load_day_coverage_rollup(
     return hydrate_day_coverage(
         rollup,
         day=day,
-        expected_method_version=MISSING_DATA_METHOD_VERSION,
+        expected_method_versions=rollup_method_versions(city, manifest),
     )
 
 
@@ -258,6 +290,7 @@ def compute_day_coverage(
                 version,
                 day,
                 receipt_sha,
+                manifest,
             )
             if from_rollup is not None:
                 return from_rollup
@@ -540,7 +573,9 @@ def missing_data(
             cold_local = inspect_local_cold_manifest(store, city, day, version, _REQUIRED_TABLES)
             if cold_local is not None:
                 cold_manifest, cold_sha = cold_local
-                hydrated = _try_load_day_coverage_rollup(store, None, city, version, day, cold_sha)
+                hydrated = _try_load_day_coverage_rollup(
+                    store, None, city, version, day, cold_sha, cold_manifest
+                )
                 if hydrated is not None:
                     probed.append((day, "present", None, None, cold_manifest, cold_sha, hydrated))
                     continue
@@ -556,6 +591,7 @@ def missing_data(
                     version,
                     day,
                     receipt_sha,
+                    manifest,
                 )
                 if hydrated is None and store.partial_results is not None:
                     cached = store.partial_results.get(

@@ -577,8 +577,10 @@ class CaptureRunner:
         """Poll the enabled feeds, or only ``endpoints``.
 
         ``once`` checks each feed one time and returns, for a timer. A static
-        feed whose content matches its newest stored capture is then not stored
-        again, so frequent checks keep one object per published edition.
+        feed whose content matches its newest stored capture is never stored
+        again, by a timer or the daemon, so each published edition stays one
+        object and repeated downloads cannot push editions in force out of the
+        schedule lookback.
 
         ``metered`` reserves provider download slots. Keyless static checks turn
         it off so a timer does not need the daemon's rate-state file.
@@ -891,7 +893,7 @@ class CaptureRunner:
                             }
                         )
                     )
-                elif self.once and feed.feed_kind in STATIC and (
+                elif feed.feed_kind in STATIC and (
                     poll.sha256 == digest or _already_stored(self.storage, key, digest)
                 ):
                     LOGGER.info("Unchanged %s/%s; nothing stored", self.city, feed.endpoint_key)

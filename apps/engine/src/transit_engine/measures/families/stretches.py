@@ -522,8 +522,8 @@ CORRIDORS = Family(
         "passed-stop estimate). Runs with nonpositive scheduled time, negative observed time or "
         f"observed time above {MAX_SEGMENT_RUN_MULTIPLE} times the schedule are also excluded. "
         "Every recorded trip or vehicle feed must cover the run with readings at most "
-        f"{MAX_POLL_SPACING_SECONDS} s apart and publication age at most {MAX_POLL_AGE_SECONDS} s "
-        "plus the declared source lag.",
+        f"{MAX_POLL_SPACING_SECONDS} s apart (or the city’s declared longer spacing) and "
+        f"publication age at most {MAX_POLL_AGE_SECONDS} s plus the declared source lag.",
         "Les trajets annulés, les lignes sans données en direct, les segments sans observation "
         "aux deux extrémités, les observations de types non comparables et les interruptions de "
         "la réception sont exclus. Les deux arrêts doivent reposer sur la même base d’observation "
@@ -531,7 +531,8 @@ CORRIDORS = Family(
         "parcours ayant une durée prévue nulle ou négative, une durée observée négative ou une "
         f"durée dépassant {MAX_SEGMENT_RUN_MULTIPLE} fois la durée prévue sont aussi exclus. "
         "Chaque flux de trajets ou de véhicules enregistré doit couvrir le parcours avec des "
-        f"relevés espacés d’au plus {MAX_POLL_SPACING_SECONDS}\u00a0s et une publication datant "
+        f"relevés espacés d’au plus {MAX_POLL_SPACING_SECONDS}\u00a0s (ou de l’espacement plus "
+        "long déclaré pour la ville) et une publication datant "
         f"d’au plus {MAX_POLL_AGE_SECONDS}\u00a0s plus le décalage déclaré de la source.",
     ),
     limits=Text(

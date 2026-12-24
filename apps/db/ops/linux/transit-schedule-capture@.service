@@ -7,6 +7,8 @@ Wants=network-online.target time-sync.target
 Type=oneshot
 DynamicUser=yes
 EnvironmentFile=/etc/transit-capture/r2-write.env
+# A keyed static source reads its secret from the city's file; a keyless city has none.
+EnvironmentFile=-/etc/transit-capture/%i.env
 StateDirectory=transit-schedule-capture-%i
 StateDirectoryMode=0700
 WorkingDirectory=/opt/transit-capture/current/apps/db

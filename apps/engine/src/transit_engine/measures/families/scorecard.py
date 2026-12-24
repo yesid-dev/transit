@@ -15,6 +15,7 @@ import duckdb
 from transit_engine.capture import (
     MAX_POLL_SPACING_SECONDS,
     POLL_FEED_PATTERN,
+    capture_gap_seconds,
     feed_family_sql,
 )
 from transit_engine.clean_manifest import (
@@ -185,6 +186,7 @@ def _feed_batch_metrics(
     want_interval: bool,
     want_age: bool,
     previous: list[dict[str, object]],
+    max_gap_seconds: int = MAX_POLL_SPACING_SECONDS,
 ) -> tuple[
     list[tuple[Any, ...]],
     list[tuple[Any, ...]],
@@ -229,7 +231,7 @@ def _feed_batch_metrics(
                 FROM entries
                 WINDOW captures AS (PARTITION BY endpoint ORDER BY captured, attempt_id)
             ), runs AS (
-                SELECT *, count(*) FILTER (spacing > {MAX_POLL_SPACING_SECONDS * _MICROSECONDS})
+                SELECT *, count(*) FILTER (spacing > {max_gap_seconds * _MICROSECONDS})
                     OVER (PARTITION BY endpoint ORDER BY captured, attempt_id
                           ROWS UNBOUNDED PRECEDING) - prior_gap::INTEGER AS run
                 FROM steps
@@ -335,6 +337,7 @@ def feed_results(
     versions: list[str],
     selected: set[str],
     declared_feeds: set[str],
+    max_gap_seconds: int = MAX_POLL_SPACING_SECONDS,
 ) -> dict[str, Result]:
     batches = list(_poll_batches(conn, paths, city, versions))
     by_result: dict[str, Counter[str]] = {feed: Counter() for feed in FEEDS}
@@ -353,7 +356,12 @@ def feed_results(
     previous: list[dict[str, object]] = []
     for scope in batches:
         outcomes_rows, interval_rows, age_rows = _feed_batch_metrics(
-            conn, scope, want_interval=want_interval, want_age=want_age, previous=previous
+            conn,
+            scope,
+            want_interval=want_interval,
+            want_age=want_age,
+            previous=previous,
+            max_gap_seconds=max_gap_seconds,
         )
         for feed, result, count, timestamps in outcomes_rows:
             by_result[feed][result] += count
@@ -1072,6 +1080,11 @@ def scorecard_answer(
                     versions,
                     {item.id for item in items},
                     feeds,
+                    # One spacing judges the window: the widest any included day used.
+                    max_gap_seconds=max(
+                        (capture_gap_seconds(question.city, receipt) for _, receipt in included),
+                        default=MAX_POLL_SPACING_SECONDS,
+                    ),
                 )
             )
         elif group == source_groups[1]:

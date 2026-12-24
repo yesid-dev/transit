@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Collection
 from datetime import date, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -227,7 +228,7 @@ def hydrate_day_coverage(
     rollup: dict[str, Any],
     *,
     day: date,
-    expected_method_version: str,
+    expected_method_versions: Collection[str],
 ) -> DayCoverageSummary | None:
     """Validate and hydrate a DayCoverageSummary record from a validated rollup payload."""
     from transit_engine.coverage import DayCoverageSummary
@@ -235,7 +236,7 @@ def hydrate_day_coverage(
     section = rollup.get("missing_data")
     if not isinstance(section, dict):
         return None
-    if section.get("method_version") != expected_method_version:
+    if section.get("method_version") not in expected_method_versions:
         return None
     week_start = _week_start_iso(day)
     if section.get("week_start") != week_start:

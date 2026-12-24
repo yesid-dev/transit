@@ -525,6 +525,17 @@ def test_units_share_the_spool_with_a_static_account():
         assert "ReadOnlyPaths=-/var/lib/transit-capture/spool" in text
 
 
+def test_schedule_check_reads_an_optional_city_environment():
+    schedule = (CAPTURE_SCRIPT.parent / "transit-schedule-capture@.service").read_text(
+        encoding="utf-8"
+    )
+    lines = schedule.splitlines()
+    # Keyed static sources get their secret; a keyless city without a file still starts.
+    assert "EnvironmentFile=-/etc/transit-capture/%i.env" in lines
+    assert "EnvironmentFile=/etc/transit-capture/%i.env" not in lines
+    assert "EnvironmentFile=/etc/transit-capture/r2-write.env" in lines
+
+
 @pytest.mark.parametrize(("declared", "used"), [(None, 120), (300, 300)])
 def test_clean_days_use_the_declared_max_gap(monkeypatch, declared, used):
     from transit_ops import clean_day_inputs
@@ -550,6 +561,35 @@ def test_clean_days_use_the_declared_max_gap(monkeypatch, declared, used):
     with pytest.raises(Stop):
         clean_day_inputs.clean_from_inputs(manifest, NOW.date(), {NOW.date(): Schedule()}, [])
     assert seen["max_gap_seconds"] == used
+
+
+@pytest.mark.parametrize("declared", [None, 300, 360])
+def test_clean_day_receipt_records_only_a_declared_max_gap(monkeypatch, declared):
+    from types import SimpleNamespace
+
+    from transit_ops import clean_day_inputs
+
+    manifest = load_provider_manifest(CONFIG / f"{CITY}.yaml")
+    realtime = manifest.realtime.model_copy(update={"max_gap_seconds": declared})
+    manifest = manifest.model_copy(update={"realtime": realtime})
+
+    class Schedule:
+        route_types: dict[str, int] = {}
+        timezone = ZONE
+        search_routes: tuple[dict[str, object], ...] = ()
+        schedule_id_prefix = None
+
+    def build(*_args, **_kwargs):
+        return SimpleNamespace(feed_polls=(), endpoint_idle={})
+
+    monkeypatch.setattr(clean_day_inputs, "build_clean_day", build)
+    result = clean_day_inputs.clean_from_inputs(
+        manifest, NOW.date(), {NOW.date(): Schedule()}, []
+    )
+    # An undeclared spacing leaves the receipt byte-identical to earlier ones.
+    recorded = result.scorecard_declaration
+    assert recorded.get("max_gap_seconds") == declared
+    assert ("max_gap_seconds" in recorded) is (declared is not None)
 
 
 def test_zstd_output_is_bounded_per_chunk_and_extra_frames_fail():

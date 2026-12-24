@@ -425,9 +425,6 @@ class LiveTripSchedule:
                 day,
                 span_of=self._span,
                 span_errors=SCHEDULE_ERRORS,
-                one_per_effective_date=True,
-                keep_unreadable_newest=True,
-                count_unreadable_in_lookback=True,
             )
             if choice is not None:
                 effective, edition = choice.effective_date, choice.edition

@@ -17,7 +17,8 @@ import yaml  # type: ignore[import-untyped]
 
 from transit_engine.store import parquet_relation, parquet_scope
 
-# Match the cleaner's base freshness and usable-poll spacing limits.
+# Match the cleaner's base freshness and usable-poll spacing limits. A city that polls
+# more slowly declares max_gap_seconds, which replaces the spacing limit for its days.
 MAX_POLL_AGE_SECONDS = 120
 MAX_POLL_SPACING_SECONDS = 120
 # Bucket poll coverage runs so joins stream through a small hash table.
@@ -88,19 +89,50 @@ def _lag(value: object) -> int:
     return value
 
 
+def _gap(value: object) -> int:
+    if value is None:
+        return MAX_POLL_SPACING_SECONDS
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ValueError("max_gap_seconds must be a positive integer")
+    return value
+
+
+def capture_gap_seconds(provider: str, receipt: Mapping[str, Any] | None = None) -> int:
+    """The longest spacing between usable polls that still counts as continuous capture.
+
+    A day receipt records the spacing its cleaner used; a receipt written before it was
+    recorded falls back to the provider declaration, and an undeclared spacing is
+    ``MAX_POLL_SPACING_SECONDS``.
+    """
+    declaration = (receipt or {}).get("scorecard_declaration") or {}
+    if "max_gap_seconds" in declaration:
+        return _gap(declaration["max_gap_seconds"])
+    return _gap(provider_declaration(provider).get("max_gap_seconds"))
+
+
+def poll_gap_sql(service_date: str = "service_date") -> str:
+    """SQL for the day's continuous-capture spacing in seconds, set by ``set_poll_age_limits``."""
+    return (
+        f"coalesce(map_extract_value(getvariable('poll_gap_limits'), {service_date}::VARCHAR), "
+        f"{MAX_POLL_SPACING_SECONDS})"
+    )
+
+
 def set_poll_age_limits(
     conn: duckdb.DuckDBPyConnection,
     provider: str,
     receipts: Mapping[str, bytes | dict[str, Any]],
     days: list[str],
 ) -> None:
-    """Set each day's poll age limit and its split-endpoint facts for coverage SQL.
+    """Set each day's poll age and spacing limits and its split-endpoint facts for coverage SQL.
 
     A day cleaned from several endpoints of one family names them, and names the
     times an endpoint serving only some modes may be quiet; both come from the day
-    receipt, so the engine judges the same endpoints as the cleaner.
+    receipt, so the engine judges the same endpoints as the cleaner. The spacing
+    limit is ``capture_gap_seconds`` of each day.
     """
     limits = []
+    gaps = []
     fallback = None
     declared: list[dict[str, str]] = []
     idle: list[dict[str, object]] = []
@@ -114,6 +146,7 @@ def set_poll_age_limits(
                 fallback = _declared_lag(provider)
             lag = fallback
         limits.append(MAX_POLL_AGE_SECONDS + _lag(lag))
+        gaps.append(capture_gap_seconds(provider, receipt))
         for family, endpoints in (declaration.get("feed_endpoints") or {}).items():
             declared.extend(
                 {"service_date": day, "feed": family, "endpoint": endpoint}
@@ -130,6 +163,7 @@ def set_poll_age_limits(
                 for start, end in spans
             )
     conn.execute("SET VARIABLE poll_age_limits = map(?::VARCHAR[], ?::BIGINT[])", [days, limits])
+    conn.execute("SET VARIABLE poll_gap_limits = map(?::VARCHAR[], ?::BIGINT[])", [days, gaps])
     conn.execute(f"SET VARIABLE declared_endpoints = ?::{_DECLARED_TYPE}", [declared])
     conn.execute(f"SET VARIABLE endpoint_idle = ?::{_IDLE_TYPE}", [idle])
 
@@ -216,7 +250,7 @@ def poll_coverage_sql(source: str | None = None) -> str:
         ), usable_polls AS (
             SELECT *, epoch(captured_at_utc - lag(captured_at_utc) OVER (
                 PARTITION BY service_date, endpoint ORDER BY captured_at_utc
-            )) > {MAX_POLL_SPACING_SECONDS} AS starts_after_gap
+            )) > {poll_gap_sql()} AS starts_after_gap
             FROM poll_history
             WHERE (earlier_publication IS NULL OR published > earlier_publication)
                 AND epoch(captured_at_utc - published) <= coalesce(
@@ -247,7 +281,7 @@ def poll_coverage_sql(source: str | None = None) -> str:
             SELECT *, coalesce(epoch(covered_from - max(covered_to) OVER (
                 PARTITION BY service_date, endpoint ORDER BY covered_from, covered_to
                 ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
-            )) > {MAX_POLL_SPACING_SECONDS}, true) AS starts_span
+            )) > {poll_gap_sql()}, true) AS starts_span
             FROM endpoint_spans
         ), endpoint_islands AS (
             SELECT *, count(*) FILTER (starts_span) OVER (

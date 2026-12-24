@@ -16,6 +16,7 @@ from transit_engine.capture import (
     MAX_POLL_SPACING_SECONDS,
     feed_family_sql,
     poll_coverage_sql,
+    poll_gap_sql,
 )
 from transit_engine.clean_manifest import (
     FEED_POLLS,
@@ -573,14 +574,14 @@ def _vehicle_stats_body(
                         AND following.origin_seen_at > e.last_stop_time
                         AND following.origin_seen_at >= coalesce(lp.seen_at, e.last_stop_time)
                         AND following.origin_seen_at <= e.last_stop_time
-                            + INTERVAL '{MAX_POLL_SPACING_SECONDS} seconds'
+                            + to_seconds({poll_gap_sql('e.service_date')})
                         AND following.origin_seen_at < e.scheduled_end
                 ) AS reassigned_upstream,
                 t.state_reason IS DISTINCT FROM 'capture_gap' AS no_trip_gap,
                 t.scheduled_start_utc - INTERVAL '{TRIP_CAPTURE_LEAD_SECONDS} seconds'
                     AS covered_from,
                 greatest(e.scheduled_end, e.last_stop_time, t.last_capture_utc, ({terminus})) +
-                    INTERVAL '{MAX_POLL_SPACING_SECONDS} seconds' AS covered_to
+                    to_seconds({poll_gap_sql('a.service_date')}) AS covered_to
             FROM trip_entities a
             JOIN attribution v USING (service_date, trip_id)
             LEFT JOIN trips t USING (service_date, trip_id)
@@ -806,13 +807,14 @@ _VEHICLE_REPORTING_EXCLUSIONS = Text(
     "Silences that overlap a data interruption are left out of the count and duration. The "
     "vehicle-position feed must keep arriving throughout the silence, with advancing, nonempty "
     f"publications at most {MAX_POLL_AGE_SECONDS} s old plus the declared source lag and at most "
-    f"{MAX_POLL_SPACING_SECONDS} s apart. Excluded silences appear separately in the evidence.",
+    f"{MAX_POLL_SPACING_SECONDS} s apart, or the city’s declared longer spacing. Excluded "
+    "silences appear separately in the evidence.",
     "Les silences qui coïncident avec une interruption de la réception sont exclus du nombre et "
     "de la durée. La réception du flux de positions doit être continue pendant le silence, avec "
     "des publications non vides et plus récentes que les précédentes datant d’au plus "
     f"{MAX_POLL_AGE_SECONDS}\u00a0s plus le décalage déclaré de la source et espacées d’au plus "
-    f"{MAX_POLL_SPACING_SECONDS}\u00a0s. Les silences exclus figurent à part dans les données "
-    "justificatives.",
+    f"{MAX_POLL_SPACING_SECONDS}\u00a0s, ou de l’espacement plus long déclaré pour la ville. Les "
+    "silences exclus figurent à part dans les données justificatives.",
 )
 _VEHICLE_COMPLETION_METHOD = Text(
     "Trips not finished are marked not tracked because live feeds do not reliably show when "

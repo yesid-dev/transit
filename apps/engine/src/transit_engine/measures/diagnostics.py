@@ -277,7 +277,7 @@ def diagnostic_methods() -> list[dict[str, Any]]:
             entry_id="missing_data",
             unit="share",
             unit_text=Text("Share", "Part"),
-            method_version="missing-data-v1",
+            method_version="missing-data-v2",
             tables=(STOP_EVENTS, TRIP_DAYS, FEED_POLLS),
             minimum_coverage=0.8,
             evidence_fields=[
