@@ -1,0 +1,52 @@
+declaration: 2
+id: rich_city
+name: Richville Transit
+labels:
+  fr: {city: Richeville, operator: RT, city_of: "de Richeville"}
+  en: {city: Richville, operator: RT}
+timezone: America/Winnipeg
+default_locale: fr
+feed_languages: [fr, en]
+website: https://example.org/agency
+currency: CAD
+stage: public
+reading_population: vehicle_evidence
+capture_enabled: true
+clean_days_from: 2026-01-05
+capture_download_limit: {requests: 100, window_seconds: 600}
+rate_limit_groups: {shared: {requests: 5, window_seconds: 60}}
+quiet_hours: {start_local: "01:30", end_local: "04:30"}
+max_gap_seconds: 300
+live_source_lag_seconds: 45
+licence:
+  name: Open licence
+  terms_url: https://example.org/open-data/licence
+  review: accepted
+name_separators: {ends: "<>", languages: "~", language_order: [en, fr]}
+attribution:
+  fr: Contient des données ouvertes.
+  en: Contains open data.
+alert_links: {en: "https://example.org/en/alerts", fr: "https://example.org/fr/alertes"}
+unpublished_vehicle_fields: [occupancy, stop]
+vehicle_label_source: label
+realtime_scope: static
+schedule_id_prefix_pattern: "^[A-Z]{3}[0-9]{2}"
+lines_without_live_data:
+  - {gap_id: metro, route_types: [1], route_ids: [], labels: {en: {short: Metro}, fr: {short: Métro}}}
+  - {gap_id: ferry, route_ids: ["F1", "F2"], labels: {en: {short: Ferry}, fr: {short: Traversier}}}
+map: {basemap_url: /data/v1/rich_city/static/basemap/rich.pmtiles, posters_url: posters.json, basemap_bounds: [-98.5, 49.5, -96.5, 50.5]}
+overrides:
+  bounds: [-98.0, 49.7, -96.9, 50.2]
+  fit_bounds: [-97.5, 49.8, -96.9, 50.0]
+  max_bounds: [-98.2, 49.6, -96.7, 50.3]
+  geocode_context: Richville region
+  stable_vehicle_ids: false
+  occupancy: true
+feeds:
+  - {family: schedule, url: "https://example.org/gtfs.zip", url_env: RICH_SCHEDULE_URL, phase_seconds: 3600}
+  - {family: schedule, url: "https://example.org/rail.zip", endpoint: rail}
+  - {family: geometry, format: stm-gis-zip, url: "https://example.org/gis.zip"}
+  - {family: trip_updates, url: "https://example.org/tu.pb", every_seconds: 20, phase_seconds: 5, rate_limit_group: shared, route_types: [3, 700], auth: {query: key, secret_env: RICH_KEY, signature: {query: hash, secret_env: RICH_SIGNING, scheme: sha256_utc_minute_upper}}}
+  - {family: vehicle_positions, url: "https://example.org/vp.pb", auth: {header: apiKey, secret_env: RICH_KEY}}
+  - {family: alerts, format: stm-etatservice-json, url: "https://example.org/i3.json"}
+  - {family: alerts, url: "http://example.org/alerts.pb", allow_http: true, endpoint: plain}

@@ -29,7 +29,6 @@ from transit_ops.ingestion.storage import LocalBronzeStorage
 from transit_ops.live.playback import LivePublisher
 from transit_ops.live.silent_trips import TripSpan
 from transit_ops.live.trip_schedule import DaySchedule, build_days
-from transit_ops.providers.compat import manifest_from_declaration
 from transit_ops.providers.declaration import DeclarationError, load_declaration, load_providers
 from transit_ops.providers.schedule import InvalidScheduleEdition
 from transit_ops.providers.schedule_archive import ArchiveScheduleContext
@@ -114,24 +113,25 @@ RAIL = _gtfs(
 
 def test_one_family_may_have_several_named_endpoints(tmp_path):
     declaration = _declare(tmp_path, _split_payload())
-    manifest = manifest_from_declaration(declaration)
+    manifest = declaration
 
-    assert list(manifest.feeds) == [
+    assert list(manifest.endpoints) == [
         "static_schedule_bus",
         "static_schedule_rail",
         "trip_updates_bus",
         "trip_updates_rail",
         "vehicle_positions",
     ]
-    assert manifest.feeds["static_schedule_rail"].feed_kind is FeedKind.STATIC_SCHEDULE
-    assert manifest.feeds["trip_updates_bus"].feed_kind is FeedKind.TRIP_UPDATES
+    assert manifest.endpoints["static_schedule_rail"].feed_kind is FeedKind.STATIC_SCHEDULE
+    assert manifest.endpoints["trip_updates_bus"].feed_kind is FeedKind.TRIP_UPDATES
     providers = load_providers(tmp_path, env={})
-    assert [feed.endpoint_key for feed in providers["fixture_city"].feeds] == list(manifest.feeds)
+    resolved = [feed.endpoint_key for feed in providers["fixture_city"].feeds]
+    assert resolved == list(manifest.endpoints)
 
 
 def test_unnamed_endpoints_keep_their_legacy_keys(tmp_path):
-    manifest = manifest_from_declaration(_declare(tmp_path, _payload()))
-    assert list(manifest.feeds) == [
+    manifest = _declare(tmp_path, _payload())
+    assert list(manifest.endpoints) == [
         "static_schedule",
         "trip_updates",
         "vehicle_positions",
@@ -538,7 +538,7 @@ def _original(root: Path, endpoint: str, observed: datetime, body: bytes) -> Non
 
 
 def test_each_schedule_endpoint_contributes_its_newest_edition(tmp_path):
-    manifest = manifest_from_declaration(_declare(tmp_path, _split_payload()))
+    manifest = _declare(tmp_path, _split_payload())
     storage = LocalBronzeStorage("local", tmp_path / "raw")
     raw = tmp_path / "raw"
     _original(raw, "static_schedule_bus", datetime(2026, 5, 20, 8, tzinfo=UTC), BUS)
@@ -561,7 +561,7 @@ def test_each_schedule_endpoint_contributes_its_newest_edition(tmp_path):
 
 
 def test_conflicting_endpoint_archives_are_ignored_with_evidence(tmp_path):
-    manifest = manifest_from_declaration(_declare(tmp_path, _split_payload()))
+    manifest = _declare(tmp_path, _split_payload())
     raw = tmp_path / "raw"
     storage = LocalBronzeStorage("local", raw)
     _original(raw, "static_schedule_bus", datetime(2026, 5, 20, 8, tzinfo=UTC), BUS)
@@ -617,14 +617,8 @@ def test_live_playback_falls_back_past_a_corrupt_capture(tmp_path, spool):
 
 def test_live_playback_reads_every_endpoint_of_a_family(tmp_path):
     manifest = declaration_for("stm")
-    vehicles = manifest.feeds["vehicle_positions"]
-    split = {
-        **manifest.feeds,
-        "vehicle_positions_rail": vehicles.model_copy(
-            update={"endpoint_key": "vehicle_positions_rail"}
-        ),
-    }
-    manifest = manifest.model_copy(update={"feeds": split})
+    rail = manifest.endpoints["vehicle_positions"].model_copy(update={"endpoint": "rail"})
+    manifest = manifest.model_copy(update={"feeds": [*manifest.feeds, rail]})
     _live_capture(tmp_path, "vehicle_positions", _vehicles("bus"), NOW - timedelta(seconds=10))
     _live_capture(tmp_path, "vehicle_positions_rail", _vehicles("rail"), NOW - timedelta(seconds=8))
 

@@ -22,7 +22,6 @@ from transit_ops.edition_in_force import (
     merged_edition,
 )
 from transit_ops.ingestion.storage import LocalBronzeStorage
-from transit_ops.providers.compat import manifest_from_declaration
 from transit_ops.providers.declaration import load_declaration
 from transit_ops.providers.schedule_merge import merged_schedule_archive
 from transit_ops.s3 import ObjectStorageError
@@ -89,7 +88,7 @@ def _split_manifest(tmp_path: Path):
     ]
     path = tmp_path / "fixture_city.yaml"
     path.write_text(yaml.safe_dump(payload), encoding="utf-8")
-    return manifest_from_declaration(load_declaration(path))
+    return load_declaration(path)
 
 
 def _write_original(root: Path, endpoint: str, observed: datetime, body: bytes) -> str:
@@ -521,7 +520,7 @@ def test_seeded_current_edition_serves_until_the_captured_next_edition_starts(tm
     # A city whose official URL already serves next season's calendar: a seeded copy
     # of the current calendar, older by capture, serves every day the next one does
     # not reach, and the next one takes over on its own first day with no change.
-    manifest = manifest_from_declaration(load_declaration(FIXTURE))
+    manifest = load_declaration(FIXTURE)
     raw = tmp_path / "raw"
     current = _gtfs(calendar_from="20261101", calendar_to="20270109", trip_id="current")
     following = _gtfs(calendar_from="20270110", calendar_to="20270306", trip_id="following")

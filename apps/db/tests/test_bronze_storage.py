@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+from datetime import timedelta
 from io import BytesIO
 from pathlib import Path
 
@@ -459,3 +460,93 @@ def test_put_if_absent_leaves_no_partial_object_when_the_copy_fails(tmp_path, mo
         store.put_if_absent(source, "a/key")
     assert not store.exists("a/key")
     assert source.read_bytes() == b"complete"
+
+
+def _parity_backends(tmp_path: Path) -> list[storage_module.BronzeStorage]:
+    local = LocalBronzeStorage(storage_backend="local", root=tmp_path)
+    remote = S3BronzeStorage("s3", "bucket", "https://example.invalid", FakeS3Client())
+    for backend in (local, remote):
+        backend.put_bytes_if_absent(b"present", "city/present.bin")
+    return [local, remote]
+
+
+def test_ordered_reads_match_across_backends(tmp_path: Path) -> None:
+    keys = [f"city/{index:02d}.bin" for index in range(25)]
+    results = []
+    for backend in _parity_backends(tmp_path):
+        for key in keys:
+            backend.put_bytes_if_absent(key.encode(), key)
+        for workers in (1, 4):
+            results.append(
+                list(backend.read_ordered(backend.read_bytes, keys, workers=workers, window=3))
+            )
+        assert list(backend.read_ordered(backend.read_bytes, [], workers=4, window=3)) == []
+        assert list(backend.read_ordered(backend.read_bytes, keys[:1], workers=4, window=3)) == [
+            keys[0].encode()
+        ]
+    assert all(result == [key.encode() for key in keys] for result in results)
+
+
+def test_remote_ordered_reads_overlap_but_never_exceed_the_window() -> None:
+    import threading
+
+    remote = S3BronzeStorage("s3", "bucket", "https://example.invalid", FakeS3Client())
+    lock = threading.Lock()
+    in_flight = peak = 0
+    release = threading.Event()
+
+    def read(item: int) -> int:
+        nonlocal in_flight, peak
+        with lock:
+            in_flight += 1
+            peak = max(peak, in_flight)
+            if in_flight >= 2:
+                release.set()
+        release.wait(timeout=5)
+        with lock:
+            in_flight -= 1
+        return item * 2
+
+    assert list(remote.read_ordered(read, range(12), workers=3, window=4)) == [
+        item * 2 for item in range(12)
+    ]
+    assert 2 <= peak <= 3
+
+
+def test_ordered_read_failure_propagates_on_both_backends(tmp_path: Path) -> None:
+    for backend in _parity_backends(tmp_path):
+
+        def read(item: int) -> int:
+            if item == 3:
+                raise ValueError("unreadable")
+            return item
+
+        with pytest.raises(ValueError, match="unreadable"):
+            list(backend.read_ordered(read, range(6), workers=4, window=2))
+
+
+def test_existence_shortcuts_follow_where_checking_costs_a_request(tmp_path: Path) -> None:
+    local, remote = _parity_backends(tmp_path)
+    # Local storage checks for real; remote storage assumes rather than paying a HEAD.
+    assert local.exists_cheaply("city/present.bin") is True
+    assert local.exists_cheaply("city/absent.bin") is False
+    assert remote.exists_cheaply("city/absent.bin") is True
+    # Only shared storage can gain an object while a claim is pending.
+    assert local.exists_after_claim("city/present.bin") is False
+    assert remote.exists_after_claim("city/present.bin") is True
+    assert remote.exists_after_claim("city/absent.bin") is False
+
+
+def test_single_host_storage_grants_leases_without_writing(tmp_path: Path) -> None:
+    local = LocalBronzeStorage(storage_backend="local", root=tmp_path)
+    with local.claim_lease("locks/clean-days/city/2026-06-01", duration=timedelta(hours=3)) as (
+        claim
+    ):
+        assert claim == storage_module.LeaseClaim(acquired=True)
+    assert list(tmp_path.rglob("*")) == []
+
+
+def test_remote_location_is_recognised_without_opening_storage() -> None:
+    assert storage_module.is_remote_location("s3://bucket/prefix") is True
+    assert storage_module.is_remote_location("C:/data/raw") is False
+    assert storage_module.is_remote_location("/srv/raw") is False

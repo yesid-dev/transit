@@ -22,9 +22,10 @@ from transit_ops.capture_coverage.poll_coverage import (
 )
 from transit_ops.clean_day import CLEANING_VERSION
 from transit_ops.clean_day_inputs import declaration_for
-from transit_ops.core.models import FeedKind, ProviderManifest
+from transit_ops.core.models import FeedKind
 from transit_ops.ingestion.storage import BronzeStorage, storage_for_location
 from transit_ops.lake.objects import PutOutcome, file_sha256_and_size, put_create_only
+from transit_ops.providers.declaration import Declaration
 from transit_ops.providers.registry import ProviderRegistry
 
 ROLLUPS_PREFIX = "rollups/v1"
@@ -139,26 +140,8 @@ def _covered_seconds(
     return total
 
 
-def _declared_bounds(declaration: ProviderManifest) -> tuple[float, float, float, float] | None:
-    bounds = declaration.provider.bounds
-    if bounds is None:
-        return None
-    west, south, east, north = (
-        float(bounds.min_longitude),
-        float(bounds.min_latitude),
-        float(bounds.max_longitude),
-        float(bounds.max_latitude),
-    )
-    if west < east and south < north:
-        return (west, south, east, north)
-    return None
-
-
-def _has_vehicle_positions_feed(declaration: ProviderManifest) -> bool:
-    return any(
-        feed.is_enabled and feed.feed_kind == FeedKind.VEHICLE_POSITIONS
-        for feed in declaration.feeds.values()
-    )
+def _has_vehicle_positions_feed(declaration: Declaration) -> bool:
+    return bool(declaration.feeds_of(FeedKind.VEHICLE_POSITIONS))
 
 
 def _format_epoch_us(value: object) -> str:
@@ -416,7 +399,7 @@ def _compute_missing_data_section(
     provider: str,
     version: str,
     day: date,
-    declaration: ProviderManifest,
+    declaration: Declaration,
     manifest: dict[str, Any],
     *,
     stop_events_path: str,
@@ -424,7 +407,7 @@ def _compute_missing_data_section(
     feed_polls_path: str | None,
 ) -> dict[str, Any]:
     day_iso = day.isoformat()
-    anchor_ts = _service_anchor_utc(day, declaration.provider.timezone).timestamp()
+    anchor_ts = _service_anchor_utc(day, declaration.timezone).timestamp()
     merged_coverage: list[tuple[float, float]] = []
     usable_polls = 0
     empty_polls = 0
@@ -679,7 +662,7 @@ def _open_local_duckdb(temp_dir: Path) -> duckdb.DuckDBPyConnection:
 
 
 def build_daily_rollup_from_dir(
-    declaration: ProviderManifest,
+    declaration: Declaration,
     day: date,
     day_dir: Path,
     *,
@@ -696,7 +679,7 @@ def build_daily_rollup_from_dir(
     if manifest.get("status") is not None:
         raise ValueError("Cannot build a rollup for an unmeasured clean day")
 
-    provider = declaration.provider.provider_id
+    provider = declaration.id
     day_iso = day.isoformat()
     if (
         manifest.get("provider") != provider
@@ -726,7 +709,7 @@ def build_daily_rollup_from_dir(
         raise ValueError(f"Missing {VEHICLE_POSITIONS} in {day_dir}")
 
     manifest_sha256 = hashlib.sha256(raw_manifest).hexdigest()
-    bounds = _declared_bounds(declaration)
+    bounds = declaration.bounds
 
     with (
         TemporaryDirectory(prefix="rollup-duckdb-") as spill_dir,
@@ -791,7 +774,7 @@ def publish_daily_rollup(
         return put_create_only(storage, path, key)
 
 
-def _required_tables_for_rollup(declaration: ProviderManifest) -> tuple[str, ...]:
+def _required_tables_for_rollup(declaration: Declaration) -> tuple[str, ...]:
     if _has_vehicle_positions_feed(declaration):
         return (STOP_EVENTS, TRIP_DAYS, FEED_POLLS, VEHICLE_POSITIONS)
     return (STOP_EVENTS, TRIP_DAYS, FEED_POLLS)
@@ -864,11 +847,7 @@ def _select_providers(
         if provider not in registry.list_provider_ids():
             raise ValueError(f"Unknown provider: {provider}")
         return [provider]
-    public = [
-        item
-        for item in registry.list_active_provider_ids()
-        if registry.get_public_config(item).enabled
-    ]
+    public = registry.list_public_provider_ids()
     capturing = [
         item
         for item in registry.list_provider_ids()

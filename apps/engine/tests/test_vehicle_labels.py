@@ -26,8 +26,8 @@ from transit_engine.answer_contract import (
     violations,
 )
 from transit_engine.blocks import block_shifts, block_shifts_csv
-from transit_engine.capture import provider_directory
 from transit_engine.clean_manifest import STOP_EVENTS, TRIP_DAYS, VEHICLE_POSITIONS
+from transit_engine.declarations import provider_directory
 from transit_engine.gps_integrity import gps_integrity
 from transit_engine.measures import (
     VEHICLE_RANKING_DEFAULT,

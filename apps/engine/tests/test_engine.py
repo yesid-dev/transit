@@ -695,18 +695,19 @@ def test_v5_requires_an_alert_receipt_or_not_tracked(tmp_path: Path) -> None:
     with store.connect() as conn:
         assert store.verify(conn, "stm", THURSDAY)
         (directory / ALERTS).unlink()
-        assert store.files(conn, "stm", THURSDAY) is None
+        assert store.query_day(conn, "stm", THURSDAY, (STOP_EVENTS, TRIP_DAYS)).files is None
         assert query(store, measure="service_hours")["state"] == "not_measured"
         manifest["alerts"] = "not_tracked"
         marker.write_text(json.dumps(manifest), encoding="utf-8")
-        assert store.files(conn, "stm", THURSDAY) is None  # Conflicting receipt and status.
+        # Conflicting receipt and status.
+        assert store.query_day(conn, "stm", THURSDAY, (STOP_EVENTS, TRIP_DAYS)).files is None
         del manifest["files"][ALERTS]
         marker.write_text(json.dumps(manifest), encoding="utf-8")
         assert store.verify(conn, "stm", THURSDAY)
         assert query(store, measure="service_hours")["evidence"]["days_included"] == [str(THURSDAY)]
         del manifest["alerts"]
         marker.write_text(json.dumps(manifest), encoding="utf-8")
-        assert store.files(conn, "stm", THURSDAY) is None
+        assert store.query_day(conn, "stm", THURSDAY, (STOP_EVENTS, TRIP_DAYS)).files is None
 
 
 def test_v14_manifest_and_store_round_trip(tmp_path: Path) -> None:
@@ -919,10 +920,10 @@ def test_blob_discovery_checks_both_files(store: Store) -> None:
     # Exercise httpfs's glob/read_blob query path against local files.
     remote = Store(store.root, store.cleaning_version, s3_endpoint="example.invalid")
     with store.connect() as conn:
-        assert remote.files(conn, "stm", THURSDAY) is not None
+        assert remote.query_day(conn, "stm", THURSDAY, (STOP_EVENTS, TRIP_DAYS)).files is not None
         path = Path(store.root) / "stm" / str(THURSDAY) / "v3" / TRIP_DAYS
         path.write_bytes(path.read_bytes()[:-1])
-        assert remote.files(conn, "stm", THURSDAY) is None
+        assert remote.query_day(conn, "stm", THURSDAY, (STOP_EVENTS, TRIP_DAYS)).files is None
 
 
 @pytest.mark.parametrize("remote", [False, True])
@@ -936,7 +937,7 @@ def test_explicit_audit_detects_same_size_corruption(store: Store, remote: bool)
         assert target.verify(conn, "stm", THURSDAY)
         path = Path(store.root) / "stm" / str(THURSDAY) / "v3" / STOP_EVENTS
         path.write_bytes(b"XXXX" + path.read_bytes()[4:])
-        assert target.files(conn, "stm", THURSDAY) is not None
+        assert target.query_day(conn, "stm", THURSDAY, (STOP_EVENTS, TRIP_DAYS)).files is not None
         assert not target.verify(conn, "stm", THURSDAY)
 
 

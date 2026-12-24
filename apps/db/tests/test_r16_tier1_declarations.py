@@ -15,7 +15,6 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from transit_ops.clean_days_plan import plan_entries
-from transit_ops.core.models import AuthType
 from transit_ops.providers.basemap_plan import basemap_plan
 from transit_ops.providers.declaration import Provider, load_declaration, load_providers
 from transit_ops.providers.registry import ProviderRegistry
@@ -254,18 +253,18 @@ def test_network_is_active_private_keyless_https(
 
     assert network.provider_id in registry.list_active_provider_ids()
     assert manifest.capture_enabled is True
-    assert manifest.provider.is_active is True
-    assert manifest.public.enabled is False
+    assert manifest.is_active is True
+    assert manifest.is_public is False
     assert {"provider": network.provider_id, "private": True} in plan_entries(registry)
 
     assert all(feed.auth is None for feed in declaration.feeds)
     assert all(feed.allow_http is False for feed in declaration.feeds)
     assert all(str(feed.url).startswith("https://") for feed in declaration.feeds)
-    assert all(feed.auth.auth_type is AuthType.NONE for feed in manifest.feeds.values())
+    assert all(feed.auth is None for feed in manifest.feeds)
     expected = {"static_schedule", "trip_updates", "vehicle_positions"}
     if network.alerts_url is not None:
         expected.add("service_alerts")
-    assert set(manifest.feeds) == expected
+    assert set(manifest.endpoints) == expected
 
 
 @pytest.mark.parametrize("network", NETWORKS, ids=IDS)

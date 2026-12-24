@@ -48,7 +48,7 @@ def test_wave1_city_is_active_and_public(registry: ProviderRegistry, city: str) 
     manifest = registry.get_provider(city)
     assert city in registry.list_active_provider_ids()
     assert manifest.capture_enabled
-    assert manifest.public.enabled
+    assert manifest.is_public
     assert {"provider": city, "private": False} in plan_entries(registry)
 
 
@@ -62,7 +62,7 @@ def test_wave1_basemap_plans_in_default_public_plan(registry: ProviderRegistry, 
 
 def test_public_cities_include_wave1(registry: ProviderRegistry) -> None:
     public = {
-        city for city in registry.list_provider_ids() if registry.get_public_config(city).enabled
+        city for city in registry.list_provider_ids() if registry.get_provider(city).is_public
     }
     assert set(PUBLIC).issubset(public)
 

@@ -8,7 +8,6 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from transit_ops.clean_days_plan import plan_entries
-from transit_ops.core.models import AuthType
 from transit_ops.providers.basemap_plan import basemap_plan
 from transit_ops.providers.declaration import Declaration, load_declaration, load_providers
 from transit_ops.providers.registry import ProviderRegistry
@@ -212,11 +211,11 @@ def test_provider_is_active_private_and_keyless(registry: ProviderRegistry, prov
 
     assert provider in registry.list_active_provider_ids()
     assert manifest.capture_enabled is True
-    assert manifest.provider.is_active is True
-    assert manifest.public.enabled is False
+    assert manifest.is_active is True
+    assert manifest.is_public is False
     assert {"provider": provider, "private": True} in plan_entries(registry)
-    assert all(feed.auth.auth_type is AuthType.NONE for feed in manifest.feeds.values())
-    assert {"static_schedule", "trip_updates", "vehicle_positions"} <= set(manifest.feeds)
+    assert all(feed.auth is None for feed in manifest.feeds)
+    assert {"static_schedule", "trip_updates", "vehicle_positions"} <= set(manifest.endpoints)
 
 
 @pytest.mark.parametrize("provider", R16)

@@ -8,7 +8,8 @@ from pathlib import Path, PurePosixPath
 from typing import Protocol
 from urllib.parse import parse_qsl, unquote, urlencode, urlparse, urlsplit, urlunsplit
 
-from transit_ops.core.models import AuthConfig, AuthType, SignatureScheme
+from transit_ops.core.models import SignatureScheme
+from transit_ops.providers.declaration import FeedAuth
 
 I3_ENDPOINT_KEY = "i3_alerts"
 SERVICE_ALERTS_ENDPOINT_KEY = "service_alerts"
@@ -172,40 +173,35 @@ def _require_credential(settings: CredentialSource, env_var: str | None) -> str:
 def build_request_details(
     *,
     source_url: str,
-    auth: AuthConfig,
+    auth: FeedAuth | None,
     settings: CredentialSource,
     now: datetime | None = None,
 ) -> RequestDetails:
-    if auth.auth_type == AuthType.NONE:
+    """Add a feed's declared key, and its signature when the scheme is signed."""
+    if auth is None:
         return RequestDetails(request_url=source_url, request_headers={})
 
-    if auth.auth_type == AuthType.API_KEY:
-        credential = _require_credential(settings, auth.credential_env_var)
+    signed = auth.signature
+    if signed is None:
+        credential = _require_credential(settings, auth.secret_env)
         request_url = source_url
         request_headers: dict[str, str] = {}
-        if auth.auth_header_name:
-            request_headers[auth.auth_header_name] = credential
-        if auth.auth_query_param:
-            request_url = _append_query_params(
-                source_url, [(auth.auth_query_param, credential)]
-            )
+        if auth.header:
+            request_headers[auth.header] = credential
+        if auth.query:
+            request_url = _append_query_params(source_url, [(auth.query, credential)])
         return RequestDetails(request_url=request_url, request_headers=request_headers)
 
-    if auth.auth_type == AuthType.API_KEY_SIGNED:
-        key = _require_credential(settings, auth.credential_env_var)
-        signing_secret = _require_credential(settings, auth.signing_secret_env_var)
-        signature = _compute_signature(
-            auth.signature_scheme, signing_secret, now or datetime.now(UTC)
-        )
-        assert auth.auth_query_param is not None
-        assert auth.signature_query_param is not None
-        request_url = _append_query_params(
-            source_url,
-            [
-                (auth.auth_query_param, key),
-                (auth.signature_query_param, signature),
-            ],
-        )
-        return RequestDetails(request_url=request_url, request_headers={})
-
-    raise ValueError(f"Unsupported auth type '{auth.auth_type}'.")
+    key = _require_credential(settings, auth.secret_env)
+    signing_secret = _require_credential(settings, signed.secret_env)
+    signature = _compute_signature(signed.scheme, signing_secret, now or datetime.now(UTC))
+    # A declaration refuses a signed scheme carried in a header.
+    assert auth.query is not None
+    request_url = _append_query_params(
+        source_url,
+        [
+            (auth.query, key),
+            (signed.query, signature),
+        ],
+    )
+    return RequestDetails(request_url=request_url, request_headers={})

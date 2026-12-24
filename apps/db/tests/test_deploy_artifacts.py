@@ -212,16 +212,15 @@ def test_refresh_basemap_workflow_uses_generous_provider_extracts() -> None:
     assert workflow["jobs"]["refresh-basemap"]["env"]["BBOX"] == "${{ matrix.bbox }}"
     registry = ProviderRegistry.from_project_root()
     for provider_id in registry.list_provider_ids():
-        public = registry.get_provider(provider_id).public
-        if public.max_bounds is None:
+        declaration = registry.get_provider(provider_id)
+        pan = declaration.overrides.max_bounds if declaration.overrides else None
+        if pan is None:
             continue
-        assert public.basemap_bounds is not None
-        pan, extract = public.max_bounds, public.basemap_bounds
-        assert (
-            extract.min_longitude <= pan.min_longitude
-            < pan.max_longitude <= extract.max_longitude
-        )
-        assert extract.min_latitude <= pan.min_latitude < pan.max_latitude <= extract.max_latitude
+        assert declaration.map is not None
+        pan_west, pan_south, pan_east, pan_north = pan
+        west, south, east, north = declaration.map.basemap_bounds
+        assert west <= pan_west < pan_east <= east
+        assert south <= pan_south < pan_north <= north
 
 
 def test_refresh_basemap_publishes_only_to_clean_storage() -> None:

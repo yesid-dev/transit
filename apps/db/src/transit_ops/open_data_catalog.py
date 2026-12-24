@@ -27,7 +27,7 @@ from transit_ops.clean_day_output import (
 from transit_ops.ingestion.storage import BronzeStorage, LocalBronzeStorage, storage_for_location
 from transit_ops.lake.objects import builder_git_commit, file_sha256_and_size, put_create_only
 from transit_ops.lake.table_schema import TableSchema
-from transit_ops.providers.declaration import Declaration, load_declaration
+from transit_ops.providers.declaration import Declaration
 from transit_ops.providers.registry import ProviderRegistry
 
 OPEN_DATA_FORMAT_VERSION = 1
@@ -353,7 +353,7 @@ class CatalogBuildResult:
 
 def _redistributable(declaration: Declaration) -> bool:
     return (
-        declaration.stage == "public"
+        declaration.is_public
         and declaration.licence.review == "accepted"
         and declaration.download_licence is not None
     )
@@ -361,15 +361,9 @@ def _redistributable(declaration: Declaration) -> bool:
 
 def _public_declarations(project_root: Path) -> list[tuple[str, Declaration]]:
     registry = ProviderRegistry.from_project_root(project_root=project_root)
-    providers_dir = project_root / "config" / "providers"
     result: list[tuple[str, Declaration]] = []
-    for provider_id in sorted(registry.list_active_provider_ids()):
-        if not registry.get_public_config(provider_id).enabled:
-            continue
-        yaml_path = providers_dir / f"{provider_id}.yaml"
-        if not yaml_path.is_file():
-            continue
-        declaration = load_declaration(yaml_path)
+    for provider_id in sorted(registry.list_public_provider_ids()):
+        declaration = registry.get_provider(provider_id)
         if not _redistributable(declaration):
             continue
         result.append((provider_id, declaration))

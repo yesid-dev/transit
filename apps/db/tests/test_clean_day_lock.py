@@ -154,7 +154,7 @@ def test_unexpected_lease_state_raises_value_error() -> None:
             },
             ADDRESS,
         )
-        with pytest.raises(ValueError, match="Unexpected clean-day lock state"):
+        with pytest.raises(ValueError, match="Unexpected lease state"):
             with claim_clean_day(storage, PROVIDER_DAY):
                 pytest.fail("must not enter with invalid lock state")
         stub.assert_no_pending_responses()

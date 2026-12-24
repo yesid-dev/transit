@@ -34,7 +34,7 @@ from transit_ops.ingestion.common import (
     build_realtime_object_storage_path,
 )
 from transit_ops.ingestion.storage import S3BronzeStorage
-from transit_ops.providers.registry import load_provider_manifest
+from transit_ops.providers.declaration import load_declaration
 from transit_ops.providers.schedule_archive import ArchiveScheduleContext
 from transit_ops.stretch_day import stretch_key_prefix
 
@@ -215,8 +215,7 @@ def test_scheduled_cleaning_catches_up_only_after_local_overnight_margin(
     old_marker = dest / "stm" / str(missed) / f"v{int(CLEANING_VERSION) - 1}" / "manifest.json"
     old_marker.parent.mkdir(parents=True)
     old_marker.write_text("{}", encoding="utf-8")
-    declaration = clean_days.declaration_for("stm")
-    declaration.provider.timezone = zone
+    declaration = clean_days.declaration_for("stm").model_copy(update={"timezone": zone})
     monkeypatch.setattr(clean_days, "declaration_for", lambda _: declaration)
 
     archive = raw / "archive/v1/schedules/stm"
@@ -260,11 +259,9 @@ def _feed(published: datetime) -> FeedMessage:
 def test_dated_notice_uses_latest_decoded_source_update(tmp_path: Path) -> None:
     _index(tmp_path)
     manifest = clean_day_inputs.declaration_for("stm")
-    licence = manifest.public.download_licence
+    licence = manifest.download_licence
     assert licence is not None
-    public = manifest.public.model_copy(
-        update={"download_licence": licence.model_copy(update={"source_date_required": True})}
-    )
+    dated_licence = licence.model_copy(update={"source_date_required": True})
     schedules = clean_day_inputs.schedule_contexts(manifest, DAY, tmp_path / "editions.json")
     captures = [
         DayCapture(
@@ -280,7 +277,7 @@ def test_dated_notice_uses_latest_decoded_source_update(tmp_path: Path) -> None:
     ]
     legacy = clean_day_inputs.clean_from_inputs(manifest, DAY, schedules, captures)
     assert legacy.source_date is None
-    dated = manifest.model_copy(update={"public": public})
+    dated = manifest.model_copy(update={"download_licence": dated_licence})
     cleaned = clean_day_inputs.clean_from_inputs(dated, DAY, schedules, captures)
     output = write_clean_day(cleaned, tmp_path / "out")
     receipt = json.loads((output / "manifest.json").read_bytes())
@@ -743,13 +740,13 @@ def _verify_manifest(
     assert manifest["cleaning_version"] == CLEANING_VERSION
     declaration = clean_day_inputs.declaration_for(manifest["provider"])
     assert manifest["scorecard_declaration"] == {
-        "timezone": declaration.provider.timezone,
-        "live_source_lag_seconds": declaration.provider.live_source_lag_seconds,
+        "timezone": declaration.timezone,
+        "live_source_lag_seconds": declaration.live_source_lag_seconds,
         "feeds": [
             *sorted(set(clean_day_inputs.realtime_feeds(declaration).values())),
             *(["alerts"] if "alerts" not in manifest else []),
         ],
-        "unpublished_vehicle_fields": declaration.realtime.unpublished_vehicle_fields,
+        "unpublished_vehicle_fields": declaration.unpublished_vehicle_fields,
     }
     if manifest["provider"] == "octranspo":
         assert manifest["alerts"] == "not_tracked"
@@ -1307,7 +1304,7 @@ def test_clean_day_math_and_edition_switch(tmp_path: Path) -> None:
 
 
 def test_local_archive_reads_the_selected_capture_bytes(tmp_path: Path) -> None:
-    provider = load_provider_manifest(
+    provider = load_declaration(
         Path(__file__).resolve().parents[1] / "config" / "providers" / "stm.yaml"
     )
     record, payloads = scripted_feed_day(  # type: ignore[no-untyped-call]
@@ -1407,8 +1404,12 @@ def test_ottawa_service_day(
         json.dumps({"provider": provider, "editions": [edition]}), encoding="utf-8"
     )
     if not vehicles_enabled:
-        declaration = clean_day_inputs.declaration_for(provider)
-        declaration.feeds["vehicle_positions"].is_enabled = False
+        declared = clean_day_inputs.declaration_for(provider)
+        declaration = declared.model_copy(
+            update={
+                "feeds": [feed for feed in declared.feeds if feed.family != "vehicle_positions"]
+            }
+        )
         monkeypatch.setattr(clean_day_inputs, "declaration_for", lambda _: declaration)
 
     # 150-second-old feed headers fall inside Ottawa's declared lag allowance.
@@ -2269,8 +2270,8 @@ def test_publish_schedule_index_command_reports_each_city(
     calls = []
 
     def fake(declaration, raw, raw_prefix, clean, clean_prefix, now):
-        calls.append(declaration.provider.provider_id)
-        if declaration.provider.provider_id == "octranspo":
+        calls.append(declaration.id)
+        if declaration.id == "octranspo":
             raise ValueError("unreadable schedule")
         return "published"
 
@@ -3225,38 +3226,13 @@ def test_clean_day_vehicle_labels_side_file_uniqueness_and_unlabelled_omission(
 def test_build_day_writes_vehicle_labels_before_manifest_publish(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from declaration_fixtures import build_declaration
+
     from transit_ops import clean_days
-    from transit_ops.core.models import (
-        AuthConfig,
-        ProviderConfig,
-        ProviderManifest,
-        ProviderPublicConfig,
-        ProviderRealtimeConfig,
-        StaticFeedConfig,
-    )
     from transit_ops.ingestion.storage import LocalBronzeStorage
 
     schedules = _demo_schedule(tmp_path)
-    declaration = ProviderManifest(
-        provider=ProviderConfig(
-            provider_id="demo",
-            display_name="Demo Transit",
-            timezone="America/Toronto",
-        ),
-        realtime=ProviderRealtimeConfig(vehicle_label_source="label"),
-        public=ProviderPublicConfig(),
-        feeds={
-            "static_schedule": StaticFeedConfig(
-                endpoint_key="static_schedule",
-                feed_kind="static_schedule",
-                source_format="gtfs_schedule_zip",
-                enabled=True,
-                source_url="https://example.invalid/gtfs.zip",
-                auth=AuthConfig(auth_type="none"),
-                refresh_interval_seconds=86400,
-            )
-        },
-    )
+    declaration = build_declaration(vehicle_label_source="label")
     events: list[str] = []
 
     fake_cleaned = build_clean_day("demo", DAY, schedules, [])

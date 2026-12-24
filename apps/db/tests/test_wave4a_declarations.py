@@ -7,7 +7,6 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from transit_ops.clean_days_plan import plan_entries
-from transit_ops.core.models import AuthType
 from transit_ops.providers.basemap_plan import basemap_plan
 from transit_ops.providers.declaration import load_declaration, load_providers
 from transit_ops.providers.registry import ProviderRegistry
@@ -69,13 +68,13 @@ def test_wave4a_city_is_active_and_keyless(registry: ProviderRegistry, city: str
 
     assert city in registry.list_active_provider_ids()
     assert manifest.capture_enabled is True
-    assert manifest.provider.is_active is True
-    assert manifest.public.enabled is (not is_pending)
+    assert manifest.is_active is True
+    assert manifest.is_public is (not is_pending)
     assert {"provider": city, "private": is_pending} in plan_entries(registry)
 
     assert all(feed.auth is None for feed in declaration.feeds)
-    assert all(feed.auth.auth_type is AuthType.NONE for feed in manifest.feeds.values())
-    assert set(manifest.feeds) == {
+    assert all(feed.auth is None for feed in manifest.feeds)
+    assert set(manifest.endpoints) == {
         "static_schedule",
         "trip_updates",
         "vehicle_positions",
@@ -94,7 +93,7 @@ def test_wave4a_basemap_planning_matches_stage(registry: ProviderRegistry, city:
 
 def test_wave4a_public_and_pending_membership(registry: ProviderRegistry) -> None:
     public = {
-        city for city in registry.list_provider_ids() if registry.get_public_config(city).enabled
+        city for city in registry.list_provider_ids() if registry.get_provider(city).is_public
     }
     assert WAVE4A_PUBLIC.issubset(public)
     assert PENDING_LICENCE.isdisjoint(public)
@@ -151,7 +150,7 @@ def test_all_wave4a_feeds_use_https_and_thunderbay_excludes_origin(
         manifest = registry.get_provider(city)
         assert all(feed.allow_http is False for feed in declaration.feeds)
         assert all(str(feed.url).startswith("https://") for feed in declaration.feeds)
-        assert all(feed.allow_http is False for feed in manifest.feeds.values())
+        assert all(feed.allow_http is False for feed in manifest.feeds)
         if city == "thunderbay":
             bounds = declaration.overrides.bounds if declaration.overrides else None
             assert bounds is not None

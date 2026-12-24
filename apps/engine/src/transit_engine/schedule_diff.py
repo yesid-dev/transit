@@ -10,12 +10,13 @@ from typing import Any
 import duckdb
 
 from transit_engine.cancellation import check_query
-from transit_engine.cities import public_declaration, service_query
+from transit_engine.cities import service_query
 from transit_engine.clean_manifest import SCHEDULED_STOP_TIMES
+from transit_engine.declarations import public_declaration
 from transit_engine.measures.model import STATES, Language, Text, format_gtfs_time, render_csv
 from transit_engine.schedule import PERIODS
 from transit_engine.series import DAY_TYPES
-from transit_engine.store import CITY, ProbeSession, Store
+from transit_engine.store import CITY, ResolvedDay, Store
 
 SCHEDULE_DIFF_METHOD_VERSION = "schedule-diff-v1"
 
@@ -64,34 +65,23 @@ def _day_type(day: date) -> str:
     return DAY_TYPES[day.weekday()]
 
 
-def _probe_schedule_day(
-    store: Store,
-    session: ProbeSession | duckdb.DuckDBPyConnection | None,
-    city: str,
-    version: str,
-    day: date,
-) -> tuple[dict[str, Any], str | None]:
-    inspection = store.inspect_day(session, city, day, (SCHEDULED_STOP_TIMES,), version=version)
-    base: dict[str, Any] = {
+def _schedule_day(day: date, version: str, resolved: ResolvedDay) -> dict[str, Any]:
+    """Describe a schedule day; an absent table file reads as a missing day."""
+    status: str = resolved.status
+    if status == "incomplete" and resolved.reason == "file_missing":
+        status = "missing"
+    return {
         "service_date": day.isoformat(),
         "day_type": _day_type(day),
         "cleaning_version": version,
-        "schedule_sha256": None,
+        "schedule_sha256": (
+            resolved.manifest["schedule_sha256"]
+            if resolved.present and resolved.manifest is not None
+            else None
+        ),
+        "status": status,
+        "reason": resolved.reason,
     }
-    if inspection.status == "missing":
-        return {**base, "status": "missing", "reason": inspection.reason}, None
-    if inspection.status == "not_measured":
-        return {**base, "status": "not_measured", "reason": inspection.reason}, None
-    if inspection.status == "incomplete":
-        status = "missing" if inspection.reason == "file_missing" else "incomplete"
-        return {**base, "status": status, "reason": inspection.reason}, None
-    assert inspection.manifest is not None and inspection.data_directory is not None
-    return {
-        **base,
-        "status": "present",
-        "reason": None,
-        "schedule_sha256": inspection.manifest["schedule_sha256"],
-    }, f"{inspection.data_directory}/{SCHEDULED_STOP_TIMES}"
 
 
 def _read_day_trips(
@@ -273,13 +263,14 @@ def schedule_diff(
     public_declaration(city)
 
     version = str(store.cleaning_version)
+    tables = (SCHEDULED_STOP_TIMES,)
     with store.probe_session() as probe_session:
-        before_day, before_path = _probe_schedule_day(
-            store, probe_session, city, version, before
-        )
-        after_day, after_path = _probe_schedule_day(
-            store, probe_session, city, version, after
-        )
+        before_resolved = store.resolve_day(probe_session, city, before, tables, version=version)
+        after_resolved = store.resolve_day(probe_session, city, after, tables, version=version)
+    before_day = _schedule_day(before, version, before_resolved)
+    after_day = _schedule_day(after, version, after_resolved)
+    before_path = (before_resolved.paths or {}).get(SCHEDULED_STOP_TIMES)
+    after_path = (after_resolved.paths or {}).get(SCHEDULED_STOP_TIMES)
 
     days_pending = sum(
         day["status"] not in {"present", "not_measured"} for day in (before_day, after_day)

@@ -26,7 +26,8 @@ from transit_ops.ingestion.common import (
 )
 from transit_ops.ingestion.storage import LocalBronzeStorage
 from transit_ops.live.playback import LivePublisher
-from transit_ops.providers.registry import load_provider_manifest
+from transit_ops.providers.declaration import load_declaration
+from transit_ops.providers.display import provider_display
 from transit_ops.raw_capture import (
     CaptureError,
     CaptureRunner,
@@ -35,6 +36,7 @@ from transit_ops.raw_capture import (
     main,
     parse_hour_window,
 )
+from transit_ops.settings import Settings
 
 CITY = "sto"
 PUBLIC = "test-public-credential"
@@ -103,12 +105,12 @@ def feeds(tmp_path, monkeypatch):
         thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
         thread.start()
         base = f"http://127.0.0.1:{server.server_port}"
-        manifest = load_provider_manifest(CONFIG / f"{CITY}.yaml")
-        for feed in manifest.feeds.values():
+        manifest = load_declaration(CONFIG / f"{CITY}.yaml")
+        for feed in manifest.feeds:
             path = (
                 "/GTFS.zip" if feed.endpoint_key == "static_schedule" else f"/{feed.endpoint_key}"
             )
-            monkeypatch.setenv(feed.source_url_env_var, base + path)
+            monkeypatch.setenv(feed.url_env, base + path)
         monkeypatch.setenv("STO_PUBLIC_KEY", PUBLIC)
         monkeypatch.setenv("STO_PRIVATE_KEY", PRIVATE)
         try:
@@ -125,8 +127,8 @@ def _run_until(runner, clock, seconds):
 
 def _first_poll(feed):
     """Seconds after NOW until the daemon first fetches a feed with its declared phase."""
-    phase = feed.refresh_phase_seconds
-    return 0 if phase is None else int((phase - NOW.timestamp()) % feed.refresh_interval_seconds)
+    phase = feed.phase_seconds
+    return 0 if phase is None else int((phase - NOW.timestamp()) % feed.interval_seconds)
 
 
 def _signature(at):
@@ -167,19 +169,14 @@ def test_capture_restart_partial_failure_and_private_consumers(
     feeds, tmp_path, caplog, capsys, monkeypatch
 ):
     manifest, clock, calls, failed, paths, base = feeds
-    manifest = manifest.model_copy(
-        update={
-            "provider": manifest.provider.model_copy(update={"is_active": False}),
-            "public": manifest.public.model_copy(update={"enabled": False}),
-        }
-    )
+    manifest = manifest.model_copy(update={"stage": "candidate"})
     raw = tmp_path / "raw"
     raw.mkdir()
     storage = LocalBronzeStorage("local", raw)
     heartbeat = tmp_path / "heartbeat.json"
     # The daemon stores the schedule once a day at its declared phase, not at start,
     # so this run begins with the schedule an earlier daily download stored.
-    assert _first_poll(manifest.feeds["static_schedule"]) > 1
+    assert _first_poll(manifest.endpoints["static_schedule"]) > 1
     schedule = tmp_path / "schedule-download"
     schedule.write_bytes(paths["/GTFS.zip"])
     storage.put_if_absent(
@@ -277,7 +274,9 @@ def test_capture_restart_partial_failure_and_private_consumers(
 def test_rolling_provider_budget_survives_process_restart(feeds, tmp_path):
     manifest, clock, calls, failed, _, _ = feeds
     failed["/trip_updates"] = 500
-    manifest.capture_download_limit = CaptureDownloadLimit(requests=3, window_seconds=60)
+    manifest = manifest.model_copy(
+        update={"capture_download_limit": CaptureDownloadLimit(requests=3, window_seconds=60)}
+    )
     storage = LocalBronzeStorage("local", tmp_path)
     kwargs = {"clock": clock, "wall": clock.wall, "rate_state": tmp_path / "rate.json"}
     assert CaptureRunner(manifest, storage, **kwargs).step() == 0
@@ -298,17 +297,18 @@ def test_declared_cadence_and_aggregate_budget(feeds, tmp_path):
     runner = CaptureRunner(manifest, storage, clock=clock, wall=clock.wall)
     _run_until(runner, clock, 600)
     assert len(calls) == 42
-    for feed in manifest.feeds.values():
+    for feed in manifest.feeds:
         path = "/GTFS.zip" if feed.endpoint_key == "static_schedule" else f"/{feed.endpoint_key}"
         times = [elapsed for elapsed, captured, _ in calls if captured == path]
-        assert times == list(range(_first_poll(feed), 600, feed.refresh_interval_seconds))
+        assert times == list(range(_first_poll(feed), 600, feed.interval_seconds))
     # The schedule waits for 05:25 UTC (00:25 in Toronto): after local midnight and
     # before the first trips, whatever time the worker started.
-    static = manifest.feeds["static_schedule"]
+    static = manifest.endpoints["static_schedule"]
     due = {poll.feed.endpoint_key: poll.due for poll in runner.polls}["static_schedule"]
     assert due == _first_poll(static)
     assert NOW + timedelta(seconds=due) == datetime(2026, 11, 24, 5, 25, tzinfo=UTC)
-    assert "capture_download_limit" not in manifest.model_dump()
+    # The capture budget stays out of the show-provider view.
+    assert "capture_download_limit" not in provider_display(manifest, Settings(_env_file=None))
 
 
 def test_schedule_check_stores_each_edition_once_and_only_the_named_feed(feeds, tmp_path):
@@ -357,10 +357,10 @@ def test_daemon_stores_an_unchanged_schedule_archive_once(feeds, tmp_path):
     # Daily re-uploads of one archive used to add an edition a day, pushing the
     # editions in force out of the schedule lookback (Burlington and Saskatoon).
     manifest, clock, calls, _, paths, _ = feeds
-    static = manifest.feeds["static_schedule"].model_copy(
-        update={"refresh_interval_seconds": 86400, "refresh_phase_seconds": None}
+    static = manifest.endpoints["static_schedule"].model_copy(
+        update={"every_seconds": 86400, "phase_seconds": None}
     )
-    manifest = manifest.model_copy(update={"feeds": {"static_schedule": static}})
+    manifest = manifest.model_copy(update={"feeds": [static]})
     raw = tmp_path / "raw"
     raw.mkdir()
     storage = LocalBronzeStorage("local", raw)
@@ -422,8 +422,8 @@ def test_static_schedule_conditional_get_skips_download_and_storage_on_304(
         thread.start()
         try:
             base = f"http://127.0.0.1:{server.server_port}"
-            manifest = load_provider_manifest(CONFIG / f"{CITY}.yaml")
-            env_var = manifest.feeds["static_schedule"].source_url_env_var
+            manifest = load_declaration(CONFIG / f"{CITY}.yaml")
+            env_var = manifest.endpoints["static_schedule"].url_env
             monkeypatch.setenv(env_var, base + "/GTFS.zip")
             raw = tmp_path / "raw"
             raw.mkdir()
@@ -611,15 +611,10 @@ def test_hour_window_refuses_invalid_values(value):
         parse_hour_window(value)
 
 
-def test_feed_family_selects_every_enabled_endpoint_of_the_family():
-    manifest = load_provider_manifest(CONFIG / f"{CITY}.yaml")
-    split = {
-        **{key: feed for key, feed in manifest.feeds.items()},
-        "static_schedule_rail": manifest.feeds["static_schedule"].model_copy(
-            update={"endpoint_key": "static_schedule_rail"}
-        ),
-    }
-    manifest = manifest.model_copy(update={"feeds": split})
+def test_feed_family_selects_every_endpoint_of_the_family():
+    manifest = load_declaration(CONFIG / f"{CITY}.yaml")
+    rail = manifest.endpoints["static_schedule"].model_copy(update={"endpoint": "rail"})
+    manifest = manifest.model_copy(update={"feeds": [*manifest.feeds, rail]})
     assert family_endpoints(manifest, "schedule") == {"static_schedule", "static_schedule_rail"}
     with pytest.raises(CaptureError):
         family_endpoints(manifest, "geometry")
@@ -648,8 +643,8 @@ def test_realtime_download_accept_header_supports_nonstandard_protobuf_mime_type
         def log_message(self, *_args):
             pass
 
-    manifest = load_provider_manifest(CONFIG / "edmonton.yaml")
-    feed = manifest.feeds["vehicle_positions"]
+    manifest = load_declaration(CONFIG / "edmonton.yaml")
+    feed = manifest.endpoints["vehicle_positions"]
     clock = Clock()
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
         thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
@@ -671,8 +666,8 @@ def _trip_update_calls(calls):
 
 def test_unreadable_live_file_keeps_the_poll_pace_and_names_the_source(feeds, tmp_path):
     manifest, clock, calls, _, paths, _ = feeds
-    feed = manifest.feeds["trip_updates"]
-    interval = feed.refresh_interval_seconds
+    feed = manifest.endpoints["trip_updates"]
+    interval = feed.interval_seconds
     first = _first_poll(feed)
     # A complete answer that is cut off inside its first field.
     paths["/trip_updates"] = b"\x0a\x05abc"
@@ -690,8 +685,8 @@ def test_unreadable_live_file_keeps_the_poll_pace_and_names_the_source(feeds, tm
 
 def test_failing_live_server_still_backs_off_and_names_the_source(feeds, tmp_path):
     manifest, clock, calls, failed, _, _ = feeds
-    feed = manifest.feeds["trip_updates"]
-    interval = feed.refresh_interval_seconds
+    feed = manifest.endpoints["trip_updates"]
+    interval = feed.interval_seconds
     first = _first_poll(feed)
     failed["/trip_updates"] = 503
     heartbeat = tmp_path / "heartbeat.json"
@@ -711,7 +706,7 @@ def test_failing_live_server_still_backs_off_and_names_the_source(feeds, tmp_pat
 
 def test_failing_live_server_is_asked_again_within_five_minutes(feeds, tmp_path):
     manifest, clock, calls, failed, _, _ = feeds
-    first = _first_poll(manifest.feeds["trip_updates"])
+    first = _first_poll(manifest.endpoints["trip_updates"])
     failed["/trip_updates"] = 503
     storage = LocalBronzeStorage("local", tmp_path)
     runner = CaptureRunner(manifest, storage, clock=clock, wall=clock.wall)
@@ -765,7 +760,7 @@ def test_unreadable_json_alerts_are_the_source_side():
 )
 def test_http_status_and_refused_redirect_attribution(feeds, tmp_path, status, expected_failure):
     manifest, clock, calls, failed, _, _ = feeds
-    feed = manifest.feeds["trip_updates"]
+    feed = manifest.endpoints["trip_updates"]
     first = _first_poll(feed)
     failed["/trip_updates"] = status
     heartbeat = tmp_path / "heartbeat.json"
@@ -790,20 +785,20 @@ def test_http_status_and_refused_redirect_attribution(feeds, tmp_path, status, e
 def test_all_feeds_timing_out_stay_inside_attempt_and_heartbeat_bounds(tmp_path, monkeypatch):
     # Drive a full multi-feed city against a source where every request hits the daemon
     # download timeout and verify both attempt gaps and heartbeat ages stay inside bounds.
-    manifest = load_provider_manifest(CONFIG / "grt.yaml")
+    manifest = load_declaration(CONFIG / "grt.yaml")
     clock = Clock()
     heartbeat = tmp_path / "heartbeat.json"
     storage = LocalBronzeStorage("local", tmp_path / "raw")
     attempt_times: dict[str, list[float]] = {
-        key: [] for key, feed in manifest.feeds.items() if feed.is_enabled
+        key: [] for key in manifest.endpoints
     }
     heartbeat_updates: list[float] = []
     max_movement_attempt_age_before_rewrite = 0.0
     prev_stamps: dict[str, float] = {}
     movement_feeds = {
         key
-        for key, feed in manifest.feeds.items()
-        if feed.is_enabled and feed.feed_kind.value in ("trip_updates", "vehicle_positions")
+        for key, feed in manifest.endpoints.items()
+        if feed.feed_kind.value in ("trip_updates", "vehicle_positions")
     }
 
     def slow_timeout(*_args, **_kwargs):
@@ -856,8 +851,8 @@ def test_ssl_and_read1_errors_are_source_unreachable_without_leaking_text(monkey
     import ssl
     from threading import Event
 
-    manifest = load_provider_manifest(CONFIG / "edmonton.yaml")
-    feed = manifest.feeds["vehicle_positions"]
+    manifest = load_declaration(CONFIG / "edmonton.yaml")
+    feed = manifest.endpoints["vehicle_positions"]
 
     class FailingResponse:
         headers: dict[str, str] = {}
@@ -910,7 +905,7 @@ def test_shutdown_during_poll_does_not_pair_new_attempt_with_old_failure(
     feeds, tmp_path, monkeypatch
 ):
     manifest, clock, _, failed, _, _ = feeds
-    feed = manifest.feeds["trip_updates"]
+    feed = manifest.endpoints["trip_updates"]
     first = _first_poll(feed)
     failed["/trip_updates"] = 503
     heartbeat = tmp_path / "heartbeat.json"
@@ -946,8 +941,8 @@ def test_shutdown_during_poll_does_not_pair_new_attempt_with_old_failure(
 
 def test_unreadable_file_resets_backoff_streak_before_a_later_server_error(feeds, tmp_path):
     manifest, clock, calls, failed, paths, _ = feeds
-    feed = manifest.feeds["trip_updates"]
-    interval = feed.refresh_interval_seconds
+    feed = manifest.endpoints["trip_updates"]
+    interval = feed.interval_seconds
     first = _first_poll(feed)
     paths["/trip_updates"] = b"\x0a\x05abc"
     storage = LocalBronzeStorage("local", tmp_path / "raw")
@@ -999,8 +994,8 @@ def test_truncated_chunked_response_is_source_unreachable():
         def log_message(self, *_args):
             pass
 
-    manifest = load_provider_manifest(CONFIG / "edmonton.yaml")
-    feed = manifest.feeds["vehicle_positions"]
+    manifest = load_declaration(CONFIG / "edmonton.yaml")
+    feed = manifest.endpoints["vehicle_positions"]
     with ThreadingHTTPServer(("127.0.0.1", 0), TruncatedChunkedHandler) as server:
         thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
         thread.start()
@@ -1018,7 +1013,7 @@ def test_stop_during_download_is_classed_as_capture(feeds, tmp_path, monkeypatch
     from threading import Event
 
     manifest, clock, _, _, _, _ = feeds
-    feed = manifest.feeds["trip_updates"]
+    feed = manifest.endpoints["trip_updates"]
     stop = Event()
 
     class StoppingResponse:
@@ -1091,7 +1086,7 @@ def test_network_exception_text_never_reaches_error_heartbeat_or_log(
             raise exc
 
     manifest, clock, _, _, _, _ = feeds
-    first = _first_poll(manifest.feeds["trip_updates"])
+    first = _first_poll(manifest.endpoints["trip_updates"])
     heartbeat = tmp_path / "heartbeat.json"
     storage = LocalBronzeStorage("local", tmp_path / "raw")
     monkeypatch.setattr(raw_capture, "build_opener", lambda *_a: FailingOpener())
@@ -1115,7 +1110,7 @@ def test_network_exception_text_never_reaches_error_heartbeat_or_log(
 
 def test_failing_static_feed_keeps_the_one_hour_backoff_ceiling(feeds, tmp_path):
     manifest, clock, calls, failed, _, _ = feeds
-    static_feed = manifest.feeds["static_schedule"]
+    static_feed = manifest.endpoints["static_schedule"]
     first = _first_poll(static_feed)
     failed["/GTFS.zip"] = 503
     storage = LocalBronzeStorage("local", tmp_path / "raw")

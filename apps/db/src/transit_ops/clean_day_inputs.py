@@ -4,9 +4,7 @@ import csv
 import hashlib
 import json
 import zlib
-from collections import deque
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
-from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from heapq import merge
@@ -24,7 +22,7 @@ from transit_ops.clean_day_alerts import (
     read_alert_capture,
 )
 from transit_ops.clean_day_realtime import DayCapture, FeedPoll
-from transit_ops.core.models import ProviderManifest, SourceFormat
+from transit_ops.core.models import SourceFormat
 from transit_ops.edition_in_force import (
     Edition,
     choose_edition,
@@ -49,33 +47,32 @@ from transit_ops.ingestion.storage import (
     ByteStream,
     LocalBronzeStorage,
 )
-from transit_ops.providers.declaration import validate_provider_id
-from transit_ops.providers.registry import load_provider_manifest
+from transit_ops.providers.declaration import Declaration, load_declaration, validate_provider_id
 from transit_ops.providers.schedule import InvalidScheduleEdition, ScheduleMembersUnknown
 from transit_ops.providers.schedule_archive import ArchiveScheduleContext, archive_service_span
 
 _SPAN_ERRORS = (ValueError, BadZipFile, EOFError, RuntimeError, zlib.error, csv.Error)
 
 
-def declaration_for(provider: str, *, directory: Path | None = None) -> ProviderManifest:
+def declaration_for(provider: str, *, directory: Path | None = None) -> Declaration:
     validate_provider_id(provider)
     if directory is None:
         directory = Path(__file__).resolve().parents[2] / "config" / "providers"
     config = directory / f"{provider}.yaml"
-    declaration = load_provider_manifest(config)
-    if declaration.provider.provider_id != provider:
+    declaration = load_declaration(config)
+    if declaration.id != provider:
         raise ValueError(f"Provider manifest does not match {provider}")
     return declaration
 
 
 def clean_from_inputs(
-    declaration: ProviderManifest,
+    declaration: Declaration,
     day: date,
     schedules: Mapping[date, ArchiveScheduleContext],
     captures: Iterable[DayCapture | FeedPoll],
 ) -> CleanDay:
     feeds = realtime_feeds(declaration)
-    routes = declaration.realtime.excluded_route_ids(schedules[day].route_types)
+    routes = declaration.excluded_route_ids(schedules[day].route_types)
     sources = alert_sources(declaration)
     versions: dict[tuple[str, str, SourceFormat], AlertVersion] = {}
     seen: dict[tuple[str, bytes], FeedPoll] = {}
@@ -89,7 +86,7 @@ def clean_from_inputs(
     routes_of_day = RouteIdentity.from_routes(
         (route["id"], route["short"] or None) for route in schedules[day].search_routes
     )
-    scope = declaration.realtime.realtime_scope
+    scope = declaration.realtime_scope
     scheduled_routes = {route for context in schedules.values() for route in context.route_types}
 
     def scheduled_trip(trip_id: str) -> bool:
@@ -124,30 +121,30 @@ def clean_from_inputs(
                     yield poll
 
     result = build_clean_day(
-        declaration.provider.provider_id,
+        declaration.id,
         day,
         schedules,
         clean_captures(),
         required_feeds=tuple(family for family in REALTIME_FEEDS if family in feeds.values()),
-        source_lag_seconds=declaration.provider.live_source_lag_seconds,
+        source_lag_seconds=declaration.live_source_lag_seconds,
         routes_without_live_data=routes,
-        max_gap_seconds=declaration.realtime.max_gap_seconds or USABLE_SPACING_MAX_SECONDS,
+        max_gap_seconds=declaration.max_gap_seconds or USABLE_SPACING_MAX_SECONDS,
         feed_endpoints=feed_endpoints,
         endpoint_route_types={
             endpoint: frozenset(normalize_route_type(kind) for kind in route_types)
             for endpoint in feeds
-            if (route_types := declaration.feeds[endpoint].route_types)
+            if (route_types := declaration.endpoints[endpoint].route_types)
         },
         vehicle_label_source=(
-            declaration.realtime.vehicle_label_source
-            if declaration.public.stable_vehicle_ids is not False
+            declaration.vehicle_label_source
+            if declaration.stable_vehicle_ids is not False
             else None
         ),
         realtime_scope=scope,
     )
     result.alerts = versions if sources else None
     result.schedule_id_prefix = schedules[day].schedule_id_prefix
-    licence = declaration.public.download_licence
+    licence = declaration.download_licence
     if licence is not None and licence.source_date_required:
         # Successful decoded inputs have publisher header timestamps. Archive-only
         # attempts and repeated payloads cannot establish a newer source update.
@@ -164,14 +161,14 @@ def clean_from_inputs(
         if latest is not None:
             result.source_date = latest.astimezone(zone).date().isoformat()
     result.scorecard_declaration = {
-        "timezone": declaration.provider.timezone,
-        "live_source_lag_seconds": declaration.provider.live_source_lag_seconds,
+        "timezone": declaration.timezone,
+        "live_source_lag_seconds": declaration.live_source_lag_seconds,
         "feeds": [*sorted(set(feeds.values())), *(["alerts"] if sources else [])],
-        "unpublished_vehicle_fields": sorted(set(declaration.realtime.unpublished_vehicle_fields)),
+        "unpublished_vehicle_fields": sorted(set(declaration.unpublished_vehicle_fields)),
     }
-    if declaration.realtime.max_gap_seconds is not None:
+    if declaration.max_gap_seconds is not None:
         # Rollups and the engine join usable polls at the spacing this day was cleaned with.
-        result.scorecard_declaration["max_gap_seconds"] = declaration.realtime.max_gap_seconds
+        result.scorecard_declaration["max_gap_seconds"] = declaration.max_gap_seconds
     by_family: dict[str, list[str]] = {}
     for endpoint, family in sorted(feed_endpoints.items()):
         by_family.setdefault(family, []).append(endpoint)
@@ -186,11 +183,11 @@ def clean_from_inputs(
 
 
 def schedule_contexts(
-    manifest: ProviderManifest, day: date, index_path: Path
+    manifest: Declaration, day: date, index_path: Path
 ) -> dict[date, ArchiveScheduleContext]:
     """Use the latest declared effective date on or before each candidate day."""
     value = json.loads(index_path.read_text(encoding="utf-8"))
-    editions = edition_index(value, manifest.provider.provider_id)
+    editions = edition_index(value, manifest.id)
     contexts, _ = load_contexts(
         manifest,
         day,
@@ -203,7 +200,7 @@ def schedule_contexts(
 
 
 def load_contexts(
-    manifest: ProviderManifest,
+    manifest: Declaration,
     day: date,
     editions: Mapping[date, tuple[Edition, ...]],
     read: Callable[[str], bytes],
@@ -219,8 +216,7 @@ def load_contexts(
     after return, and each selected edition is parsed once.
     """
     spans: dict[Edition, tuple[date, date] | None] = span_cache if span_cache is not None else {}
-    provider = manifest.provider
-    zone = ZoneInfo(provider.timezone)
+    zone = ZoneInfo(manifest.timezone)
     ident_by_edition: dict[Edition, int] = {}
     for ident, edition in enumerate(
         (ed for effective in sorted(editions, reverse=True) for ed in editions[effective]),
@@ -279,7 +275,7 @@ def load_contexts(
                 payload = edition_bytes(edition, read)
                 checksum = hashlib.sha256(payload).hexdigest()
             parsed = ArchiveScheduleContext(
-                provider_id=provider.provider_id,
+                provider_id=manifest.id,
                 dataset_version_id=ident,
                 edition_sha256=checksum,
                 archive_bytes=payload,
@@ -360,9 +356,9 @@ def load_contexts(
 
 
 def loose_captures(
-    manifest: ProviderManifest, root: Path, start: datetime, end: datetime
+    manifest: Declaration, root: Path, start: datetime, end: datetime
 ) -> Iterator[DayCapture]:
-    provider_root = root / manifest.provider.provider_id
+    provider_root = root / manifest.id
     if not provider_root.is_dir():
         raise ValueError(f"Missing Bronze provider directory: {provider_root}")
     storage = LocalBronzeStorage(storage_backend="local", root=root)
@@ -384,13 +380,13 @@ class LooseCapture:
 def find_loose_captures(
     storage: BronzeStorage,
     prefix: str,
-    manifest: ProviderManifest,
+    manifest: Declaration,
     start: datetime,
     end: datetime,
     archived: set[tuple[str, date]],
 ) -> list[LooseCapture]:
     files: list[LooseCapture] = []
-    provider = manifest.provider.provider_id
+    provider = manifest.id
     sources = alert_sources(manifest)
     for endpoint, family in capture_feeds(manifest).items():
         extension = sources[endpoint][1] if endpoint in sources else ".pb"
@@ -423,30 +419,12 @@ def read_loose_captures(
             file.family, file.endpoint, file.captured, file.key.rsplit("/", 1)[-1], payload
         )
 
-    if not storage.supports_concurrent_reads:
-        yield from map(read, files)
-        return
-    items = iter(files)
-    first = next(items, None)
-    if first is None:
-        return
-    second = next(items, None)
-    if second is None:
-        yield read(first)
-        return
     # Keep a bounded sliding window in flight without retaining a full day of payloads in memory.
-    window: deque[Future[DayCapture]] = deque()
-    with ThreadPoolExecutor(max_workers=10) as pool:
-        for item in chain((first, second), items):
-            window.append(pool.submit(read, item))
-            if len(window) >= 20:
-                yield window.popleft().result()
-        while window:
-            yield window.popleft().result()
+    yield from storage.read_ordered(read, files, workers=10, window=20)
 
 
 def archived_captures(
-    provider: ProviderManifest, root: Path, manifests: list[Path], start: datetime, end: datetime
+    provider: Declaration, root: Path, manifests: list[Path], start: datetime, end: datetime
 ) -> Iterator[DayCapture | FeedPoll]:
     """Read explicitly selected local pack manifests, one version per feed/UTC day."""
     families = capture_feeds(provider)
@@ -455,7 +433,7 @@ def archived_captures(
         manifest = decode_manifest(path.read_bytes())
         key = (manifest.endpoint_key, manifest.utc_date)
         if (
-            manifest.provider_id != provider.provider.provider_id
+            manifest.provider_id != provider.id
             or manifest.endpoint_key not in families
             or manifest.feed_kind != families[manifest.endpoint_key]
             or key in selections
@@ -478,7 +456,7 @@ def archived_captures(
 def find_hour_packs(
     storage: BronzeStorage,
     prefix: str,
-    manifest: ProviderManifest,
+    manifest: Declaration,
     start: datetime,
     end: datetime,
     archived: Collection[tuple[str, date]] = (),
@@ -488,7 +466,7 @@ def find_hour_packs(
     One listing per feed-day finds the hours; a feed-day already covered by a
     format 1 day archive is skipped.
     """
-    provider = manifest.provider.provider_id
+    provider = manifest.id
     found: list[tuple[HourManifest, str]] = []
     first = start.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
     for endpoint, family in capture_feeds(manifest).items():
@@ -579,11 +557,11 @@ def merged_captures(
     yield from captures
 
 
-def realtime_feeds(manifest: ProviderManifest) -> dict[str, str]:
+def realtime_feeds(manifest: Declaration) -> dict[str, str]:
     return {
         endpoint: feed.feed_kind.value
-        for endpoint, feed in manifest.feeds.items()
-        if feed.is_enabled and feed.feed_kind.value in REALTIME_FEEDS
+        for endpoint, feed in manifest.endpoints.items()
+        if feed.feed_kind.value in REALTIME_FEEDS
     }
 
 
@@ -601,11 +579,11 @@ def realtime_capture_present(
     )
 
 
-def capture_feeds(manifest: ProviderManifest) -> dict[str, str]:
+def capture_feeds(manifest: Declaration) -> dict[str, str]:
     return {
         **realtime_feeds(manifest),
         **{
-            endpoint: manifest.feeds[endpoint].feed_kind.value
+            endpoint: manifest.endpoints[endpoint].feed_kind.value
             for endpoint in alert_sources(manifest)
         },
     }

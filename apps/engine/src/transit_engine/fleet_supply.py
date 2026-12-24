@@ -7,17 +7,16 @@ from datetime import UTC, date, datetime, time, timedelta
 from time import perf_counter
 from typing import Any
 
-import duckdb
-
 from transit_engine.cancellation import check_query
 from transit_engine.capture import poll_coverage_sql, set_poll_age_limits
-from transit_engine.cities import public_declaration, service_query, service_zone
+from transit_engine.cities import service_query
 from transit_engine.clean_manifest import (
     FEED_POLLS,
     SCHEDULED_STOP_TIMES,
     TRIP_DAYS,
     VEHICLE_POSITIONS,
 )
+from transit_engine.declarations import declared_families, public_declaration, service_zone
 from transit_engine.measures.families.vehicles import (
     _tracked_vehicles_ctes,
     vehicle_cadence_join,
@@ -28,7 +27,7 @@ from transit_engine.measures.families.vehicles import (
 )
 from transit_engine.measures.model import STATES, Language, Text, format_gtfs_time, render_csv
 from transit_engine.series import DAY_TYPES
-from transit_engine.store import CITY, ProbeSession, Store, trip_has_live_data
+from transit_engine.store import CITY, ResolvedDay, Store, trip_has_live_data
 
 FLEET_SUPPLY_METHOD_VERSION = "fleet-supply-v1"
 VALID_STEPS = (15, 60)
@@ -93,33 +92,14 @@ def _day_type(day: date) -> str:
     return DAY_TYPES[day.weekday()]
 
 
-def _has_vehicle_positions_feed(declaration: dict[str, Any]) -> bool:
-    feeds = declaration.get("feeds") or ()
-    return any(
-        isinstance(feed, dict) and feed.get("family") == "vehicle_positions" for feed in feeds
-    )
-
-
-def _probe_day(
-    store: Store,
-    session: ProbeSession | duckdb.DuckDBPyConnection | None,
-    city: str,
-    version: str,
-    day: date,
-) -> tuple[dict[str, Any], dict[str, str] | None, dict[str, Any] | None]:
-    inspection = store.inspect_day(session, city, day, _REQUIRED_TABLES, version=version)
-    base: dict[str, Any] = {
+def _day_info(day: date, version: str, resolved: ResolvedDay) -> dict[str, Any]:
+    return {
         "service_date": day.isoformat(),
         "day_type": _day_type(day),
         "cleaning_version": version,
-        "status": inspection.status,
-        "reason": inspection.reason,
+        "status": resolved.status,
+        "reason": resolved.reason,
     }
-    if inspection.status != "present":
-        return base, None, inspection.manifest
-    assert inspection.data_directory is not None
-    paths = {table: f"{inspection.data_directory}/{table}" for table in _REQUIRED_TABLES}
-    return base, paths, inspection.manifest
 
 
 def _unmeasured_answer(
@@ -251,7 +231,7 @@ def fleet_supply(
     declaration, _ = public_declaration(city)
     version = str(store.cleaning_version)
 
-    if not _has_vehicle_positions_feed(declaration):
+    if "vehicle_positions" not in declared_families(declaration):
         return _unmeasured_answer(
             city=city,
             day=day,
@@ -271,7 +251,8 @@ def fleet_supply(
         )
 
     with store.probe_session() as probe_session:
-        day_info, paths, manifest = _probe_day(store, probe_session, city, version, day)
+        resolved = store.resolve_day(probe_session, city, day, _REQUIRED_TABLES, version=version)
+    day_info, paths, manifest = _day_info(day, version, resolved), resolved.paths, resolved.manifest
 
     if paths is None or manifest is None:
         days_pending = 1 if day_info["status"] in ("missing", "incomplete") else 0

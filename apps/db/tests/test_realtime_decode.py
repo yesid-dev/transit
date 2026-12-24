@@ -3,7 +3,6 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from google.transit.gtfs_realtime_pb2 import FeedMessage, VehiclePosition
 
-from transit_ops.core.models import ProviderBoundsConfig
 from transit_ops.gtfs.vehicle_instance_rule import SANITY_DELAY_SECONDS
 from transit_ops.realtime_decode import (
     RECORD_POLICY,
@@ -188,9 +187,7 @@ def test_decode_vehicle_positions_applies_live_and_record_policies():
     # Live policy filters bounds, masks unpublished fields, hides unstable IDs, defaults status.
     live_policy = DecodePolicy(
         unpublished_vehicle_fields=frozenset({"route", "occupancy"}),
-        bounds=ProviderBoundsConfig(
-            min_latitude=45.0, max_latitude=46.0, min_longitude=-74.0, max_longitude=-73.0
-        ),
+        bounds=(-74.0, 45.0, -73.0, 46.0),
         stable_vehicle_ids=False,
         mask_unpublished=True,
         filter_bounds=True,

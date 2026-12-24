@@ -378,7 +378,13 @@ class CheckedDay:
 
 
 @dataclass(frozen=True)
-class DayInspection:
+class ResolvedDay:
+    """One city day's receipt check and where each requested table can be read.
+
+    ``paths`` is set only when every requested table is present at its declared size,
+    whether in the local mirror or, for a cold day, in R2.
+    """
+
     status: Literal["missing", "not_measured", "present", "incomplete"]
     reason: str | None
     manifest: dict[str, Any] | None = None
@@ -386,6 +392,16 @@ class DayInspection:
     manifest_sha256: str | None = None
     data_directory: str | None = None
     table_sizes: dict[str, int | None] | None = None
+    paths: dict[str, str] | None = None
+
+    @property
+    def present(self) -> bool:
+        return self.status == "present"
+
+    @property
+    def present_receipt(self) -> str | None:
+        """The receipt digest of a present day, the key its cached partials share."""
+        return self.manifest_sha256 if self.present else None
 
 
 class ProbeSession:
@@ -459,9 +475,6 @@ class Store:
             ),
         )
 
-    def supports_route_type(self, version: str | int | None = None) -> bool:
-        return has_route_type(self.cleaning_version if version is None else version)
-
     def scan(
         self,
         paths: str | Sequence[str],
@@ -489,14 +502,6 @@ class Store:
             union_by_name=union_by_name,
             filename=filename,
         )
-
-    def parquet_has_column(
-        self,
-        conn: duckdb.DuckDBPyConnection,
-        paths: str | Sequence[str],
-        column: str,
-    ) -> bool:
-        return parquet_has_column(conn, paths, column)
 
     def mirror_revision(self) -> int | None:
         if self.s3_endpoint is not None:
@@ -990,7 +995,7 @@ class Store:
                 conn.close()
         return None
 
-    def inspect_day(
+    def resolve_day(
         self,
         session_or_conn: ProbeSession | duckdb.DuckDBPyConnection | None,
         city: str,
@@ -998,7 +1003,13 @@ class Store:
         tables: tuple[str, ...],
         *,
         version: str | None = None,
-    ) -> DayInspection:
+    ) -> ResolvedDay:
+        """Check one day's receipt and resolve each requested table to a readable path.
+
+        A local mirror day marked cold reads its tables from R2 when a cold root is
+        configured, verifying their sizes once per receipt; without one it is
+        incomplete. Missing, unmeasured and incomplete days carry no paths.
+        """
         check_query()
         if not CITY.fullmatch(city):
             raise ValueError("Invalid city")
@@ -1011,20 +1022,20 @@ class Store:
         )
         manifest_bytes, present = self.probe_directory(active_conn, local_dir)
         if manifest_bytes is None:
-            return DayInspection("missing", "no_manifest")
+            return ResolvedDay("missing", "no_manifest")
         is_cold = False
         if self.s3_endpoint is None:
             cold_state = _local_cold_state(local_dir, manifest_bytes)
             if cold_state == "invalid":
-                return DayInspection("missing", "invalid_manifest")
+                return ResolvedDay("missing", "invalid_manifest")
             is_cold = cold_state == "cold"
         parsed = parse_manifest(manifest_bytes, city, day.isoformat(), ver)
         if parsed is None:
-            return DayInspection("missing", "invalid_manifest")
+            return ResolvedDay("missing", "invalid_manifest")
         manifest, identities = parsed
         receipt_sha = sha256(manifest_bytes).hexdigest()
         if not identities:
-            return DayInspection(
+            return ResolvedDay(
                 "not_measured",
                 str(manifest["status"]),
                 manifest=manifest,
@@ -1032,7 +1043,7 @@ class Store:
                 manifest_sha256=receipt_sha,
             )
         if is_cold and not self.cold_r2_root:
-            return DayInspection(
+            return ResolvedDay(
                 "incomplete",
                 "file_missing",
                 manifest=manifest,
@@ -1093,7 +1104,7 @@ class Store:
                 )
         for name in tables:
             if name not in identities or table_sizes.get(name) is None:
-                return DayInspection(
+                return ResolvedDay(
                     "incomplete",
                     "file_missing",
                     manifest=manifest,
@@ -1103,7 +1114,7 @@ class Store:
                     table_sizes=table_sizes,
                 )
             if table_sizes[name] != identities[name][1]:
-                return DayInspection(
+                return ResolvedDay(
                     "incomplete",
                     "size_mismatch",
                     manifest=manifest,
@@ -1112,7 +1123,7 @@ class Store:
                     data_directory=data_dir,
                     table_sizes=table_sizes,
                 )
-        return DayInspection(
+        return ResolvedDay(
             "present",
             None,
             manifest=manifest,
@@ -1120,6 +1131,7 @@ class Store:
             manifest_sha256=receipt_sha,
             data_directory=data_dir,
             table_sizes=table_sizes,
+            paths={name: f"{data_dir}/{name}" for name in tables},
         )
 
     def _remote_glob(
@@ -1148,27 +1160,6 @@ class Store:
             return None
         row = conn.execute("SELECT size FROM read_blob(?)", [path]).fetchone()
         return None if row is None else int(row[0])
-
-    def files(
-        self,
-        conn: duckdb.DuckDBPyConnection | None,
-        city: str,
-        day: date,
-        tables: tuple[str, ...] = _PUNCTUALITY_FILES,
-        *,
-        allow_untracked_alerts: bool = False,
-        receipts: dict[str, bytes] | None = None,
-    ) -> tuple[str, ...] | None:
-        """An empty alert path represents an explicit not-tracked receipt when allowed."""
-        return self._checked_files(
-            conn,
-            city,
-            day,
-            tables,
-            verify_digests=False,
-            allow_untracked_alerts=allow_untracked_alerts,
-            receipts=receipts,
-        ).files
 
     def query_day(
         self,

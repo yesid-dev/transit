@@ -18,16 +18,21 @@ from transit_engine.capture import (
     REALTIME_FEED_PATTERN,
     capture_gap_seconds,
     poll_coverage_sql,
-    provider_declaration,
     set_poll_age_limits,
 )
-from transit_engine.cities import public_declaration, service_query, service_zone
+from transit_engine.cities import service_query
 from transit_engine.clean_manifest import (
     FEED_POLLS,
     STOP_ELIGIBILITY_VERSION,
     STOP_EVENTS,
     TRIP_DAYS,
     source_date,
+)
+from transit_engine.declarations import (
+    declared_feeds,
+    provider_declaration,
+    public_declaration,
+    service_zone,
 )
 from transit_engine.measures.model import (
     PUNCTUALITY_COVERAGE,
@@ -37,10 +42,9 @@ from transit_engine.measures.model import (
 )
 from transit_engine.rollups import (
     hydrate_day_coverage,
-    inspect_local_cold_manifest,
     load_validated_rollup,
 )
-from transit_engine.store import CITY, ProbeSession, Store, scheduled_live_trip_sql
+from transit_engine.store import CITY, Store, scheduled_live_trip_sql
 
 # v2 judges each endpoint of a split family and the city's declared poll spacing.
 MISSING_DATA_METHOD_VERSION = "missing-data-v2"
@@ -226,12 +230,9 @@ def rollup_method_versions(city: str, manifest: dict[str, Any] | None) -> tuple[
     if manifest is None:
         return (MISSING_DATA_METHOD_VERSION,)
     recorded = manifest.get("scorecard_declaration") or {}
-    feeds = provider_declaration(city).get("feeds")
-    split = isinstance(feeds, list) and any(
-        isinstance(feed, dict)
-        and feed.get("endpoint")
-        and re.match(REALTIME_FEED_PATTERN, str(feed.get("family", "")))
-        for feed in feeds
+    split = any(
+        feed.get("endpoint") and re.match(REALTIME_FEED_PATTERN, str(feed.get("family", "")))
+        for feed in declared_feeds(provider_declaration(city))
     )
     if (
         split
@@ -519,21 +520,6 @@ def compute_day_coverage(
     return _compute()
 
 
-def _probe_day_tables(
-    store: Store,
-    session: ProbeSession | duckdb.DuckDBPyConnection | None,
-    city: str,
-    version: str,
-    day: date,
-) -> tuple[str, str | None, dict[str, str] | None, dict[str, Any] | None, str | None]:
-    inspection = store.inspect_day(session, city, day, _REQUIRED_TABLES, version=version)
-    if inspection.status != "present":
-        return inspection.status, inspection.reason, None, inspection.manifest, None
-    assert inspection.data_directory is not None
-    paths = {table: f"{inspection.data_directory}/{table}" for table in _REQUIRED_TABLES}
-    return "present", None, paths, inspection.manifest, inspection.manifest_sha256
-
-
 def missing_data(
     store: Store, city: str, start: date, end: date
 ) -> dict[str, Any]:
@@ -570,7 +556,7 @@ def missing_data(
         for offset in range((end - start).days + 1):
             day = start + timedelta(days=offset)
             hydrated: DayCoverageSummary | None = None
-            cold_local = inspect_local_cold_manifest(store, city, day, version, _REQUIRED_TABLES)
+            cold_local = store.read_local_cold_manifest(city, day, version, _REQUIRED_TABLES)
             if cold_local is not None:
                 cold_manifest, cold_sha = cold_local
                 hydrated = _try_load_day_coverage_rollup(
@@ -580,9 +566,12 @@ def missing_data(
                     probed.append((day, "present", None, None, cold_manifest, cold_sha, hydrated))
                     continue
 
-            status, reason, paths, manifest, receipt_sha = _probe_day_tables(
-                store, probe_session, city, version, day
+            resolved = store.resolve_day(
+                probe_session, city, day, _REQUIRED_TABLES, version=version
             )
+            status: str = resolved.status
+            reason, paths = resolved.reason, resolved.paths
+            manifest, receipt_sha = resolved.manifest, resolved.present_receipt
             if status == "present" and receipt_sha is not None:
                 hydrated = _try_load_day_coverage_rollup(
                     store,

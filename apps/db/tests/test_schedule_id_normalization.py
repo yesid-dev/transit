@@ -24,10 +24,11 @@ from transit_ops.clean_day_realtime import DayCapture
 from transit_ops.edition_in_force import Edition
 from transit_ops.feed_validation import realtime_schedule
 from transit_ops.live.trip_schedule import SCHEDULE_ERRORS, build_days
-from transit_ops.providers.compat import manifest_from_declaration
 from transit_ops.providers.declaration import DeclarationError, load_declaration
+from transit_ops.providers.display import provider_display
 from transit_ops.providers.schedule import InvalidScheduleEdition
 from transit_ops.providers.schedule_archive import ArchiveScheduleContext
+from transit_ops.settings import Settings
 from transit_ops.stretch_day import build_from_clean_dir
 
 SERVICE_DAY = date(2026, 12, 7)
@@ -135,7 +136,7 @@ def _declaration_payload(prefix_pattern: str | None) -> dict[str, object]:
 def _load_manifest(tmp_path: Path, prefix_pattern: str | None):
     path = tmp_path / "fixture_prefix.yaml"
     path.write_text(yaml.safe_dump(_declaration_payload(prefix_pattern)), encoding="utf-8")
-    return manifest_from_declaration(load_declaration(path))
+    return load_declaration(path)
 
 
 def _vp_pb(ts: int, trip_id: str, route_id: str, stop_id: str) -> bytes:
@@ -193,7 +194,8 @@ def _sa_pb(ts: int, route_id: str, stop_id: str) -> bytes:
 def test_declaration_accepts_valid_schedule_id_prefix_pattern(tmp_path: Path) -> None:
     manifest = _load_manifest(tmp_path, "^[A-Z]{3,6}[0-9]{2}")
     assert manifest.schedule_id_prefix_pattern == "^[A-Z]{3,6}[0-9]{2}"
-    assert "schedule_id_prefix_pattern" not in manifest.model_dump()
+    shown = provider_display(manifest, Settings(_env_file=None))
+    assert "schedule_id_prefix_pattern" not in json.dumps(shown)
 
 
 @pytest.mark.parametrize(

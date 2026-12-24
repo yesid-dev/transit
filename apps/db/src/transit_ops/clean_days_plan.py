@@ -65,11 +65,7 @@ def plan_entries(
     last: date | None = None,
 ) -> list[dict[str, object]]:
     providers = registry.list_provider_ids()
-    public = [
-        provider
-        for provider in registry.list_active_provider_ids()
-        if registry.get_public_config(provider).enabled
-    ]
+    public = registry.list_public_provider_ids()
     if requested and requested not in providers:
         raise ValueError("Requested provider is unknown")
     if manual:

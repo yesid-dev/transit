@@ -253,9 +253,9 @@ def test_store_edition_and_live_data_rules() -> None:
 
     old_store = Store("/clean", cleaning_version=ROUTE_TYPE_VERSION - 1)
     new_store = Store("/clean", cleaning_version=ROUTE_TYPE_VERSION)
-    assert not old_store.supports_route_type()
-    assert new_store.supports_route_type()
-    assert old_store.supports_route_type(ROUTE_TYPE_VERSION)
+    assert not has_route_type(old_store.cleaning_version)
+    assert has_route_type(new_store.cleaning_version)
+    assert has_route_type(ROUTE_TYPE_VERSION)
 
     assert route_type_clause(None, 5) == ("", [])
     assert route_type_clause(3, 5) == ("AND false", [])
@@ -648,3 +648,46 @@ def test_engine_connections_keep_asof_joins_for_small_estimates(tmp_path: Path) 
         plan = "\n".join(str(row[1]) for row in conn.execute(sql).fetchall())
     assert "ASOF_JOIN" in plan.replace(" ", "_").upper()
     assert "NESTED_LOOP" not in plan.replace(" ", "_").upper()
+
+
+def test_resolve_day_returns_paths_only_for_a_fully_present_day(tmp_path: Path) -> None:
+    store = _build_store(tmp_path, 13)
+    tables = (STOP_EVENTS, TRIP_DAYS)
+    day_dir = f"{tmp_path.as_posix()}/stm/{THURSDAY.isoformat()}/v13"
+
+    present = store.resolve_day(None, "stm", THURSDAY, tables)
+    assert present.status == "present" and present.reason is None
+    assert present.paths == {table: f"{day_dir}/{table}" for table in tables}
+    assert present.present_receipt == present.manifest_sha256
+    # Only the requested tables resolve, and an explicit version reads that edition.
+    only_trips = store.resolve_day(None, "stm", THURSDAY, (TRIP_DAYS,), version="13")
+    assert only_trips.paths == {TRIP_DAYS: f"{day_dir}/{TRIP_DAYS}"}
+
+    absent = store.resolve_day(None, "stm", date(2020, 1, 2), tables)
+    assert (absent.status, absent.reason, absent.paths) == ("missing", "no_manifest", None)
+    assert absent.present_receipt is None
+
+    trip_file = Path(day_dir) / TRIP_DAYS
+    original = trip_file.read_bytes()
+    trip_file.write_bytes(original + b"!")
+    resized = store.resolve_day(None, "stm", THURSDAY, tables)
+    assert (resized.status, resized.reason, resized.paths) == ("incomplete", "size_mismatch", None)
+    assert resized.present_receipt is None and resized.manifest_sha256 is not None
+    trip_file.unlink()
+    gone = store.resolve_day(None, "stm", THURSDAY, tables)
+    assert (gone.status, gone.reason, gone.paths) == ("incomplete", "file_missing", None)
+    trip_file.write_bytes(original)
+    assert store.resolve_day(None, "stm", THURSDAY, tables).status == "present"
+
+    with pytest.raises(ValueError, match="Invalid city"):
+        store.resolve_day(None, "../stm", THURSDAY, tables)
+
+
+def test_day_resolution_stays_behind_store() -> None:
+    probe = re.compile(r"\bdef _probe_\w+|\binspect_day\b|\.data_directory\b")
+    offenders = [
+        path.relative_to(SRC_ROOT).as_posix()
+        for path in sorted(SRC_ROOT.rglob("*.py"))
+        if path.name != "store.py" and probe.search(path.read_text(encoding="utf8"))
+    ]
+    assert offenders == []

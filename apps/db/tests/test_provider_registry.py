@@ -2,12 +2,13 @@ from pathlib import Path
 
 import pytest
 import yaml
+from declaration_fixtures import build_declaration, declaration_payload
 from pydantic import ValidationError
 from typer.testing import CliRunner
 
 from transit_ops.cli import app
-from transit_ops.core.models import ProviderManifest
-from transit_ops.providers.registry import ProviderRegistry, load_provider_manifest
+from transit_ops.providers.declaration import Declaration, load_declaration
+from transit_ops.providers.registry import ProviderRegistry
 from transit_ops.settings import Settings
 
 runner = CliRunner()
@@ -88,117 +89,85 @@ STM_GIS_URL = (
 
 
 def test_oc_bounds_include_published_eastern_stops_and_route_geometry() -> None:
-    config = load_provider_manifest(Path(__file__).parents[1] / "config/providers/octranspo.yaml")
-    west, south, east, north = config.provider.bounds.bbox()
+    config = load_declaration(Path(__file__).parents[1] / "config/providers/octranspo.yaml")
+    assert config.bounds is not None
+    west, south, east, north = config.bounds
     for lon, lat in [(-75.34342, 45.44076), (-75.342938, 45.331639), (-75.34429, 45.518043)]:
         assert west <= lon <= east and south <= lat <= north
-    assert config.public.enabled
+    assert config.is_public
 
 
-def _provider_manifest_payload(*, gis: bool = True, realtime: bool = True) -> dict[str, object]:
-    formats = {"static_schedule": "gtfs_schedule_zip"}
+def _provider_payload(*, gis: bool = True, realtime: bool = True) -> dict[str, object]:
+    feeds: list[dict[str, object]] = [{"family": "schedule", "url": "https://example.test/gtfs"}]
     if gis:
-        formats["gis_static"] = "stm_gis_zip"
-    if realtime:
-        formats.update(
-            trip_updates="gtfs_rt_trip_updates", vehicle_positions="gtfs_rt_vehicle_positions"
+        feeds.append(
+            {"family": "geometry", "format": "stm-gis-zip", "url": "https://example.test/gis"}
         )
-    return {
-        "provider": {
-            "provider_id": "test",
-            "display_name": "Test Provider",
-            "timezone": "America/Toronto",
-        },
-        "feeds": {
-            kind: {
-                "endpoint_key": kind,
-                "feed_kind": kind,
-                "source_format": source_format,
-                "source_url": f"https://example.test/{kind}",
-                "auth": (
-                    {
-                        "auth_type": "api_key",
-                        "credential_env_var": "STM_API_KEY",
-                        "auth_header_name": "apiKey",
-                    }
-                    if source_format.startswith("gtfs_rt")
-                    else {"auth_type": "none"}
-                ),
-                "refresh_interval_seconds": 30 if source_format.startswith("gtfs_rt") else 86400,
-                "is_enabled": True,
-            }
-            for kind, source_format in formats.items()
-        },
-    }
+    if realtime:
+        auth = {"header": "apiKey", "secret_env": "STM_API_KEY"}
+        feeds += [
+            {"family": "trip_updates", "url": "https://example.test/tu", "auth": auth},
+            {"family": "vehicle_positions", "url": "https://example.test/vp", "auth": auth},
+        ]
+    return declaration_payload(
+        id="test", stage="capturing", overrides={"bounds": [-80, 43, -79, 44]}, feeds=feeds
+    )
 
 
-def _gtfs_only_manifest_payload() -> dict[str, object]:
-    return _provider_manifest_payload(gis=False)
+def _validate(payload: dict[str, object]) -> Declaration:
+    return Declaration.model_validate(payload)
 
 
-def _static_only_manifest_payload() -> dict[str, object]:
-    return _provider_manifest_payload(gis=False, realtime=False)
-
-
-def test_gtfs_only_manifest_validates_without_gis() -> None:
-    manifest = ProviderManifest.model_validate(_gtfs_only_manifest_payload())
-    assert set(manifest.feeds) == {
+def test_gtfs_only_declaration_validates_without_gis() -> None:
+    declaration = _validate(_provider_payload(gis=False))
+    assert set(declaration.endpoints) == {
         "static_schedule",
         "trip_updates",
         "vehicle_positions",
     }
-    assert "gis_static" not in manifest.feeds
+    assert "gis_static" not in declaration.endpoints
 
 
-def test_static_only_manifest_validates() -> None:
-    manifest = ProviderManifest.model_validate(_static_only_manifest_payload())
-    assert set(manifest.feeds) == {"static_schedule"}
+def test_static_only_declaration_validates() -> None:
+    declaration = _validate(_provider_payload(gis=False, realtime=False))
+    assert set(declaration.endpoints) == {"static_schedule"}
 
 
 @pytest.mark.parametrize("realtime", [False, True])
-def test_manifest_accepts_generic_service_alerts_feed(realtime: bool) -> None:
-    payload = _provider_manifest_payload(gis=False, realtime=realtime)
+def test_declaration_accepts_generic_service_alerts_feed(realtime: bool) -> None:
+    payload = _provider_payload(gis=False, realtime=realtime)
     feeds = payload["feeds"]
-    assert isinstance(feeds, dict)
-    feeds["service_alerts"] = {
-        "endpoint_key": "service_alerts",
-        "feed_kind": "service_alerts",
-        "source_format": "gtfs_rt_service_alerts",
-        "source_url": "https://example.test/alerts.pb",
-        "auth": {"auth_type": "none"},
-        "refresh_interval_seconds": 300,
-        "is_enabled": True,
-    }
+    assert isinstance(feeds, list)
+    feeds.append({"family": "alerts", "url": "https://example.test/alerts.pb"})
 
-    manifest = ProviderManifest.model_validate(payload)
+    declaration = _validate(payload)
 
-    alerts = manifest.feeds["service_alerts"]
+    alerts = declaration.endpoints["service_alerts"]
     assert alerts.source_format.value == "gtfs_rt_service_alerts"
-    assert set(manifest.feeds) == {
+    assert alerts.interval_seconds == 300
+    assert set(declaration.endpoints) == {
         "static_schedule",
         *(["trip_updates", "vehicle_positions"] if realtime else []),
         "service_alerts",
     }
 
 
-def test_manifest_missing_static_schedule_still_rejected() -> None:
-    payload = _static_only_manifest_payload()
-    feeds = payload["feeds"]
-    assert isinstance(feeds, dict)
-    del feeds["static_schedule"]
+def test_declaration_missing_static_schedule_still_rejected() -> None:
+    payload = _provider_payload(gis=False, realtime=False)
+    payload["feeds"] = [{"family": "alerts", "url": "https://example.test/alerts.pb"}]
 
-    with pytest.raises(ValidationError, match="Missing required feed definitions"):
-        ProviderManifest.model_validate(payload)
+    with pytest.raises(ValidationError, match="a schedule entry is required"):
+        _validate(payload)
 
 
 def test_only_static_schedule_is_universally_required() -> None:
-    for optional_feed in ("trip_updates", "vehicle_positions"):
-        payload = _gtfs_only_manifest_payload()
+    for optional_family in ("trip_updates", "vehicle_positions"):
+        payload = _provider_payload(gis=False)
         feeds = payload["feeds"]
-        assert isinstance(feeds, dict)
-        del feeds[optional_feed]
-        manifest = ProviderManifest.model_validate(payload)
-        assert optional_feed not in manifest.feeds
+        assert isinstance(feeds, list)
+        payload["feeds"] = [feed for feed in feeds if feed["family"] != optional_family]
+        declaration = _validate(payload)
+        assert optional_family not in declaration.endpoints
 
 
 def test_manifest_loading() -> None:
@@ -209,28 +178,26 @@ def test_manifest_loading() -> None:
     )
 
     provider = registry.get_provider("stm")
-    static_url = provider.feeds["static_schedule"].resolved_source_url(settings)
-    gis_url = provider.feeds["gis_static"].resolved_source_url(settings)
+    static_url = provider.endpoints["static_schedule"].resolved_url(settings)
+    gis_url = provider.endpoints["gis_static"].resolved_url(settings)
 
     assert registry.list_provider_ids() == sorted(registry.list_provider_ids())
     assert set(DECLARED).issubset(registry.list_provider_ids())
     # Capturing cities are active (their feeds are recorded) but not public.
     assert set(DECLARED).issubset(registry.list_active_provider_ids())
-    assert [
-        provider_id
-        for provider_id in registry.list_provider_ids()
-        if registry.get_public_config(provider_id).enabled
-    ] == PUBLIC
-    assert registry.get_public_config("octranspo").model_dump(mode="json")["name_separators"] == {
+    assert registry.list_public_provider_ids() == PUBLIC
+    separators = registry.get_provider("octranspo").name_separators
+    assert separators is not None
+    assert separators.model_dump(mode="json") == {
         "ends": "<>",
         "languages": "~",
         "language_order": ["en", "fr"],
     }
-    assert registry.get_public_config("stm").name_separators is None
-    assert registry.get_public_config("sto").name_separators is None
-    assert provider.provider.provider_id == "stm"
+    assert registry.get_provider("stm").name_separators is None
+    assert registry.get_provider("sto").name_separators is None
+    assert provider.id == "stm"
     assert static_url == STM_STATIC_URL
-    assert "static_schedule_current_fallback" not in provider.feeds
+    assert "static_schedule_current_fallback" not in provider.endpoints
     assert gis_url == STM_GIS_URL
 
 
@@ -242,26 +209,26 @@ def test_stm_manifest_has_live_current_static_gis_and_no_current_fallback() -> N
     )
     provider = registry.get_provider("stm")
 
-    assert set(provider.feeds) == {
+    assert set(provider.endpoints) == {
         "static_schedule",
         "gis_static",
         "trip_updates",
         "vehicle_positions",
         "i3_alerts",
     }
-    assert "static_schedule_current_fallback" not in provider.feeds
-    assert provider.feeds["gis_static"].feed_kind.value == "gis_static"
-    assert provider.feeds["gis_static"].source_format.value == "stm_gis_zip"
-    assert provider.provider.default_language == "fr"
-    assert provider.provider.default_currency == "CAD"
-    assert provider.provider.bounds is not None
-    assert provider.provider.bounds.min_longitude == -74.1
-    assert provider.feeds["i3_alerts"].source_format.value == "api_i3_json"
+    assert "static_schedule_current_fallback" not in provider.endpoints
+    assert provider.endpoints["gis_static"].feed_kind.value == "gis_static"
+    assert provider.endpoints["gis_static"].source_format.value == "stm_gis_zip"
+    assert provider.default_locale == "fr"
+    assert provider.currency == "CAD"
+    assert provider.bounds is not None
+    assert provider.bounds[0] == -74.1
+    assert provider.endpoints["i3_alerts"].source_format.value == "api_i3_json"
     assert (
-        provider.feeds["i3_alerts"].resolved_source_url(settings)
+        provider.endpoints["i3_alerts"].resolved_url(settings)
         == "https://api.stm.info/pub/od/i3/v2/messages/etatservice"
     )
-    assert provider.feeds["i3_alerts"].refresh_interval_seconds == 300
+    assert provider.endpoints["i3_alerts"].interval_seconds == 300
 
 
 def test_stm_display_name_is_accented() -> None:
@@ -272,7 +239,7 @@ def test_stm_display_name_is_accented() -> None:
     )
     provider = registry.get_provider("stm")
 
-    assert provider.provider.display_name == "Société de transport de Montréal"
+    assert provider.name == "Société de transport de Montréal"
 
 
 def test_sto_declares_a_bilingual_dated_notice_and_is_public() -> None:
@@ -283,9 +250,9 @@ def test_sto_declares_a_bilingual_dated_notice_and_is_public() -> None:
     )
 
     manifest = registry.get_provider("sto")
-    licence = manifest.public.download_licence
-    assert manifest.provider.is_active is True
-    assert manifest.public.enabled is True
+    licence = manifest.download_licence
+    assert manifest.is_active is True
+    assert manifest.is_public is True
     assert licence is not None and licence.source_date_required
     assert licence.attribution.en == (
         "This service incorporates the open data provided by the Société de "
@@ -300,28 +267,24 @@ def test_sto_declares_a_bilingual_dated_notice_and_is_public() -> None:
     )
 
 
-def test_gis_static_rejects_gtfs_schedule_source_format() -> None:
-    payload = _provider_manifest_payload()
+def test_geometry_rejects_a_schedule_format() -> None:
+    payload = _provider_payload()
     feeds = payload["feeds"]
-    assert isinstance(feeds, dict)
-    gis_feed = feeds["gis_static"]
-    assert isinstance(gis_feed, dict)
-    gis_feed["source_format"] = "gtfs_schedule_zip"
+    assert isinstance(feeds, list)
+    feeds[1]["format"] = "gtfs"
 
-    with pytest.raises(ValidationError):
-        ProviderManifest.model_validate(payload)
+    with pytest.raises(ValidationError, match="format has no adapter"):
+        _validate(payload)
 
 
-def test_trip_updates_rejects_vehicle_positions_source_format() -> None:
-    payload = _provider_manifest_payload()
+def test_trip_updates_reject_a_geometry_format() -> None:
+    payload = _provider_payload()
     feeds = payload["feeds"]
-    assert isinstance(feeds, dict)
-    trip_updates_feed = feeds["trip_updates"]
-    assert isinstance(trip_updates_feed, dict)
-    trip_updates_feed["source_format"] = "gtfs_rt_vehicle_positions"
+    assert isinstance(feeds, list)
+    feeds[2]["format"] = "stm-gis-zip"
 
-    with pytest.raises(ValidationError):
-        ProviderManifest.model_validate(payload)
+    with pytest.raises(ValidationError, match="format has no adapter"):
+        _validate(payload)
 
 
 def test_manifest_validation_rejects_missing_required_fields(tmp_path: Path) -> None:
@@ -353,7 +316,7 @@ def test_manifest_validation_rejects_missing_required_fields(tmp_path: Path) -> 
     )
 
     with pytest.raises(ValueError, match="a schedule entry is required"):
-        load_provider_manifest(invalid_manifest_path)
+        load_declaration(invalid_manifest_path)
 
 
 def test_list_providers_command() -> None:
@@ -379,49 +342,47 @@ def test_show_provider_command() -> None:
 
 
 def test_public_readiness_is_separate_from_ingestion() -> None:
-    manifest = ProviderManifest.model_validate(_gtfs_only_manifest_payload())
-    assert manifest.provider.is_active
-    assert manifest.public.enabled is False
+    declaration = _validate(_provider_payload(gis=False))
+    assert declaration.is_active
+    assert declaration.is_public is False
 
 
 @pytest.mark.parametrize("provider_id", ["../stm", "a/b", "a?b", ""])
 def test_provider_id_cannot_escape_its_namespace(provider_id: str) -> None:
-    payload = _gtfs_only_manifest_payload()
-    payload["provider"]["provider_id"] = provider_id
+    payload = _provider_payload(gis=False)
+    payload["id"] = provider_id
     with pytest.raises(ValidationError):
-        ProviderManifest.model_validate(payload)
+        _validate(payload)
 
 
 @pytest.mark.parametrize("provider_id, expected", [("stm", 0), ("octranspo", 60)])
 def test_provider_live_source_lag(provider_id: str, expected: int) -> None:
     registry = ProviderRegistry.from_project_root()
-    assert registry.get_provider(provider_id).provider.live_source_lag_seconds == expected
+    assert registry.get_provider(provider_id).live_source_lag_seconds == expected
 
 
 def test_source_lag_defaults_to_zero() -> None:
-    manifest = ProviderManifest.model_validate(_provider_manifest_payload())
-    assert manifest.provider.live_source_lag_seconds == 0
+    assert _validate(_provider_payload()).live_source_lag_seconds == 0
 
 
 @pytest.mark.parametrize("lag", [-1, 1.5, float("nan"), float("inf"), -float("inf")])
 def test_provider_rejects_invalid_live_source_lag(lag: float) -> None:
-    payload = _provider_manifest_payload()
-    payload["provider"]["live_source_lag_seconds"] = lag
+    payload = _provider_payload()
+    payload["live_source_lag_seconds"] = lag
     with pytest.raises(ValidationError, match="live_source_lag_seconds"):
-        ProviderManifest.model_validate(payload)
+        _validate(payload)
 
 
 def test_excluded_route_ids_combines_explicit_ids_and_route_types() -> None:
-    payload = _provider_manifest_payload()
-    payload["realtime"] = {
-        "lines_without_live_data": [
+    declaration = build_declaration(
+        lines_without_live_data=[
             {"gap_id": "metro", "route_types": [1], "route_ids": []},
             {"gap_id": "special", "route_types": [], "route_ids": ["99"]},
         ]
-    }
-    manifest = ProviderManifest.model_validate(payload)
-    assert manifest.realtime.excluded_route_ids({"1": 1, "2": 1, "24": 3, "99": 3}) == {
+    )
+    assert declaration.excluded_route_ids({"1": 1, "2": 1, "24": 3, "99": 3}) == {
         "1",
         "2",
         "99",
     }
+    assert declaration.excluded_route_ids() == {"99"}

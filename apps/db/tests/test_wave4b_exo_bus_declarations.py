@@ -86,7 +86,7 @@ def test_exo_bus_sector_is_active_and_public(registry: ProviderRegistry, city: s
     manifest = registry.get_provider(city)
     assert city in registry.list_active_provider_ids()
     assert manifest.capture_enabled
-    assert manifest.public.enabled
+    assert manifest.is_public
     assert {"provider": city, "private": False} in plan_entries(registry)
 
 
@@ -102,7 +102,7 @@ def test_exo_bus_basemap_plans_by_default_and_when_named(
 
 def test_exo_bus_sectors_are_in_public_catalog(registry: ProviderRegistry) -> None:
     public = {
-        city for city in registry.list_provider_ids() if registry.get_public_config(city).enabled
+        city for city in registry.list_provider_ids() if registry.get_provider(city).is_public
     }
     assert set(EXO_BUS_PROVIDERS).issubset(public)
 

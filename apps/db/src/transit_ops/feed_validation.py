@@ -44,9 +44,10 @@ from transit_ops.clean_day_inputs import (
 )
 from transit_ops.clean_day_realtime import DayCapture
 from transit_ops.clean_days import parse_date
-from transit_ops.core.models import ProviderManifest, SourceFormat
+from transit_ops.core.models import SourceFormat
 from transit_ops.edition_in_force import choose_edition, discover_editions, edition_bytes
 from transit_ops.ingestion.storage import BronzeStorage, storage_for_location
+from transit_ops.providers.declaration import Declaration
 from transit_ops.providers.registry import ProviderRegistry
 from transit_ops.providers.schedule import InvalidScheduleEdition
 from transit_ops.providers.schedule_ids import ScheduleIdNormalizer, rewrite_schedule_zip_ids
@@ -532,7 +533,7 @@ def validate_schedule(
 
 
 def stage_schedule(
-    raw: BronzeStorage, prefix: str, declaration: ProviderManifest, day: date, target: Path
+    raw: BronzeStorage, prefix: str, declaration: Declaration, day: date, target: Path
 ) -> ScheduleEdition | None:
     """Write the schedule archive in force on ``day`` to ``target``; None without one.
 
@@ -544,7 +545,7 @@ def stage_schedule(
         raise
     except ValueError as error:
         LOGGER.warning(
-            "No usable schedule editions for %s: %s", declaration.provider.provider_id, error
+            "No usable schedule editions for %s: %s", declaration.id, error
         )
         return None
     # Choosing an edition reads its calendar, so keep those archives for the copy below.
@@ -574,12 +575,12 @@ def stage_schedule(
 # Realtime
 
 
-def realtime_endpoints(declaration: ProviderManifest) -> list[RealtimeEndpoint]:
+def realtime_endpoints(declaration: Declaration) -> list[RealtimeEndpoint]:
     """The enabled endpoints that publish GTFS Realtime, in declared order."""
     return [
-        RealtimeEndpoint(endpoint, feed.feed_kind.value, feed.refresh_interval_seconds)
-        for endpoint, feed in declaration.feeds.items()
-        if feed.is_enabled and feed.source_format in _REALTIME_FORMATS
+        RealtimeEndpoint(endpoint, feed.feed_kind.value, feed.interval_seconds)
+        for endpoint, feed in declaration.endpoints.items()
+        if feed.source_format in _REALTIME_FORMATS
     ]
 
 
@@ -603,7 +604,7 @@ def spool_polls(spool_root: Path, city: str, endpoint: str, count: int) -> list[
 def archived_polls(
     raw: BronzeStorage,
     prefix: str,
-    declaration: ProviderManifest,
+    declaration: Declaration,
     endpoints: Sequence[str],
     count: int,
     now: datetime,
@@ -952,7 +953,7 @@ def country_for_timezone(timezone: str) -> str | None:
 
 
 def audit_city(
-    declaration: ProviderManifest,
+    declaration: Declaration,
     service_date: date,
     tools: ValidatorTools,
     raw: BronzeStorage,
@@ -964,9 +965,9 @@ def audit_city(
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Audit one city's schedule and realtime feeds and return its document."""
-    city = declaration.provider.provider_id
+    city = declaration.id
     now = now or datetime.now(UTC)
-    country = country_code or country_for_timezone(declaration.provider.timezone)
+    country = country_code or country_for_timezone(declaration.timezone)
     schedule = _unavailable(SCHEDULE_VALIDATOR, tools.schedule_jar, "skipped")
     schedule.update(edition=None, system_error_count=None)
     realtime = _unavailable(REALTIME_VALIDATOR, tools.realtime_jar, "skipped")
@@ -1134,11 +1135,7 @@ def _run_summary_line(result: ValidationRun) -> str:
 
 def public_cities() -> list[str]:
     registry = ProviderRegistry.from_project_root()
-    return [
-        city
-        for city in registry.list_active_provider_ids()
-        if registry.get_public_config(city).enabled
-    ]
+    return registry.list_public_provider_ids()
 
 
 def run_feed_validation(
@@ -1187,7 +1184,7 @@ def run_feed_validation(
             declaration = declaration_for(city)
             now = datetime.now(UTC)
             service_date = (
-                requested or now.astimezone(ZoneInfo(declaration.provider.timezone)).date()
+                requested or now.astimezone(ZoneInfo(declaration.timezone)).date()
             )
             document = audit_city(
                 declaration,

@@ -4,17 +4,20 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from transit_ops.providers.declaration import (
         SITE_LOCALES,
+        Declaration,
         DeclarationError,
         Feed,
         Provider,
         Providers,
+        load_declaration,
         load_providers,
     )
-    from transit_ops.providers.registry import ProviderRegistry, load_provider_manifest
+    from transit_ops.providers.registry import ProviderRegistry
 
 __all__ = [
     "ProviderRegistry",
-    "load_provider_manifest",
+    "Declaration",
+    "load_declaration",
     "load_providers",
     "Providers",
     "Provider",
@@ -30,8 +33,12 @@ def __dir__() -> list[str]:
 
 def __getattr__(name: str) -> object:
     for owner, names in (
-        ("registry", "ProviderRegistry load_provider_manifest"),
-        ("declaration", "SITE_LOCALES DeclarationError Feed Provider Providers load_providers"),
+        ("registry", "ProviderRegistry"),
+        (
+            "declaration",
+            "SITE_LOCALES Declaration DeclarationError Feed Provider Providers "
+            "load_declaration load_providers",
+        ),
     ):
         if name in names.split():
             value: object = getattr(import_module(f"{__name__}.{owner}"), name)

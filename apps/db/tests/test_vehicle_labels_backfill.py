@@ -9,6 +9,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
+from declaration_fixtures import build_declaration
 from google.transit.gtfs_realtime_pb2 import FeedMessage
 from typer.testing import CliRunner
 
@@ -16,50 +17,25 @@ from transit_ops import clean_day_inputs
 from transit_ops.clean_day import CLEANING_VERSION
 from transit_ops.clean_day_output import version_key
 from transit_ops.cli import app
-from transit_ops.core.models import (
-    AuthConfig,
-    ProviderConfig,
-    ProviderManifest,
-    ProviderPublicConfig,
-    ProviderRealtimeConfig,
-    StaticFeedConfig,
-    VehiclePositionsFeedConfig,
-)
+from transit_ops.providers.declaration import Declaration
 from transit_ops.vehicle_labels_backfill import backfill_vehicle_labels
 
 DAY = date(2026, 11, 20)
 ZONE = ZoneInfo("America/Toronto")
 
 
-def _manifest(*, labelled: bool = True, stable: bool | None = None) -> ProviderManifest:
-    return ProviderManifest(
-        provider=ProviderConfig(
-            provider_id="demo",
-            display_name="Demo Transit",
-            timezone="America/Toronto",
-        ),
-        realtime=ProviderRealtimeConfig(vehicle_label_source="label" if labelled else None),
-        public=ProviderPublicConfig(stable_vehicle_ids=stable),
-        feeds={
-            "static_schedule": StaticFeedConfig(
-                endpoint_key="static_schedule",
-                feed_kind="static_schedule",
-                source_format="gtfs_schedule_zip",
-                enabled=True,
-                source_url="https://example.invalid/gtfs.zip",
-                auth=AuthConfig(auth_type="none"),
-                refresh_interval_seconds=86400,
-            ),
-            "vehicle_positions": VehiclePositionsFeedConfig(
-                endpoint_key="vehicle_positions",
-                feed_kind="vehicle_positions",
-                source_format="gtfs_rt_vehicle_positions",
-                enabled=True,
-                source_url="https://example.invalid/vp.pb",
-                auth=AuthConfig(auth_type="none"),
-                refresh_interval_seconds=20,
-            ),
-        },
+def _manifest(*, labelled: bool = True, stable: bool | None = None) -> Declaration:
+    return build_declaration(
+        vehicle_label_source="label" if labelled else None,
+        overrides={"stable_vehicle_ids": stable} if stable is not None else None,
+        feeds=[
+            {"family": "schedule", "url": "https://example.invalid/gtfs.zip"},
+            {
+                "family": "vehicle_positions",
+                "url": "https://example.invalid/vp.pb",
+                "every_seconds": 20,
+            },
+        ],
     )
 
 

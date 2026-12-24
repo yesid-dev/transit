@@ -7,7 +7,6 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from transit_ops.clean_days_plan import plan_entries
-from transit_ops.core.models import AuthType
 from transit_ops.providers.basemap_plan import basemap_plan
 from transit_ops.providers.declaration import load_declaration, load_providers
 from transit_ops.providers.registry import ProviderRegistry
@@ -80,15 +79,15 @@ def test_stl_is_active_private_keyless_and_respects_one_minute_cadence(
 
     assert "stl" in registry.list_active_provider_ids()
     assert manifest.capture_enabled is True
-    assert manifest.provider.is_active is True
-    assert manifest.public.enabled is False
+    assert manifest.is_active is True
+    assert manifest.is_public is False
     assert {"provider": "stl", "private": True} in plan_entries(registry)
 
     assert all(feed.auth is None for feed in declaration.feeds)
     assert all(feed.allow_http is False for feed in declaration.feeds)
     assert all(str(feed.url).startswith("https://") for feed in declaration.feeds)
-    assert all(feed.auth.auth_type is AuthType.NONE for feed in manifest.feeds.values())
-    assert set(manifest.feeds) == {
+    assert all(feed.auth is None for feed in manifest.feeds)
+    assert set(manifest.endpoints) == {
         "static_schedule",
         "trip_updates",
         "vehicle_positions",

@@ -10,8 +10,8 @@ from typing import Any, Literal
 import duckdb
 
 from transit_engine.cancellation import check_query, track_connection
-from transit_engine.cities import public_declaration, service_zone
 from transit_engine.clean_manifest import TRIP_DAYS, VEHICLE_POSITIONS
+from transit_engine.declarations import public_declaration, service_zone
 from transit_engine.measures.families.vehicles import (
     MIN_STABLE_ID_READINGS,
     MIN_STABLE_READING_SHARE,
@@ -46,7 +46,7 @@ def _recent_vehicles(
     day_entries: list[dict[str, str]] = []
     for day in days:
         check_query()
-        files = store.files(conn, city, day, (VEHICLE_POSITIONS, TRIP_DAYS))
+        files = store.query_day(conn, city, day, (VEHICLE_POSITIONS, TRIP_DAYS)).files
         if files is None:
             continue
         positions, trips = files

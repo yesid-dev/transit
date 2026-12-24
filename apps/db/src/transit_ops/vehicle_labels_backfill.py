@@ -24,10 +24,10 @@ from transit_ops.clean_day_inputs import (
 from transit_ops.clean_day_output import version_key
 from transit_ops.clean_day_realtime import DayCapture, FeedPoll, read_capture
 from transit_ops.clean_days import _capture_manifests, _publish_vehicle_labels, parse_date
-from transit_ops.core.models import ProviderManifest
 from transit_ops.gtfs.vehicle_instance_rule import SANITY_DELAY_SECONDS
 from transit_ops.ingestion.storage import BronzeStorage, storage_for_location
 from transit_ops.lake.objects import ObjectKeyTaken
+from transit_ops.providers.declaration import Declaration
 from transit_ops.providers.schedule import service_day_start
 from transit_ops.realtime_decode import (
     iter_record_vehicles,
@@ -74,14 +74,14 @@ def labelled_provider_ids() -> list[str]:
     for path in sorted(directory.glob("*.yaml")):
         declaration = declaration_for(path.stem, directory=directory)
         if _provider_uses_vehicle_labels(declaration):
-            ids.append(declaration.provider.provider_id)
+            ids.append(declaration.id)
     return ids
 
 
-def _provider_uses_vehicle_labels(declaration: ProviderManifest) -> bool:
+def _provider_uses_vehicle_labels(declaration: Declaration) -> bool:
     return (
-        declaration.realtime.vehicle_label_source == "label"
-        and declaration.public.stable_vehicle_ids is not False
+        declaration.vehicle_label_source == "label"
+        and declaration.stable_vehicle_ids is not False
     )
 
 
@@ -97,7 +97,7 @@ def _parse_start_date(raw: str | None) -> date | None:
 def _vehicle_position_captures(
     raw: BronzeStorage,
     raw_prefix: str,
-    declaration: ProviderManifest,
+    declaration: Declaration,
     start: datetime,
     end: datetime,
 ) -> Iterator[DayCapture | FeedPoll] | None:
@@ -134,14 +134,14 @@ def _vehicle_position_captures(
 def extract_day_vehicle_labels(
     raw: BronzeStorage,
     raw_prefix: str,
-    declaration: ProviderManifest,
+    declaration: Declaration,
     day: date,
 ) -> dict[str, str] | None:
     """Extract unique vehicle display labels for one service day from raw position captures.
 
     Returns ``None`` when no raw ``vehicle_positions`` captures exist in the service-day window.
     """
-    zone = ZoneInfo(declaration.provider.timezone)
+    zone = ZoneInfo(declaration.timezone)
     anchor = service_day_start(day, zone)
     margin = timedelta(seconds=SANITY_DELAY_SECONDS)
     start = anchor - margin

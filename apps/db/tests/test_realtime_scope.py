@@ -13,7 +13,6 @@ from google.transit.gtfs_realtime_pb2 import Alert, FeedMessage, TripDescriptor
 from transit_ops.clean_day import CleanDay
 from transit_ops.clean_day_inputs import clean_from_inputs, declaration_for, schedule_contexts
 from transit_ops.clean_day_realtime import DayCapture
-from transit_ops.core.models import ProviderManifest
 from transit_ops.gtfs.rt_scope import alert_in_scope
 from transit_ops.ingestion.storage import LocalBronzeStorage
 from transit_ops.live.models import LiveTripUpdate, LiveVehiclePosition
@@ -21,8 +20,9 @@ from transit_ops.live.playback import LivePublisher
 from transit_ops.live.silent_trips import TripSpan
 from transit_ops.live.trip_schedule import DaySchedule
 from transit_ops.providers.alert_record import AlertRecord, InformedEntity
-from transit_ops.providers.compat import manifest_from_declaration
-from transit_ops.providers.declaration import load_declaration
+from transit_ops.providers.declaration import Declaration, load_declaration
+from transit_ops.providers.display import provider_display
+from transit_ops.settings import Settings
 
 PROVIDERS = Path(__file__).parents[1] / "config" / "providers"
 # STO declares GTFS-RT vehicles, trip updates and alerts in America/Toronto.
@@ -36,10 +36,8 @@ FOREIGN_ADDED = "foreign-added"
 FOREIGN_STOP = "X99"
 
 
-def _manifest(scope: str) -> ProviderManifest:
-    manifest = declaration_for(CITY)
-    realtime = manifest.realtime.model_copy(update={"realtime_scope": scope})
-    return manifest.model_copy(update={"realtime": realtime})
+def _manifest(scope: str) -> Declaration:
+    return declaration_for(CITY).model_copy(update={"realtime_scope": scope})
 
 
 def _entity(
@@ -303,11 +301,10 @@ def test_all_scope_live_reading_is_unchanged(tmp_path: Path) -> None:
 
 
 def test_scope_defaults_to_all_and_is_omitted_from_the_manifest() -> None:
+    settings = Settings(_env_file=None)
     for path in sorted(PROVIDERS.glob("*.yaml")):
         declaration = load_declaration(path)
-        manifest = manifest_from_declaration(declaration)
-        assert manifest.realtime.realtime_scope == declaration.realtime_scope
-        dumped = manifest.model_dump(mode="json")["realtime"]
+        dumped = provider_display(declaration, settings)["realtime"]
         if declaration.realtime_scope == "all":
             assert "realtime_scope" not in dumped
         else:

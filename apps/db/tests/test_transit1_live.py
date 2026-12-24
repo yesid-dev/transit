@@ -10,10 +10,10 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from botocore.exceptions import ClientError
+from declaration_fixtures import build_declaration
 from google.transit.gtfs_realtime_pb2 import FeedMessage, VehiclePosition
 
 from transit_ops.clean_day_inputs import declaration_for
-from transit_ops.core.models import ProviderManifest
 from transit_ops.ingestion.storage import LocalBronzeStorage
 from transit_ops.live.models import (
     FeedStatus,
@@ -41,12 +41,7 @@ def test_private_live_publisher_refuses_destination(tmp_path):
     raw = LocalBronzeStorage(storage_backend="local", root=tmp_path / "raw")
     destination = LocalBronzeStorage(storage_backend="local", root=tmp_path / "destination")
     manifest = declaration_for("sto")
-    private = manifest.model_copy(
-        update={
-            "provider": manifest.provider.model_copy(update={"is_active": False}),
-            "public": manifest.public.model_copy(update={"enabled": False}),
-        }
-    )
+    private = manifest.model_copy(update={"stage": "candidate"})
     publisher = LivePublisher(private, raw, "")
     with pytest.raises(ValueError, match="requires an active public city"):
         publisher.run(destination, "", once=True)
@@ -112,7 +107,7 @@ def test_live_projection_retains_measurements_and_uses_the_previous_utc_day(tmp_
     assert snapshot.feeds["vehicle_positions"].bytes == len(vehicles.SerializeToString())
     assert snapshot.feeds["trip_updates"].bytes == len(updates.SerializeToString())
     assert snapshot.feeds["vehicle_positions"].expected_every_seconds == (
-        publisher.manifest.feeds["vehicle_positions"].refresh_interval_seconds
+        publisher.manifest.endpoints["vehicle_positions"].interval_seconds
     )
 
 
@@ -123,35 +118,18 @@ def demo_city(tmp_path, gaps, trips, vehicles, realtime=None):
     """A two-mode city (route 1 metro, routes 24 and 25 bus) with one capture of positions.
 
     A vehicle whose route_id is None reports only its trip_id."""
-    manifest = ProviderManifest.model_validate(
-        {
-            "provider": {
-                "provider_id": "demo",
-                "display_name": "Demo",
-                "timezone": "America/Toronto",
-                "is_active": True,
+    manifest = build_declaration(
+        stage="public",
+        lines_without_live_data=gaps,
+        feeds=[
+            {"family": "schedule", "url": "https://example.test/schedule.zip"},
+            {
+                "family": "vehicle_positions",
+                "url": "https://example.test/vehicles.pb",
+                "every_seconds": 20,
             },
-            "public": {"enabled": True},
-            "realtime": {"lines_without_live_data": gaps, **(realtime or {})},
-            "feeds": {
-                "static_schedule": {
-                    "endpoint_key": "static_schedule",
-                    "feed_kind": "static_schedule",
-                    "source_format": "gtfs_schedule_zip",
-                    "source_url": "https://example.test/schedule.zip",
-                    "auth": {"auth_type": "none"},
-                    "refresh_interval_seconds": 86400,
-                },
-                "vehicle_positions": {
-                    "endpoint_key": "vehicle_positions",
-                    "feed_kind": "vehicle_positions",
-                    "source_format": "gtfs_rt_vehicle_positions",
-                    "source_url": "https://example.test/vehicles.pb",
-                    "auth": {"auth_type": "none"},
-                    "refresh_interval_seconds": 20,
-                },
-            },
-        }
+        ],
+        **(realtime or {}),
     )
     archive_bytes = BytesIO()
     with ZipFile(archive_bytes, "w") as archive:

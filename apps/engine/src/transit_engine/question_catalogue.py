@@ -31,8 +31,8 @@ from typing import Any, Literal, cast
 from urllib.parse import parse_qs
 
 from transit_engine.blocks import block_shifts, block_shifts_csv
-from transit_engine.cities import public_declaration, service_zone
 from transit_engine.coverage import missing_data, missing_data_csv
+from transit_engine.declarations import public_declaration, service_zone
 from transit_engine.feed_validation import feed_validation
 from transit_engine.fleet_supply import VALID_STEPS, fleet_supply, fleet_supply_csv
 from transit_engine.gps_integrity import gps_integrity, gps_integrity_csv

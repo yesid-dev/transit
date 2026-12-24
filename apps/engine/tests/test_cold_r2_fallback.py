@@ -488,14 +488,19 @@ def test_cold_verification_cache_skips_repeat_r2_probes_and_verify_bypasses_cach
     assert io.globs == [s3_prefix]
     assert io.heads == [f"{s3_prefix}/{STOP_EVENTS}", f"{s3_prefix}/{TRIP_DAYS}"]
 
-    # Second query_day AND inspect_day hit the bounded cache with zero R2 probes and zero connect().
+    # Second query_day AND resolve_day hit the bounded cache with zero R2 probes and zero connect().
     io.globs.clear()
     io.heads.clear()
     io.forbid_connect = "cache hit must not open DuckDB"
     second = s3_store.query_day(None, "stm", THURSDAY, (STOP_EVENTS, TRIP_DAYS))
     assert second.files == first.files
-    inspected = s3_store.inspect_day(None, "stm", THURSDAY, (STOP_EVENTS, TRIP_DAYS))
+    inspected = s3_store.resolve_day(None, "stm", THURSDAY, (STOP_EVENTS, TRIP_DAYS))
     assert inspected.status == "present"
+    assert inspected.paths == {
+        STOP_EVENTS: f"{s3_prefix}/{STOP_EVENTS}",
+        TRIP_DAYS: f"{s3_prefix}/{TRIP_DAYS}",
+    }
+    assert inspected.present_receipt == inspected.manifest_sha256 is not None
     assert io.globs == [] and io.heads == []
 
     # Probing an additional uncached table (FEED_POLLS) probes ONLY FEED_POLLS.
@@ -538,6 +543,8 @@ def test_unmeasured_status_only_day_with_cold_marker_reports_not_measured(
     assert checked.settled is True
     assert checked.files is None
     assert checked.unmeasured_reason == "no_schedule_edition"
-    inspected = no_cold.inspect_day(None, "stm", THURSDAY, (STOP_EVENTS, TRIP_DAYS))
+    inspected = no_cold.resolve_day(None, "stm", THURSDAY, (STOP_EVENTS, TRIP_DAYS))
     assert inspected.status == "not_measured"
     assert inspected.reason == "no_schedule_edition"
+    assert inspected.paths is None and inspected.present_receipt is None
+    assert inspected.manifest_sha256 == sha256(payload).hexdigest()

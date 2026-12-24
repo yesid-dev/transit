@@ -61,7 +61,7 @@ def _day(
     version: str,
     day: date,
 ) -> dict[str, Any]:
-    inspection = store.inspect_day(
+    inspection = store.resolve_day(
         session, city, day, tuple(name for _, name in TABLES), version=version
     )
     missing = {

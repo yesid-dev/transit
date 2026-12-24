@@ -33,14 +33,7 @@ from google.protobuf.message import DecodeError  # type: ignore[import-untyped]
 from google.transit.gtfs_realtime_pb2 import FeedMessage
 
 from transit_ops.clean_day_inputs import declaration_for
-from transit_ops.core.models import (
-    AuthType,
-    CaptureDownloadLimit,
-    CaptureQuietHours,
-    FeedConfig,
-    FeedKind,
-    ProviderManifest,
-)
+from transit_ops.core.models import CaptureDownloadLimit, FeedKind
 from transit_ops.ingestion.common import (
     build_gis_object_storage_path,
     build_i3_object_storage_path,
@@ -51,6 +44,7 @@ from transit_ops.ingestion.common import (
     project_root,
 )
 from transit_ops.ingestion.storage import BronzeStorage, BronzeStorageScope, ObjectAlreadyExists
+from transit_ops.providers.declaration import Declaration, FeedDeclaration, QuietHours
 from transit_ops.raw_spool import (
     RawSpool,
     add_retention_arguments,
@@ -167,7 +161,7 @@ def failure_kind(error: BaseException) -> str:
     return CAPTURE_FAILED
 
 
-def archive_feed(feed: FeedConfig) -> str:
+def archive_feed(feed: FeedDeclaration) -> str:
     """The raw storage folder a feed's captures are written under: its endpoint key."""
     return feed.endpoint_key
 
@@ -181,12 +175,12 @@ FAMILY_KINDS: dict[str, frozenset[FeedKind]] = {
 }
 
 
-def family_endpoints(manifest: ProviderManifest, family: str) -> frozenset[str]:
-    """Every enabled endpoint of one declared family."""
+def family_endpoints(manifest: Declaration, family: str) -> frozenset[str]:
+    """Every endpoint of one declared family."""
     found = frozenset(
         key
-        for key, feed in manifest.feeds.items()
-        if feed.is_enabled and feed.feed_kind in FAMILY_KINDS[family]
+        for key, feed in manifest.endpoints.items()
+        if feed.feed_kind in FAMILY_KINDS[family]
     )
     if not found:
         raise CaptureError("No enabled capture feed in this family")
@@ -212,16 +206,16 @@ def _utc_now() -> datetime:
     return datetime.now(UTC)
 
 
-def in_quiet_hours(quiet: CaptureQuietHours, zone: ZoneInfo, at: datetime) -> bool:
+def in_quiet_hours(quiet: QuietHours, zone: ZoneInfo, at: datetime) -> bool:
     """Whether ``at`` falls in the daily local window, which may wrap past midnight."""
     local = at.astimezone(zone).time().replace(tzinfo=None)
-    start, end = quiet.start_local, quiet.end_local
+    start, end = quiet.start_time, quiet.end_time
     if start < end:
         return start <= local < end
     return local >= start or local < end
 
 
-def quiet_hours_end(quiet: CaptureQuietHours, zone: ZoneInfo, at: datetime) -> datetime:
+def quiet_hours_end(quiet: QuietHours, zone: ZoneInfo, at: datetime) -> datetime:
     """The next UTC instant after ``at`` at which local time reaches the window end."""
     local = at.astimezone(zone)
     moment = at.astimezone(UTC)
@@ -229,7 +223,7 @@ def quiet_hours_end(quiet: CaptureQuietHours, zone: ZoneInfo, at: datetime) -> d
     # spring-forward night it may not exist and maps past the gap. The earliest
     # occurrence after ``at`` is the end of the current window.
     candidates = [
-        datetime.combine(local.date() + timedelta(days=offset), quiet.end_local, tzinfo=zone)
+        datetime.combine(local.date() + timedelta(days=offset), quiet.end_time, tzinfo=zone)
         .replace(fold=fold)
         .astimezone(UTC)
         for offset in (-1, 0, 1, 2)
@@ -257,10 +251,8 @@ def _write_json(
     pending.replace(path)
 
 
-def _source(feed: FeedConfig) -> str:
-    source = Environment.env_value(feed.source_url_env_var) or (
-        str(feed.source_url) if feed.source_url else ""
-    )
+def _source(feed: FeedDeclaration) -> str:
+    source = Environment.env_value(feed.url_env) or (str(feed.url) if feed.url else "")
     url = urlsplit(source)
     loopback = url.scheme == "http" and url.hostname in {"127.0.0.1", "::1", "localhost"}
     declared_http = url.scheme == "http" and feed.allow_http
@@ -317,7 +309,7 @@ class DownloadBudget:
 
 @dataclass
 class FeedPoll:
-    feed: FeedConfig
+    feed: FeedDeclaration
     due: float
     failures: int = 0
     backoff_streak: int = 0
@@ -341,7 +333,7 @@ class _FetchResult:
 
 
 def _request(
-    feed: FeedConfig,
+    feed: FeedDeclaration,
     source: str,
     now: datetime,
     stop: Event,
@@ -369,7 +361,7 @@ def _request(
         )
     request = Request(details.request_url, headers=headers)
     # Keyed requests never forward credentials to a redirect destination.
-    allow_redirect = feed.auth.auth_type == AuthType.NONE and not limited
+    allow_redirect = feed.auth is None and not limited
     opener = build_opener() if allow_redirect else build_opener(NoRedirect())
     max_size = MAX_STATIC_BYTES if feed.feed_kind in STATIC else MAX_REALTIME_BYTES
     end = clock() + (PATIENT_DOWNLOAD_SECONDS if patient else DOWNLOAD_SECONDS)
@@ -406,27 +398,20 @@ def _request(
     return _FetchResult(data.getvalue(), response_etag, response_modified)
 
 
-def capture_fresh_for_seconds(feed: FeedConfig) -> int:
-    interval = feed.refresh_interval_seconds
+def capture_fresh_for_seconds(feed: FeedDeclaration) -> int:
+    interval = feed.interval_seconds
     return interval * 3 // 2 if feed.feed_kind in STATIC else max(60, interval * 3)
 
 
 def selected_feeds(
-    manifest: ProviderManifest, endpoints: frozenset[str] | None
-) -> list[FeedConfig]:
-    """The enabled feeds this run will poll."""
+    manifest: Declaration, endpoints: frozenset[str] | None
+) -> list[FeedDeclaration]:
+    """The declared feeds this run will poll."""
     return [
         feed
-        for key, feed in manifest.feeds.items()
-        if feed.is_enabled and (endpoints is None or key in endpoints)
+        for key, feed in manifest.endpoints.items()
+        if endpoints is None or key in endpoints
     ]
-
-
-def rate_limit_for(manifest: ProviderManifest, feed: FeedConfig) -> CaptureDownloadLimit | None:
-    """A feed's named group budget, or else the provider-wide budget."""
-    if feed.rate_limit_group is not None:
-        return manifest.capture_rate_limit_groups[feed.rate_limit_group]
-    return manifest.capture_download_limit
 
 
 def rate_state_path(path: Path | None, group: str) -> Path | None:
@@ -436,7 +421,7 @@ def rate_state_path(path: Path | None, group: str) -> Path | None:
     return path.with_name(f"{path.stem}.{group}{path.suffix}")
 
 
-def uses_download_budget(manifest: ProviderManifest, feeds: list[FeedConfig]) -> bool:
+def uses_download_budget(manifest: Declaration, feeds: list[FeedDeclaration]) -> bool:
     """Whether these feeds draw on an authenticated download budget.
 
     A public static archive needs no key, so a schedule-only check neither requires
@@ -444,8 +429,8 @@ def uses_download_budget(manifest: ProviderManifest, feeds: list[FeedConfig]) ->
     owns. Any authenticated feed, or a live feed, keeps the strict budget.
     """
     return any(
-        rate_limit_for(manifest, feed) is not None
-        and (feed.auth.auth_type is not AuthType.NONE or feed.feed_kind not in STATIC)
+        manifest.download_limit_for(feed) is not None
+        and (feed.auth is not None or feed.feed_kind not in STATIC)
         for feed in feeds
     )
 
@@ -467,7 +452,7 @@ def count_json_alerts(data: bytes) -> int:
 
 
 def _artifact(
-    city: str, feed: FeedConfig, source: str, now: datetime, data: bytes
+    city: str, feed: FeedDeclaration, source: str, now: datetime, data: bytes
 ) -> tuple[str, str, int]:
     digest = sha256(data).hexdigest()
     endpoint = feed.endpoint_key
@@ -558,7 +543,7 @@ def _load_static_state(path: Path | None) -> dict[str, dict[str, str]]:
 class CaptureRunner:
     def __init__(
         self,
-        manifest: ProviderManifest,
+        manifest: Declaration,
         storage: BronzeStorage | None,
         *,
         rate_state: Path | None = None,
@@ -589,7 +574,7 @@ class CaptureRunner:
         UTC hour as one pack; ``dual_write`` also keeps the per-poll objects while
         the two layouts are compared. Static files are always stored directly.
         """
-        self.city = manifest.provider.provider_id
+        self.city = manifest.id
         self.storage = storage
         self.once = once
         self.clock = clock
@@ -602,21 +587,21 @@ class CaptureRunner:
         self.dual_write = dual_write
         self.remote_heartbeat_seconds = remote_heartbeat_seconds
         self.max_429_backoff_seconds = max_429_backoff_seconds
-        self.quiet = manifest.capture_quiet_hours
-        self.zone = ZoneInfo(manifest.provider.timezone)
+        self.quiet = manifest.quiet_hours
+        self.zone = ZoneInfo(manifest.timezone)
         self._flushed_hour: datetime | None = None
         self._next_flush = -math.inf
         self._next_remote_heartbeat = -math.inf
         now = clock()
         wall_seconds = wall().timestamp()
-        enabled = {key for key, feed in manifest.feeds.items() if feed.is_enabled}
+        enabled = set(manifest.endpoints)
         if endpoints is not None and not endpoints <= enabled:
             raise CaptureError("Unknown or disabled capture feed")
         saved_static = _load_static_state(static_state) if storage is not None else {}
         # Entries of feeds this run does not check are written back unchanged.
         self._saved_static = saved_static
         self.polls = []
-        for key, feed in manifest.feeds.items():
+        for key, feed in manifest.endpoints.items():
             if key not in enabled or (endpoints is not None and key not in endpoints):
                 continue
             cached = saved_static.get(key, {}) if feed.feed_kind in STATIC else {}
@@ -625,9 +610,9 @@ class CaptureRunner:
                     feed,
                     now
                     + (
-                        (feed.refresh_phase_seconds - wall_seconds) % feed.refresh_interval_seconds
+                        (feed.phase_seconds - wall_seconds) % feed.interval_seconds
                         if storage is not None
-                        and feed.refresh_phase_seconds is not None
+                        and feed.phase_seconds is not None
                         and not once
                         else 0
                     ),
@@ -648,7 +633,7 @@ class CaptureRunner:
         self.budgets = {
             group: DownloadBudget(
                 (
-                    manifest.capture_rate_limit_groups[group]
+                    manifest.rate_limit_groups[group]
                     if group
                     else manifest.capture_download_limit
                 )
@@ -696,10 +681,10 @@ class CaptureRunner:
             current + self.budgets[group].wait(current),
         )
 
-    def _spooled(self, feed: FeedConfig) -> RawSpool | None:
+    def _spooled(self, feed: FeedDeclaration) -> RawSpool | None:
         return self.spool if feed.feed_kind not in STATIC else None
 
-    def _record(self, feed: FeedConfig, at: datetime, status: str, **details: Any) -> None:
+    def _record(self, feed: FeedDeclaration, at: datetime, status: str, **details: Any) -> None:
         spool = self._spooled(feed)
         if spool is None:
             return
@@ -813,10 +798,10 @@ class CaptureRunner:
         self._record(feed, now, "not_scheduled")
         end = quiet_hours_end(self.quiet, self.zone, now)
         wake = min(end, hour_of(now) + timedelta(hours=1))
-        if wake == end and feed.refresh_phase_seconds is not None:
+        if wake == end and feed.phase_seconds is not None:
             # Resume on the declared phase once the window is over.
-            interval = feed.refresh_interval_seconds
-            wake += timedelta(seconds=(feed.refresh_phase_seconds - wake.timestamp()) % interval)
+            interval = feed.interval_seconds
+            wake += timedelta(seconds=(feed.phase_seconds - wake.timestamp()) % interval)
         poll.due = current + max(1.0, (wake - now).total_seconds())
         self._write_heartbeat()
 
@@ -968,11 +953,11 @@ class CaptureRunner:
         interval = (
             self.quiet.interval_seconds
             if quiet and self.quiet is not None and self.quiet.interval_seconds
-            else feed.refresh_interval_seconds
+            else feed.interval_seconds
         )
         # Never replay missed polls in a burst.
         poll.due += (1 + max(0, int((finished - poll.due) // interval))) * interval
-        if feed.refresh_phase_seconds is None or quiet:
+        if feed.phase_seconds is None or quiet:
             poll.due = max(poll.due, current + interval)
         if pause is not None:
             poll.due = max(finished + pause, current + interval)
@@ -1071,7 +1056,7 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO)
     try:
         manifest = declaration_for(args.city, directory=args.provider_dir)
-        zone = ZoneInfo(manifest.provider.timezone)
+        zone = ZoneInfo(manifest.timezone)
         if args.local_hour_window is not None and not in_local_hour_window(
             args.local_hour_window, zone, _utc_now()
         ):

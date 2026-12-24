@@ -610,13 +610,13 @@ def _put_same(storage: BronzeStorage, key: str, data: bytes) -> None:
 
 
 def feed_kinds(manifest: Any) -> dict[str, str]:
-    """Archive feed name to feed kind for every enabled spooled feed."""
+    """Archive feed name to feed kind for every spooled (realtime) feed."""
     from transit_ops.raw_capture import STATIC, archive_feed
 
     return {
         archive_feed(feed): feed.feed_kind.value
-        for feed in manifest.feeds.values()
-        if feed.is_enabled and feed.feed_kind not in STATIC
+        for feed in manifest.feeds
+        if feed.feed_kind not in STATIC
     }
 
 

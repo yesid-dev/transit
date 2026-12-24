@@ -1,0 +1,250 @@
+{
+  "provider": {
+    "provider_id": "rich_city",
+    "display_name": "Richville Transit",
+    "short_name": "RT",
+    "city": "Richeville",
+    "timezone": "America/Winnipeg",
+    "default_language": "fr",
+    "default_currency": "CAD",
+    "bounds": {
+      "min_latitude": 49.7,
+      "max_latitude": 50.2,
+      "min_longitude": -98.0,
+      "max_longitude": -96.9
+    },
+    "live_source_lag_seconds": 45,
+    "attribution_text": "Contient des donn\u00e9es ouvertes.",
+    "website_url": "https://example.org/agency",
+    "is_active": true
+  },
+  "feeds": {
+    "static_schedule": {
+      "endpoint_key": "static_schedule",
+      "feed_kind": "static_schedule",
+      "source_format": "gtfs_schedule_zip",
+      "source_url": "https://example.org/gtfs.zip",
+      "source_url_env_var": "RICH_SCHEDULE_URL",
+      "documentation_url": "https://example.org/open-data/licence",
+      "auth": {
+        "auth_type": "none",
+        "credential_env_var": null,
+        "auth_header_name": null,
+        "auth_query_param": null,
+        "signing_secret_env_var": null,
+        "signature_query_param": null,
+        "signature_scheme": null,
+        "notes": null
+      },
+      "refresh_phase_seconds": 3600,
+      "refresh_interval_seconds": 86400,
+      "is_enabled": true,
+      "resolved_source_url": "https://override.example.org/gtfs.zip"
+    },
+    "static_schedule_rail": {
+      "endpoint_key": "static_schedule_rail",
+      "feed_kind": "static_schedule",
+      "source_format": "gtfs_schedule_zip",
+      "source_url": "https://example.org/rail.zip",
+      "source_url_env_var": null,
+      "documentation_url": "https://example.org/open-data/licence",
+      "auth": {
+        "auth_type": "none",
+        "credential_env_var": null,
+        "auth_header_name": null,
+        "auth_query_param": null,
+        "signing_secret_env_var": null,
+        "signature_query_param": null,
+        "signature_scheme": null,
+        "notes": null
+      },
+      "refresh_phase_seconds": null,
+      "refresh_interval_seconds": 86400,
+      "is_enabled": true,
+      "resolved_source_url": "https://example.org/rail.zip"
+    },
+    "gis_static": {
+      "endpoint_key": "gis_static",
+      "feed_kind": "gis_static",
+      "source_format": "stm_gis_zip",
+      "source_url": "https://example.org/gis.zip",
+      "source_url_env_var": null,
+      "documentation_url": "https://example.org/open-data/licence",
+      "auth": {
+        "auth_type": "none",
+        "credential_env_var": null,
+        "auth_header_name": null,
+        "auth_query_param": null,
+        "signing_secret_env_var": null,
+        "signature_query_param": null,
+        "signature_scheme": null,
+        "notes": null
+      },
+      "refresh_phase_seconds": null,
+      "refresh_interval_seconds": 86400,
+      "is_enabled": true,
+      "resolved_source_url": "https://example.org/gis.zip"
+    },
+    "trip_updates": {
+      "endpoint_key": "trip_updates",
+      "feed_kind": "trip_updates",
+      "source_format": "gtfs_rt_trip_updates",
+      "source_url": "https://example.org/tu.pb",
+      "source_url_env_var": null,
+      "documentation_url": "https://example.org/open-data/licence",
+      "auth": {
+        "auth_type": "api_key_signed",
+        "credential_env_var": "RICH_KEY",
+        "auth_header_name": null,
+        "auth_query_param": "key",
+        "signing_secret_env_var": "RICH_SIGNING",
+        "signature_query_param": "hash",
+        "signature_scheme": "sha256_utc_minute_upper",
+        "notes": null
+      },
+      "refresh_phase_seconds": 5,
+      "refresh_interval_seconds": 20,
+      "is_enabled": true,
+      "resolved_source_url": "https://example.org/tu.pb"
+    },
+    "vehicle_positions": {
+      "endpoint_key": "vehicle_positions",
+      "feed_kind": "vehicle_positions",
+      "source_format": "gtfs_rt_vehicle_positions",
+      "source_url": "https://example.org/vp.pb",
+      "source_url_env_var": null,
+      "documentation_url": "https://example.org/open-data/licence",
+      "auth": {
+        "auth_type": "api_key",
+        "credential_env_var": "RICH_KEY",
+        "auth_header_name": "apiKey",
+        "auth_query_param": null,
+        "signing_secret_env_var": null,
+        "signature_query_param": null,
+        "signature_scheme": null,
+        "notes": null
+      },
+      "refresh_phase_seconds": null,
+      "refresh_interval_seconds": 30,
+      "is_enabled": true,
+      "resolved_source_url": "https://example.org/vp.pb"
+    },
+    "i3_alerts": {
+      "endpoint_key": "i3_alerts",
+      "feed_kind": "i3_alerts",
+      "source_format": "api_i3_json",
+      "source_url": "https://example.org/i3.json",
+      "source_url_env_var": null,
+      "documentation_url": "https://example.org/open-data/licence",
+      "auth": {
+        "auth_type": "none",
+        "credential_env_var": null,
+        "auth_header_name": null,
+        "auth_query_param": null,
+        "signing_secret_env_var": null,
+        "signature_query_param": null,
+        "signature_scheme": null,
+        "notes": null
+      },
+      "refresh_phase_seconds": null,
+      "refresh_interval_seconds": 300,
+      "is_enabled": true,
+      "resolved_source_url": "https://example.org/i3.json"
+    },
+    "service_alerts_plain": {
+      "endpoint_key": "service_alerts_plain",
+      "feed_kind": "service_alerts",
+      "source_format": "gtfs_rt_service_alerts",
+      "source_url": "http://example.org/alerts.pb",
+      "source_url_env_var": null,
+      "documentation_url": "https://example.org/open-data/licence",
+      "auth": {
+        "auth_type": "none",
+        "credential_env_var": null,
+        "auth_header_name": null,
+        "auth_query_param": null,
+        "signing_secret_env_var": null,
+        "signature_query_param": null,
+        "signature_scheme": null,
+        "notes": null
+      },
+      "refresh_phase_seconds": null,
+      "refresh_interval_seconds": 300,
+      "is_enabled": true,
+      "resolved_source_url": "http://example.org/alerts.pb"
+    }
+  },
+  "realtime": {
+    "unpublished_vehicle_fields": [
+      "occupancy",
+      "stop"
+    ],
+    "vehicle_label_source": "label",
+    "lines_without_live_data": [
+      {
+        "gap_id": "metro",
+        "route_ids": [],
+        "route_types": [
+          1
+        ]
+      },
+      {
+        "gap_id": "ferry",
+        "route_ids": [
+          "F1",
+          "F2"
+        ],
+        "route_types": []
+      }
+    ],
+    "realtime_scope": "static"
+  },
+  "public": {
+    "enabled": true,
+    "labels": {
+      "fr": {
+        "city": "Richeville",
+        "operator": "RT"
+      },
+      "en": {
+        "city": "Richville",
+        "operator": "RT"
+      }
+    },
+    "fit_bounds": {
+      "min_latitude": 49.8,
+      "max_latitude": 50.0,
+      "min_longitude": -97.5,
+      "max_longitude": -96.9
+    },
+    "max_bounds": {
+      "min_latitude": 49.6,
+      "max_latitude": 50.3,
+      "min_longitude": -98.2,
+      "max_longitude": -96.7
+    },
+    "basemap_bounds": {
+      "min_latitude": 49.5,
+      "max_latitude": 50.5,
+      "min_longitude": -98.5,
+      "max_longitude": -96.5
+    },
+    "geocode_context": "Richville region",
+    "stable_vehicle_ids": false,
+    "basemap_url": "/data/v1/rich_city/static/basemap/rich.pmtiles",
+    "posters_url": "posters.json",
+    "alert_links": {
+      "en": "https://example.org/en/alerts",
+      "fr": "https://example.org/fr/alertes"
+    },
+    "occupancy": true,
+    "name_separators": {
+      "ends": "<>",
+      "languages": "~",
+      "language_order": [
+        "en",
+        "fr"
+      ]
+    }
+  }
+}

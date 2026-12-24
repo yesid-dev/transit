@@ -19,9 +19,7 @@ import logging
 import re
 import shutil
 import time
-from collections import deque
 from collections.abc import Callable, Iterator, Sequence
-from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -274,18 +272,8 @@ def _payloads(
     def read(key: str) -> tuple[str, bytes]:
         return key, raw.read_bytes(prefix + key)
 
-    if workers <= 1 or not raw.supports_concurrent_reads:
-        yield from map(read, keys)
-        return
     # A bounded window in flight: never a whole day of payloads in memory.
-    window: deque[Future[tuple[str, bytes]]] = deque()
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        for key in keys:
-            window.append(pool.submit(read, key))
-            if len(window) >= workers * 4:
-                yield window.popleft().result()
-        while window:
-            yield window.popleft().result()
+    yield from raw.read_ordered(read, keys, workers=workers, window=workers * 4)
 
 
 def archive_day(
