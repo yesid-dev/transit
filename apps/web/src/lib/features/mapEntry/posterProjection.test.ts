@@ -3,7 +3,10 @@ import providers from '../../../../e2e/providers.json';
 import { mapViewportOptions } from '#lib/components/map/viewport.ts';
 import { deriveMapFitPadding } from '../map/mapCameraFraming.ts';
 import {
+	cityProjection,
+	frameCentre,
 	frameOfPoints,
+	frameOfSubject,
 	posterProjection,
 	WHOLE_POSTER,
 	type PosterPoint,
@@ -81,4 +84,43 @@ describe('frameOfPoints', () => {
 		const frame = frameOfPoints(line(30, () => [195, 446]));
 		expect(Object.values(frame).every(Number.isFinite)).toBe(true);
 	});
+});
+
+describe('frameOfSubject', () => {
+	it('fits every point into 72% of the window', () => {
+		const frame = frameOfSubject([
+			[100, 400],
+			[178, 500],
+			[120, 556],
+		])!;
+		expect(frame.fx).toBeCloseTo(139 / 390, 4);
+		expect(frame.fy).toBeCloseTo(478 / 844, 4);
+		expect(frame.a).toBeCloseTo((0.72 * 390) / 78, 4);
+		expect(frame.b).toBeCloseTo((0.72 * 390) / 156, 4);
+	});
+
+	it('is centred on a single stop', () => {
+		const [x, y] = frameCentre(frameOfSubject([[100, 400]])!);
+		expect(x).toBeCloseTo(100, 1);
+		expect(y).toBeCloseTo(400, 1);
+	});
+
+	it('needs at least half of the points on the picture', () => {
+		const inside: PosterPoint = [100, 400];
+		const outside: PosterPoint = [-20, 400];
+		expect(frameOfSubject([inside, outside])).toEqual(frameOfSubject([inside]));
+		expect(frameOfSubject([inside, outside, outside])).toBeNull();
+		expect(frameOfSubject([outside])).toBeNull();
+		expect(frameOfSubject([])).toBeNull();
+	});
+});
+
+it('places a city by the bounds its picture was taken with', () => {
+	const bounds: Bounds = [-74, 45.4, -73.4, 45.8];
+	const place = { lon: -73.6, lat: 45.5 };
+	const placed = posterProjection(bounds)(place.lon, place.lat);
+	expect(cityProjection({ fit_bounds: bounds, bounds: [0, 0, 1, 1] })?.(place)).toEqual(placed);
+	expect(cityProjection({ fit_bounds: null, bounds })?.(place)).toEqual(placed);
+	expect(cityProjection({ fit_bounds: null, bounds: null })).toBeNull();
+	expect(cityProjection(null)).toBeNull();
 });

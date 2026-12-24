@@ -273,7 +273,10 @@ describe('StopLive capture-state parity with c30d15cf, not-published precedence 
 		const view = render(StopLive, {
 			props: {
 				id: STOP,
+				code: '1001',
 				lines: [LINE],
+				vehicleTypes: [3],
+				mapPicture: null,
 				name: 'Main & 1st',
 				operator: 'Example Transit',
 				locale: 'en',
@@ -300,6 +303,53 @@ describe('StopLive capture-state parity with c30d15cf, not-published precedence 
 		expect(predictions.textContent).not.toMatch(/No live data|not tracked in this city/);
 		expect(answer.textContent).not.toMatch(/\bShowing\b/);
 		expect(answer.querySelector('[data-slot="stamp"]')?.textContent?.trim() ?? null).toBe(stamp);
+		// The map entry card keeps its static line without a prediction, and needs a feed of them.
+		const card = view.container.querySelector('[data-slot="map-entry"]');
+		expect(card !== null).toBe(tripUpdatesPublished);
+		if (card) {
+			expect(answer.nextElementSibling).toBe(card);
+			expect(card.textContent).toContain('Vehicles on their way to this stop');
+		}
+	});
+
+	it('names the first predicted vehicle on the map entry card, in the minutes the table gives', () => {
+		const at = (seconds: number) => Math.round(NOW / 1000) + seconds;
+		const trip = (id: string, route: string, seconds: number) => ({
+			trip_id: id,
+			route_id: route,
+			stops: [{ stop_id: STOP, sequence: 1, arrival: null, departure: at(seconds) }],
+		});
+		const report = {
+			...tripReport(feed('trip_updates')),
+			trip_updates: [trip('later', '80', 900), trip('next', '10', 541)],
+		} as unknown as CaptureTripReport;
+		const view = render(StopLive, {
+			props: {
+				id: STOP,
+				code: null,
+				lines: [LINE],
+				vehicleTypes: [3],
+				mapPicture: null,
+				name: 'Main & 1st',
+				operator: 'Example Transit',
+				locale: 'en',
+				city: CITY,
+				url: URL_BASE,
+				timeZone: 'America/Toronto',
+				capture: snapshot(feed('vehicle_positions')),
+				trips: report,
+				scheduleOnly: false,
+				tripUpdatesPublished: true,
+				hasAlerts: false,
+				heading,
+			},
+		});
+		const link = view.getByRole('link', { name: 'This stop on the live map' });
+		expect(link).toHaveAccessibleDescription('Next: line 10 in 10 min');
+		expect(link).toHaveAttribute('href', expect.stringContaining('focus=stop%3AS1'));
+		expect(
+			view.container.querySelector('[data-slot="stop-live-predictions"]')?.textContent,
+		).toContain('in 10 min');
 	});
 });
 

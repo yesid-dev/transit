@@ -15,7 +15,7 @@
 		fact = null,
 	}: {
 		entry: MapEntry;
-		/** A live reading that takes the static line's place under the title. */
+		/** A reading that takes the static line's place under the title. */
 		fact?: MapEntryFact | null;
 	} = $props();
 
@@ -29,6 +29,9 @@
 			: null,
 	);
 
+	// The comma after a number hugs it.
+	const gap = $derived(fact?.words?.startsWith(',') ? '' : ' ');
+
 	function open(event: MouseEvent) {
 		// A middle click opens a new tab and sends auxclick; so does a right click, which opens nothing.
 		if (event.type === 'auxclick' && event.button !== 1) return;
@@ -38,7 +41,7 @@
 
 <div class="map-entry print:hidden" data-slot="map-entry">
 	<Card interactive textSize="inherit" class="gap-0 py-0">
-		<div class="layout" class:pictured={picture}>
+		<div class="layout" class:pictured={picture} class:named={entry.subject !== 'network'}>
 			<div class="text">
 				<h2>
 					<a href={entry.door.href} aria-describedby={lineId} onclick={open} onauxclick={open}
@@ -47,8 +50,8 @@
 				</h2>
 				{#if fact}
 					<p id={lineId} class="line fact">
-						{#if fact.number}<strong>{fact.number}</strong>{/if}
-						{fact.words}
+						{fact.lead}
+						{#if fact.number}<strong>{fact.number}</strong>{/if}{gap}{fact.words}
 					</p>
 				{:else}
 					<p id={lineId} class="line">{entry.door.staticLine}</p>
@@ -187,6 +190,17 @@
 			font-size: var(--text-small);
 			line-height: 1.4;
 		}
+		/* A stop's or a line's sentence has room for two lines, kept whichever sentence is shown. Its
+		   number comes first, so only a stop's name is ever cut. */
+		.named .line {
+			--lines: 2;
+			display: -webkit-box;
+			min-block-size: calc(var(--lines) * 1lh);
+			white-space: normal;
+			-webkit-box-orient: vertical;
+			-webkit-line-clamp: var(--lines);
+			line-clamp: var(--lines);
+		}
 	}
 	@container (inline-size < 23rem) {
 		.pictured {
@@ -220,6 +234,10 @@
 			overflow: visible;
 			text-overflow: clip;
 			white-space: normal;
+		}
+		.named .line {
+			--lines: 3;
+			overflow: hidden;
 		}
 	}
 </style>

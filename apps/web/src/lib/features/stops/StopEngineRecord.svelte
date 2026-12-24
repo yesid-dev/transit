@@ -6,6 +6,9 @@
 	import { FactList, FactRow } from '@yesid/ui/reporting';
 	import { groupAlertCards, recordAlertCards } from '#lib/features/alerts/alertCards.ts';
 	import NoticeRows from '#lib/features/alerts/NoticeRows.svelte';
+	import { mapEntry, type MapEntryPicture } from '#lib/features/mapEntry/mapEntry.ts';
+	import MapEntryCard from '#lib/features/mapEntry/MapEntryCard.svelte';
+	import { lateArrivalsFact } from '#lib/features/mapEntry/mapEntryFacts.ts';
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
 	import type { RecordWaiting } from '#lib/features/record/recordWaiting.ts';
 	import { localizeHref, type Locale } from '#lib/i18n/index.ts';
@@ -24,7 +27,10 @@
 	import { pinnedRecordUrl } from '#lib/features/record/recordScreen.ts';
 	import { answered } from '#lib/features/record/recordOutcome.ts';
 	import { recordOutcomeReader } from '#lib/features/record/recordOutcomeReader.ts';
-	import { createRetainedHeight } from '#lib/features/record/settledRecord.svelte.ts';
+	import {
+		createRetainedHeight,
+		createSettledAwait,
+	} from '#lib/features/record/settledRecord.svelte.ts';
 	import { providerHasAlerts } from '#lib/site/providerCapabilities.ts';
 	import {
 		alertsNotPublishedLine,
@@ -85,6 +91,8 @@
 		record,
 		heading,
 		lineCount,
+		vehicleTypes = [],
+		mapPicture = null,
 		scheduleOnly = false,
 	}: {
 		stop: { id: string; name: string };
@@ -95,6 +103,10 @@
 		record: Ready<ReturnType<typeof loadStopRecord>>;
 		heading: Snippet;
 		lineCount: number;
+		/** The vehicle types of the lines that stop here. */
+		vehicleTypes?: readonly (number | null)[];
+		/** The city's basemap picture framed on this stop. */
+		mapPicture?: MapEntryPicture | null;
 		/** Every line here is one the agency publishes no live data for, such as a metro. */
 		scheduleOnly?: boolean;
 	} = $props();
@@ -167,6 +179,21 @@
 	const recorded = $derived(readings.availability() === 'recorded');
 	const outcomeOf = readings.outcome;
 	const answerOf = readings.answer;
+	const entry = $derived(
+		mapEntry(
+			{ kind: 'stop', id: stop.id, code: code || null, types: vehicleTypes, live: !scheduleOnly },
+			'record',
+			{
+				locale,
+				city: record.city,
+				source: pinned,
+				placement: 'stop',
+				hasRecord: true,
+				picture: mapPicture,
+			},
+		),
+	);
+	const punctuality = createSettledAwait(() => answers.punctuality);
 	/** A rate the card draws as a figure. */
 	function rateOf(result: EngineResult<EngineAnswer> | undefined) {
 		const answer = answerOf(result);
@@ -600,6 +627,10 @@
 			{@render delayCard(result)}
 		{/await}
 	</div>
+
+	{#if entry}
+		<MapEntryCard {entry} fact={lateArrivalsFact(answerOf(punctuality()), locale)} />
+	{/if}
 {/snippet}
 
 {#snippet recordGroups()}

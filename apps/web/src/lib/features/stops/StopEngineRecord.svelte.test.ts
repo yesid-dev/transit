@@ -156,3 +156,73 @@ describe('StopEngineRecord wheelchair boarding', () => {
 			);
 	});
 });
+
+describe('the door to the Record map', () => {
+	const late = {
+		kind: 'answer' as const,
+		answer: {
+			form: 'measure',
+			state: 'measured',
+			state_text: { en: 'Measured', fr: 'Mesuré' },
+			value: { on_time: 0.4, late: 0.587, early: 0.013 },
+			coverage_note: null,
+			info: [],
+			evidence: {
+				start_date: '2026-12-04',
+				end_date: '2026-12-04',
+				days_included: ['2026-12-04'],
+				days_measured: ['2026-12-04'],
+				days_not_measured: [],
+				cleaning_versions: [13],
+				method_version: 'test',
+				query_ms: 1,
+				counts: { classified: 1000, on_time: 400, late: 587, early: 13 },
+			},
+		},
+	};
+	const withPunctuality = (answer: unknown) => ({
+		...props,
+		vehicleTypes: [3],
+		url: new URL(
+			'https://transit.yesid.dev/stop/S1?provider=newcity&time_band=morning&route_type=3',
+		),
+		record: {
+			...record,
+			sections: record.sections.map((entry) =>
+				entry.section === 'punctuality' ? { ...entry, answer } : entry,
+			),
+		},
+	});
+
+	it('follows the first two charts and keeps the dates and controls of the page', async () => {
+		const view = render(StopEngineRecord, {
+			props: withPunctuality(Promise.resolve(late)) as unknown as typeof props,
+		});
+		const link = view.getByRole('link', { name: 'Stop 1001 on the Record map' });
+		expect(view.container.querySelector('.stop-timing-cards')?.nextElementSibling).toContainElement(
+			link,
+		);
+		expect(Object.fromEntries(new URL(link.getAttribute('href')!, props.url).searchParams)).toEqual(
+			{
+				provider: 'newcity',
+				frameMode: 'record',
+				recordFrom: '2026-12-04',
+				recordTo: '2026-12-04',
+				time_band: 'morning',
+				route_type: '3',
+				mapLayer: 'stops',
+				focus: 'stop:S1',
+			},
+		);
+		// The share streams in after the first screen and takes the static line's place.
+		expect(link).toHaveAccessibleDescription('Late arrivals here and at nearby stops');
+		await vi.waitFor(() =>
+			expect(link).toHaveAccessibleDescription('58.7% of arrivals here were late'),
+		);
+	});
+
+	it('is absent where only a timetable is published', () => {
+		const view = render(StopEngineRecord, { props: { ...props, scheduleOnly: true } });
+		expect(view.container.querySelector('[data-slot="map-entry"]')).toBeNull();
+	});
+});

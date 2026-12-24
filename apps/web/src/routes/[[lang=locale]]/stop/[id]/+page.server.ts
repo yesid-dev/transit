@@ -3,6 +3,7 @@ import { stopPageTitle } from '#lib/seo/riderPageTitle.ts';
 import { error, redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { canonicalDetailTabLocation } from '#lib/site/detailTabs.ts';
+import { subjectPicture } from '#lib/server/cityPicture.ts';
 import { loadStopRecord } from '#lib/server/stopRecord.ts';
 import { archivedIdentity, validStopId, type EntityIdentity } from '#lib/server/entityIdentity.ts';
 import { withinBootBudget } from '#lib/server/timetable.ts';
@@ -79,6 +80,7 @@ export const load: PageServerLoad = async (event) => {
 		scheduleOnly,
 		tripUpdatesPublished,
 		hasAlerts,
+		mapPicture: subjectPicture(provider, scheduledStop ? [scheduledStop] : []),
 		...(name ? { seoTitle: stopPageTitle(stopDisplayName(name), scheduledStop?.code, lang) } : {}),
 		stopIdentity,
 		record: period

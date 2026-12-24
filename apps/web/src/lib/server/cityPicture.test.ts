@@ -3,7 +3,7 @@ import providers from '../../../e2e/providers.json';
 import { WHOLE_POSTER } from '#lib/features/mapEntry/posterProjection.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 import { defined } from '../../tests/defined.ts';
-import { cityPicture } from './cityPicture.ts';
+import { cityPicture, subjectPicture } from './cityPicture.ts';
 
 const provider = defined(providers.providers[0]);
 const city = {
@@ -42,4 +42,15 @@ it('shows the whole picture while the stops or the bounds are missing', () => {
 it('is absent for a city without pictures', () => {
 	expect(cityPicture(null, edition(60))).toBeNull();
 	expect(cityPicture({ ...city, posters_url: null }, edition(60))).toBeNull();
+});
+
+it('frames the picture on one stop, and has none for a stop it doesn’t show', () => {
+	const { stops } = edition(60);
+	const picture = subjectPicture(city, stops.slice(0, 1))!;
+	expect(picture.posters).toEqual(cityPicture(city, null)?.posters);
+	expect(picture.frame).not.toEqual(cityPicture(city, edition(60))?.frame);
+	expect(subjectPicture(city, [{ ...stops[0]!, lon: 10 }])).toBeNull();
+	expect(subjectPicture(city, [])).toBeNull();
+	expect(subjectPicture({ ...city, posters_url: null }, stops)).toBeNull();
+	expect(subjectPicture({ ...city, fit_bounds: null, bounds: null }, stops)).toBeNull();
 });

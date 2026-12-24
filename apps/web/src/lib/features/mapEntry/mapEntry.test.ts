@@ -66,3 +66,54 @@ describe('the door to the whole city', () => {
 		expect(mapEntry(network, 'live', { ...page, city: '' })).toBeNull();
 	});
 });
+
+describe('the door to one stop', () => {
+	const stop = { kind: 'stop', id: 'S/1', code: '55289', types: [3], live: true } as const;
+	const onStop = { ...page, placement: 'stop' } as const;
+
+	it.each([
+		['en', 'record', 'Stop 55289 on the Record map', 'This stop on the Record map'],
+		['en', 'live', 'Stop 55289 on the live map', 'This stop on the live map'],
+		['fr', 'record', 'Arrêt 55289 sur la carte du bilan', 'Cet arrêt sur la carte du bilan'],
+		['fr', 'live', 'Arrêt 55289 sur la carte en direct', 'Cet arrêt sur la carte en direct'],
+	] as const)('names it by the code on its sign (%s, %s)', (locale, view, title, unnamed) => {
+		const opened = (code: string | null) =>
+			mapEntry({ ...stop, code }, view, { ...onStop, locale })!;
+		expect(opened('55289').door).toMatchObject({ title, view });
+		expect(opened(null).door.title).toBe(unnamed);
+		const { pathname, searchParams } = address(opened('55289').door.href);
+		expect(pathname).toBe(locale === 'fr' ? '/fr/map' : '/map');
+		expect(Object.fromEntries(searchParams)).toEqual({
+			provider: 'fixture_city',
+			frameMode: view,
+			recordFrom: '2026-11-08',
+			recordTo: '2026-11-14',
+			day_type: 'weekday',
+			time_band: 'am_peak',
+			route_type: '3',
+			...(view === 'record' ? { mapLayer: 'stops' } : {}),
+			focus: 'stop:S/1',
+		});
+	});
+
+	it('drops a vehicle type that would hide some of the stop’s lines', () => {
+		for (const types of [[1], [3, 1], [3, null], []]) {
+			const { door } = mapEntry({ ...stop, types }, 'record', onStop)!;
+			expect(address(door.href).searchParams.has('route_type')).toBe(false);
+		}
+	});
+
+	it('is ringed at the centre of its picture', () => {
+		const framed = { ...picture, frame: { fx: 0.5, fy: 0.25, a: 281, b: 281 } };
+		expect(mapEntry(stop, 'record', { ...onStop, picture: framed })?.picture).toEqual({
+			...framed,
+			drawing: { ring: [195, 211] },
+		});
+		expect(mapEntry(stop, 'record', { ...onStop, picture: null })?.picture).toBeNull();
+	});
+
+	it('is closed on the live map when the agency publishes nothing live for the stop', () => {
+		expect(mapEntry({ ...stop, live: false }, 'live', onStop)).toBeNull();
+		expect(mapEntry({ ...stop, live: false }, 'record', onStop)).not.toBeNull();
+	});
+});

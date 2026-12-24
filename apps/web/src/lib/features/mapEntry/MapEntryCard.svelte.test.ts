@@ -122,3 +122,25 @@ it('counts a click and a middle click with the view opened, never a right click'
 		['live', 'overview'],
 	]);
 });
+
+it('sets a fact’s number apart from the words around it, and rings the stop it is about', async () => {
+	const stop = mapEntry({ kind: 'stop', id: 'S1', code: '55289', types: [], live: true }, 'live', {
+		locale: 'en',
+		city: 'fixture_city',
+		source: new URL('https://transit.test/stop/S1'),
+		placement: 'stop',
+		hasRecord: true,
+		picture,
+	})!;
+	const { container, rerender } = render(MapEntryCard, { props: { entry: stop } });
+	const link = screen.getByRole('link', { name: 'Stop 55289 on the live map' });
+	expect(container.querySelector('.ring')).toHaveStyle({ left: '50%' });
+	expect(link).toHaveAccessibleDescription('Vehicles on their way to this stop');
+	await rerender({ fact: { lead: 'Next: line 69 in', number: '10 min' } });
+	expect(link).toHaveAccessibleDescription('Next: line 69 in 10 min');
+	expect(container.querySelector('strong')).toHaveTextContent(/^10 min$/u);
+	await rerender({ fact: { lead: 'Furthest behind:', number: '8.5 min', words: ', next stop X' } });
+	expect(container.querySelector('.fact')).toHaveTextContent(
+		'Furthest behind: 8.5 min, next stop X',
+	);
+});

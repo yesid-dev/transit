@@ -1,19 +1,25 @@
 <script lang="ts">
 	import type { Attachment } from 'svelte/attachments';
 	import type { MapEntryPicture } from './mapEntry.ts';
+	import { POSTER, type PosterPoint } from './posterProjection.ts';
 
 	/*
 	 * A city's basemap picture behind a small window. The frame's four numbers and the window's own
-	 * size place it in CSS alone, so the server draws the final crop and nothing is measured.
+	 * size place it in CSS alone, so the server draws the final crop and nothing is measured. What the
+	 * card is about is drawn over it at one size, however far the picture is enlarged.
 	 */
 	let {
 		posters,
 		frame,
+		drawing = {},
 		onfail,
 	}: MapEntryPicture & {
 		/** Called with the address of a picture that can't be shown. */
 		onfail: (poster: string) => void;
 	} = $props();
+
+	const left = ([x]: PosterPoint) => `${(x / POSTER.width) * 100}%`;
+	const top = ([, y]: PosterPoint) => `${(y / POSTER.height) * 100}%`;
 
 	const reportFailure =
 		(poster: string): Attachment<HTMLImageElement> =>
@@ -47,6 +53,9 @@
 				{@attach reportFailure(posters[theme])}
 			/>
 		{/each}
+		{#if drawing.ring}
+			<span class="mark ring" style:left={left(drawing.ring)} style:top={top(drawing.ring)}></span>
+		{/if}
 	</div>
 </div>
 
@@ -77,6 +86,25 @@
 		inline-size: 100%;
 		block-size: 100%;
 		max-inline-size: none;
+	}
+	.mark {
+		position: absolute;
+		translate: -50% -50%;
+	}
+	.ring {
+		display: grid;
+		inline-size: 18px;
+		block-size: 18px;
+		padding: 3px;
+		border: 3px solid var(--accent-text);
+		border-radius: 50%;
+		background: var(--card);
+		box-shadow: 0 0 0 1.5px var(--card);
+	}
+	.ring::after {
+		content: '';
+		border-radius: 50%;
+		background: var(--accent-text);
 	}
 	/* The dark map is drawn for a full screen; at this size its roads need more light. */
 	img[data-poster-theme='dark'] {
