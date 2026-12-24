@@ -85,3 +85,62 @@ test('still shows the error page when line page-data requests keep failing', asy
 		expect(JSON.stringify(entry.body)).not.toContain('/lines/24');
 	}
 });
+
+test('reports an error page when going back to a page that rewrote its own query', async ({
+	page,
+}) => {
+	let failBackData = false;
+	const reports: Array<{ referer: string | undefined; body: Record<string, unknown> }> = [];
+	await page.route('**/api/client-error', (route) => {
+		const request = route.request();
+		reports.push({
+			referer: request.headers()['referer'],
+			body: JSON.parse(request.postData() ?? '{}') as Record<string, unknown>,
+		});
+		return route.fulfill({ status: 204 });
+	});
+	await page.route('**/__data.json*', (route) => {
+		if (!failBackData) return route.continue();
+		const invalidated = new URL(route.request().url()).searchParams.get('x-sveltekit-invalidated');
+		if (invalidated === '1') return route.continue();
+		return route.abort('connectionreset');
+	});
+
+	await page.goto(LINES_PATH);
+	await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+	const filterInput = page.getByTestId('lines-filter-input');
+	await expect(filterInput).toBeVisible();
+	await filterInput.fill('sher');
+	await expect(page).toHaveURL(/[?&]q=sher(?:&|$)/);
+
+	const lineLink = page.locator('#line-performance a[href*="/lines/24"]').first();
+	await expect(lineLink).toBeVisible();
+	await lineLink.click();
+	await expect(page).toHaveURL(/\/lines\/24(?:\?|$)/);
+	await expect(page.getByRole('heading', { level: 1 })).toContainText('Sherbrooke');
+
+	failBackData = true;
+	await page.goBack();
+
+	await expect(
+		page.getByRole('heading', { level: 1, name: 'This page could not load' }),
+	).toBeVisible();
+	await expect(page.getByTestId('error-label')).toHaveText('OUT OF SERVICE');
+	await expect.poll(() => reports.filter((entry) => entry.body.kind !== 'retry')).toHaveLength(1);
+	expect(reports.filter((entry) => entry.body.kind !== 'retry')[0]).toMatchObject({
+		referer: undefined,
+		body: {
+			kind: 'unknown',
+			status: 500,
+			route: '/[[lang=locale]]/lines',
+		},
+	});
+	for (const entry of reports) {
+		expect(entry.referer).toBeUndefined();
+		const serialized = JSON.stringify(entry.body);
+		expect(serialized).not.toContain('sher');
+		expect(serialized).not.toContain('/lines?');
+		expect(serialized).not.toContain('recordFrom');
+		expect(serialized).not.toContain('127.0.0.1');
+	}
+});
