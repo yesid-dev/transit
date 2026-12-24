@@ -62,8 +62,8 @@ export const load: PageServerLoad = async (event) => {
 			error(
 				503,
 				lang === 'fr'
-					? 'Cet arrêt est temporairement indisponible.'
-					: 'This stop is temporarily unavailable.',
+					? 'Transit n’a pas pu charger cet arrêt pour le moment.'
+					: 'Transit could not load this stop right now.',
 				{ code: 'TEMPORARILY_UNAVAILABLE' },
 			);
 		if (identity && fast === undefined) stopIdentity = identity;

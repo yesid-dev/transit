@@ -197,7 +197,7 @@ describe('Stop capture and Record loading', () => {
 			status: 503,
 			body: {
 				code: 'TEMPORARILY_UNAVAILABLE',
-				message: 'This stop is temporarily unavailable.',
+				message: 'Transit could not load this stop right now.',
 			},
 		});
 	});

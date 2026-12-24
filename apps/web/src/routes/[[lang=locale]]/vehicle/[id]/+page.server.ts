@@ -36,8 +36,8 @@ export const load: PageServerLoad = async ({ parent, url, request, params, fetch
 		error(
 			503,
 			lang === 'fr'
-				? 'Ce véhicule est temporairement indisponible.'
-				: 'This vehicle is temporarily unavailable.',
+				? 'Transit n’a pas pu charger ce véhicule pour le moment.'
+				: 'Transit could not load this vehicle right now.',
 			{ code: 'TEMPORARILY_UNAVAILABLE' },
 		);
 	const vehicleLabel = resolved.label;

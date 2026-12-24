@@ -108,7 +108,7 @@ describe('error route', () => {
 		[
 			'en',
 			'/stop/57135?provider=stm',
-			'This stop is temporarily unavailable.',
+			'Transit could not load this stop right now.',
 			'Try again in a moment.',
 			'Try again',
 			'Back to the overview',
@@ -118,7 +118,7 @@ describe('error route', () => {
 		[
 			'fr',
 			'/fr/stop/57135?provider=stm',
-			'Cet arrêt est temporairement indisponible.',
+			'Transit n’a pas pu charger cet arrêt pour le moment.',
 			'Réessayez dans un instant.',
 			'Réessayer',
 			'Retour à l’aperçu',

@@ -62,8 +62,8 @@ describe('Line Record and Schedule on transit1', () => {
 	});
 
 	it.each([
-		['en', 'This line is temporarily unavailable.'],
-		['fr', 'Cette ligne est temporairement indisponible.'],
+		['en', 'Transit could not load this line right now.'],
+		['fr', 'Transit n’a pas pu charger cette ligne pour le moment.'],
 	] as const)(
 		'marks an unconfirmed line as temporarily unavailable (%s)',
 		async (lang, message) => {

@@ -31,8 +31,8 @@ export const load: PageServerLoad = async ({ params, parent, url, request, setHe
 		error(
 			503,
 			lang === 'fr'
-				? 'Les données du trajet sont temporairement indisponibles.'
-				: 'Trip data is temporarily unavailable.',
+				? 'Transit n’a pas pu charger ce trajet pour le moment.'
+				: 'Transit could not load this trip right now.',
 			{ code: 'TEMPORARILY_UNAVAILABLE' },
 		);
 	if (discoveryError) unavailable();
