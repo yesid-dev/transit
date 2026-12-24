@@ -214,6 +214,85 @@ it.each([
 	},
 );
 
+it.each([
+	['en', '12 to 13 November 2026: 2 days excluded (under 25% of scheduled stops observed).'],
+	[
+		'fr',
+		'Du 12 au 13 novembre 2026\u00a0: 2 jours exclus (moins de 25\u00a0% des passages prévus observés).',
+	],
+] as const)(
+	'explains an empty Stops map when every day has low coverage (%s)',
+	async (locale, note) => {
+		const days = ['2026-11-12', '2026-11-13'];
+		answerWith({
+			measure: 'late',
+			stop: [],
+			state: [],
+			sample: [],
+			value: [],
+			evidence: {
+				days_measured: days,
+				days_not_measured: [],
+				days_included: [],
+				days_excluded_low_coverage: days,
+			},
+		});
+		const oncount = vi.fn();
+		const view = render(MapRecordPanelHarness, {
+			props: {
+				...panelProps,
+				layer: 'stops',
+				locale,
+				oncount,
+				stops: [{ id: 'a', name: 'Alpha', lon: -73.6, lat: 45.5 }],
+				period: { from: days[0], to: days[1], preset: null },
+			} as never,
+		});
+		const gaps = await waitFor(() => {
+			const found = view.container.querySelector('[data-slot="map-record-gaps"]');
+			expect(found).not.toBeNull();
+			return found!;
+		});
+		expect(gaps.textContent).toBe(note);
+		expect(oncount).toHaveBeenLastCalledWith(0);
+		expect(view.container.querySelector('[data-slot="map-in-view"]')).toBeNull();
+		expect(view.queryByText(/No locations|Aucun emplacement/u)).toBeNull();
+	},
+);
+
+it('names the low-coverage days beside the stops it still ranks', async () => {
+	answerWith({
+		measure: 'late',
+		stop: ['a'],
+		state: [3],
+		sample: [60],
+		value: [333],
+		evidence: {
+			days_measured: ['2026-11-12', '2026-11-13'],
+			days_not_measured: [],
+			days_included: ['2026-11-12'],
+			days_excluded_low_coverage: ['2026-11-13'],
+		},
+	});
+	const oncount = vi.fn();
+	const view = render(MapRecordPanelHarness, {
+		props: {
+			...panelProps,
+			layer: 'stops',
+			locale: 'en',
+			oncount,
+			stops: [{ id: 'a', name: 'Alpha', lon: -73.6, lat: 45.5 }],
+			period: { from: '2026-11-12', to: '2026-11-13', preset: null },
+		} as never,
+	});
+	expect(
+		await view.findByText(
+			'13 November 2026: 1 day excluded (under 25% of scheduled stops observed).',
+		),
+	).toBeVisible();
+	expect(oncount).toHaveBeenLastCalledWith(1);
+});
+
 for (const locale of ['en', 'fr'] as const) {
 	it(`answers Waits with its worst reading in view and draws all stops at far zoom without capping (${locale})`, async () => {
 		const stops = columns(301, (i) => ({ id: `s${i}`, name: `Stop ${i}`, lon: -73.6, lat: 45.5 }));
