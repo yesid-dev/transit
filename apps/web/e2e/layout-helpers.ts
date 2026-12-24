@@ -1,44 +1,23 @@
 import type { Page } from '@playwright/test';
 
-/** Wait for fonts, header clearance, and the reading rail layout to settle at this viewport. */
+/**
+ * Wait for fonts, two rendering frames, and the header clearance measurement to settle.
+ * Media query listeners and resize observers run before paint; the second frame ensures
+ * ResizeObserver callbacks (such as AppFrame reacting to text-size changes) have flushed
+ * without polling for a specific rail state.
+ */
 export async function waitForFrameClearance(page: Page): Promise<void> {
 	await page.evaluate(() => document.fonts.ready);
+	await page.evaluate(
+		() =>
+			new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+	);
 	await page.waitForFunction(() => {
 		const header = document.querySelector('[data-slot="site-header"]');
 		if (!header) return false;
 		const navTop = parseFloat(getComputedStyle(header).paddingBlockStart);
 		const measured = parseFloat(document.documentElement.style.getPropertyValue('--pill-h'));
-		if (measured !== Math.ceil(header.getBoundingClientRect().height - navTop)) return false;
-
-		const frame = document.querySelector('[data-slot="app-frame"]');
-		if (!frame) return true;
-		const root = document.documentElement;
-		const marker = frame.querySelector('.app-frame-rail-breakpoint');
-		const rem = marker
-			? marker.getBoundingClientRect().width
-			: parseFloat(getComputedStyle(root).fontSize);
-		if (!(rem > 0)) return false;
-		const frameWidth = frame.getBoundingClientRect().width;
-		const width = Math.round(frameWidth) === root.clientWidth ? window.innerWidth : frameWidth;
-		const expectedLayout = width >= 64 * rem ? 'paired' : 'compact';
-		if (frame.getAttribute('data-rail-layout') !== expectedLayout) return false;
-
-		const shell = document.querySelector('[data-slot="app-shell"]');
-		const aboutSources = [...document.querySelectorAll('[data-about-rail-source]')];
-		const wantEvidenceRail =
-			expectedLayout === 'paired' && window.matchMedia('screen and (min-width: 90rem)').matches;
-		const evidence = frame.querySelector('.app-frame-evidence:not(.surface-rail--mobile)');
-		const evidenceVisible = Boolean(evidence && getComputedStyle(evidence).display !== 'none');
-		if (aboutSources.length > 0) {
-			return wantEvidenceRail
-				? shell?.getAttribute('data-about-rail') === 'true' &&
-						evidenceVisible &&
-						aboutSources.every((source) => source.childElementCount === 0)
-				: shell?.getAttribute('data-about-rail') !== 'true' &&
-						!evidence &&
-						aboutSources.every((source) => source.childElementCount > 0);
-		}
-		return wantEvidenceRail || (shell?.getAttribute('data-about-rail') !== 'true' && !evidence);
+		return measured === Math.ceil(header.getBoundingClientRect().height - navTop);
 	});
 }
 
