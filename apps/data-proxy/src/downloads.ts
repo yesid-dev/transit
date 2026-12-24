@@ -24,7 +24,7 @@ import {
 import { formatContentRange, formatUnsatisfiableRange, parseByteRange } from "./http-range.ts";
 import { CITY_ID_SEGMENT } from "./question-catalogue.ts";
 import { serviceDate } from "./question-params.ts";
-import { admit, cleaningVersion, fetchEngine, loadPublicCities, serviceToday } from "./questions.ts";
+import { admitOnce, cleaningVersion, fetchEngine, loadPublicCities, serviceToday } from "./questions.ts";
 import { isRecord } from "./validate.ts";
 
 const TABLES = [
@@ -343,8 +343,7 @@ export async function serveDownload(
     return message(503, "downloads not configured");
   }
 
-  let admission: Promise<Response | null> | undefined;
-  const authorize = (): Promise<Response | null> => (admission ??= admit(ctx.env, visitorIp));
+  const authorize = admitOnce(ctx.env, visitorIp);
   const denied = await authorize();
   if (denied) return denied;
 

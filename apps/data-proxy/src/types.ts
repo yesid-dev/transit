@@ -15,10 +15,14 @@ export interface KvMetadata {
   settled?: boolean;
   /** Epoch ms of the put. Lets a later put skip an unchanged answer without letting its expiry lapse. */
   writtenAt?: number;
+  /** SHA-256 of the stored body, so a later put can tell an unchanged answer without reading it. */
+  sha256?: string;
 }
 
 export interface KvStore {
   getWithMetadata(key: string): Promise<{ value: string | null; metadata: KvMetadata | null }>;
+  /** The body as a stream, so a caller that only needs the metadata can cancel it unread. */
+  getWithMetadata(key: string, type: "stream"): Promise<{ value: ReadableStream | null; metadata: KvMetadata | null }>;
   put(
     key: string,
     value: string | ReadableStream | ArrayBuffer | ArrayBufferView,

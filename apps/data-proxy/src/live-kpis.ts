@@ -3,7 +3,7 @@ import type { ProxyContext } from "./context.ts";
 import { noStoreHeaders, noStoreResponse, preflightResponse } from "./cors.ts";
 import { livePublicationCacheFor } from "./live-publication.ts";
 import { tunnelLiveSource } from "./live-source.ts";
-import { admit, serveQuestion } from "./questions.ts";
+import { admitOnce, serveQuestion } from "./questions.ts";
 import { isRecord } from "./validate.ts";
 
 export const KPI_CADENCE_SECONDS = 30;
@@ -414,9 +414,7 @@ export async function serveLiveKpis(request: Request, ctx: ProxyContext): Promis
   const memoKey = `${key.url}|${ctx.env.LIVE_ORIGIN ?? ""}|${defaultCity ?? ""}|${ctx.env.TRANSIT1_LIVE_ENABLED ?? ""}`;
   let reading: KpiReading | null = null;
   try {
-    let admission: Promise<Response | null> | undefined;
-    const visitorIp = request.headers.get("cf-connecting-ip");
-    const authorize = (): Promise<Response | null> => (admission ??= admit(ctx.env, visitorIp));
+    const authorize = admitOnce(ctx.env, request.headers.get("cf-connecting-ip"));
     const loaded = await livePublicationCacheFor(ctx.cache).read({
       edgeCache: ctx.cache,
       edgeKey: key,

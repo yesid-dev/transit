@@ -93,8 +93,13 @@ export async function readLiveSnapshot(
 }
 
 /**
- * Per-isolate live publication cache combining Edge Cache reads, single-flight coalescing on
- * cold misses, and bounded in-memory stale-while-refreshing with `waitUntil` background refresh.
+ * Per-isolate live publication cache combining Edge Cache reads and bounded in-memory
+ * stale-while-refreshing with `waitUntil` background refresh.
+ *
+ * The isolate keeps loaded bodies as strings, never a pending load. A load is a promise tied to the
+ * request that started it: another request awaiting it fails once that request ends. So each
+ * request with nothing usable loads for itself, and a refresh already running elsewhere only means
+ * this request serves the copy it has.
  */
 export function createLivePublicationCache({
   maxEntries = DEFAULT_MAX_ENTRIES,
@@ -102,7 +107,6 @@ export function createLivePublicationCache({
   now = () => Date.now(),
 }: CreateLivePublicationCacheOptions = {}): LivePublicationCache {
   const entries = new Map<string, CachedLiveEntry>();
-  const inFlight = new Map<string, Promise<LiveLoadedPayload | null>>();
   const refreshing = new Set<string>();
   const retryAfterByKey = new Map<string, number>();
   let totalBytes = 0;
@@ -127,7 +131,7 @@ export function createLivePublicationCache({
     totalBytes += entry.bytes;
   }
 
-  function startFetch(
+  function loadAndRemember(
     memoKey: string,
     {
       edgeCache,
@@ -142,11 +146,6 @@ export function createLivePublicationCache({
       "edgeCache" | "edgeKey" | "freshMs" | "staleMs" | "waitUntil" | "edgeWriteLabel" | "load"
     >,
   ): Promise<LiveLoadedPayload | null> {
-    const existing = inFlight.get(memoKey);
-    if (existing) {
-      if (waitUntil) waitUntil(existing.catch(() => {}));
-      return existing;
-    }
     const pending = load()
       .then((loaded) => {
         if (loaded !== null) {
@@ -167,11 +166,8 @@ export function createLivePublicationCache({
           }
         }
         return loaded;
-      })
-      .finally(() => {
-        if (inFlight.get(memoKey) === pending) inFlight.delete(memoKey);
       });
-    inFlight.set(memoKey, pending);
+    // A visitor who leaves does not stop this request's load: the copy it brings is still kept.
     if (waitUntil) waitUntil(pending.catch(() => {}));
     return pending;
   }
@@ -212,7 +208,7 @@ export function createLivePublicationCache({
         entries.set(memoKey, entry);
         const stale = current >= entry.freshUntil;
         const retryAfter = retryAfterByKey.get(memoKey) ?? 0;
-        if (stale && current >= retryAfter && !refreshing.has(memoKey) && !inFlight.has(memoKey)) {
+        if (stale && current >= retryAfter && !refreshing.has(memoKey)) {
           refreshing.add(memoKey);
           const backoffMs = Math.min(freshMs, MAX_REFRESH_BACKOFF_MS);
           const refresh = (async (): Promise<void> => {
@@ -224,7 +220,7 @@ export function createLivePublicationCache({
               }
               return;
             }
-            const refreshed = await startFetch(memoKey, {
+            const refreshed = await loadAndRemember(memoKey, {
               edgeCache,
               edgeKey,
               freshMs,
@@ -254,7 +250,7 @@ export function createLivePublicationCache({
     const denied = authorize ? await authorize() : null;
     if (denied) return { kind: "denied", response: denied };
 
-    const loaded = await startFetch(memoKey, {
+    const loaded = await loadAndRemember(memoKey, {
       edgeCache,
       edgeKey,
       freshMs,
@@ -271,7 +267,6 @@ export function createLivePublicationCache({
     read,
     clear() {
       entries.clear();
-      inFlight.clear();
       refreshing.clear();
       retryAfterByKey.clear();
       totalBytes = 0;
