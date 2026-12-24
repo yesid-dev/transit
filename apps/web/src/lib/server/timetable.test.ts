@@ -203,6 +203,47 @@ it('honours a busy Engine retry wait when the catalogue itself has not loaded ye
 	expect(query.mock.calls.map(([question]) => question.path)).toEqual(['/cities']);
 });
 
+it('caps a 60 s busy wait at the 30 s refresh window for both catalogue and timetable', async () => {
+	query.mockResolvedValueOnce({ kind: 'busy', retryAfterMs: 60_000 });
+	await expect(readTimetable({ ...options, needsSchedule: false }).loadCatalog()).rejects.toThrow(
+		'Provider catalog unavailable',
+	);
+
+	query.mockClear();
+	await vi.advanceTimersByTimeAsync(29_000);
+	await expect(readTimetable({ ...options, needsSchedule: false }).loadCatalog()).rejects.toThrow(
+		'Provider catalog unavailable',
+	);
+	expect(query).not.toHaveBeenCalled();
+
+	await vi.advanceTimersByTimeAsync(1_000);
+	query.mockResolvedValueOnce(answer(catalog));
+	await expect(readTimetable({ ...options, needsSchedule: false }).loadCatalog()).resolves.toBe(
+		catalog,
+	);
+	expect(query.mock.calls.map(([question]) => question.path)).toEqual(['/cities']);
+
+	// Repeat for a busy timetable answer carrying a 60 s wait.
+	let schedule: unknown = { kind: 'busy', retryAfterMs: 60_000 };
+	query.mockImplementation(({ path }) =>
+		Promise.resolve(path === '/cities' ? answer(catalog) : schedule),
+	);
+	await expect(readTimetable(options).loadEdition(DEMO)).resolves.toBeNull();
+
+	query.mockClear();
+	await vi.advanceTimersByTimeAsync(29_000);
+	await expect(readTimetable(options).loadEdition(DEMO)).resolves.toBeNull();
+	expect(query).not.toHaveBeenCalled();
+
+	await vi.advanceTimersByTimeAsync(1_000);
+	schedule = answer({ schedule: edition });
+	await expect(readTimetable(options).loadEdition(DEMO)).resolves.toBe(edition);
+	expect(query.mock.calls.map(([question]) => question.path)).toEqual([
+		'/cities',
+		'/demo/schedule-index',
+	]);
+});
+
 it('asks for the timetable again on the next request when the last read failed and none is held', async () => {
 	let schedule: unknown = { kind: 'unreachable' };
 	query.mockImplementation(({ path }) =>
