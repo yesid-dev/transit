@@ -1,11 +1,18 @@
 import { expect, it, vi } from 'vitest';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
+import { rememberRequestEdition } from '#lib/server/timetable.ts';
 import { load as loadLines } from '../../routes/[[lang=locale]]/lines/+page.server.ts';
 import { load as loadStops } from '../../routes/[[lang=locale]]/stops/+page.server.ts';
 
 const { fetcher } = vi.hoisted(() => ({
 	fetcher: vi.fn<(request: Request) => Promise<Response>>(),
 }));
+/** A request the root layout already answered with this timetable. */
+function layoutRequest(request: Request, edition: ScheduleEdition | null): Request {
+	rememberRequestEdition(request, edition);
+	return request;
+}
+
 vi.mock('cloudflare:workers', () => ({ env: { QUESTION_PROXY: { fetch: fetcher } } }));
 
 it('reads complete finder groups and streams only the displayed Stops readings', async () => {
@@ -50,11 +57,13 @@ it('reads complete finder groups and streams only the displayed Stops readings',
 	);
 	const event = (path: string) => ({
 		url: new URL(`https://transit1.yesid.dev/fr/${path}?recordFrom=2026-10-17&recordTo=2026-10-18`),
-		request: new Request('https://transit1.yesid.dev', {
-			headers: { 'cf-connecting-ip': '192.0.2.1' },
-		}),
+		request: layoutRequest(
+			new Request('https://transit1.yesid.dev', {
+				headers: { 'cf-connecting-ip': '192.0.2.1' },
+			}),
+			schedule,
+		),
 		parent: async () => ({ providerId: 'test-network', lang: 'fr' as const }),
-		locals: { stopsSchedule: schedule },
 	});
 	const lines = await loadLines(event('lines') as unknown as Parameters<typeof loadLines>[0]);
 	const stops = await loadStops(event('stops') as unknown as Parameters<typeof loadStops>[0]);
@@ -94,9 +103,8 @@ it('uses the default Record period for bare finders on a local host', async () =
 		fetcher.mockReset().mockImplementation(async () => new Response(null, { status: 503 }));
 		const event = (path: string) => ({
 			url: new URL(`http://127.0.0.1:4317/${path}?q=Fixture`),
-			request: new Request('http://127.0.0.1:4317'),
+			request: layoutRequest(new Request('http://127.0.0.1:4317'), null),
 			parent: async () => ({ providerId: 'test-network', lang: 'en' as const }),
-			locals: { stopsSchedule: null },
 		});
 		const lines = await loadLines(event('lines') as Parameters<typeof loadLines>[0]);
 		const stops = await loadStops(event('stops') as Parameters<typeof loadStops>[0]);
@@ -123,7 +131,7 @@ it.each(['2026-11-27', '2026-11-26', '2026-11-20'])(
 			fetcher.mockReset().mockImplementation(async () => new Response(null, { status: 503 }));
 			const event = (path: string) => ({
 				url: new URL(`http://127.0.0.1:4317/${path}`),
-				request: new Request('http://127.0.0.1:4317'),
+				request: layoutRequest(new Request('http://127.0.0.1:4317'), null),
 				parent: async () => ({
 					providerId: 'test-network',
 					lang: 'en' as const,
@@ -133,7 +141,6 @@ it.each(['2026-11-27', '2026-11-26', '2026-11-20'])(
 						record_through: null,
 					},
 				}),
-				locals: { stopsSchedule: null },
 			});
 			const lines = await loadLines(event('lines') as unknown as Parameters<typeof loadLines>[0]);
 			const stops = await loadStops(event('stops') as unknown as Parameters<typeof loadStops>[0]);

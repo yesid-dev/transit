@@ -46,7 +46,9 @@ export async function bootProvider(
 		providerId = provider.id;
 		providers = catalog.providers;
 		cleaningVersion = catalog.cleaning_version;
-		if (!discoveryError && selected.url.href !== url.href) {
+		// resolveProvider returns the same URL when it keeps the address. Comparing `href` would make
+		// the root layout depend on the whole address and rerun on every client navigation.
+		if (!discoveryError && selected.url !== url) {
 			redirectHref = selected.url.pathname + selected.url.search;
 		}
 	}

@@ -60,8 +60,11 @@ const config = {
 		// Can be removed in Svelte 6.
 		runes: projectRunes(import.meta.dirname),
 	},
+	// Keep component stylesheets inlined so streamed pages paint styled on the first chunk
+	// without mixing <link> and <style> cascade order; the main stylesheet (~206 KB) stays linked.
 	inlineStyleThreshold: 60_000,
-	// Runtime nonces authorize streamed load results. Prerendered pages still use hashes.
+	// Runtime nonces authorize streamed load results. Prerendered pages use hashes, and
+	// hooks.server.ts swaps the nonce for hashes on any page that arrives whole, so it can be cached.
 	csp: {
 		mode: 'auto',
 		directives: cspDirectives(

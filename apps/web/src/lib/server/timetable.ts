@@ -161,6 +161,25 @@ export async function cachedScheduleEdition(
 	return result.answer.schedule;
 }
 
+/**
+ * The full edition the root layout read for each request. The browser only gets a slice of it;
+ * page loaders that need the whole timetable read it here instead of asking again.
+ */
+const requestEditions = new WeakMap<Request, ScheduleEdition | null>();
+
+export function rememberRequestEdition(request: Request, edition: ScheduleEdition | null): void {
+	requestEditions.set(request, edition);
+}
+
+/**
+ * The edition the root layout read on this request, `null` when that read came back empty, or
+ * `undefined` when the layout did not read one here. After `await parent()` the layout has run on
+ * the same request, even on a client navigation that reuses its data.
+ */
+export function layoutScheduleEdition(request: Request): ScheduleEdition | null | undefined {
+	return requestEditions.has(request) ? (requestEditions.get(request) ?? null) : undefined;
+}
+
 export function readTimetable({
 	url,
 	location,

@@ -5,170 +5,32 @@ import { redirect } from '@sveltejs/kit';
 import { DEFAULT_LOCALE, type Locale } from '#lib/i18n/index.ts';
 import { bootProvider } from '#lib/live/boot.ts';
 import { captureContext } from '#lib/live/captureContext.ts';
+import { providerSummary } from '#lib/providers/providers.ts';
 import { getRecordDataHealth } from '#lib/server/engine.ts';
 import { questionProxyOrigin } from '#lib/server/engineTransport.ts';
+import { distinctRouteTypes, frameClock, parseAnswerFrameState } from '#lib/site/frameState.ts';
 import {
-	distinctRouteTypes,
-	frameClock,
-	lineFrameView,
-	networkRecordView,
-	parseAnswerFrameState,
-	stopFrameView,
-} from '#lib/site/frameState.ts';
-import {
+	frameRouteForId,
 	routeNeedsRecordSourceDate,
 	routeNeedsSchedule,
 	routeUsesLiveSnapshots,
 } from '#lib/site/frameRoutes.ts';
-import { departureFromKey } from '#lib/features/record/departureIdentity.ts';
 import { dayOneLiveRedirect } from '#lib/site/dayOneRecord.ts';
-import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
-import { readTimetable } from '#lib/server/timetable.ts';
+import { rememberRequestEdition, readTimetable } from '#lib/server/timetable.ts';
+import { sliceSchedule, terminiLines } from '#lib/server/scheduleSlice.ts';
 import { linePatterns } from '#lib/site/linePatterns.ts';
 
-const localRoute = '/[[lang=locale]]';
-
-function scheduleForPage(
-	schedule: ScheduleEdition,
-	{ route, params, url }: Parameters<LayoutServerLoad>[0],
-): ScheduleEdition {
-	const { date, routes, stops, route_directions } = schedule;
-	switch (route.id) {
-		case localRoute + '/network':
-			return {
-				date,
-				routes,
-				stops: [],
-				...(!networkRecordView(url) && route_directions
-					? {
-							route_directions: Object.fromEntries(
-								Object.entries(route_directions).map(([id, directions]) => [
-									id,
-									directions.map(({ dir, headsign }) => ({ dir, headsign })),
-								]),
-							),
-						}
-					: {}),
-			};
-		case localRoute + '/stops':
-			return { date, routes: [], stops: [] };
-		case localRoute + '/stop/[id]': {
-			const id = params.id?.trim() || params.id;
-			const stop = stops.find((entry) => entry.id === id);
-			const related = stopFrameView(url) === 'live' ? (stop?.routes ?? []) : [];
-			return {
-				date,
-				routes,
-				stops: stop ? [stop] : [],
-				...(related.length && route_directions
-					? {
-							route_directions: Object.fromEntries(
-								related.map((line) => [
-									line,
-									(route_directions[line] ?? [])
-										.filter((direction) => direction.stops?.some((entry) => entry.id === id))
-										.map(({ dir, headsign }) => ({ dir, headsign })),
-								]),
-							),
-						}
-					: {}),
-			};
-		}
-		case localRoute + '/lines/[id]':
-		case localRoute + '/departure/[key]': {
-			const id =
-				route.id === localRoute + '/lines/[id]'
-					? params.id?.trim() || params.id
-					: departureFromKey(params.key ?? '')?.line;
-			const directions = id ? route_directions?.[id] : undefined;
-			return {
-				date,
-				routes,
-				stops: id ? stops.filter((stop) => stop.routes?.includes(id)) : [],
-				...(id && directions
-					? {
-							route_directions: {
-								[id]: directions.map(({ dir, headsign, stops }) => ({
-									dir,
-									headsign,
-									...(route.id === localRoute + '/lines/[id]' && lineFrameView(url) === 'live'
-										? { stops }
-										: {}),
-								})),
-							},
-						}
-					: {}),
-			};
-		}
-		case localRoute + '/schedule-changes': {
-			const line = url.searchParams.get('line')?.trim() || null;
-			const directions = line ? route_directions?.[line] : undefined;
-			return {
-				date,
-				routes,
-				stops: line ? stops.filter((stop) => stop.routes?.includes(line)) : [],
-				...(line && directions
-					? {
-							route_directions: {
-								[line]: directions.map(({ dir, headsign }) => ({ dir, headsign })),
-							},
-						}
-					: {}),
-			};
-		}
-		default:
-			return { date, routes, stops: [] };
-	}
-}
-
 /**
- * The lines whose termini a page needs, so every screen that names a direction can write it as
- * the terminus ("Toward Station Laurier (Est)"). Computed from the whole timetable, before the
- * page's trimmed copy drops each direction's stops.
+ * Reads only the parts of `event.url` that change this layout's data: `provider`, plus the search
+ * params the screen's frame, slice and termini name. Whole-address reads (`href`, `pathname`,
+ * `search`) would make every client navigation rerun this load and resend its data.
  */
-function patternLines(
-	route: string | null,
-	params: Partial<Record<string, string>>,
-	url: URL,
-	schedule: ScheduleEdition,
-): 'all' | ReadonlySet<string> | null {
-	switch (route) {
-		case localRoute + '/lines':
-		case localRoute + '/vehicles':
-		case localRoute + '/vehicle/[id]':
-		case localRoute + '/rankings':
-		case localRoute + '/map':
-			return 'all';
-		case localRoute + '/network':
-			return networkRecordView(url) ? null : 'all';
-		case localRoute + '/lines/[id]': {
-			const id = params.id?.trim() || params.id;
-			return id ? new Set([id]) : null;
-		}
-		case localRoute + '/departure/[key]': {
-			const line = departureFromKey(params.key ?? '')?.line;
-			return line ? new Set([line]) : null;
-		}
-		case localRoute + '/stop/[id]': {
-			const id = params.id?.trim() || params.id;
-			const lines = schedule.stops.find((stop) => stop.id === id)?.routes ?? [];
-			return lines.length ? new Set(lines) : null;
-		}
-		case localRoute + '/schedule-changes':
-		case localRoute + '/blocks': {
-			const line = url.searchParams.get('line')?.trim() || null;
-			return line ? new Set([line]) : null;
-		}
-		default:
-			return null;
-	}
-}
-
 export const load: LayoutServerLoad = async (event) => {
 	const { params, locals } = event;
 	const lang = (params.lang as Locale | undefined) ?? locals.locale ?? DEFAULT_LOCALE;
 
 	const route = event.route.id;
+	const screen = frameRouteForId(route);
 	const needsSchedule = routeNeedsSchedule(route);
 	const loadSnapshots = routeUsesLiveSnapshots(route, event.url);
 	const visitorIp = event.request.headers.get('cf-connecting-ip');
@@ -188,22 +50,21 @@ export const load: LayoutServerLoad = async (event) => {
 	if (selection.redirectHref) redirect(307, selection.redirectHref);
 	// A city on its first capture day has no Record yet: a link that names no view opens Live now.
 	// Redirecting before any HTML keeps the server render and hydration on the same view.
-	const dayOneLive = route !== null ? dayOneLiveRedirect(event.url, selection.provider) : null;
+	const dayOneLive =
+		route !== null ? dayOneLiveRedirect(event.url, selection.provider, screen) : null;
 	if (dayOneLive) redirect(307, dayOneLive);
 	if (selection.discoveryError) event.setHeaders({ 'cache-control': 'no-store' });
 	const schedule =
 		needsSchedule && selection.provider ? await timetable.loadEdition(selection.providerId) : null;
-	// Overview combines schedule totals with a small set of ranked stop names.
-	// Keep the untrimmed schedule on the server for its page loader.
-	if (route === localRoute) locals.overviewSchedule = schedule;
-	if (route === localRoute + '/rankings') locals.rankingsSchedule = schedule;
-	if (route === localRoute + '/stops') locals.stopsSchedule = schedule;
+	// Page loaders that need the whole timetable (Overview, Stops, Rankings) read it after parent().
+	if (needsSchedule) rememberRequestEdition(event.request, schedule);
 	const v1 =
 		loadSnapshots && selection.provider
 			? captureContext(selection.provider, lang, schedule, questionProxyOrigin())
 			: null;
 	const provider = withFeedLanguages(selection.provider);
-	const lines = schedule ? patternLines(route, params, event.url, schedule) : null;
+	const address = { params, url: event.url };
+	const lines = schedule ? terminiLines(schedule, screen?.termini, address) : null;
 	const patterns = schedule && lines ? linePatterns(schedule, lines) : undefined;
 	const sourceFrame =
 		!loadSnapshots &&
@@ -224,11 +85,12 @@ export const load: LayoutServerLoad = async (event) => {
 		: null;
 	const routeTypes = schedule ? distinctRouteTypes(schedule.routes) : [];
 	return {
-		schedule: schedule ? scheduleForPage(schedule, event) : null,
+		schedule: schedule ? sliceSchedule(schedule, screen?.scheduleSlice ?? 'routes', address) : null,
 		routeTypes,
 		...(patterns ? { patterns } : {}),
 		lang,
 		...selection,
+		providers: selection.providers.map(providerSummary),
 		provider,
 		v1,
 		...(recordSourceDate ? { recordSourceDate } : {}),

@@ -885,7 +885,7 @@
 			min-block-size: 2.75rem;
 		}
 
-		:global(.stop-listing-await [data-slot='answer-context']) {
+		:global(.stop-listing-await .answer-context[data-slot='answer-context']) {
 			align-items: start;
 		}
 
@@ -900,7 +900,7 @@
 			min-block-size: calc(14rem - var(--listing-heading-reserve));
 		}
 
-		:global(.stop-listing-await [data-slot='answer-context']) {
+		:global(.stop-listing-await .answer-context[data-slot='answer-context']) {
 			align-items: start;
 		}
 	}

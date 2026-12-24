@@ -44,6 +44,32 @@ export function routeHasNoLiveData(
 
 export { providerHasAlerts } from '#lib/site/providerCapabilities.ts';
 
+/**
+ * What every page reads about the other cities: the picker's names, bounds, inputs and alert
+ * links, and the licence the legal pages credit. The selected city travels whole as `provider`.
+ */
+export type ProviderSummary = PublicProvider & Pick<PublicCity, 'download_licence'>;
+
+const SUMMARY_FIELDS = [
+	'id',
+	'labels',
+	'fit_bounds',
+	'max_bounds',
+	'geocode_context',
+	'posters_url',
+	'alert_links',
+	'inputs',
+	'download_licence',
+] as const satisfies readonly (keyof ProviderSummary)[];
+
+export function providerSummary(city: PublicCity): ProviderSummary {
+	const summary: Partial<Record<keyof ProviderSummary, unknown>> = {};
+	for (const field of SUMMARY_FIELDS) {
+		if (city[field] !== undefined) summary[field] = city[field];
+	}
+	return summary as ProviderSummary;
+}
+
 export function providerHref(url: URL, provider: string, lang = pathLocale(url.pathname)): string {
 	const path = citySwitchPath(url.pathname);
 	const kept = new URLSearchParams();

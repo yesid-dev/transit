@@ -35,6 +35,31 @@ it('projects stop metadata from one clean schedule edition and strips geometry',
 	expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/schedule-edition?city=demo');
 });
 
+it.each([
+	['no envelope', []],
+	['no schedule key', {}],
+	['an undated edition', { schedule: { routes: [], stops: [] } }],
+	['stops that are not a list', { schedule: { date: '2026-11-23', routes: [], stops: {} } }],
+	[
+		'directions that are not a table',
+		{ schedule: { date: '2026-11-23', routes: [], stops: [], route_directions: [] } },
+	],
+])('refuses an edition with %s without parsing every entry', async (_case, body) => {
+	const fetch = vi.fn(async () => Response.json(body));
+	await expect(
+		r2Adapter.static.routesIndex({ fetch, providerId: 'demo', cache: new Map<string, unknown>() }),
+	).rejects.toThrow('Schedule edition malformed');
+});
+
+it('still validates each entry a screen reads against its own schema', async () => {
+	const fetch = vi.fn(async () =>
+		Response.json({ schedule: { ...schedule, stops: [{ id: 'S1', name: 'Nowhere' }] } }),
+	);
+	await expect(
+		r2Adapter.static.stop('S1', { fetch, providerId: 'demo', cache: new Map<string, unknown>() }),
+	).rejects.toThrow();
+});
+
 it('keeps a missing edition distinct from a missing entity and resolves the declared basemap locally', async () => {
 	const fetch = vi.fn(async () => Response.json({ schedule: null }));
 	const url = 'https://data.yesid.dev/v2/demo/basemap/region.pmtiles';

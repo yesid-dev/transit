@@ -2,7 +2,7 @@ import type { Locale } from '#lib/i18n/index.ts';
 import type { PublicCity } from '#lib/schemas/providers.ts';
 import { providerHasAlerts, vehicleTrackingDisabled } from '#lib/site/providerCapabilities.ts';
 import { longDate } from '#lib/site/format/time.ts';
-import { frameLink, frameRouteForPath } from '#lib/site/frameRoutes.ts';
+import { frameLink, frameRouteForPath, type FrameRoute } from '#lib/site/frameRoutes.ts';
 import { namesFrameMode, setFrameMode } from '#lib/site/frameState.ts';
 
 /**
@@ -26,8 +26,7 @@ export function awaitingFirstRecordDay(
 }
 
 /** Whether this screen has a Live view worth opening for the city. */
-function screenHasLiveView(url: URL, provider: DayOneProvider): boolean {
-	const route = frameRouteForPath(url.pathname);
+function screenHasLiveView(route: FrameRoute | null, provider: DayOneProvider): boolean {
 	if (!route) return false;
 	switch (route.dayOneLive) {
 		case 'always':
@@ -47,14 +46,17 @@ function screenHasLiveView(url: URL, provider: DayOneProvider): boolean {
  * Null keeps the screen as asked: an explicit `frameMode` (or a Line or Stop `tab`) is the reader's
  * choice, a city with a complete day opens on Record as before, and a city without live feeds has
  * no Live view to open. The map is left alone: it already opens on Live.
+ * A server load passes its screen row: reading `url.pathname` there would rerun it on every navigation.
  */
 export function dayOneLiveRedirect(
 	url: URL,
 	provider: DayOneProvider | null | undefined,
+	screen?: FrameRoute | null,
 ): string | null {
 	if (!awaitingFirstRecordDay(provider) || !publishesLiveFeeds(provider)) return null;
 	if (namesFrameMode(url.searchParams) || url.searchParams.has('tab')) return null;
-	if (!screenHasLiveView(url, provider)) return null;
+	if (!screenHasLiveView(screen === undefined ? frameRouteForPath(url.pathname) : screen, provider))
+		return null;
 	// This runs in a server load, where the address has no hash and reading `url.hash`
 	// throws. A copy made from the whole address never touches it.
 	const target = new URL(url);
@@ -135,7 +137,7 @@ function dayOneLiveLink(url: URL, provider: DayOneProvider, locale: Locale) {
 	if (!publishesLiveFeeds(provider)) return null;
 	const label = copy[locale].viewLive;
 	const map = frameRouteForPath(url.pathname)?.id === 'map';
-	if (map || screenHasLiveView(url, provider)) {
+	if (map || screenHasLiveView(frameRouteForPath(url.pathname), provider)) {
 		// frameMode names the view; Line and Stop would otherwise redirect an older `tab` again.
 		// The map draws Live when no Record layer is named.
 		return {

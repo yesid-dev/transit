@@ -59,6 +59,37 @@ describe('SEO static files', () => {
 		expect(robots).toContain('Disallow: /api/');
 	});
 
+	it('turns away backlink and bulk-scrape crawlers but keeps search engines and assistants', () => {
+		const robots = buildRobotsTxt({
+			siteOrigin: 'https://transit.yesid.dev',
+			indexing: true,
+		});
+		const groups = robots.trim().split(/\n{2,}/);
+		const blocked = defined(groups[0]).split('\n');
+
+		expect(blocked.at(-1)).toBe('Disallow: /');
+		expect(blocked.slice(0, -1)).toEqual([
+			'User-agent: AhrefsBot',
+			'User-agent: Bytespider',
+			'User-agent: DotBot',
+			'User-agent: MJ12bot',
+			'User-agent: meta-webindexer',
+			'User-agent: SemrushBot',
+			'User-agent: SERankingBacklinksBot',
+		]);
+		for (const agent of [
+			'Googlebot',
+			'Bingbot',
+			'Applebot',
+			'GPTBot',
+			'ClaudeBot',
+			'OAI-SearchBot',
+		]) {
+			expect(robots.toLowerCase()).not.toContain(agent.toLowerCase());
+		}
+		expect(defined(groups[1]).split('\n').slice(0, 2)).toEqual(['User-agent: *', 'Allow: /']);
+	});
+
 	it('lets crawlers see noindex and emits an empty sitemap when indexing is disabled', () => {
 		const config = {
 			siteOrigin: 'https://preview.example.com',

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 import { createGunzip, gunzipSync } from 'node:zlib';
 import { Duplex } from 'node:stream';
 import { delocalizePath } from '#lib/i18n/routing.ts';
@@ -127,6 +128,7 @@ function html(body = 'fresh', init: ResponseInit = {}): Response {
 }
 
 const KIT_CSP = "script-src 'self' 'sha256-kit'";
+const BROWSER_CACHE = 'public, max-age=0, must-revalidate';
 
 describe('server request locale', () => {
 	it('sets the non-indexing header only when public indexing is off', async () => {
@@ -302,7 +304,7 @@ describe('server HTML edge cache', () => {
 		expect(key.method).toBe('GET');
 		expect(key.url).toBe('https://transit.yesid.dev/fr/metrics/archive?grain=week');
 		expect(response.headers.get('x-transit-edge-cache')).toBe('HIT');
-		expect(response.headers.get('cache-control')).toBe('no-store');
+		expect(response.headers.get('cache-control')).toBe(BROWSER_CACHE);
 		expect(response.headers.get('content-security-policy')).toBe(KIT_CSP);
 		expect(response.headers.get('x-content-type-options')).toBeTruthy();
 		expect(cache.put).not.toHaveBeenCalled();
@@ -333,7 +335,7 @@ describe('server HTML edge cache', () => {
 		expect(await response.json()).toEqual(payload);
 	});
 
-	it('stores a safe anonymous HTML miss for 30 seconds without exposing that TTL publicly', async () => {
+	it('stores a safe anonymous HTML miss for 30 seconds and lets browsers keep it only to revalidate', async () => {
 		const cache = cacheHarness();
 		const request = event('https://transit.yesid.dev/lines/24?tab=detail', { cache });
 		const resolve = vi.fn(async () =>
@@ -345,7 +347,7 @@ describe('server HTML edge cache', () => {
 
 		expect(await response.text()).toBe('fresh');
 		expect(response.headers.get('x-transit-edge-cache')).toBe('MISS');
-		expect(response.headers.get('cache-control')).toBe('no-store');
+		expect(response.headers.get('cache-control')).toBe(BROWSER_CACHE);
 		expect(cache.put).toHaveBeenCalledTimes(1);
 		expect(cache.waitUntil).toHaveBeenCalledTimes(1);
 		const [key, stored] = cache.put.mock.calls[0] as [Request, Response];
@@ -422,17 +424,177 @@ describe('server HTML edge cache', () => {
 		expect(cache.put).not.toHaveBeenCalled();
 	});
 
-	it('keeps a document with a CSP nonce out of both downstream and edge caches', async () => {
+	it('keeps a streamed document that still needs its CSP nonce out of both downstream and edge caches', async () => {
 		const cache = cacheHarness();
 		const request = event('https://transit.yesid.dev/metrics/archive', { cache });
+		// SvelteKit sets no ETag when load results stream after the headers.
 		const resolve = vi.fn(async () =>
-			html('streamed', {
+			html('<script nonce="test">start()</script>', {
 				headers: { 'content-security-policy': "script-src 'self' 'nonce-test'" },
 			}),
 		);
 
 		const response = await handle({ event: request, resolve });
 		expect(response.headers.get('cache-control')).toBe('no-store');
+		expect(response.headers.get('content-security-policy')).toBe("script-src 'self' 'nonce-test'");
+		expect(await response.text()).toBe('<script nonce="test">start()</script>');
+		expect(cache.put).not.toHaveBeenCalled();
+	});
+
+	const sha256 = (text: string) => `'sha256-${createHash('sha256').update(text).digest('base64')}'`;
+	const nonceCsp = (nonce: string) =>
+		`default-src 'self'; script-src 'self' ${sha256('boot()')} 'nonce-${nonce}' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'`;
+
+	it('names a whole page’s own scripts by hash, so the edge and browser can keep it', async () => {
+		const cache = cacheHarness();
+		const request = event('https://transit.yesid.dev/metrics/archive', { cache });
+		const body = [
+			'<script>boot()</script>',
+			'<script nonce="r4nd0m+/=">kit.start({ a: "<\\u002Fscript>" })</script>',
+			'<p>nonce text stays</p>',
+			'<script nonce="r4nd0m+/=">\n\tdeferred()\n</script>',
+		].join('');
+		const resolve = vi.fn(async () =>
+			html(body, {
+				headers: { 'content-security-policy': nonceCsp('r4nd0m+/='), etag: '"per-render"' },
+			}),
+		);
+
+		const response = await handle({ event: request, resolve });
+		await Promise.all(cache.writes);
+
+		const csp = response.headers.get('content-security-policy');
+		expect(csp).toBe(
+			`default-src 'self'; script-src 'self' ${sha256('boot()')} ${sha256('kit.start({ a: "<\\u002Fscript>" })')} ${sha256('\n\tdeferred()\n')} 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'`,
+		);
+		expect(csp).not.toContain('nonce');
+		expect(await response.clone().text()).toBe(body.replaceAll(' nonce="r4nd0m+/="', ''));
+		expect(response.headers.get('etag')).not.toBe('"per-render"');
+		expect(response.headers.get('cache-control')).toBe(BROWSER_CACHE);
+		expect(response.headers.get('x-transit-edge-cache')).toBe('MISS');
+		const [, stored] = cache.put.mock.calls[0] as [Request, Response];
+		expect(stored.headers.get('content-security-policy')).toBe(csp);
+		expect(await stored.text()).not.toContain('r4nd0m');
+	});
+
+	it('gives the same hashed page the same ETag on every render, so revalidation can answer 304', async () => {
+		const render = (nonce: string) =>
+			handle({
+				event: event('https://transit.yesid.dev/metrics/archive'),
+				resolve: vi.fn(async () =>
+					html(`<script nonce="${nonce}">start()</script>`, {
+						headers: { 'content-security-policy': nonceCsp(nonce), etag: `"${nonce}"` },
+					}),
+				),
+			});
+		const [first, second] = await Promise.all([render('one'), render('two')]);
+		expect(first.headers.get('etag')).toBe(second.headers.get('etag'));
+		expect(first.headers.get('content-security-policy')).toBe(
+			second.headers.get('content-security-policy'),
+		);
+	});
+
+	it.each([
+		[
+			'the nonce outside SvelteKit’s scripts',
+			'<script nonce="abc">start()</script><i data-n="abc"></i>',
+			nonceCsp('abc'),
+		],
+		[
+			'the nonce in a second directive',
+			'<script nonce="abc">start()</script>',
+			`${nonceCsp('abc')}; style-src-elem 'nonce-abc'`,
+		],
+		[
+			'the nonce in a non-script directive only',
+			'<script nonce="abc">start()</script>',
+			"default-src 'self'; style-src 'self' 'nonce-abc'",
+		],
+		['an unclosed script tag carrying the nonce', '<script nonce="abc">start()', nonceCsp('abc')],
+	])('keeps the nonce and stays uncached with %s', async (_case, body, csp) => {
+		const cache = cacheHarness();
+		const response = await handle({
+			event: event('https://transit.yesid.dev/metrics/archive', { cache }),
+			resolve: vi.fn(async () =>
+				html(body, { headers: { 'content-security-policy': csp, etag: '"x"' } }),
+			),
+		});
+		expect(response.headers.get('content-security-policy')).toBe(csp);
+		expect(await response.text()).toBe(body);
+		expect(response.headers.get('cache-control')).toBe('no-store');
+		expect(cache.put).not.toHaveBeenCalled();
+	});
+
+	it('answers 304 Not Modified on matching If-None-Match for both edge cache HIT and hashed SSR MISS', async () => {
+		const cache = cacheHarness();
+		const pageHtml = '<script nonce="n1">start()</script>';
+		const first = await handle({
+			event: event('https://transit.yesid.dev/metrics/archive', { cache }),
+			resolve: vi.fn(async () =>
+				html(pageHtml, {
+					headers: { 'content-security-policy': nonceCsp('n1'), etag: '"raw-n1"' },
+				}),
+			),
+		});
+		await Promise.all(cache.writes);
+		const stableEtag = first.headers.get('etag');
+		expect(stableEtag).toBeTruthy();
+
+		// 1. Edge cache HIT with matching weak If-None-Match -> 304 without calling resolve.
+		const [, stored] = cache.put.mock.calls[0] as [Request, Response];
+		const hitCache = cacheHarness(stored.clone());
+		const hitResolve = vi.fn(async () => html('should not run'));
+		const hit304 = await handle({
+			event: event('https://transit.yesid.dev/metrics/archive', {
+				cache: hitCache,
+				headers: { 'if-none-match': `W/${stableEtag}` },
+			}),
+			resolve: hitResolve,
+		});
+		expect(hit304.status).toBe(304);
+		expect(await hit304.text()).toBe('');
+		expect(hit304.headers.get('etag')).toBe(stableEtag);
+		expect(hit304.headers.get('x-transit-edge-cache')).toBe('HIT');
+		expect(hitResolve).not.toHaveBeenCalled();
+
+		// 2. Cold SSR MISS with matching If-None-Match -> populates cache and answers 304.
+		const missCache = cacheHarness();
+		const miss304 = await handle({
+			event: event('https://transit.yesid.dev/metrics/archive', {
+				cache: missCache,
+				headers: { 'if-none-match': stableEtag! },
+			}),
+			resolve: vi.fn(async () =>
+				html('<script nonce="n2">start()</script>', {
+					headers: { 'content-security-policy': nonceCsp('n2'), etag: '"raw-n2"' },
+				}),
+			),
+		});
+		await Promise.all(missCache.writes);
+		expect(miss304.status).toBe(304);
+		expect(await miss304.text()).toBe('');
+		expect(miss304.headers.get('etag')).toBe(stableEtag);
+		expect(miss304.headers.get('x-transit-edge-cache')).toBe('MISS');
+		expect(missCache.put).toHaveBeenCalledTimes(1);
+	});
+
+	it('keeps a discovery-failure fallback uncached after hashing its scripts', async () => {
+		const cache = cacheHarness();
+		const response = await handle({
+			event: event('https://transit.yesid.dev/metrics/archive', { cache }),
+			resolve: vi.fn(async () =>
+				html('<script nonce="abc">start()</script>', {
+					headers: {
+						'content-security-policy': nonceCsp('abc'),
+						etag: '"x"',
+						'cache-control': 'no-store',
+					},
+				}),
+			),
+		});
+		expect(response.headers.get('content-security-policy')).not.toContain('nonce');
+		expect(response.headers.get('cache-control')).toBe('no-store');
+		expect(response.headers.get('x-transit-edge-cache')).toBe('BYPASS');
 		expect(cache.put).not.toHaveBeenCalled();
 	});
 

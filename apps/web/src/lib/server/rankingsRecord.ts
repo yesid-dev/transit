@@ -21,6 +21,7 @@ import {
 import type { Locale } from '#lib/i18n/index.ts';
 
 import { readingFilter } from './readingFilter.ts';
+import { layoutScheduleEdition } from './timetable.ts';
 import { rankingsQuery } from './screenQuestions.ts';
 export { rankingsQuery } from './screenQuestions.ts';
 
@@ -84,7 +85,8 @@ export async function loadRankingsRecord(
 	event: {
 		url: URL;
 		request: Request;
-		locals?: Pick<App.Locals, 'rankingsSchedule'>;
+		/** The timetable that names ranked lines and stops; the root layout's edition by default. */
+		schedule?: ScheduleEdition | null;
 		parent: () => Promise<{
 			providerId: CityId;
 			routeTypes?: readonly number[];
@@ -95,10 +97,11 @@ export async function loadRankingsRecord(
 	},
 	only?: ReadonlySet<string>,
 ) {
-	const { url, request, parent, locals } = event;
+	const { url, request, parent } = event;
 	const include = readingFilter(only);
 	const selection = rankingSelection(path, url.searchParams);
 	const { providerId: city, provider, routeTypes } = await parent();
+	const schedule = event.schedule ?? layoutScheduleEdition(request);
 	const { period, day_type, time_band, route_type } = parseAnswerFrameState(
 		url.searchParams,
 		frameClock(provider),
@@ -138,7 +141,7 @@ export async function loadRankingsRecord(
 				return {
 					...result,
 					answer,
-					identities: rankingIdentities(selection.kind, locals?.rankingsSchedule, answer),
+					identities: rankingIdentities(selection.kind, schedule, answer),
 				};
 			}) ?? null,
 		reference:
