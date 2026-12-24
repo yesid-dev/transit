@@ -13,6 +13,8 @@ const sizes = [
 	[1280, 800],
 	[2560, 1440],
 ] as const;
+// These cases measure framing, not speed; a CI runner draws the largest map in software.
+const MAP_LOAD_TIMEOUT = 15_000;
 const phase = process.env.TRANSIT_FRAMING_PHASE ?? 'after';
 test.describe.configure({ mode: 'parallel' });
 async function sample(page: Page, bounds: readonly number[]) {
@@ -71,12 +73,17 @@ for (const provider of providers.providers)
 				await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, (route) => route.abort());
 				await page.goto(`${mapPath}?provider=${provider.id}`, { waitUntil: 'networkidle' });
 				await expect
-					.poll(() =>
-						page.evaluate(
-							() =>
-								(window as typeof window & { __transitMap?: { loaded: boolean; moving: boolean } })
-									.__transitMap?.loaded ?? 'probe absent',
-						),
+					.poll(
+						() =>
+							page.evaluate(
+								() =>
+									(
+										window as typeof window & {
+											__transitMap?: { loaded: boolean; moving: boolean };
+										}
+									).__transitMap?.loaded ?? 'probe absent',
+							),
+						{ timeout: MAP_LOAD_TIMEOUT },
 					)
 					.toBe(true);
 				const dir = resolve(
@@ -100,13 +107,15 @@ for (const provider of providers.providers)
 						});
 						const coord = provider.id === 'stm' ? [-73.59, 45.51] : [-75.69, 45.41];
 						await expect
-							.poll(() =>
-								page.evaluate(() =>
-									Boolean(
-										(window as typeof window & { __transitMap?: { loaded: boolean } }).__transitMap
-											?.loaded,
+							.poll(
+								() =>
+									page.evaluate(() =>
+										Boolean(
+											(window as typeof window & { __transitMap?: { loaded: boolean } })
+												.__transitMap?.loaded,
+										),
 									),
-								),
+								{ timeout: MAP_LOAD_TIMEOUT },
 							)
 							.toBe(true);
 						const p = await page.evaluate(
