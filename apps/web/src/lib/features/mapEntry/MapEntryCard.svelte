@@ -36,8 +36,9 @@
 	const drawn = $derived(
 		picture && entry.subject === 'stop' ? { ring: frameCentre(picture.frame) } : drawing,
 	);
-	// The comma after a number hugs it.
-	const gap = $derived(fact?.words?.startsWith(',') ? '' : ' ');
+	// A figure stays on one line with its unit, and a comma after it hugs it.
+	const figure = $derived(fact?.number?.replaceAll(' ', '\u00a0'));
+	const gap = $derived(!fact?.words || fact.words.startsWith(',') ? '' : ' ');
 
 	function open(event: MouseEvent) {
 		// A middle click opens a new tab and sends auxclick; so does a right click, which opens nothing.
@@ -58,7 +59,7 @@
 				{#if fact}
 					<p id={lineId} class="line fact">
 						{fact.lead}
-						{#if fact.number}<strong>{fact.number}</strong>{/if}{gap}{fact.words}
+						{#if figure}<strong>{figure}</strong>{/if}{gap}{fact.words}
 					</p>
 				{:else}
 					<p id={lineId} class="line">{entry.door.staticLine}</p>

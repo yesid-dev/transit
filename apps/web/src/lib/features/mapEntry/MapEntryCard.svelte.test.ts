@@ -113,6 +113,18 @@ it('puts the live fact in the static line’s place', async () => {
 	expect(container.querySelector('strong')).toBeNull();
 });
 
+it('keeps a figure with its unit, and adds no space after the last word', async () => {
+	const { container, rerender } = render(MapEntryCard, {
+		props: { entry: entry('live'), fact: { lead: 'Next: line 69 in', number: '4 min' } },
+	});
+	const words = () => container.querySelector('.fact')!.textContent;
+	expect(words()).toBe('Next: line 69 in 4\u00a0min');
+	await rerender({ fact: { lead: 'Furthest behind:', number: '1,5 min', words: ', next stop X' } });
+	expect(words()).toBe('Furthest behind: 1,5\u00a0min, next stop X');
+	await rerender({ fact: { lead: 'Most late arrivals:', number: '12.2%', words: 'at X' } });
+	expect(words()).toBe('Most late arrivals: 12.2% at X');
+});
+
 it('counts a click and a middle click with the view opened, never a right click', async () => {
 	const { rerender } = render(MapEntryCard, { props: { entry: entry('record') } });
 	const door = screen.getByRole('link');
