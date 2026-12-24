@@ -234,7 +234,7 @@ function createStubPorts(options: StubPortOptions = {}) {
 	const bulkFeeds = { routes: 0, stops: 0, vehicles: 0 };
 	const requestedRoutes: Array<{ id: string; via: 'selection' | 'prefetch' }> = [];
 	const routeCache = new Map<string, RouteFile>();
-	const focusedCoords: Array<{ coord: [number, number]; minZoom: number }> = [];
+	const focusedCoords: Array<{ coord: [number, number]; minZoom: number; animate?: boolean }> = [];
 	const basePort = createMapLibreSessionPort();
 
 	let resolveDeferredStops: (() => void) | null = null;
@@ -331,8 +331,17 @@ function createStubPorts(options: StubPortOptions = {}) {
 				destroy() {},
 			} as unknown as VehicleOverlay;
 		},
-		focusCoordinate(_map: MapLibreMap | null, coord: [number, number], minZoom: number) {
-			focusedCoords.push({ coord, minZoom });
+		focusCoordinate(
+			_map: MapLibreMap | null,
+			coord: [number, number],
+			minZoom: number,
+			focusOptions?: { readonly animate?: boolean },
+		) {
+			focusedCoords.push({
+				coord,
+				minZoom,
+				...(focusOptions?.animate !== undefined ? { animate: focusOptions.animate } : {}),
+			});
 			return true;
 		},
 		fitRouteBounds: () => true,
@@ -1318,7 +1327,7 @@ describe('MapHero UI state and DOM bindings', () => {
 	);
 
 	it.each(['frameMode=live', 'frameMode=record&mapLayer=stops'])(
-		'waits for phone controls visibility before focusing a stop, marks the sheet detail, and keeps initial focus off the handle (%s)',
+		'focuses a phone stop without animation behind the poster, refocuses for the mounted sheet, marks it detail, and keeps initial focus off the handle (%s)',
 		async (view) => {
 			vi.stubGlobal(
 				'fetch',
@@ -1335,10 +1344,12 @@ describe('MapHero UI state and DOM bindings', () => {
 					livePort: ports.livePort,
 				},
 			});
+			await waitFor(() => expect(envState.visitedUrls).toHaveLength(1));
 			await settled();
 			await tick();
-			expect(ports.focusedCoords).toEqual([]);
-			expect(envState.visitedUrls).toEqual([]);
+			expect(ports.focusedCoords).toEqual([
+				{ coord: [-73.57, 45.51], minZoom: 16, animate: false },
+			]);
 			expect(document.querySelector('[data-slot="map-mobile-sheet"]')).toBeNull();
 
 			await rendered.rerender({
@@ -1347,14 +1358,16 @@ describe('MapHero UI state and DOM bindings', () => {
 				mapPort: ports.mapPort,
 				livePort: ports.livePort,
 			});
-			await waitFor(() => expect(envState.visitedUrls).toHaveLength(1));
 			const sheet = await waitFor(() => {
 				const el = document.querySelector<HTMLElement>('[data-slot="map-mobile-sheet"]');
 				expect(el).not.toBeNull();
 				return el!;
 			});
 			expect(sheet).toHaveAttribute('data-map-sheet-mode', 'detail');
-			expect(ports.focusedCoords.map(({ coord }) => coord)).toEqual([[-73.57, 45.51]]);
+			expect(ports.focusedCoords).toEqual([
+				{ coord: [-73.57, 45.51], minZoom: 16, animate: false },
+				{ coord: [-73.57, 45.51], minZoom: 16, animate: false },
+			]);
 			const handle = sheet.querySelector<HTMLElement>('[data-sheet-handle]');
 			expect(handle).not.toBeNull();
 			await waitFor(() => expect(document.activeElement).toBe(sheet));
@@ -1362,7 +1375,7 @@ describe('MapHero UI state and DOM bindings', () => {
 		},
 	);
 
-	it('keeps manual phone sheet opens on the handle and leaves desktop stop focus immediate', async () => {
+	it('keeps manual phone opens and first-line filter picks on the handle while leaving desktop stop focus animated', async () => {
 		vi.stubGlobal('innerWidth', 390);
 		const phonePorts = createStubPorts();
 		const phoneView = render(MapHero, {
@@ -1384,7 +1397,48 @@ describe('MapHero UI state and DOM bindings', () => {
 		});
 		const handle = sheet.querySelector<HTMLElement>('[data-sheet-handle]')!;
 		await waitFor(() => expect(document.activeElement).toBe(handle));
+
+		// Adding a first line in Live map controls is a user action and keeps normal handle focus.
+		await fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+		await waitFor(() =>
+			expect(document.querySelector('[data-slot="map-mobile-sheet"]')).toBeNull(),
+		);
+		await fireEvent.click(screen.getByTestId('map-stage-stub-idle'));
+		await fireEvent.click(screen.getByRole('button', { name: /Map filters/i }));
+		const lineInput = screen.getByRole('combobox', { name: 'Add a line filter' });
+		await fireEvent.click(lineInput);
+		await fireEvent.click(await screen.findByRole('option', { name: /24/u }));
+		const lineSheet = await waitFor(() => {
+			const el = document.querySelector<HTMLElement>('[data-slot="map-mobile-sheet"]');
+			expect(el).not.toBeNull();
+			return el!;
+		});
+		const lineHandle = lineSheet.querySelector<HTMLElement>('[data-sheet-handle]')!;
+		await waitFor(() => expect(document.activeElement).toBe(lineHandle));
 		phoneView.unmount();
+
+		// A URL-loaded vehicle link still opens automatically without focusing the handle.
+		envState.reset();
+		vi.stubGlobal('innerWidth', 390);
+		envState.setPageUrl('http://localhost/map?frameMode=live&selectedVehicle=bus-1');
+		const vehiclePorts = createStubPorts();
+		const vehicleView = render(MapHero, {
+			props: {
+				stage: vehiclePorts.stage,
+				mapPort: vehiclePorts.mapPort,
+				livePort: vehiclePorts.livePort,
+			},
+		});
+		await fireEvent.click(screen.getByTestId('map-stage-stub-idle'));
+		const vehicleSheet = await waitFor(() => {
+			const el = document.querySelector<HTMLElement>('[data-slot="map-mobile-sheet"]');
+			expect(el).not.toBeNull();
+			return el!;
+		});
+		const vehicleHandle = vehicleSheet.querySelector<HTMLElement>('[data-sheet-handle]')!;
+		await waitFor(() => expect(document.activeElement).toBe(vehicleSheet));
+		expect(document.activeElement).not.toBe(vehicleHandle);
+		vehicleView.unmount();
 
 		envState.reset();
 		envState.isDesktop = true;
@@ -1400,7 +1454,7 @@ describe('MapHero UI state and DOM bindings', () => {
 			},
 		});
 		await waitFor(() =>
-			expect(desktopPorts.focusedCoords.map(({ coord }) => coord)).toEqual([[-73.57, 45.51]]),
+			expect(desktopPorts.focusedCoords).toEqual([{ coord: [-73.57, 45.51], minZoom: 16 }]),
 		);
 	});
 

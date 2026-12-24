@@ -198,6 +198,7 @@ export function exposeCameraProbe(instance: MapLibreMap): () => void {
 	}
 	const inspectMap = () => ({
 		project: (coord: [number, number]) => instance.project(coord),
+		zoom: instance.getZoom(),
 		moving: instance.isMoving(),
 		loaded: instance.loaded(),
 		bearing: instance.getBearing(),
@@ -235,11 +236,12 @@ export function panTo(
 	center: [number, number],
 	zoom: number,
 	insets?: MapFitPadding,
+	animate = true,
 ): void {
 	if (!map) return;
 	const consume = ({ pointOffset }: Pick<ReturnType<typeof coveredArea>, 'pointOffset'>) => {
 		const camera = { center, zoom, offset: pointOffset, easing: easeOut };
-		if (shouldAnimate('motion-gated')) {
+		if (animate && shouldAnimate('motion-gated')) {
 			map.flyTo({ ...camera, essential: true }, FOCUS_EVENT_DATA);
 		} else {
 			map.easeTo({ ...camera, duration: 0 }, FOCUS_EVENT_DATA);
@@ -254,9 +256,10 @@ export function focusCoordinate(
 	coord: [number, number],
 	minZoom: number,
 	insets?: MapFitPadding,
+	animate = true,
 ): boolean {
 	if (!map) return false;
-	panTo(map, coord, Math.max(map.getZoom(), minZoom), insets);
+	panTo(map, coord, Math.max(map.getZoom(), minZoom), insets, animate);
 	return true;
 }
 

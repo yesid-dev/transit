@@ -68,6 +68,7 @@ export interface MapFilterControllerDependencies {
 		locale: Locale,
 		lineId: string,
 	) => string;
+	readonly onUserLiveChoice?: (choice: LiveMapChoice | null) => void;
 }
 
 export interface MapFilterController {
@@ -299,6 +300,7 @@ export function createMapFilterController(
 	}
 
 	function chooseOnMap(choice: LiveMapChoice | null): void {
+		dependencies.onUserLiveChoice?.(choice);
 		const url = urlCoordinator.currentUrl();
 		if (
 			!choice &&

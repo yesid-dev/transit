@@ -15,7 +15,7 @@ import { getRoute, getRoutesIndex, getStopsIndexSlim } from '#lib/providers/repo
 import type { SlimStopEntry } from '#lib/providers/repositories/stopsSlim.ts';
 import type { Manifest, RouteIndexEntry } from '#lib/schemas/index.ts';
 import type { PublicCity } from '#lib/schemas/providers.ts';
-import { setLiveMapChoice } from '#lib/search/liveMapChoice.ts';
+import { setLiveMapChoice, type LiveMapChoice } from '#lib/search/liveMapChoice.ts';
 import { parseMapFocus } from '#lib/search/mapFocus.ts';
 import { nearTargetFromSearchParams } from '#lib/search/mapNear.ts';
 import { resolveCityRouteType } from '#lib/site/frameState.ts';
@@ -181,6 +181,7 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 		scheduleOnly: (id, type) => lineIsScheduleOnly(options.pageProvider(), id, type),
 	});
 
+	let userLiveChoice: LiveMapChoice | null = null;
 	const filterController = createMapFilterController({
 		currentHref: options.currentHref,
 		urlCoordinator,
@@ -197,6 +198,9 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 		}),
 		routeDirections: () => referenceData.routeDirections,
 		directionLabel: options.directionLabel,
+		onUserLiveChoice: (choice) => {
+			userLiveChoice = choice;
+		},
 	});
 
 	let filtersOpen = $state(false);
@@ -204,6 +208,7 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 	let inViewOpen = $state(false);
 	let mobileTab = $state<'list' | 'legend'>('list');
 	let pendingMobileLookup = $state(false);
+	let pendingCompactStopRefocus = $state.raw<[number, number] | null>(null);
 	let liveHoverPoint = $state.raw<MapHoverPoint | null>(null);
 	let recordHover = $state.raw<{
 		peek: RecordHoverPeek;
@@ -211,6 +216,7 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 		pinned?: boolean;
 	} | null>(null);
 	let recordSelectedId = $state<string | null>(null);
+	let recordFocusDetail = $state(false);
 	let recordClearNonce = $state(0);
 	let recordFocusedStop = $state<{ readonly id: string; readonly nonce: number } | null>(null);
 
@@ -542,10 +548,12 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 		} else if (filterController.liveChoice) {
 			filterController.chooseOnMap(null);
 		}
+		userLiveChoice = null;
 	}
 
 	function selectPickedFeature(next: MapSelection): void {
 		if (isRecordLayer) return;
+		pendingCompactStopRefocus = null;
 		if (next.kind === 'vehicle') core.camera.interact();
 		commitPickedSelection(next);
 		if (!options.wide()) options.callbacks.onOpenMobilePanel?.('list');
@@ -554,20 +562,24 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 	}
 
 	function selectNearbyStop(stop: WithDistance<SlimStopEntry>): void {
+		pendingCompactStopRefocus = null;
 		commitPickedSelection({ kind: 'stop', id: stop.id });
 		if (!options.wide()) options.callbacks.onOpenMobilePanel?.('list');
 		core.focusPoint([stop.lon, stop.lat], 15);
 	}
 
 	function closeDetail(): void {
+		pendingCompactStopRefocus = null;
 		selectionSession.close();
 		filterController.chooseOnMap(null);
 		showingLookup = Boolean(nearMeController.origin || nearMeController.open);
 	}
 
 	function resetRecordState(): void {
+		pendingCompactStopRefocus = null;
 		recordHover = null;
 		recordSelectedId = null;
+		recordFocusDetail = false;
 		recordFocusedStop = null;
 		reportState.recordCount = null;
 		reportState.recordApproximate = false;
@@ -632,6 +644,7 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 		if (!isRecordLayer) {
 			recordHover = null;
 			recordSelectedId = null;
+			recordFocusDetail = false;
 			recordFocusedStop = null;
 		}
 	});
@@ -652,8 +665,19 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 				tripVehicle,
 				followedVehicle: followed,
 				select: (next) => {
+					const fromUser =
+						userLiveChoice !== null &&
+						choice !== null &&
+						userLiveChoice.kind === choice.kind &&
+						userLiveChoice.id === choice.id &&
+						(userLiveChoice.kind !== 'line' ||
+							choice.kind !== 'line' ||
+							userLiveChoice.trip === choice.trip);
+					userLiveChoice = null;
 					selectionSession.select(next);
-					if (!options.wide()) options.callbacks.onOpenMobilePanel?.('list', { auto: true });
+					if (!options.wide()) {
+						options.callbacks.onOpenMobilePanel?.('list', fromUser ? undefined : { auto: true });
+					}
 				},
 			}),
 		);
@@ -730,26 +754,43 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 		void map;
 		if (!pending) return;
 		if (!selectionSession.focusReady(pending)) return;
-		// On a phone, wait until the sheet can mount so focus inset measurement sees it.
-		if (pending.kind === 'stop' && !options.wide() && !(options.controlsVisible?.() ?? true)) {
-			return;
-		}
+		const compactStop = pending.kind === 'stop' && !options.wide();
+		const deferSheetOffset = compactStop && !(options.controlsVisible?.() ?? true);
 		untrack(() =>
 			core.consumeUrlFocusIfReady({
 				pending,
 				isFocusReady: selectionSession.focusReady,
 				consumeOnce: focusController.consumeOnce,
 				resolveTargets,
+				animate: compactStop ? false : undefined,
 				onFocusedStop: (stopId) => {
-					if (!hasStop(stopId)) return;
+					const stop = stopList.find((entry) => entry.id === stopId);
+					if (!stop) return;
 					if (isRecordLayer) {
 						recordFocusedStop = { id: stopId, nonce: (recordFocusedStop?.nonce ?? 0) + 1 };
+						recordFocusDetail = true;
 						recordSelectedId = stopId;
 					} else commitPickedSelection({ kind: 'stop', id: stopId });
-					if (!options.wide()) options.callbacks.onOpenMobilePanel?.('list', { auto: true });
+					if (!options.wide()) {
+						// Move to the stop behind the poster first; once the phone sheet can mount,
+						// adjust only the vertical offset so it clears the sheet with no zoom-out.
+						if (deferSheetOffset) pendingCompactStopRefocus = [stop.lon, stop.lat];
+						options.callbacks.onOpenMobilePanel?.('list', { auto: true });
+					}
 				},
 			}),
 		);
+	});
+	$effect(() => {
+		const coord = pendingCompactStopRefocus;
+		if (!coord) return;
+		if (options.wide() || !inViewOpen) {
+			pendingCompactStopRefocus = null;
+			return;
+		}
+		if (!(options.controlsVisible?.() ?? true) || recovering || !map) return;
+		pendingCompactStopRefocus = null;
+		untrack(() => core.focusPoint(coord, 16, { animate: false }));
 	});
 	// Read intent before the map exists so Estimated position can prefetch shapes.
 	$effect(() => {
@@ -819,6 +860,12 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 		set recordSelectedId(value: string | null) {
 			recordSelectedId = value;
 		},
+		get recordFocusDetail() {
+			return recordFocusDetail;
+		},
+		set recordFocusDetail(value: boolean) {
+			recordFocusDetail = value;
+		},
 		get recordClearNonce() {
 			return recordClearNonce;
 		},
@@ -869,6 +916,7 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 			options.callbacks.onready?.();
 		},
 		onMapRecovering() {
+			pendingCompactStopRefocus = null;
 			options.callbacks.onBeforeRecovery?.();
 			core.beginRecovery(focusController.pending !== null);
 			options.callbacks.onrecovering?.();

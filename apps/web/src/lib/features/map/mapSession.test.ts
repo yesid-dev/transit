@@ -1,5 +1,5 @@
 import type { Map as MapLibreMap, MapMouseEvent } from 'maplibre-gl';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type {
 	NearTarget,
 	VehicleMotionController,
@@ -124,7 +124,7 @@ interface FakeSessionPortState {
 		destroyError: Error | null;
 		pickVehicleId: string | null;
 	}>;
-	readonly focusedCoords: Array<{ coord: [number, number]; minZoom: number }>;
+	readonly focusedCoords: Array<{ coord: [number, number]; minZoom: number; animate?: boolean }>;
 	readonly fittedRouteIds: string[];
 	readonly perspectives: Array<{ raised: boolean; reducedMotion: boolean }>;
 	northResets: number;
@@ -425,8 +425,12 @@ function createFakeMapSessionPort() {
 			if (set && set.size === 0) state.stopEmphasis.delete(stopId);
 			state.timeline.push(`emphasis:remove:${stopId}:${property}`);
 		},
-		focusCoordinate(_map, coord, minZoom) {
-			state.focusedCoords.push({ coord, minZoom });
+		focusCoordinate(_map, coord, minZoom, focusOptions) {
+			state.focusedCoords.push({
+				coord,
+				minZoom,
+				...(focusOptions?.animate !== undefined ? { animate: focusOptions.animate } : {}),
+			});
 			return true;
 		},
 		fitRouteBounds(_map, route) {
@@ -1003,9 +1007,9 @@ describe('mapSession focus intent precedence, recovery, and camera rules', () =>
 		let focusedStopId: string | null = null;
 		const order: string[] = [];
 		const baseFocus = port.focusCoordinate;
-		port.focusCoordinate = (map, coord, minZoom) => {
+		port.focusCoordinate = (map, coord, minZoom, focusOptions) => {
 			order.push('focusCoordinate');
-			return baseFocus(map, coord, minZoom);
+			return baseFocus(map, coord, minZoom, focusOptions);
 		};
 		const consumeOnce = (handle: (focus: MapFocus) => void) => {
 			if (!pending) return false;
@@ -1026,6 +1030,7 @@ describe('mapSession focus intent precedence, recovery, and camera rules', () =>
 				isFocusReady: () => ready,
 				consumeOnce,
 				resolveTargets: targets,
+				animate: false,
 				onFocusedStop: (id) => {
 					order.push('onFocusedStop');
 					focusedStopId = id;
@@ -1041,6 +1046,7 @@ describe('mapSession focus intent precedence, recovery, and camera rules', () =>
 				isFocusReady: () => ready,
 				consumeOnce,
 				resolveTargets: targets,
+				animate: false,
 				onFocusedStop: (id) => {
 					order.push('onFocusedStop');
 					focusedStopId = id;
@@ -1048,9 +1054,18 @@ describe('mapSession focus intent precedence, recovery, and camera rules', () =>
 			}),
 		).toBe(true);
 		expect(pending).toBeNull();
-		expect(state.focusedCoords).toEqual([{ coord: [-73.57, 45.51], minZoom: 16 }]);
+		expect(state.focusedCoords).toEqual([{ coord: [-73.57, 45.51], minZoom: 16, animate: false }]);
 		expect(focusedStopId).toBe('stop-1');
 		expect(order).toEqual(['onFocusedStop', 'focusCoordinate']);
+
+		// Focus claims camera ownership synchronously so a subsequent padding change cannot refit.
+		const fitBoundsSpy = vi.spyOn(surface.map, 'fitBounds');
+		session.camera.update(surface.map, {
+			bounds: [-74.1, 45.3, -73.3, 45.8],
+			size: { width: 390, height: 844 },
+			fitPadding: { top: 48, right: 16, bottom: 438, left: 16 },
+		});
+		expect(fitBoundsSpy).not.toHaveBeenCalled();
 	});
 
 	it('follows a live vehicle smoothly after first idle, fits a chosen line once, and resets north/3D perspective cleanly', () => {

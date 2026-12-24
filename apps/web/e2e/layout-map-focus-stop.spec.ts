@@ -6,6 +6,7 @@ import { recordMapFixture, recordMapPeriod } from './map-record-fixture';
 
 type Probe = {
 	project(coord: [number, number]): { x: number; y: number };
+	zoom: number;
 	moving: boolean;
 	loaded: boolean;
 };
@@ -32,6 +33,7 @@ async function readFocusedStopGeometry(page: Page, coord: [number, number]) {
 		return {
 			loaded: probe.loaded,
 			moving: probe.moving,
+			zoom: probe.zoom,
 			pointY: projected.y + mapRect.y,
 			pointX: projected.x + mapRect.x,
 			topChromeBottom: topChrome?.bottom ?? 0,
@@ -46,7 +48,7 @@ async function readFocusedStopGeometry(page: Page, coord: [number, number]) {
 	}, coord);
 }
 
-for (const view of [
+const views = [
 	{
 		name: 'Live',
 		url: `/map?provider=stm&frameMode=live&focus=stop:${liveStop.id}`,
@@ -63,7 +65,9 @@ for (const view of [
 			await recordMapFixture(page);
 		},
 	},
-] as const) {
+] as const;
+
+for (const view of views) {
 	test(`phone ${view.name} focused stop sits above the sheet without a focus outline on the handle @layout`, async ({
 		page,
 	}) => {
@@ -112,3 +116,102 @@ for (const view of [
 		expect(afterTab.handleBoxShadow).not.toBe('none');
 	});
 }
+
+test.describe('with motion allowed', () => {
+	test.use({ contextOptions: { reducedMotion: 'no-preference' } });
+
+	for (const view of views) {
+		test(`phone ${view.name} focused stop never zooms out below first paint while settling @layout`, async ({
+			page,
+		}) => {
+			await page.setViewportSize({ width: 390, height: 844 });
+			await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, (route) => route.abort());
+			await view.setup(page);
+
+			await page.addInitScript(() => {
+				const win = window as typeof window & {
+					__transitMap?: Probe;
+					__stopFocusZooms?: number[];
+				};
+				const samples: number[] = [];
+				win.__stopFocusZooms = samples;
+				let recording = false;
+				const record = () => {
+					const probe = win.__transitMap;
+					if (probe && Number.isFinite(probe.zoom)) samples.push(probe.zoom);
+				};
+				const loop = () => {
+					if (
+						!recording &&
+						document
+							.querySelector('[data-testid="map-progressive"]')
+							?.getAttribute('data-map-progressive-state') === 'ready' &&
+						win.__transitMap
+					) {
+						recording = true;
+					}
+					if (recording) record();
+					requestAnimationFrame(loop);
+				};
+				const observer = new MutationObserver(() => {
+					if (
+						!recording &&
+						document
+							.querySelector('[data-testid="map-progressive"]')
+							?.getAttribute('data-map-progressive-state') === 'ready' &&
+						win.__transitMap
+					) {
+						recording = true;
+						record();
+					}
+				});
+				if (document.documentElement) {
+					observer.observe(document.documentElement, {
+						subtree: true,
+						attributes: true,
+						attributeFilter: ['data-map-progressive-state'],
+					});
+				}
+				requestAnimationFrame(loop);
+			});
+
+			await page.goto(view.url, { waitUntil: 'networkidle' });
+			await waitForMapReady(page);
+
+			const sheet = page.locator('[data-slot="map-mobile-sheet"]');
+			await expect(sheet).toBeVisible();
+			await expect(sheet).toHaveAttribute('data-state', 'open');
+			await expect(sheet).toHaveAttribute('data-map-sheet-mode', 'detail');
+
+			const coord: [number, number] = [view.stop.lon, view.stop.lat];
+			await expect
+				.poll(async () => {
+					const geometry = await readFocusedStopGeometry(page, coord);
+					return Boolean(
+						geometry &&
+						geometry.loaded &&
+						!geometry.moving &&
+						geometry.zoom >= 15.9 &&
+						geometry.pointY < geometry.sheetTop &&
+						geometry.pointY > geometry.topChromeBottom,
+					);
+				})
+				.toBe(true);
+
+			const samples = await page.evaluate(
+				() => (window as typeof window & { __stopFocusZooms?: number[] }).__stopFocusZooms ?? [],
+			);
+			expect(samples.length).toBeGreaterThan(0);
+			const firstPaintZoom = samples[0]!;
+			const lowestZoom = Math.min(...samples);
+			expect(lowestZoom).toBeGreaterThanOrEqual(firstPaintZoom - 0.01);
+
+			const settled = (await readFocusedStopGeometry(page, coord))!;
+			expect(settled.zoom).toBeGreaterThanOrEqual(15.9);
+			expect(settled.pointY).toBeLessThan(settled.sheetTop);
+			expect(settled.pointY).toBeGreaterThan(settled.topChromeBottom);
+			expect(settled.handleFocusVisible).toBe(false);
+			expect(settled.handleBoxShadow).toBe('none');
+		});
+	}
+});

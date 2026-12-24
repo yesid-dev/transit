@@ -359,7 +359,7 @@
 		const instance = hero.map;
 		const target = hero.cameraFraming;
 		void hero.detailOpen;
-		void hero.recordSelectedId;
+		void hero.recordFocusDetail;
 		void hero.isRecordLayer;
 		void hero.panels.inViewOpen;
 		void controlsSheetOpen;
@@ -871,7 +871,7 @@
 			handleLabel={sheetCopy[locale].height}
 			peekLabelFull={hero.reportState.peekReading(recordHeadline)}
 			peekLabelCompact={hero.reportState.peekReading(recordHeadline, true)}
-			sheetMode={hero.detailOpen || (hero.isRecordLayer && hero.recordSelectedId !== null)
+			sheetMode={hero.detailOpen || (hero.isRecordLayer && hero.recordFocusDetail)
 				? 'detail'
 				: hero.nearMeController.origin
 					? 'nearby'
@@ -954,7 +954,10 @@
 			pinOnClick={!wide}
 			pinnedId={hero.recordHover?.pinned ? hero.recordHover.peek.id : null}
 			onhover={(hover) => (hero.recordHover = hover)}
-			onselectionchange={(id) => (hero.recordSelectedId = id)}
+			onselectionchange={(id, fromFocus) => {
+				hero.recordSelectedId = id;
+				hero.recordFocusDetail = Boolean(id && fromFocus);
+			}}
 			onstatus={(status) => (recordStatus = status)}
 			clearSelectionNonce={hero.recordClearNonce}
 			focusedStopRequest={hero.recordFocusedStop}
