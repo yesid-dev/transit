@@ -320,7 +320,6 @@ def test_invalid_original_ignored_and_recorded_via_accept():
         DAY,
         read=files.__getitem__,
         accept=accept,
-        count_unreadable_in_lookback=False,
     )
     assert choice is not None
     assert choice.edition == ed_run
@@ -336,7 +335,6 @@ def test_invalid_original_ignored_and_recorded_via_accept():
         DAY,
         read=files.__getitem__,
         accept=accept,
-        count_unreadable_in_lookback=False,
     )
     assert fallback is not None
     assert fallback.edition == ed_exp
@@ -350,7 +348,6 @@ def test_invalid_original_ignored_and_recorded_via_accept():
         DAY,
         read=files.__getitem__,
         accept=accept,
-        count_unreadable_in_lookback=False,
     )
     assert none_valid is None
     assert rejected == ["bad.zip"]
@@ -376,7 +373,6 @@ def test_conflicting_merged_edition_falls_back_to_earlier_merged_edition():
         DAY,
         read=files.__getitem__,
         accept=accept,
-        count_unreadable_in_lookback=False,
     )
     assert choice is not None
     assert choice.edition.key == "bus.zip+rail_ok.zip"
@@ -385,10 +381,11 @@ def test_conflicting_merged_edition_falls_back_to_earlier_merged_edition():
     assert [e.outcome for e in choice.examined] == ["rejected", "selected_merged"]
 
 
-# Explicit caller-disagreement options
+# One policy for the clean day, the live schedule and feed validation
 
 
-def test_disagreement_one_per_effective_date():
+def test_every_capture_of_an_effective_date_is_inspected():
+    # A same-day capture still running is in force when the newest one starts later.
     same_day_future = _ed("future.zip", FUTURE)
     same_day_running = _ed("running_same_day.zip", RUNNING)
     older_running = _ed("running_older.zip", RUNNING_ALT)
@@ -401,54 +398,60 @@ def test_disagreement_one_per_effective_date():
         DAY - timedelta(days=10): (older_running,),
         DAY: (same_day_future, same_day_running),
     }
-
-    all_same_day = choose_edition(
-        editions, DAY, read=files.__getitem__, one_per_effective_date=False
-    )
-    only_first = choose_edition(
-        editions, DAY, read=files.__getitem__, one_per_effective_date=True
-    )
-    assert all_same_day is not None and all_same_day.edition == same_day_running
-    assert only_first is not None and only_first.edition == older_running
+    choice = choose_edition(editions, DAY, read=files.__getitem__)
+    assert choice is not None
+    assert (choice.edition, choice.reason) == (same_day_running, "in_span")
 
 
-def test_disagreement_keep_unreadable_newest():
+def test_an_unreadable_newest_edition_is_looked_past():
     ed_run = _ed("run.zip", RUNNING)
     ed_bad = _ed("bad.zip", CORRUPT)
     files = {"run.zip": RUNNING, "bad.zip": CORRUPT}
-    editions = {DAY - timedelta(days=5): (ed_run,), DAY: (ed_bad,)}
-
-    look_past = choose_edition(editions, DAY, read=files.__getitem__, keep_unreadable_newest=False)
-    keep_newest = choose_edition(
-        editions, DAY, read=files.__getitem__, keep_unreadable_newest=True
+    choice = choose_edition(
+        {DAY - timedelta(days=5): (ed_run,), DAY: (ed_bad,)}, DAY, read=files.__getitem__
     )
-    assert look_past is not None
-    assert (look_past.edition, look_past.reason) == (ed_run, "in_span")
-    assert keep_newest is not None
-    assert (keep_newest.edition, keep_newest.reason) == (ed_bad, "unreadable_newest")
+    assert choice is not None
+    assert (choice.edition, choice.reason) == (ed_run, "in_span")
+    assert [entry.outcome for entry in choice.examined] == ["unreadable", "selected_in_span"]
 
 
-def test_disagreement_count_unreadable_in_lookback():
+@pytest.mark.parametrize("accepting", [False, True], ids=["span only", "accept"])
+def test_unreadable_editions_never_shorten_the_lookback(accepting):
+    # Every unreadable copy sits in front of a full lookback of future editions.
     ed_run = _ed("run.zip", RUNNING)
-    ed_bad = _ed("bad.zip", CORRUPT, original=True)
-    files: dict[str, bytes] = {"run.zip": RUNNING, "bad.zip": CORRUPT}
+    files: dict[str, bytes] = {"run.zip": RUNNING}
     editions: dict[date, tuple[Edition, ...]] = {
         DAY - timedelta(days=CALENDAR_LOOKBACK_EDITIONS + 10): (ed_run,),
-        DAY: (ed_bad,),
     }
+    for i in range(3):
+        files[f"bad_{i}.zip"] = CORRUPT
+        editions[DAY - timedelta(days=i)] = (_ed(f"bad_{i}.zip", CORRUPT, original=True),)
     for i in range(CALENDAR_LOOKBACK_EDITIONS):
         key = f"future_{i}.zip"
         files[key] = FUTURE
-        editions[DAY - timedelta(days=CALENDAR_LOOKBACK_EDITIONS - i)] = (_ed(key, FUTURE),)
+        editions[DAY - timedelta(days=CALENDAR_LOOKBACK_EDITIONS + 3 - i)] = (_ed(key, FUTURE),)
 
-    counted = choose_edition(
-        editions, DAY, read=files.__getitem__, count_unreadable_in_lookback=True
+    def accept(_ident: int, edition: Edition) -> Edition | None:
+        return None if files[edition.key] == CORRUPT else edition
+
+    choice = (
+        choose_edition(editions, DAY, read=files.__getitem__, accept=accept)
+        if accepting
+        else choose_edition(editions, DAY, read=files.__getitem__)
     )
-    uncounted = choose_edition(
-        editions, DAY, read=files.__getitem__, count_unreadable_in_lookback=False
+    assert choice is not None and (choice.edition, choice.reason) == (ed_run, "in_span")
+
+    # One more readable edition outside the day spends the lookback.
+    files["one_more.zip"] = FUTURE
+    editions[DAY - timedelta(days=CALENDAR_LOOKBACK_EDITIONS + 4)] = (
+        _ed("one_more.zip", FUTURE),
     )
-    assert counted is not None and (counted.edition, counted.reason) == (ed_bad, "fallback")
-    assert uncounted is not None and (uncounted.edition, uncounted.reason) == (ed_run, "in_span")
+    spent = (
+        choose_edition(editions, DAY, read=files.__getitem__, accept=accept)
+        if accepting
+        else choose_edition(editions, DAY, read=files.__getitem__)
+    )
+    assert spent is not None and spent.reason == "fallback"
 
 
 # Storage errors, discovery and checksum-pinned archive lookup
@@ -514,10 +517,7 @@ def test_discover_editions_and_archive_for_checksum_resolve_split_endpoints(tmp_
     assert archives == {checksum: merged_bytes}
 
 
-@pytest.mark.parametrize("live", [False, True], ids=["clean day", "live"])
-def test_seeded_current_edition_serves_until_the_captured_next_edition_starts(
-    tmp_path: Path, live: bool
-):
+def test_seeded_current_edition_serves_until_the_captured_next_edition_starts(tmp_path: Path):
     # A city whose official URL already serves next season's calendar: a seeded copy
     # of the current calendar, older by capture, serves every day the next one does
     # not reach, and the next one takes over on its own first day with no change.
@@ -534,16 +534,9 @@ def test_seeded_current_edition_serves_until_the_captured_next_edition_starts(
         _write_original(raw, "static_schedule", observed, body)
     storage = LocalBronzeStorage("local", raw)
     editions = discover_editions(storage, "", manifest)
-    options = (
-        {"one_per_effective_date": True, "keep_unreadable_newest": True}
-        if live
-        else {"count_unreadable_in_lookback": False}
-    )
 
     def chosen(day: date) -> str:
-        choice = choose_edition(
-            editions, day, span_of=lambda e: _span(storage.read_bytes(e.key)), **options
-        )
+        choice = choose_edition(editions, day, span_of=lambda e: _span(storage.read_bytes(e.key)))
         assert choice is not None
         return "current" if storage.read_bytes(choice.edition.key) == current else "following"
 

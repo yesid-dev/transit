@@ -35,13 +35,12 @@ type CandidateOutcome = Literal[
     "selected_in_span",
     "selected_merged",
     "selected_fallback",
-    "selected_unreadable_newest",
     "out_of_span",
     "no_calendar_span",
     "unreadable",
     "rejected",
 ]
-type ChoiceReason = Literal["in_span", "merged", "fallback", "unreadable_newest"]
+type ChoiceReason = Literal["in_span", "merged", "fallback"]
 
 _ORIGINAL = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})/([0-9]{8}T[0-9]{12}Z)__([0-9a-f]{12})__[^/]+")
 _ZIP = re.compile(r"([0-9a-f]{64})\.zip")
@@ -322,9 +321,6 @@ def choose_edition(
     span_of: SpanOf | None = None,
     span_errors: tuple[type[BaseException], ...] = (),
     accept: None = None,
-    one_per_effective_date: bool = False,
-    keep_unreadable_newest: bool = False,
-    count_unreadable_in_lookback: bool = True,
 ) -> EditionChoice[Edition] | None: ...
 
 
@@ -337,9 +333,6 @@ def choose_edition[T](
     span_of: SpanOf | None = None,
     span_errors: tuple[type[BaseException], ...] = (),
     accept: Callable[[int, Edition], T | None],
-    one_per_effective_date: bool = False,
-    keep_unreadable_newest: bool = False,
-    count_unreadable_in_lookback: bool = True,
 ) -> EditionChoice[T] | None: ...
 
 
@@ -351,25 +344,19 @@ def choose_edition[T](
     span_of: SpanOf | None = None,
     span_errors: tuple[type[BaseException], ...] = (),
     accept: Callable[[int, Edition], T | None] | None = None,
-    one_per_effective_date: bool = False,
-    keep_unreadable_newest: bool = False,
-    count_unreadable_in_lookback: bool = True,
 ) -> EditionChoice[Any] | None:
     """Choose the schedule edition in force on ``day`` within the lookback window.
 
-    Walks editions effective on or before ``day``, newest first, picking the newest
-    whose calendar span reaches ``day`` within ``CALENDAR_LOOKBACK_EDITIONS`` older
-    editions. Split-endpoint merged editions resolve each endpoint independently.
-    When no edition within the lookback reaches ``day``, falls back to the newest
-    valid candidate.
+    Walks every edition effective on or before ``day``, newest first, including
+    each capture recorded on one effective date, picking the newest whose calendar
+    span reaches ``day`` within ``CALENDAR_LOOKBACK_EDITIONS`` older editions.
+    Split-endpoint merged editions resolve each endpoint independently. When no
+    edition within the lookback reaches ``day``, falls back to the newest valid
+    candidate.
 
-    Explicit policy options preserve current differences between callers:
-    - ``one_per_effective_date``: inspect only the newest edition per effective date
-      rather than every capture recorded on that date.
-    - ``keep_unreadable_newest``: return an unreadable newest edition immediately
-      instead of looking back to an older edition.
-    - ``count_unreadable_in_lookback``: count unreadable or rejected candidates
-      against the lookback limit.
+    One policy serves the clean day, the live schedule and feed validation, so they
+    agree on the edition in force: an unreadable or rejected edition says nothing
+    about the calendar, so it is looked past and never shortens the lookback.
     """
     # A storage failure says nothing about the edition, so it is never a reason to
     # pass over one: it stops the choice unless the caller names its own span errors.
@@ -388,7 +375,7 @@ def choose_edition[T](
     all_candidates = [
         (effective, edition)
         for effective in sorted(editions, reverse=True)
-        for edition in (editions[effective][:1] if one_per_effective_date else editions[effective])
+        for edition in editions[effective]
     ]
 
     trail: list[ExaminedCandidate] = []
@@ -396,10 +383,10 @@ def choose_edition[T](
     fallbacks: list[tuple[int, date, Edition, Any]] = []
     examined = 0
 
-    def advance_budget(counts: bool) -> bool:
+    def lookback_spent() -> bool:
+        """Count a valid candidate that does not reach the day against the lookback."""
         nonlocal examined
-        if counts:
-            examined += 1
+        examined += 1
         return examined > CALENDAR_LOOKBACK_EDITIONS
 
     for ident, (effective, listed) in enumerate(all_candidates, 1):
@@ -411,8 +398,6 @@ def choose_edition[T](
             value = edition if accept is None else accept(ident, edition)
             if value is None:
                 trail.append(ExaminedCandidate(effective, edition, "rejected"))
-                if advance_budget(count_unreadable_in_lookback):
-                    break
                 continue
             trail.append(ExaminedCandidate(effective, edition, "selected_merged"))
             return EditionChoice(effective, edition, value, "merged", tuple(trail))
@@ -421,8 +406,6 @@ def choose_edition[T](
             value = edition if accept is None else accept(ident, edition)
             if value is None:
                 trail.append(ExaminedCandidate(effective, edition, "rejected"))
-                if advance_budget(count_unreadable_in_lookback):
-                    break
                 continue
             span = part_span(edition)
             if _span_covers(span, day):
@@ -431,7 +414,7 @@ def choose_edition[T](
             outcome: CandidateOutcome = "out_of_span" if span is not None else "no_calendar_span"
             trail.append(ExaminedCandidate(effective, edition, outcome, span))
             fallbacks.append((ident, effective, edition, value))
-            if advance_budget(True):
+            if lookback_spent():
                 break
             continue
 
@@ -447,26 +430,17 @@ def choose_edition[T](
             unreadable = True
 
         if unreadable:
-            if examined == 0 and keep_unreadable_newest and accept is None:
-                trail.append(ExaminedCandidate(effective, edition, "selected_unreadable_newest"))
-                return EditionChoice(
-                    effective, edition, edition, "unreadable_newest", tuple(trail)
-                )
             if accept is None:
                 trail.append(ExaminedCandidate(effective, edition, "unreadable"))
                 fallbacks.append((ident, effective, edition, edition))
-                if advance_budget(count_unreadable_in_lookback):
-                    break
                 continue
             value = accept(ident, edition)
             if value is None:
                 trail.append(ExaminedCandidate(effective, edition, "rejected"))
-                if advance_budget(count_unreadable_in_lookback):
-                    break
                 continue
             trail.append(ExaminedCandidate(effective, edition, "no_calendar_span"))
             fallbacks.append((ident, effective, edition, value))
-            if advance_budget(True):
+            if lookback_spent():
                 break
             continue
 
@@ -474,8 +448,6 @@ def choose_edition[T](
             value = edition if accept is None else accept(ident, edition)
             if value is None:
                 trail.append(ExaminedCandidate(effective, edition, "rejected", span))
-                if advance_budget(count_unreadable_in_lookback):
-                    break
                 continue
             trail.append(ExaminedCandidate(effective, edition, "selected_in_span", span))
             return EditionChoice(effective, edition, value, "in_span", tuple(trail))
@@ -484,7 +456,7 @@ def choose_edition[T](
             # Calendar does not reach the day; defer any full parse unless fallback needs it.
             trail.append(ExaminedCandidate(effective, edition, "out_of_span", span))
             fallbacks.append((ident, effective, edition, None if accept is not None else edition))
-            if advance_budget(True):
+            if lookback_spent():
                 break
             continue
 
@@ -492,14 +464,12 @@ def choose_edition[T](
         if accept is None:
             trail.append(ExaminedCandidate(effective, edition, "no_calendar_span"))
             fallbacks.append((ident, effective, edition, edition))
-            if advance_budget(True):
+            if lookback_spent():
                 break
             continue
         value = accept(ident, edition)
         if value is None:
             trail.append(ExaminedCandidate(effective, edition, "rejected"))
-            if advance_budget(count_unreadable_in_lookback):
-                break
             continue
         resolved_span = part_span(edition)
         if _span_covers(resolved_span, day):
@@ -507,7 +477,7 @@ def choose_edition[T](
             return EditionChoice(effective, edition, value, "in_span", tuple(trail))
         trail.append(ExaminedCandidate(effective, edition, "no_calendar_span", resolved_span))
         fallbacks.append((ident, effective, edition, value))
-        if advance_budget(True):
+        if lookback_spent():
             break
 
     for fb_ident, fb_effective, fb_edition, preloaded in fallbacks:

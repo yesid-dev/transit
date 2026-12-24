@@ -549,7 +549,7 @@ def stage_schedule(
         return None
     # Choosing an edition reads its calendar, so keep those archives for the copy below.
     read = lru_cache(maxsize=4)(raw.read_bytes)
-    chosen = choose_edition(editions, day, read=read, count_unreadable_in_lookback=True)
+    chosen = choose_edition(editions, day, read=read)
     if chosen is None:
         return None
     effective, edition = chosen.effective_date, chosen.edition

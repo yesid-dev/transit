@@ -338,7 +338,6 @@ def load_contexts(
             candidate_day,
             span_of=span_for_edition,
             accept=parse_edition,
-            count_unreadable_in_lookback=False,
         )
         last_read = None
         if choice is not None:
