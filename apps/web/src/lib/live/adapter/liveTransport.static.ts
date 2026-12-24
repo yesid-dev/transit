@@ -1,6 +1,6 @@
 import { browser } from '$app/env';
 import { getV1Runtime } from '#lib/live/runtime.ts';
-import { scheduleIndexSchema, type ScheduleEdition } from '#lib/search/searchIndex.ts';
+import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 import { BasemapFileSchema } from '#lib/schemas/basemap.ts';
 import { RouteFileSchema } from '#lib/schemas/route.ts';
 import { RoutesIndexSchema } from '#lib/schemas/routes_index.ts';
@@ -25,6 +25,31 @@ interface EditionLookup {
 }
 
 const browserEditions = new Map<string, CachedEdition>();
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+	typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * `/api/schedule-edition` is this app's own endpoint and sends an edition the server already
+ * validated against `scheduleIndexSchema`. Re-running that schema over every stop and direction
+ * blocked a phone's main thread for the whole timetable, so the browser checks only the envelope;
+ * each route or stop is still parsed against its own schema when a screen reads it.
+ */
+function editionFromBody(body: unknown): ScheduleEdition | null {
+	if (!isRecord(body) || !('schedule' in body)) throw new Error('Schedule edition malformed');
+	const { schedule } = body;
+	if (schedule === null) return null;
+	if (
+		!isRecord(schedule) ||
+		typeof schedule.date !== 'string' ||
+		!Array.isArray(schedule.routes) ||
+		!Array.isArray(schedule.stops) ||
+		(schedule.route_directions !== undefined && !isRecord(schedule.route_directions))
+	) {
+		throw new Error('Schedule edition malformed');
+	}
+	return schedule as ScheduleEdition;
+}
 const editionLookups = new WeakMap<ScheduleEdition, EditionLookup>();
 
 function lookupFor(edition: ScheduleEdition): EditionLookup {
@@ -51,7 +76,7 @@ async function editionFor(ctx?: AdapterCtx): Promise<ScheduleEdition> {
 	const request = async () => {
 		const response = await fetchOf(ctx)(`/api/schedule-edition?${new URLSearchParams({ city })}`);
 		if (!response.ok) throw new Error('Schedule edition unavailable');
-		const { schedule } = scheduleIndexSchema.parse(await response.json());
+		const schedule = editionFromBody(await response.json());
 		if (!schedule) throw new Error('Schedule edition unavailable');
 		return schedule;
 	};
@@ -108,10 +133,14 @@ export const staticPort = {
 		const { routesById, stopNames } = lookupFor(edition);
 		const route = routesById.get(routeId);
 		if (!route) return null;
-		const directions = (edition.route_directions?.[route.id] ?? []).map((direction) => ({
-			...direction,
-			stops: (direction.stops ?? []).map((stop) => ({ ...stop, name: stopNames.get(stop.id) })),
-		}));
+		// Geometry belongs to the map's shape reader, not to a route file.
+		const directions = (edition.route_directions?.[route.id] ?? []).map((entry) => {
+			const { shape: _shape, ...direction } = entry as typeof entry & { shape?: unknown };
+			return {
+				...direction,
+				stops: (direction.stops ?? []).map((stop) => ({ ...stop, name: stopNames.get(stop.id) })),
+			};
+		});
 		return RouteFileSchema.parse({
 			...route,
 			generated_utc: generated(edition),
