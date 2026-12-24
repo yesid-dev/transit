@@ -323,7 +323,12 @@ describe('Rankings when exclusions have mixed reasons on measured days', () => {
 });
 
 describe('Rankings that leave out low-coverage days', () => {
-	const answer = (rows: RankingsRecord['rows'], included: string[]): RankingsRecord => ({
+	const week = ['12', '13', '14', '15', '16', '17', '18'].map((day) => `2026-11-${day}`);
+	const answer = (
+		rows: RankingsRecord['rows'],
+		included: string[],
+		excluded: string[],
+	): RankingsRecord => ({
 		form: 'ranking',
 		kind: 'stop',
 		measure: 'late',
@@ -336,13 +341,12 @@ describe('Rankings that leave out low-coverage days', () => {
 		coverage_note: null,
 		evidence: {
 			start_date: '2026-11-12',
-			end_date: '2026-11-13',
+			end_date: '2026-11-18',
 			days_included: included,
-			days_measured: ['2026-11-12', '2026-11-13'],
+			// Every measured day of the period, also the days a day filter leaves aside.
+			days_measured: week,
 			days_not_measured: [],
-			days_excluded_low_coverage: ['2026-11-12', '2026-11-13'].filter(
-				(day) => !included.includes(day),
-			),
+			days_excluded_low_coverage: excluded,
 			method_version: 'punctuality-v3',
 			cleaning_versions: [12],
 			query_ms: 12,
@@ -368,14 +372,16 @@ describe('Rankings that leave out low-coverage days', () => {
 		[
 			'en',
 			[row],
-			['2026-11-12'],
+			week.slice(1),
+			week.slice(0, 1),
 			'1 day excluded (under 25% of scheduled stops observed).',
-			'1 stop with enough to judge · 1 day',
+			'1 stop with enough to judge · 6 days',
 		],
 		[
 			'fr',
 			[row],
-			['2026-11-12'],
+			['2026-11-14'],
+			['2026-11-15'],
 			'1 jour exclu (moins de 25\u00a0% des passages prévus observés).',
 			'1 arrêt avec assez de données pour conclure · 1 jour',
 		],
@@ -383,23 +389,24 @@ describe('Rankings that leave out low-coverage days', () => {
 			'en',
 			[],
 			[],
+			['2026-11-14', '2026-11-15'],
 			'2 days excluded (under 25% of scheduled stops observed).',
 			'0 stops with enough to judge · 0 days',
 		],
-	] as const)('says so and counts the other days (%s, %j)', async (...given) => {
-		const [locale, rows, included, notice, counted] = given;
+	] as const)('says so and counts only the days ranked (%s, %j)', async (...given) => {
+		const [locale, rows, included, excluded, notice, counted] = given;
 		const view = render(Rankings, {
 			props: {
 				locale,
 				url,
 				record: {
 					selection: { kind: 'stop', measure: 'late', serviceClass: null },
-					period: { preset: null, from: '2026-11-12', to: '2026-11-13' },
+					period: { preset: null, from: '2026-11-12', to: '2026-11-18' },
 					city: CITY,
 					notTracked: false,
 					answer: Promise.resolve({
 						kind: 'answer' as const,
-						answer: answer([...rows], [...included]),
+						answer: answer([...rows], [...included], [...excluded]),
 						identities: { stops: {}, headsigns: {} },
 					}),
 					reference: null,

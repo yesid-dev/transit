@@ -853,7 +853,6 @@
 		: null}
 	{@const result = settledReference() ?? null}
 	{@const reference = rankingReference(result, data, measure, locale)}
-	{@const { days_measured, days_excluded_low_coverage: excluded } = data.evidence}
 	<AboutFigures
 		title={aboutTitle}
 		class="lg:min-h-[27rem]"
@@ -866,7 +865,7 @@
 			{
 				key: 'counted',
 				label: t('Counted', 'Ce qui est compté'),
-				text: `${rankedCount(data)} · ${countedUnit(days_measured.length - (excluded?.length ?? 0), 'day', locale)}`,
+				text: `${rankedCount(data)} · ${countedUnit(data.evidence.days_included.length, 'day', locale)}`,
 			},
 			{
 				key: 'observed',
