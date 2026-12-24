@@ -91,7 +91,7 @@
 		record,
 		heading,
 		lineCount,
-		realTime = true,
+		realTime,
 		mapPicture = null,
 		scheduleOnly = false,
 	}: {
@@ -104,7 +104,7 @@
 		heading: Snippet;
 		lineCount: number;
 		/** The agency publishes real-time data for a line that stops here. */
-		realTime?: boolean;
+		realTime: boolean;
 		/** The city's basemap picture framed on this stop. */
 		mapPicture?: MapEntryPicture | null;
 		/** Every line here is one the agency publishes no live data for, such as a metro. */

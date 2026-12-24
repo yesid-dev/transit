@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { StatusMark } from '@yesid/ui/brand';
 	import type { Attachment } from 'svelte/attachments';
-	import type { MapEntryPicture } from './mapEntry.ts';
+	import type { MapEntryDrawing, MapEntryPicture } from './mapEntry.ts';
 	import { POSTER, type PosterPoint } from './posterProjection.ts';
 
 	/*
@@ -15,6 +15,7 @@
 		drawing = {},
 		onfail,
 	}: MapEntryPicture & {
+		drawing?: MapEntryDrawing;
 		/** Called with the address of a picture that can't be shown. */
 		onfail: (poster: string) => void;
 	} = $props();

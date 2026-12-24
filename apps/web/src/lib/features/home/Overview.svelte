@@ -190,6 +190,7 @@
 			city: provider,
 			source: new URL(pinned),
 			placement: 'overview',
+			realTime: !modeNotice,
 			hasRecord: true,
 			picture: mapPicture,
 		}),
@@ -525,14 +526,7 @@
 					: undefined}
 			/>
 		{/await}
-		<OverviewContent
-			{locale}
-			{cities}
-			{cityGroups}
-			{entry}
-			network={liveNetwork}
-			noLiveData={!!modeNotice}
-		>
+		<OverviewContent {locale} {cities} {cityGroups} {entry} network={liveNetwork}>
 			<DashboardGrid
 				gutter={false}
 				minTile="max(22rem, calc((100% - var(--space-card-gap)) / 2))"

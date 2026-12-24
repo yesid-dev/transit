@@ -210,6 +210,28 @@ test('opening a map from a stop, a line or a departure names the page it was on'
 	expect(payloads.filter(({ n }) => n.startsWith('Map Open'))).toHaveLength(3);
 });
 
+test('opening a map from the Network page names the map and placement', async ({ page }) => {
+	const payloads = await capturePlausible(page);
+	await captureBeacon(page);
+	const network = `http://${domain}:${port}/network?provider=stm&frameMode=`;
+	const context = { locale: 'en', theme: 'dark', provider: 'stm', placement: 'network' };
+	const sent = (name: string) => payloads.filter(({ n }) => n === name);
+
+	await page.goto(network + 'record&recordFrom=2026-11-20&recordTo=2026-11-22');
+	await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
+	await page.getByRole('link', { name: mapEntryCopy.en.network.record.title, exact: true }).click();
+	await expect.poll(() => sent('Map Open Record').map(({ p }) => p)).toEqual([context]);
+	await expect(page).toHaveURL(/\/map\?.*frameMode=record/);
+	expect(new URL(sent('Map Open Record')[0]!.u).pathname).toBe('/network');
+
+	await page.goto(network + 'live');
+	await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
+	await page.getByRole('link', { name: mapEntryCopy.en.network.live.title, exact: true }).click();
+	await expect.poll(() => sent('Map Open Live').map(({ p }) => p)).toEqual([context]);
+	await expect(page).toHaveURL(/\/map\?.*frameMode=live/);
+	expect(new URL(sent('Map Open Live')[0]!.u).pathname).toBe('/network');
+});
+
 test('toggling the theme sends one theme_switch event and updates subsequent pageviews', async ({
 	page,
 }) => {

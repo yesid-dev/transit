@@ -9,9 +9,8 @@
 	import { cityProjection } from './posterProjection.ts';
 
 	/*
-	 * A line's live card, on its own page and on its departures', under an answer that pulls what
-	 * follows it closer from 80rem. The route is asked for here and nowhere else, so a page that
-	 * shows no card asks for none.
+	 * A line's live card, on its own page and on its departures', spaced for the answer above it. Only
+	 * this asks for the route, so a page that shows no card asks for none.
 	 */
 	let {
 		entry,
@@ -23,34 +22,18 @@
 		entry: MapEntry;
 		city: CityId;
 		line: string;
-		vehicles?: readonly {
-			readonly lon: number;
-			readonly lat: number;
-			readonly status: StatusCode;
-		}[];
+		vehicles?: readonly { lon: number; lat: number; status: StatusCode }[];
 		fact?: MapEntryFact | null;
 	} = $props();
 
 	const project = $derived(cityProjection(page.data.provider));
 	const pictured = $derived(entry.picture !== null);
 	const route = lineRoute(() => ({ city, line, project: pictured ? project : null }));
-	const drawn = $derived(
+	const drawing = $derived(
 		entry.picture && project
-			? {
-					...entry,
-					picture: {
-						...entry.picture,
-						drawing: {
-							routes: route(),
-							vehicles: vehicles.map((vehicle) => ({
-								at: project(vehicle),
-								status: vehicle.status,
-							})),
-						},
-					},
-				}
-			: entry,
+			? { routes: route(), vehicles: vehicles.map((v) => ({ at: project(v), status: v.status })) }
+			: undefined,
 	);
 </script>
 
-<div class="min-w-0 min-[1280px]:mt-4 print:hidden"><MapEntryCard entry={drawn} {fact} /></div>
+<div class="min-w-0 min-[1280px]:mt-4 print:hidden"><MapEntryCard {entry} {drawing} {fact} /></div>

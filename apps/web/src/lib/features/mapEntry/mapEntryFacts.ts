@@ -16,15 +16,14 @@ export interface MapEntryFact {
 }
 
 /**
- * How many vehicles are late now, or null when the reading can't say: none has arrived, the city
- * publishes no positions for the chosen vehicle type, no vehicle is reporting, or no reporting
- * vehicle has a known delay.
+ * How many vehicles are late now, or null when the reading can't say: none has arrived, no vehicle
+ * is reporting, or no reporting vehicle has a known delay.
  */
 export function lateVehiclesFact(
 	network: Pick<NetworkFile, 'vehicles_in_service' | 'status_dist'> | null | undefined,
-	{ locale, unavailable }: { locale: Locale; unavailable: boolean },
+	locale: Locale,
 ): MapEntryFact | null {
-	if (!network || unavailable) return null;
+	if (!network) return null;
 	const { vehicles_in_service: reporting, status_dist: status } = network;
 	if (reporting <= 0 || status.unknown >= reporting) return null;
 	const t = mapEntryCopy[locale];
@@ -120,11 +119,8 @@ export function furthestBehindFact(
 	const number = latest?.delay == null ? null : minuteReading(latest.delay / 60, locale);
 	if (!latest || number === null) return null;
 	const t = mapEntryCopy[locale];
-	return {
-		lead: t.furthestBehind,
-		number,
-		...(latest.nextStop ? { words: t.nextStop(latest.nextStop.name) } : {}),
-	};
+	const words = latest.nextStop && t.nextStop(latest.nextStop.name);
+	return { lead: t.furthestBehind, number, words };
 }
 
 /** The next vehicle the stop's page lists, or null when none is or its line isn't published. */

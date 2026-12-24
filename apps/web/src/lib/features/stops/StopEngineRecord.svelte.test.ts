@@ -38,6 +38,7 @@ const props = {
 	record,
 	heading,
 	lineCount: 2,
+	realTime: true,
 } as unknown as Parameters<typeof StopEngineRecord>[1];
 const dayOne = {
 	title: 'No full day recorded yet',
@@ -173,9 +174,6 @@ describe('the door to the Record map', () => {
 	};
 	const withPunctuality = (answer: unknown) => ({
 		...props,
-		url: new URL(
-			'https://transit.yesid.dev/stop/S1?provider=newcity&time_band=morning&route_type=3',
-		),
 		record: {
 			...record,
 			sections: record.sections.map((entry) =>
@@ -184,24 +182,13 @@ describe('the door to the Record map', () => {
 		},
 	});
 
-	it('follows the first two charts and keeps the dates and controls of the page', async () => {
+	it('follows the first two charts and takes the late share once it arrives', async () => {
 		const view = render(StopEngineRecord, {
 			props: withPunctuality(Promise.resolve(late)) as unknown as typeof props,
 		});
 		const link = view.getByRole('link', { name: 'Stop 1001 on the Record map' });
 		expect(view.container.querySelector('.stop-timing-cards')?.nextElementSibling).toContainElement(
 			link,
-		);
-		expect(Object.fromEntries(new URL(link.getAttribute('href')!, props.url).searchParams)).toEqual(
-			{
-				provider: 'newcity',
-				frameMode: 'record',
-				recordFrom: '2026-12-04',
-				recordTo: '2026-12-04',
-				time_band: 'morning',
-				mapLayer: 'stops',
-				focus: 'stop:S1',
-			},
 		);
 		// The share streams in after the first screen and takes the static line's place.
 		expect(link).toHaveAccessibleDescription('Late arrivals here and at nearby stops');

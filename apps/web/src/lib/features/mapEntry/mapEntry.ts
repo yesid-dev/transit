@@ -6,7 +6,7 @@ import { mapFocusValue } from '#lib/search/mapFocus.ts';
 import { parseFrameRouteType, type FrameMode } from '#lib/site/frameState.ts';
 import type { LineName } from '#lib/site/lineDirectory.ts';
 import { mapEntryCopy } from './mapEntry.copy.ts';
-import { frameCentre, type PosterFrame, type PosterPoint } from './posterProjection.ts';
+import type { PosterFrame, PosterPoint } from './posterProjection.ts';
 
 /** One stop or one line, as its own page knows it. */
 interface OneSubject {
@@ -34,7 +34,7 @@ export type MapEntrySubject =
 /** What is drawn over the picture, in the picture's own pixels. */
 export interface MapEntryDrawing {
 	/** The stop the card is about, or the line's stop its sentence names. */
-	readonly ring?: PosterPoint;
+	readonly ring?: PosterPoint | null;
 	/** A line's stops. */
 	readonly stops?: readonly PosterPoint[];
 	/** A line's route, as SVG paths. */
@@ -46,7 +46,6 @@ export interface MapEntryDrawing {
 export interface MapEntryPicture {
 	readonly posters: { readonly light: string; readonly dark: string };
 	readonly frame: PosterFrame;
-	readonly drawing?: MapEntryDrawing;
 }
 
 /** The page the card sits on. */
@@ -60,7 +59,7 @@ export interface MapEntryPage {
 	 * False when the map has nothing of the subject to show in either view: no real-time data is
 	 * published for it, or the timetable doesn't place it.
 	 */
-	readonly realTime?: boolean;
+	readonly realTime: boolean;
 	/** False until the city's first day of record, when only the live map has something to show. */
 	readonly hasRecord?: boolean;
 	/** The city's own picture, framed on the subject, or null for a card in words only. */
@@ -118,7 +117,7 @@ function doorOf(subject: MapEntrySubject, mode: FrameMode, locale: Locale, sourc
 export function mapEntry(
 	subject: MapEntrySubject,
 	view: FrameMode,
-	{ locale, city, source, placement, realTime = true, hasRecord = true, picture }: MapEntryPage,
+	{ locale, city, source, placement, realTime, hasRecord = true, picture }: MapEntryPage,
 ): MapEntry | null {
 	if (!city || !realTime) return null;
 	const mode = view === 'record' && !hasRecord ? 'live' : view;
@@ -135,9 +134,6 @@ export function mapEntry(
 			staticLine: line,
 		},
 		placement,
-		picture:
-			picture && subject.kind === 'stop'
-				? { ...picture, drawing: { ring: frameCentre(picture.frame) } }
-				: picture,
+		picture,
 	};
 }

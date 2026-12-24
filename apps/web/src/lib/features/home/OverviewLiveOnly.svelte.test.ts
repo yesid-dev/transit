@@ -152,3 +152,26 @@ it('keeps the agency name as the subtitle when the timetable is unavailable', ()
 	expect(container.querySelector('.overview-cards')).toBeNull();
 	expect(screen.getByRole('article', { name: overviewCopy.en.live })).toBeVisible();
 });
+
+it.each(['live', 'record'] as const)(
+	'omits the map entry card and stays one column when the vehicle type has no real-time data (%s)',
+	(mode) => {
+		createLiveStore.mockReturnValue(null);
+		const { container } = render(OverviewLiveOnly, {
+			props: {
+				locale: 'en',
+				city: 'Fixtureville',
+				operator: 'Fixture Transit',
+				mode,
+				provider: 'fixture-city',
+				href: `https://transit.test/?provider=fixture-city&frameMode=${mode}`,
+				manifest,
+				totals: null,
+				modeNotice: { short: 'Metro: real-time not available', long: 'No real-time data.' },
+			},
+		});
+		expect(container.querySelector('[data-slot="map-entry"]')).toBeNull();
+		expect(container.querySelector('a[href*="/map"]')).toBeNull();
+		expect(container.querySelector('[data-slot="screen-content"]')).not.toHaveClass('with-entry');
+	},
+);

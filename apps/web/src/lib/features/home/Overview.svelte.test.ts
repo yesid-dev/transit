@@ -431,3 +431,31 @@ it.each(['en', 'fr'] as const)(
 		}
 	},
 );
+
+it.each(['record', 'live'] as const)(
+	'omits the map entry card and stays one column when the vehicle type has no real-time data (%s)',
+	(mode) => {
+		const { container } = render(Overview, {
+			props: {
+				city: 'Fixture City',
+				locale: 'en',
+				mode,
+				provider,
+				href,
+				modeNotice: { short: 'Metro: real-time not available', long: 'No real-time data.' },
+				record: {
+					period,
+					previous: previousPeriod(period),
+					punctuality: answer(measure()),
+					baseline: answer(measure()),
+					delivery: answer(delivered),
+					lines: answer(ranking),
+					stops: answer(ranking),
+				},
+			},
+		});
+		expect(container.querySelector('[data-slot="map-entry"]')).toBeNull();
+		expect(container.querySelector('a[href*="/map"]')).toBeNull();
+		expect(container.querySelector('[data-slot="screen-content"]')).not.toHaveClass('with-entry');
+	},
+);

@@ -2,9 +2,10 @@
 	import { Card } from '@yesid/ui/card';
 	import { mapCredit } from '#lib/features/map/mapCredit.ts';
 	import { trackMapOpen } from '#lib/site/analytics.ts';
-	import type { MapEntry } from './mapEntry.ts';
+	import type { MapEntry, MapEntryDrawing } from './mapEntry.ts';
 	import type { MapEntryFact } from './mapEntryFacts.ts';
 	import MapEntryPicture from './MapEntryPicture.svelte';
+	import { frameCentre } from './posterProjection.ts';
 
 	/*
 	 * One door to the map beside a picture of the city. Its link covers the card, picture included.
@@ -12,9 +13,12 @@
 	 */
 	let {
 		entry,
+		drawing,
 		fact = null,
 	}: {
 		entry: MapEntry;
+		/** What the picture shows of a line. A stop is ringed where it is: at the picture's centre. */
+		drawing?: MapEntryDrawing;
 		/** A reading that takes the static line's place under the title. */
 		fact?: MapEntryFact | null;
 	} = $props();
@@ -29,6 +33,9 @@
 			: null,
 	);
 
+	const drawn = $derived(
+		picture && entry.subject === 'stop' ? { ring: frameCentre(picture.frame) } : drawing,
+	);
 	// The comma after a number hugs it.
 	const gap = $derived(fact?.words?.startsWith(',') ? '' : ' ');
 
@@ -63,7 +70,11 @@
 					<span>{mapCredit.tiles.label}</span>
 				</p>
 				<div class="picture">
-					<MapEntryPicture {...picture} onfail={(poster) => (failedPoster = poster)} />
+					<MapEntryPicture
+						{...picture}
+						drawing={drawn}
+						onfail={(poster) => (failedPoster = poster)}
+					/>
 				</div>
 			{/if}
 		</div>

@@ -38,23 +38,20 @@ describe('lateVehiclesFact', () => {
 		['fr', 1234, '1 234 véhicules en retard'],
 	] as const)('counts the late vehicles (%s, %i)', (locale, late, words) => {
 		const network = reading({ reporting: 2000, late });
-		expect(said(lateVehiclesFact(network, { locale, unavailable: false }))).toBe(words);
+		expect(said(lateVehiclesFact(network, locale))).toBe(words);
 	});
 
 	it.each([
-		['no reading has arrived', null, false],
-		['the city has no positions for the vehicle type', reading(), true],
-		['no vehicle is reporting', reading({ reporting: 0, late: 0, unknown: 0 }), false],
-		['every delay is unknown', reading({ reporting: 35, late: 0, unknown: 35 }), false],
-	] as const)('says nothing when %s', (_, network, unavailable) => {
-		expect(lateVehiclesFact(network, { locale: 'en', unavailable })).toBeNull();
+		['no reading has arrived', null],
+		['no vehicle is reporting', reading({ reporting: 0, late: 0, unknown: 0 })],
+		['every delay is unknown', reading({ reporting: 35, late: 0, unknown: 35 })],
+	] as const)('says nothing when %s', (_, network) => {
+		expect(lateVehiclesFact(network, 'en')).toBeNull();
 	});
 
 	it('speaks as soon as one delay is known', () => {
 		const network = reading({ reporting: 36, late: 0, unknown: 35 });
-		expect(said(lateVehiclesFact(network, { locale: 'en', unavailable: false }))).toBe(
-			'No vehicle late now',
-		);
+		expect(said(lateVehiclesFact(network, 'en'))).toBe('No vehicle late now');
 	});
 });
 

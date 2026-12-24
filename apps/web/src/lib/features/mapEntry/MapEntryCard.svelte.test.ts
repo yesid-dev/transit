@@ -21,6 +21,7 @@ const entry = (view: 'live' | 'record', page: Partial<MapEntryPage> = {}) =>
 		city: 'fixture_city',
 		source: new URL('https://transit.test/?provider=fixture_city'),
 		placement: 'overview',
+		realTime: true,
 		hasRecord: true,
 		picture,
 		...page,
@@ -129,10 +130,8 @@ it('counts a click and a middle click with the view opened, never a right click'
 });
 
 it('draws a line’s route or stops, and its vehicles by their status', async () => {
-	const network = entry('live');
-	const drawn = (drawing: MapEntryDrawing) => ({
-		entry: { ...network, picture: { ...picture, drawing } },
-	});
+	const line = { ...entry('live'), subject: 'line' } as const;
+	const drawn = (drawing: MapEntryDrawing) => ({ entry: line, drawing });
 	const { container, rerender } = render(MapEntryCard, {
 		props: drawn({
 			routes: ['M1 1L2 2'],
@@ -165,6 +164,7 @@ it('draws a line’s route or stops, and its vehicles by their status', async ()
 	);
 	expect(container.querySelector('.ink')).toHaveAttribute('d', 'M10.0 20.0h0M30.0 40.0h0');
 	expect(container.querySelector('.vehicle, .ring')).toBeNull();
-	await rerender(drawn({ routes: [] }));
+	await rerender({ entry: { ...line, subject: 'stop' } });
 	expect(container.querySelector('.ink')).toBeNull();
+	expect(container.querySelector<HTMLElement>('.ring')!.style.left).toBe('50%');
 });

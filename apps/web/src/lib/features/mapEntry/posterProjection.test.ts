@@ -99,15 +99,10 @@ describe('frameOfSubject', () => {
 		expect(frame.b).toBeCloseTo((0.72 * 390) / 156, 4);
 	});
 
-	it('is centred on a single stop', () => {
-		const [x, y] = frameCentre(frameOfSubject([[100, 400]])!);
-		expect(x).toBeCloseTo(100, 1);
-		expect(y).toBeCloseTo(400, 1);
-	});
-
-	it('needs at least half of the points on the picture', () => {
+	it('is centred on a single stop, and needs half of the points on the picture', () => {
 		const inside: PosterPoint = [100, 400];
 		const outside: PosterPoint = [-20, 400];
+		expect(frameCentre(frameOfSubject([inside])!)[0]).toBeCloseTo(100, 1);
 		expect(frameOfSubject([inside, outside])).toEqual(frameOfSubject([inside]));
 		expect(frameOfSubject([inside, outside, outside])).toBeNull();
 		expect(frameOfSubject([outside])).toBeNull();

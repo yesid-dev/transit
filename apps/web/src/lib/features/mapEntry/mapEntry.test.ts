@@ -14,6 +14,7 @@ const page = {
 	city: 'fixture_city',
 	source,
 	placement: 'overview',
+	realTime: true,
 	hasRecord: true,
 	picture,
 } satisfies MapEntryPage;
@@ -61,11 +62,39 @@ describe('the door to the whole city', () => {
 		}
 	});
 
+	it('treats omitted hasRecord as recorded and ignores it in live view', () => {
+		const { hasRecord: _, ...withoutHasRecord } = page;
+		expect(mapEntry(network, 'live', withoutHasRecord)?.door.view).toBe('live');
+		expect(mapEntry(network, 'record', withoutHasRecord)?.door.view).toBe('record');
+	});
+
+	it('is absent when realTime is false, in either view', () => {
+		for (const view of ['live', 'record'] as const) {
+			expect(mapEntry(network, view, { ...page, realTime: false })).toBeNull();
+			expect(mapEntry(network, view, { ...page, realTime: false, hasRecord: false })).toBeNull();
+		}
+	});
+
 	it('stays without a picture, and is absent without a city', () => {
 		expect(mapEntry(network, 'live', { ...page, picture: null })).toMatchObject({ picture: null });
 		expect(mapEntry(network, 'live', { ...page, city: '' })).toBeNull();
 	});
 });
+
+const kept = {
+	provider: 'fixture_city',
+	recordFrom: '2026-11-08',
+	recordTo: '2026-11-14',
+	day_type: 'weekday',
+	time_band: 'morning',
+};
+const line = {
+	kind: 'line',
+	id: 'route-51',
+	name: { number: '51', label: '51 · Main' },
+	type: 3,
+	live: true,
+} as const;
 
 describe('the door to one stop', () => {
 	const stop = { kind: 'stop', id: 'S/1', code: '55289', live: true } as const;
@@ -84,50 +113,18 @@ describe('the door to one stop', () => {
 		const { pathname, searchParams } = address(opened('55289').door.href);
 		expect(pathname).toBe(locale === 'fr' ? '/fr/map' : '/map');
 		expect(Object.fromEntries(searchParams)).toEqual({
-			provider: 'fixture_city',
+			...kept,
 			frameMode: view,
-			recordFrom: '2026-11-08',
-			recordTo: '2026-11-14',
-			day_type: 'weekday',
-			time_band: 'morning',
 			// The stop's page counts every vehicle type, so the chosen one stays behind.
 			...(view === 'record' ? { mapLayer: 'stops' } : {}),
 			focus: 'stop:S/1',
 		});
 	});
-
-	it('is ringed at the centre of its picture', () => {
-		const framed = { ...picture, frame: { fx: 0.5, fy: 0.25, a: 281, b: 281 } };
-		expect(mapEntry(stop, 'record', { ...onStop, picture: framed })?.picture).toEqual({
-			...framed,
-			drawing: { ring: [195, 211] },
-		});
-		expect(mapEntry(stop, 'record', { ...onStop, picture: null })?.picture).toBeNull();
-	});
-
-	it('is closed on the live map alone without published predictions', () => {
-		expect(mapEntry({ ...stop, live: false }, 'live', onStop)).toBeNull();
-		expect(mapEntry({ ...stop, live: false }, 'record', onStop)).not.toBeNull();
-	});
 });
 
 describe('the door to one line', () => {
-	const line = {
-		kind: 'line',
-		id: 'route-51',
-		name: { number: '51', label: '51 · Main' },
-		type: 3,
-		live: true,
-	} as const;
 	const onLine = { ...page, placement: 'line' } as const;
 	const opened = (href: string) => Object.fromEntries(address(href).searchParams);
-	const kept = {
-		provider: 'fixture_city',
-		recordFrom: '2026-11-08',
-		recordTo: '2026-11-14',
-		day_type: 'weekday',
-		time_band: 'morning',
-	};
 
 	it.each([
 		['en', 'record', 'Line 51 on the Record map', 'Harbour on the Record map'],
@@ -156,11 +153,6 @@ describe('the door to one line', () => {
 		});
 	});
 
-	it('is closed on the live map alone without published vehicle positions', () => {
-		expect(mapEntry({ ...line, live: false }, 'live', onLine)).toBeNull();
-		expect(mapEntry({ ...line, live: false }, 'record', onLine)).not.toBeNull();
-	});
-
 	it('opens the live map from a departure, and nothing from its record', () => {
 		const departure = { ...page, placement: 'departure' } as const;
 		expect(mapEntry(line, 'live', departure)?.placement).toBe('departure');
@@ -168,15 +160,14 @@ describe('the door to one line', () => {
 	});
 });
 
-it.each(['live', 'record'] as const)(
-	'nothing opens a map with nothing of the subject to show (%s)',
-	(view) => {
-		const nothing = { ...page, realTime: false };
-		const line = { number: '51', label: '51' };
-		expect(mapEntry(network, view, nothing)).toBeNull();
-		expect(mapEntry({ kind: 'stop', id: 'S1', code: null, live: true }, view, nothing)).toBeNull();
-		expect(
-			mapEntry({ kind: 'line', id: '51', name: line, type: 3, live: true }, view, nothing),
-		).toBeNull();
-	},
-);
+describe('a stop or a line the map has nothing of', () => {
+	const stop = { kind: 'stop', id: 'S1', code: null, live: true } as const;
+
+	it.each([stop, line])('has no door in either view, or in Live alone ($kind)', (subject) => {
+		for (const view of ['live', 'record'] as const)
+			expect(mapEntry(subject, view, { ...page, realTime: false })).toBeNull();
+		// No predictions for the stop, or no vehicle positions for the line.
+		expect(mapEntry({ ...subject, live: false }, 'live', page)).toBeNull();
+		expect(mapEntry({ ...subject, live: false }, 'record', page)).not.toBeNull();
+	});
+});

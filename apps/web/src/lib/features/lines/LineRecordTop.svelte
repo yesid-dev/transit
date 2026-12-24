@@ -154,16 +154,12 @@
 				source: pinned,
 				placement: 'line',
 				realTime,
-				picture: mapPicture &&
-					project && {
-						...mapPicture,
-						drawing: {
-							stops: stops.map(project),
-							...(latest ? { ring: project(latest.stop) } : {}),
-						},
-					},
+				picture: mapPicture,
 			},
 		),
+	);
+	const drawing = $derived(
+		project ? { stops: stops.map(project), ring: latest && project(latest.stop) } : undefined,
 	);
 	let dailyTable = $state(false);
 	let hoursTable = $state(false);
@@ -516,7 +512,7 @@
 		</DashboardGrid>
 	</div>
 
-	{#if entry}<MapEntryCard {entry} fact={latestStopFact(latest, locale)} />{/if}
+	{#if entry}<MapEntryCard {entry} {drawing} fact={latestStopFact(latest, locale)} />{/if}
 
 	<!-- Own collapsed card after the top pair so Day by day stays above the desktop fold. -->
 	<ThresholdExplorer {locale} card id="thresholds" />
