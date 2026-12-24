@@ -17,6 +17,9 @@ export const ANALYTICS_EVENTS = [
 	'404',
 ] as const;
 
+/** Where a link to yesid.dev or to a repository sits on the page. */
+export const LINK_PLACEMENTS = ['menu', 'footer', 'page'] as const;
+
 /** The kinds of page a map entry card can sit on. */
 export const MAP_ENTRY_PLACEMENTS = [
 	'overview',
@@ -34,7 +37,7 @@ export const ANALYTICS_DIMENSIONS = {
 	locale: ['en', 'fr'],
 	theme: ['dark', 'light'],
 	kind: ['route', 'stop', 'vehicle', 'address'],
-	placement: ['menu', 'footer', 'page', ...MAP_ENTRY_PLACEMENTS],
+	placement: [...LINK_PLACEMENTS, ...MAP_ENTRY_PLACEMENTS],
 } as const;
 
 const cityPreset = (providers: readonly string[]) =>
@@ -81,7 +84,7 @@ export function outboundEvent({
 	return undefined;
 }
 
-function linkPlacement(link: Element): NonNullable<AnalyticsEventProps['placement']> {
+function linkPlacement(link: Element): (typeof LINK_PLACEMENTS)[number] {
 	if (link.closest('footer')) return 'footer';
 	if (link.closest('header, nav, [role="dialog"]')) return 'menu';
 	return 'page';

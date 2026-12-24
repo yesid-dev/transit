@@ -226,13 +226,43 @@ it.each([
 	},
 );
 
+const network = {
+	generated_utc: generated,
+	vehicles_in_service: 5,
+	status_dist: { early: 1, on_time: 1, late: 3, unknown: 0 },
+	late_lines: [],
+};
+
+it.each(['source-unreadable', 'unknown', 'transit'] as const)(
+	'keeps a late reading to itself, where its late stamp explains it (%s)',
+	(gap) => {
+		createLiveStore.mockReturnValue({
+			start: vi.fn(),
+			stop: vi.fn(),
+			familyStates: {
+				network: { phase: 'ready', health: healthFrom({ state: 'stale', ageSeconds: 300, gap }) },
+				alerts: { phase: 'idle', health: healthFrom({ state: 'live', ageSeconds: 10 }) },
+			},
+			alerts: null,
+			network,
+		});
+		const onNetwork = vi.fn();
+		render(OverviewLiveCard, {
+			props: {
+				locale: 'en',
+				manifest,
+				alertsAvailable: false,
+				operator: 'STM',
+				link: (path) => path,
+				onNetwork,
+			},
+		});
+		expect(screen.getByText(overviewCopy.en.reporting)).toBeVisible();
+		expect(onNetwork.mock.calls).toEqual([[null]]);
+	},
+);
+
 it('shares its reading with the page and keeps only the notices link in its foot', () => {
-	const network = {
-		generated_utc: generated,
-		vehicles_in_service: 5,
-		status_dist: { early: 1, on_time: 1, late: 3, unknown: 0 },
-		late_lines: [],
-	};
 	const family = { phase: 'ready', health: healthFrom({ state: 'live', ageSeconds: 10 }) };
 	createLiveStore.mockReturnValue({
 		start: vi.fn(),

@@ -4,7 +4,12 @@
 import * as env from '$app/env/public';
 import { sanitizeAnalyticsUrl } from '@yesid/analytics/client';
 import { RELAY_MAX_BODY_BYTES, relayAnalyticsEvent } from '@yesid/analytics/relay';
-import { ANALYTICS_DIMENSIONS, ANALYTICS_EVENTS } from '#lib/site/analytics.ts';
+import {
+	ANALYTICS_DIMENSIONS,
+	ANALYTICS_EVENTS,
+	LINK_PLACEMENTS,
+	MAP_ENTRY_PLACEMENTS,
+} from '#lib/site/analytics.ts';
 import { publishedNetwork } from '#lib/site/providerDisplay.ts';
 import { admitTelemetry, readTelemetryJson } from '#lib/server/telemetry.ts';
 import type { RequestHandler } from './$types';
@@ -12,7 +17,13 @@ import type { RequestHandler } from './$types';
 export const prerender = false;
 
 const eventNames = new Set<string>(['pageview', 'theme_switch', ...ANALYTICS_EVENTS]);
-const placedEvents = new Set(['Portfolio Click', 'Repo Click', 'Map Open Live', 'Map Open Record']);
+/** The events that carry a place, and the places each can name. */
+const placements = new Map<string, readonly string[]>([
+	['Portfolio Click', LINK_PLACEMENTS],
+	['Repo Click', LINK_PLACEMENTS],
+	['Map Open Live', MAP_ENTRY_PLACEMENTS],
+	['Map Open Record', MAP_ENTRY_PLACEMENTS],
+]);
 const allowed = (values: readonly string[], value: unknown): value is string =>
 	typeof value === 'string' && values.includes(value);
 const reply = (status: number) =>
@@ -60,8 +71,7 @@ function transitEvent(input: unknown, site: URL, domain: string) {
 		if (allowed(ANALYTICS_DIMENSIONS.theme, theme)) props.theme = theme;
 		if (typeof provider === 'string' && publishedNetwork(provider)) props.provider = provider;
 		if (n === 'Search Result' && allowed(ANALYTICS_DIMENSIONS.kind, kind)) props.kind = kind;
-		if (placedEvents.has(n) && allowed(ANALYTICS_DIMENSIONS.placement, placement))
-			props.placement = placement;
+		if (allowed(placements.get(n) ?? [], placement)) props.placement = placement;
 	}
 	const referrer = typeof r === 'string' ? httpUrl(r) : null;
 	return {

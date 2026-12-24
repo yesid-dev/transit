@@ -43,7 +43,7 @@ it('opens each map from one link named by its visible title', () => {
 	expect(root.querySelector('[aria-label]')).toBeNull();
 });
 
-it('draws both themes of the picture as decoration, with its credit', () => {
+it('draws both themes of the picture as decoration, with its credit in words', () => {
 	const { container } = render(MapEntryCard, { props: { entry: entry('live') } });
 	const images = [...container.querySelectorAll('img')];
 	expect(images.map((image) => image.getAttribute('src'))).toEqual([
@@ -55,15 +55,18 @@ it('draws both themes of the picture as decoration, with its credit', () => {
 		expect(image).toHaveAttribute('loading', 'lazy');
 		expect(image.closest('[aria-hidden="true"]')).not.toBeNull();
 	}
-	expect(screen.getByRole('link', { name: '© OpenStreetMap contributors' })).toHaveAttribute(
-		'href',
-		'https://www.openstreetmap.org/copyright',
-	);
-	expect(screen.getByRole('link', { name: '© Protomaps' })).toHaveAttribute(
-		'href',
-		'https://github.com/protomaps/basemaps',
-	);
+	// The credit is read beside the picture; the only links are the two doors.
+	expect(screen.getByText('© OpenStreetMap contributors')).toBeVisible();
+	expect(screen.getByText('© Protomaps')).toBeVisible();
+	expect(screen.getAllByRole('link')).toHaveLength(2);
 });
+
+/** A card in words only: no picture, no credit, and none of the picture's layout. */
+function expectWordsOnly(container: HTMLElement) {
+	expect(container.querySelector('img, .picture, .credit')).toBeNull();
+	expect(container.querySelector('.pictured')).toBeNull();
+	expect(container).not.toHaveTextContent('©');
+}
 
 it('is words only without a picture, and with a single door', () => {
 	const { container } = render(MapEntryCard, {
@@ -72,18 +75,27 @@ it('is words only without a picture, and with a single door', () => {
 	expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual([
 		'Open the live map',
 	]);
-	expect(container.querySelector('img, figure')).toBeNull();
+	expectWordsOnly(container);
 });
 
-it('drops a picture that fails to load, until the page has another', async () => {
+it.each([
+	['light', 0],
+	['dark', 1],
+] as const)('is words only once the %s picture fails', async (_, index) => {
 	const { container, rerender } = render(MapEntryCard, { props: { entry: entry('live') } });
-	await fireEvent.error(container.querySelector('img')!);
-	await waitFor(() => expect(container.querySelector('img')).toBeNull());
-	expect(screen.getByRole('link', { name: 'Open the live map' })).toBeVisible();
+	await fireEvent.error(container.querySelectorAll('img')[index]!);
+	await waitFor(() => expectWordsOnly(container));
+	expect(screen.getAllByRole('link')).toHaveLength(2);
+
+	// A client navigation brings the same addresses in new data: they are not asked for again.
+	await rerender({ entry: entry('record', { picture: structuredClone(picture) }) });
+	expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Open the Record map');
+	expectWordsOnly(container);
 
 	const other = { ...picture, posters: { light: '/map/b-light.avif', dark: '/map/b-dark.avif' } };
 	await rerender({ entry: entry('live', { picture: other }) });
 	expect(container.querySelector('img')).toHaveAttribute('src', '/map/b-light.avif');
+	expect(screen.getByText('© Protomaps')).toBeVisible();
 });
 
 it('puts the live fact in the static line’s place', async () => {

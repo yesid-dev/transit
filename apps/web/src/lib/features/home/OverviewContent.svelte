@@ -21,7 +21,7 @@
 		children,
 	}: ComponentProps<typeof OverviewIntro> & {
 		entry: MapEntry | null;
-		/** The reading the Live now card shows, once it has one. */
+		/** The Live now card's reading while it is current. */
 		network: NetworkFile | null;
 		/** The agency publishes no real-time data for the chosen vehicle type. */
 		noLiveData: boolean;
@@ -57,6 +57,12 @@
 	/* Keep the empty second track while the browser parses the first card. */
 	.screen-content :global(.overview-cards) {
 		grid-template-columns: repeat(auto-fill, minmax(min(var(--min-tile), 100%), 1fr));
+	}
+	/* The doors aren't printed, so paper keeps one column. */
+	@media print {
+		.overview-content {
+			container-type: normal;
+		}
 	}
 	/* Two 22rem cards and their gap. The last row of the opening takes what the doors need, so the
 	   introduction keeps its place against the title. */

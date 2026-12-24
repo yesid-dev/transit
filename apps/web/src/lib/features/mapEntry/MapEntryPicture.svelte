@@ -6,14 +6,24 @@
 	 * A city's basemap picture behind a small window. The frame's four numbers and the window's own
 	 * size place it in CSS alone, so the server draws the final crop and nothing is measured.
 	 */
-	let { posters, frame, onfail }: MapEntryPicture & { onfail: () => void } = $props();
+	let {
+		posters,
+		frame,
+		onfail,
+	}: MapEntryPicture & {
+		/** Called with the address of a picture that can't be shown. */
+		onfail: (poster: string) => void;
+	} = $props();
 
-	const reportFailure: Attachment<HTMLImageElement> = (image) => {
-		// A picture that failed before the page hydrated fires no event here.
-		if (image.complete && image.naturalWidth === 0) image.decode().catch(onfail);
-		image.addEventListener('error', onfail);
-		return () => image.removeEventListener('error', onfail);
-	};
+	const reportFailure =
+		(poster: string): Attachment<HTMLImageElement> =>
+		(image) => {
+			const failed = () => onfail(poster);
+			// A picture that failed before the page hydrated fires no event here.
+			if (image.complete && image.naturalWidth === 0) image.decode().catch(failed);
+			image.addEventListener('error', failed);
+			return () => image.removeEventListener('error', failed);
+		};
 </script>
 
 <div class="window" aria-hidden="true">
@@ -34,7 +44,7 @@
 				width="390"
 				height="844"
 				data-poster-theme={theme}
-				{@attach reportFailure}
+				{@attach reportFailure(posters[theme])}
 			/>
 		{/each}
 	</div>

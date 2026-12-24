@@ -102,12 +102,17 @@ describe('POST /relay/e', () => {
 		});
 	});
 
-	it.each(['Map Open Live', 'Map Open Record'])(
-		'forwards %s with the kind of page its card was on',
-		async (n) => {
+	it.each([
+		['Map Open Live', 'overview', 'footer'],
+		['Map Open Record', 'line', 'menu'],
+		['Portfolio Click', 'footer', 'overview'],
+		['Repo Click', 'page', 'rankings'],
+	])(
+		'forwards %s with a place of its own kind (%s), never another event’s (%s)',
+		async (n, own, crossed) => {
 			const upstream = vi.fn(async () => new Response('', { status: 202 }));
 			vi.stubGlobal('fetch', upstream);
-			for (const placement of ['overview', 'anything else'])
+			for (const placement of [own, crossed, 'anything else'])
 				await call({
 					...pageview,
 					n,
@@ -117,7 +122,7 @@ describe('POST /relay/e', () => {
 				([, init]) => JSON.parse(init.body as string).p,
 			);
 			const context = { locale: 'en', theme: 'dark', provider: 'stm' };
-			expect(sent).toEqual([{ ...context, placement: 'overview' }, context]);
+			expect(sent).toEqual([{ ...context, placement: own }, context, context]);
 		},
 	);
 

@@ -56,7 +56,7 @@
 		operatorOf?: string | null;
 		link: (path: string, live?: boolean) => string;
 		onCaptureAge?: (age: number | null) => void;
-		/** Shares the card's live reading with the page, which has no live store of its own. */
+		/** Shares the card's reading with the page, which has no live store of its own; null when late. */
 		onNetwork?: (network: NetworkFile | null) => void;
 		/** The rail's Mode; the parent re-keys the card when it changes. */
 		routeType?: number;
@@ -90,10 +90,10 @@
 	const alertHealth = $derived(live?.familyStates.alerts.health);
 	const healthAge = $derived(health ? (feedAge(health)?.seconds ?? null) : null);
 	$effect(() => onCaptureAge?.(healthAge));
-	$effect(() => onNetwork?.(live?.network ?? null));
 	const late = $derived(
 		health ? lateNotice([health], { agency, locale, countNoData: false }) : null,
 	);
+	$effect(() => onNetwork?.(late ? null : (live?.network ?? null)));
 	const alertLate = $derived(
 		alertHealth ? lateNotice([alertHealth], { agency, locale, countNoData: false }) : null,
 	);

@@ -2,13 +2,14 @@
 	import { Card } from '@yesid/ui/card';
 	import { mapCredit } from '#lib/features/map/mapCredit.ts';
 	import { trackMapOpen } from '#lib/site/analytics.ts';
-	import type { MapEntry, MapEntryDoor, MapEntryPicture as Picture } from './mapEntry.ts';
+	import type { MapEntry, MapEntryDoor } from './mapEntry.ts';
 	import type { MapEntryFact } from './mapEntryFacts.ts';
 	import MapEntryPicture from './MapEntryPicture.svelte';
 
 	/*
 	 * One or two doors to the map beside a picture of the city. The first door's link covers the
-	 * card, picture included; the second door and the credit stay above it.
+	 * card, picture included; the second door stays above it. The picture's credit is words, not
+	 * links: the map itself links both sources.
 	 */
 	let {
 		entry,
@@ -23,8 +24,13 @@
 	const lineId = `${uid}-line`;
 	const first = $derived(entry.doors[0]);
 	const second = $derived(entry.doors[1]);
-	let failedPicture = $state.raw<Picture | null>(null);
-	const pictureFailed = $derived(entry.picture === failedPicture);
+	// Kept by address, so new page data for the same city doesn't ask for a failed file again.
+	let failedPoster = $state<string | null>(null);
+	const picture = $derived(
+		entry.picture && !Object.values(entry.picture.posters).some((poster) => poster === failedPoster)
+			? entry.picture
+			: null,
+	);
 
 	function open(event: MouseEvent, { view }: MapEntryDoor) {
 		// A middle click opens a new tab and sends auxclick; so does a right click, which opens nothing.
@@ -35,7 +41,6 @@
 
 {#snippet door(target: MapEntryDoor, describedBy?: string)}
 	<a
-		class="target"
 		href={target.href}
 		aria-describedby={describedBy}
 		onclick={(event) => open(event, target)}
@@ -45,7 +50,7 @@
 
 <div class="map-entry print:hidden" data-slot="map-entry">
 	<Card interactive textSize="inherit" class="gap-0 py-0">
-		<div class="layout" class:pictured={entry.picture} class:picture-failed={pictureFailed}>
+		<div class="layout" class:pictured={picture}>
 			<div class="text">
 				<div class="door first">
 					<h2>{@render door(first, lineId)}</h2>
@@ -60,17 +65,14 @@
 				</div>
 				{#if second}<p class="door second">{@render door(second)}</p>{/if}
 			</div>
-			{#if entry.picture}
-				<figure>
-					{#if !pictureFailed}
-						<MapEntryPicture {...entry.picture} onfail={() => (failedPicture = entry.picture)} />
-					{/if}
-					<figcaption>
-						{#each [mapCredit.data, mapCredit.tiles] as { href, label } (href)}
-							<a class="target" {href}>{label}</a>
-						{/each}
-					</figcaption>
-				</figure>
+			{#if picture}
+				<p class="credit">
+					<span>{mapCredit.data.label}</span>
+					<span>{mapCredit.tiles.label}</span>
+				</p>
+				<div class="picture">
+					<MapEntryPicture {...picture} onfail={(poster) => (failedPoster = poster)} />
+				</div>
 			{/if}
 		</div>
 	</Card>
@@ -100,8 +102,7 @@
 		padding-block: 0.25rem;
 	}
 	h2,
-	p,
-	figure {
+	p {
 		margin: 0;
 	}
 	h2 {
@@ -111,24 +112,22 @@
 	}
 	/* Each link is at least a finger tall on its own. The extra room is taken back by the margin, so
 	   it moves nothing, and the focus ring still hugs the words. */
-	.target {
+	a {
 		--room: max(0px, (var(--size-tap-min) - 1lh) / 2);
 		--room-inline: 0.5rem;
 		display: inline-block;
 		margin: calc(-1 * var(--room)) calc(-1 * var(--room-inline));
 		padding: var(--room) var(--room-inline);
 		outline-offset: calc(2px - min(var(--room), var(--room-inline)));
-	}
-	.door .target {
 		color: var(--primary);
 		text-decoration: underline;
 		text-decoration-thickness: 1px;
 		text-underline-offset: 0.2em;
 	}
-	.door .target:hover {
+	a:hover {
 		text-decoration-thickness: 2px;
 	}
-	.door .target::after {
+	a::after {
 		content: '';
 		position: absolute;
 		inset: 0;
@@ -136,11 +135,15 @@
 	}
 	.second {
 		position: relative;
-		z-index: 3;
+		z-index: 2;
 	}
+	/* Written to fit on one line; a longer one is cut rather than run over the picture. */
 	.line {
+		max-inline-size: 100%;
 		margin-block-start: 0.125rem;
+		overflow: hidden;
 		color: var(--muted-foreground);
+		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 	.fact {
@@ -150,9 +153,7 @@
 		font-weight: 600;
 		font-variant-numeric: tabular-nums;
 	}
-	figcaption {
-		position: relative;
-		z-index: 2;
+	.credit {
 		display: flex;
 		flex-wrap: wrap;
 		column-gap: 1rem;
@@ -161,12 +162,8 @@
 		line-height: 1.5;
 		color: var(--muted-foreground);
 	}
-	figcaption .target {
-		color: inherit;
-		text-decoration: none;
-	}
-	figcaption .target:hover {
-		text-decoration: underline;
+	.picture {
+		display: grid;
 	}
 
 	/* With a picture: words, then the credit, centred beside a picture as tall as the card. */
@@ -178,16 +175,11 @@
 		grid-area: 2 / 1;
 		padding-block-end: 0;
 	}
-	figure {
-		display: grid;
-		grid-area: 1 / 1 / -1 / -1;
-		grid-template: subgrid / subgrid;
-	}
-	figure > :global([aria-hidden]) {
-		grid-area: 1 / 2 / -1 / -1;
-	}
-	figcaption {
+	.credit {
 		grid-area: 3 / 1;
+	}
+	.picture {
+		grid-area: 1 / 2 / -1 / -1;
 	}
 	@container (inline-size >= 48rem) {
 		.pictured {
@@ -201,10 +193,10 @@
 		.pictured .text {
 			grid-area: 1 / 1;
 		}
-		figure > :global([aria-hidden]) {
+		.picture {
 			grid-area: 1 / 2;
 		}
-		figcaption {
+		.credit {
 			grid-area: 2 / 1 / auto / -1;
 			padding: 0.375rem 1rem 0.5rem;
 		}
@@ -223,7 +215,7 @@
 		.text {
 			--side: 0.75rem;
 		}
-		figcaption {
+		.credit {
 			padding-inline: 0.75rem;
 		}
 	}
@@ -236,7 +228,8 @@
 		.pictured .text {
 			padding-block-end: 0.75rem;
 		}
-		figure {
+		.credit,
+		.picture {
 			display: none;
 		}
 	}
@@ -244,14 +237,9 @@
 	@container (inline-size < 16rem) {
 		.line {
 			min-block-size: 2lh;
+			overflow: visible;
+			text-overflow: clip;
 			white-space: normal;
 		}
-	}
-	/* A picture that fails leaves the words. The card was already on screen, so its height stays. */
-	.picture-failed.pictured {
-		grid-template-columns: minmax(0, 1fr) 0;
-	}
-	.picture-failed figcaption {
-		visibility: hidden;
 	}
 </style>
