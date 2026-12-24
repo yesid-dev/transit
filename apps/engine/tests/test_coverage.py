@@ -11,11 +11,12 @@ from zoneinfo import ZoneInfo
 from test_engine import FRIDAY, THURSDAY, Trip, _build_store, http
 from test_historical_measures import _write_table
 
-from transit_engine.answer_contract import MissingDataAnswer, violations
+from transit_engine.answer_contract import MissingDataAnswer, RankingAnswer, violations
 from transit_engine.clean_manifest import FEED_POLLS
 from transit_engine.coverage import MISSING_DATA_METHOD_VERSION, missing_data, missing_data_csv
-from transit_engine.measures import Question, ask, methods
+from transit_engine.measures import EntityKind, Question, ask, methods
 from transit_engine.partials import PartialResults
+from transit_engine.ranking import Ranking, rank
 from transit_engine.server import Engine
 from transit_engine.store import Store
 
@@ -253,6 +254,57 @@ def test_map_late_stops_are_empty_when_every_day_is_low_and_keep_a_single_low_da
     page = ask(store, Question("punctuality", "stm", FRIDAY, FRIDAY, stop="s1"))
     assert page["state"] == "not_measured"
     assert "days_excluded_low_coverage" not in page["evidence"]
+
+
+def test_punctuality_rankings_leave_out_the_low_coverage_days_their_pages_leave_out(
+    tmp_path: Path,
+) -> None:
+    store = _low_day_store(tmp_path, (THURSDAY, False), (FRIDAY, True))
+    entities: tuple[tuple[EntityKind, str, set[str]], ...] = (
+        ("line", "line", {"10"}),
+        ("stop", "stop", {"s1", "s2"}),
+    )
+    for measure in ("early", "on_time", "late", "median_delay", "p90_delay"):
+        for kind, cut, ids in entities:
+            ranking = rank(store, Ranking(Question(measure, "stm", THURSDAY, FRIDAY), kind))
+            assert violations(RankingAnswer, ranking) == []
+            assert {row["id"] for row in ranking["rows"]} == ids
+            for row in ranking["rows"]:
+                selection: dict[str, Any] = {cut: row["id"]}
+                page = ask(store, Question(measure, "stm", THURSDAY, FRIDAY, **selection))
+                assert row["value"] == page["value"][measure]
+                assert row["sample"] == page["evidence"]["counts"]["classified"]
+                assert ranking["coverage_note"] == page["coverage_note"]
+                for key in ("days_included", "days_excluded_low_coverage", "hours_covered"):
+                    assert ranking["evidence"][key] == page["evidence"][key]
+            assert ranking["evidence"]["days_excluded_low_coverage"] == [FRIDAY.isoformat()]
+
+    # Trip measures never had the rule, so a trip ranking still counts both days.
+    trips = rank(store, Ranking(Question("trips_run", "stm", THURSDAY, FRIDAY), "line"))
+    assert trips["evidence"]["days_included"] == [THURSDAY.isoformat(), FRIDAY.isoformat()]
+    assert "days_excluded_low_coverage" not in trips["evidence"]
+
+
+def test_punctuality_rankings_are_empty_when_every_day_is_low_and_keep_a_single_low_day(
+    tmp_path: Path,
+) -> None:
+    monday = FRIDAY + timedelta(days=3)
+    store = _low_day_store(tmp_path, (FRIDAY, True), (monday, True))
+
+    empty = rank(store, Ranking(Question("late", "stm", FRIDAY, monday), "stop"))
+    assert (empty["rows"], empty["excluded"], empty["ranked_count"]) == ([], [], 0)
+    assert empty["evidence"]["days_included"] == []
+    assert empty["evidence"]["days_excluded_low_coverage"] == [
+        FRIDAY.isoformat(),
+        monday.isoformat(),
+    ]
+
+    alone = rank(store, Ranking(Question("late", "stm", FRIDAY, FRIDAY), "stop"))
+    assert "days_excluded_low_coverage" not in alone["evidence"]
+    assert {row["id"]: row["reason"] for row in alone["excluded"]} == {
+        "s1": "not_measured",
+        "s2": "not_measured",
+    }
 
 
 def test_weekly_grouping_and_http_missing_data_endpoint_and_csv(tmp_path: Path) -> None:
