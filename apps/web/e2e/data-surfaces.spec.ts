@@ -37,13 +37,14 @@ for (const lang of PUBLISHED_LOCALES)
 		]) {
 			await page.goto(localizeHref(path, lang, manifest.provider));
 			await page.waitForLoadState('networkidle');
+			// The map's stamp mounts with the map, so read the stamps only once it has booted.
+			if (path === '/map') await waitForMapReady(page);
 			const stamps = page.locator('[data-slot="freshness-stamp"]');
 			for (const stamp of await stamps.all()) {
 				await expect(stamp).toHaveAttribute('data-form', /^(live|record)$/);
 				if ((await stamp.getAttribute('data-form')) === 'live') {
 					await expect(stamp.locator('time')).not.toHaveCSS('white-space', 'nowrap');
 					if (path === '/map') {
-						await waitForMapReady(page);
 						// The kit chip has a decorative mark before its time label.
 						await expect
 							.poll(async () => (await stamp.locator('time').innerText()).trim())

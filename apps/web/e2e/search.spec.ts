@@ -8,6 +8,7 @@ import { copy as searchCopy } from '../src/lib/features/search/search.copy';
 import { PUBLISHED_LOCALES } from '../src/lib/i18n/config';
 import { localizeHref } from '../src/lib/i18n/routing';
 import { readAfterFrame, wheelOver } from './wheel-scroll';
+import { waitForMapReady } from './map-frame-controls';
 
 const fixture = (name: string) =>
 	JSON.parse(readFileSync(new URL(`./${name}`, import.meta.url), 'utf8'));
@@ -138,6 +139,7 @@ for (const locale of PUBLISHED_LOCALES) {
 				url.searchParams.get('nearLabel') === address.label,
 		);
 		// The map takes the address as its near-me origin and lists the stop beside it.
+		await waitForMapReady(page);
 		const nearby = page.locator('[data-slot="map-nearby-stops"]');
 		await expect(nearby.getByRole('heading')).toContainText(address.label);
 		await expect(nearby.getByRole('link', { name: stop.name, exact: true })).toBeVisible();
