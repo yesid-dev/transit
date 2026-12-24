@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
 import { chartOverlaps } from './layout-helpers';
 import { expectLayout } from './layout-debt';
+import { waitForMapReady } from './map-frame-controls';
 import { localizeHref } from '../src/lib/i18n/routing';
 import {
 	captureFixture,
@@ -81,6 +82,7 @@ for (const locale of ['en', 'fr'] as const)
 					} else await expect(report.locator('#punctuality')).toBeVisible();
 				}
 				if (path.startsWith('/map')) {
+					await waitForMapReady(page);
 					const canvas = page.locator('[data-slot="vehicle-overlay"]');
 					await expect
 						.poll(() =>

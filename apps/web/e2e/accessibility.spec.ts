@@ -12,6 +12,7 @@ import { AUDIT_NAV, FOOTER_INFO_NAV, SURFACE_NAV } from '../src/lib/content/nav'
 import { DEFAULT_LOCALE, PUBLISHED_LOCALES, type Locale } from '../src/lib/i18n/config';
 import { localizeHref } from '../src/lib/i18n/routing';
 import { tripCopy } from '../src/lib/features/trips/trips.copy';
+import { waitForMapReady } from './map-frame-controls';
 import {
 	captureFixture,
 	captureTrip,
@@ -293,6 +294,7 @@ for (const locale of PUBLISHED_LOCALES) {
 			const footer = page.getByRole('contentinfo');
 			if (path === '/map' && page.viewportSize()!.width < 1024) {
 				await expect(page.locator('[data-slot="map-source-footer"]')).toBeHidden();
+				await waitForMapReady(page);
 				await expect(page.locator('.maplibregl-ctrl-attrib-button')).toBeVisible();
 			} else {
 				await expect(footer).toHaveCount(1);

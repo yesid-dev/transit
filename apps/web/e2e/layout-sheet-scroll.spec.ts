@@ -1,4 +1,5 @@
 import { test } from './layout-test';
+import { MAP_LOAD_TIMEOUT, waitForMapReady } from './map-frame-controls';
 import { expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
@@ -18,14 +19,17 @@ for (const locale of ['en', 'fr'])
 			await page.goto(`${locale === 'fr' ? '/fr' : ''}/map?provider=stm&focus=vehicle:layout-bus`, {
 				waitUntil: 'networkidle',
 			});
+			await waitForMapReady(page);
 			await expect
-				.poll(() =>
-					page.evaluate(() =>
-						Boolean(
-							(window as typeof window & { __transitMap?: { loaded: boolean } }).__transitMap
-								?.loaded,
+				.poll(
+					() =>
+						page.evaluate(() =>
+							Boolean(
+								(window as typeof window & { __transitMap?: { loaded: boolean } }).__transitMap
+									?.loaded,
+							),
 						),
-					),
+					{ timeout: MAP_LOAD_TIMEOUT },
 				)
 				.toBe(true);
 			const point = await page.evaluate(() =>

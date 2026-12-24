@@ -8,7 +8,7 @@ import {
 	captureVehicle,
 	liveTripsUrl,
 } from './capture-fixture';
-import { openMapInView } from './map-frame-controls';
+import { openMapInView, waitForMapReady } from './map-frame-controls';
 
 // Longest headsigns in the published STM and OC Transpo schedule editions for 26 November 2026.
 const fixtures = [
@@ -81,6 +81,7 @@ for (const fixture of fixtures) {
 
 			await page.setViewportSize({ width: 1024, height: 900 });
 			await page.goto(`${fr ? '/fr' : ''}/map?provider=${fixture.city}`);
+			await waitForMapReady(page);
 			const left = page
 				.locator('[data-slot="surface-rail"]')
 				.filter({ has: page.locator('[data-frame-controls="desktop"]') });

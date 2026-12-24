@@ -6,6 +6,7 @@ import { PUBLISHED_LOCALES } from '../src/lib/i18n/config';
 import { localizeHref } from '../src/lib/i18n/routing';
 import { stampCopy } from '../src/lib/live/stamp.copy';
 import { captureUrl, layoutCapture } from './capture-fixture';
+import { waitForMapReady } from './map-frame-controls';
 
 const fixture = (name: string) =>
 	JSON.parse(readFileSync(new URL(`./${name}`, import.meta.url), 'utf8'));
@@ -36,6 +37,8 @@ for (const lang of PUBLISHED_LOCALES)
 		]) {
 			await page.goto(localizeHref(path, lang, manifest.provider));
 			await page.waitForLoadState('networkidle');
+			// The map's stamp mounts with the map, so read the stamps only once it has booted.
+			if (path === '/map') await waitForMapReady(page);
 			const stamps = page.locator('[data-slot="freshness-stamp"]');
 			for (const stamp of await stamps.all()) {
 				await expect(stamp).toHaveAttribute('data-form', /^(live|record)$/);

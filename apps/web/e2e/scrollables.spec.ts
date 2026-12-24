@@ -2,6 +2,7 @@ import { expect, test, type CDPSession, type Locator } from '@playwright/test';
 import { localizeHref } from '../src/lib/i18n/routing';
 import { navPillCopy } from '../src/lib/i18n/messages';
 import { readAfterFrame, wheelOver } from './wheel-scroll';
+import { waitForMapReady } from './map-frame-controls';
 
 const SEARCH_INDEX_FIXTURE = {
 	schedule: {
@@ -136,6 +137,7 @@ test.describe('native scrollables on desktop', () => {
 	test('map side panels scroll on wheel when taller than the viewport', async ({ page }) => {
 		await page.setViewportSize({ width: 1280, height: 340 });
 		await page.goto('/map?provider=stm&mapLayer=traffic&recordFrom=2026-11-14&recordTo=2026-11-20');
+		await waitForMapReady(page);
 		await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
 		await expect(page.locator('html')).not.toHaveClass(/\blenis\b/);
 

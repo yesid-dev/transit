@@ -4,7 +4,12 @@ import { test } from './layout-test';
 import { mapChromeShareBudget, mapOpenLegendViewportHeight } from './design-pass-debt';
 import { captureFixture, captureUrl, captureVehicle } from './capture-fixture';
 import { textDefects } from './layout-helpers';
-import { closeMapControls, openMapControls, openMapLegend } from './map-frame-controls';
+import {
+	closeMapControls,
+	openMapControls,
+	openMapLegend,
+	waitForMapReady,
+} from './map-frame-controls';
 import { expectSpectrumSwatches } from './measure-ramp-checks';
 import { copy as mapCopy } from '../src/lib/features/map/map.copy';
 
@@ -18,10 +23,7 @@ for (const locale of ['en', 'fr']) {
 		await page.setViewportSize({ width: 390, height: 844 });
 		await page.clock.setFixedTime(Date.parse('2026-06-15T12:00:20Z'));
 		await page.goto(`${locale === 'fr' ? '/fr' : ''}/map?provider=stm`);
-		await expect(page.getByTestId('map-progressive')).toHaveAttribute(
-			'data-map-progressive-state',
-			'ready',
-		);
+		await waitForMapReady(page);
 		await expect(page.locator('h1')).toHaveCount(1);
 		const chrome = page.locator('[data-slot="app-frame-chrome"]');
 		await expect(chrome).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
@@ -132,6 +134,7 @@ for (const locale of ['en', 'fr']) {
 	}) => {
 		await page.setViewportSize({ width: 1440, height: mapOpenLegendViewportHeight });
 		await page.goto(`${locale === 'fr' ? '/fr' : ''}/map?provider=stm`);
+		await waitForMapReady(page);
 		const rail = page.locator('.app-frame-controls-rail:not(.surface-rail--mobile)');
 		const legend = page.locator('[data-map-legend="desktop"]');
 		await expect(legend).toBeVisible();
@@ -189,10 +192,7 @@ for (const locale of ['en', 'fr']) {
 			return route.fulfill({ status: 404, json: { error: 'place_not_found' } });
 		});
 		await page.goto(`${fr ? '/fr' : ''}/map?provider=stm&lookup=address`);
-		await expect(page.getByTestId('map-progressive')).toHaveAttribute(
-			'data-map-progressive-state',
-			'ready',
-		);
+		await waitForMapReady(page);
 		const sheet = page.locator('[data-slot="map-mobile-sheet"]');
 		const address = sheet.getByRole('combobox', { name: t.nearMeAddressLabel });
 		await expect(address).toBeVisible();
@@ -277,6 +277,7 @@ test('the hidden desktop controls rail paints no scrollbar over the loading map 
 }) => {
 	await page.setViewportSize({ width: 1280, height: 720 });
 	await page.goto('/map?provider=stm');
+	await waitForMapReady(page);
 	const rail = page.locator('.app-frame-controls-rail:not(.surface-rail--mobile)');
 	const controls = rail.locator('.map-rail');
 	await expect(controls).toHaveAttribute('data-map-rail-visible', 'true');

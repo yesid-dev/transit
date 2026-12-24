@@ -1,4 +1,9 @@
-import { expectAboveMapSource, openMapControls } from './map-frame-controls';
+import {
+	MAP_LOAD_TIMEOUT,
+	expectAboveMapSource,
+	openMapControls,
+	waitForMapReady,
+} from './map-frame-controls';
 import { waitForStableHeader } from './layout-header-settle';
 import { test } from './layout-test';
 import { expect, type Page } from '@playwright/test';
@@ -157,14 +162,17 @@ test('opening vehicle details keeps the global map report timestamp @layout', as
 	await expect(timestamp).toHaveAttribute('datetime', /.+/);
 	const original = await timestamp.getAttribute('datetime');
 	await page.goto('/map?provider=stm&focus=vehicle:layout-bus', { waitUntil: 'networkidle' });
+	await waitForMapReady(page);
 	await expect
-		.poll(() =>
-			page.evaluate(() => {
-				const probe = (
-					window as typeof window & { __transitMap?: { loaded: boolean; moving: boolean } }
-				).__transitMap;
-				return Boolean(probe?.loaded && !probe.moving);
-			}),
+		.poll(
+			() =>
+				page.evaluate(() => {
+					const probe = (
+						window as typeof window & { __transitMap?: { loaded: boolean; moving: boolean } }
+					).__transitMap;
+					return Boolean(probe?.loaded && !probe.moving);
+				}),
+			{ timeout: MAP_LOAD_TIMEOUT },
 		)
 		.toBe(true);
 	const point = await page.evaluate(() =>

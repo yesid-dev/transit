@@ -2,10 +2,12 @@ import { readFileSync } from 'node:fs';
 import { expect, test, type Locator } from '@playwright/test';
 import { copy as mapCopy } from '../src/lib/features/map/map.copy';
 import { DEFAULT_LOCALE, PUBLISHED_LOCALES } from '../src/lib/i18n/config';
+import { waitForMapReady } from './map-frame-controls';
 
 for (const locale of PUBLISHED_LOCALES)
 	test(`${locale}: map credits clear the visible controls and source footer`, async ({ page }) => {
 		await page.goto((locale === DEFAULT_LOCALE ? '' : `/${locale}`) + '/map');
+		await waitForMapReady(page);
 		const attribution = page.getByLabel(mapCopy[locale].attributionToggle, { exact: true });
 		const footer = page.locator('[data-slot="map-source-footer"]');
 		const camera = page.locator('.map-camera-actions');
