@@ -60,9 +60,10 @@ const config = {
 		// Can be removed in Svelte 6.
 		runes: projectRunes(import.meta.dirname),
 	},
-	// Inline only tiny stylesheets: larger ones are immutable assets the browser keeps across pages,
-	// not bytes repeated in every HTML response.
-	inlineStyleThreshold: 4_096,
+	// Link all stylesheets as immutable assets instead of inlining a size-selected subset.
+	// Mixing <link> and inlined <style> tags changes cascade order between chunks, and linked
+	// stylesheets stay cached across navigations instead of repeating in every HTML response.
+	inlineStyleThreshold: 0,
 	// Runtime nonces authorize streamed load results. Prerendered pages use hashes, and
 	// hooks.server.ts swaps the nonce for hashes on any page that arrives whole, so it can be cached.
 	csp: {
