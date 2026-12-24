@@ -64,6 +64,11 @@ export interface MapSessionInteractionHandlers {
 	readonly styleload?: () => void;
 }
 
+export interface MapSessionFocusOptions {
+	readonly animate?: boolean;
+	readonly insets?: MapFitPadding;
+}
+
 export interface MapSessionMapPort {
 	retint(map: MapLibreMap): { sprites: VehicleSpriteReceipt; pin: ImageData };
 	createLayerFeed(): MapLayerFeedController;
@@ -85,7 +90,12 @@ export interface MapSessionMapPort {
 	pickRendered(map: MapLibreMap, point: MapMouseEvent['point']): MapSelection | null;
 	setStopEmphasis(map: MapLibreMap, stopId: string, property: 'hovered' | 'selected'): void;
 	removeStopEmphasis(map: MapLibreMap, stopId: string, property: 'hovered' | 'selected'): void;
-	focusCoordinate(map: MapLibreMap | null, coord: [number, number], minZoom: number): boolean;
+	focusCoordinate(
+		map: MapLibreMap | null,
+		coord: [number, number],
+		minZoom: number,
+		options?: MapSessionFocusOptions,
+	): boolean;
 	fitRouteBounds(map: MapLibreMap | null, route: RouteFile): boolean;
 	resetNorth(map: MapLibreMap | null): void;
 	setRecordPerspective(map: MapLibreMap, raised: boolean, reducedMotion: boolean): void;
@@ -160,7 +170,8 @@ export function createMapLibreSessionPort(): MapSessionMapPort {
 		removeStopEmphasis: (map, stopId, property) => {
 			map.removeFeatureState({ source: STOPS_SOURCE, id: stopId }, property);
 		},
-		focusCoordinate: (map, coord, minZoom) => focusCoordinate(map, coord, minZoom),
+		focusCoordinate: (map, coord, minZoom, options) =>
+			focusCoordinate(map, coord, minZoom, options?.insets, options?.animate ?? true),
 		fitRouteBounds: (map, route) => fitRouteBounds(map, route),
 		resetNorth: (map) => resetNorth(map),
 		setRecordPerspective: (map, raised, reducedMotion) =>
@@ -643,26 +654,42 @@ export function createMapSession(options: MapSessionOptions) {
 		selection: MapSelection,
 		targets: MapSessionFocusTargets,
 		targetMap: MapLibreMap | null = map,
+		focusOptions?: MapSessionFocusOptions,
 	): boolean {
 		if (recovering) {
 			camera.intents.state({ kind: 'selection', selection });
 			return true;
 		}
+		let focused: boolean;
 		if (selection.kind === 'stop') {
 			const stop = targets.stops.find((entry) => entry.id === selection.id);
-			return stop ? port.focusCoordinate(targetMap, [stop.lon, stop.lat], 16) : false;
-		}
-		if (selection.kind === 'vehicle') {
+			focused = stop
+				? port.focusCoordinate(targetMap, [stop.lon, stop.lat], 16, focusOptions)
+				: false;
+		} else if (selection.kind === 'vehicle') {
 			const vehicle = targets.vehicles.find((entry) => entry.id === selection.id);
-			return vehicle ? port.focusCoordinate(targetMap, [vehicle.lon, vehicle.lat], 16) : false;
+			focused = vehicle
+				? port.focusCoordinate(targetMap, [vehicle.lon, vehicle.lat], 16, focusOptions)
+				: false;
+		} else {
+			const route = targets.routes.find((entry) => entry.id === selection.id);
+			focused = route ? port.fitRouteBounds(targetMap, route) : false;
 		}
-		const route = targets.routes.find((entry) => entry.id === selection.id);
-		return route ? port.fitRouteBounds(targetMap, route) : false;
+		// Claim focus ownership immediately so an opening sheet cannot trigger a fit-owned refit
+		// while deferMapFocusInset waits for layout.
+		if (focused) camera.claim({ cameraIntent: 'focus' });
+		return focused;
 	}
 
-	function focusPoint(coord: [number, number], minZoom: number): void {
+	function focusPoint(
+		coord: [number, number],
+		minZoom: number,
+		focusOptions?: MapSessionFocusOptions,
+	): void {
 		if (recovering) camera.intents.state({ kind: 'point', coord, minZoom });
-		else port.focusCoordinate(map, coord, minZoom);
+		else if (port.focusCoordinate(map, coord, minZoom, focusOptions)) {
+			camera.claim({ cameraIntent: 'focus' });
+		}
 	}
 
 	function ingestViewHintOnce(hint: MapViewHint | null): void {
@@ -921,12 +948,21 @@ export function createMapSession(options: MapSessionOptions) {
 		consumeOnce: (handle: (focus: MapFocus) => void) => boolean;
 		resolveTargets: () => MapSessionFocusTargets;
 		onFocusedStop?: (stopId: string) => void;
+		animate?: boolean;
+		insets?: MapFitPadding;
 	}): boolean {
 		if (recovering || !map || !args.pending) return false;
 		if (!args.isFocusReady(args.pending)) return false;
+		const focusOptions: MapSessionFocusOptions | undefined =
+			args.animate === undefined && args.insets === undefined
+				? undefined
+				: {
+						...(args.animate !== undefined ? { animate: args.animate } : {}),
+						...(args.insets !== undefined ? { insets: args.insets } : {}),
+					};
 		return args.consumeOnce((focus) => {
-			focusSelection(focus, args.resolveTargets());
 			if (focus.kind === 'stop') args.onFocusedStop?.(focus.id);
+			focusSelection(focus, args.resolveTargets(), map, focusOptions);
 		});
 	}
 

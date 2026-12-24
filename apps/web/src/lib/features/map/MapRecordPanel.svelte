@@ -54,7 +54,7 @@
 		onhover?: (
 			hover: { peek: RecordHoverPeek; point: MapHoverPoint; pinned?: boolean } | null,
 		) => void;
-		onselectionchange?: (id: string | null) => void;
+		onselectionchange?: (id: string | null, fromFocus?: boolean) => void;
 		/**
 		 * What the map itself says while the Record is loading, waiting, building 3D geometry,
 		 * or unavailable, and, once asking again is welcome, the way to ask again.

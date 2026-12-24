@@ -100,7 +100,7 @@ export interface RecordMapSessionInput {
 	readonly onhover:
 		| ((hover: { peek: RecordHoverPeek; point: MapHoverPoint; pinned?: boolean } | null) => void)
 		| undefined;
-	readonly onselectionchange: ((id: string | null) => void) | undefined;
+	readonly onselectionchange: ((id: string | null, fromFocus?: boolean) => void) | undefined;
 	readonly onstatus: ((status: RecordMapStatus | null) => void) | undefined;
 	readonly onScrollToTop: () => void;
 }
@@ -313,6 +313,7 @@ export function createRecordMapSession(input: RecordMapSessionInput) {
 
 	let selectedId = $state<string | null>(null);
 	let focusedStopId = $state<string | null>(null);
+	let selectionFromFocus = $state(false);
 	let lastFocusedNonce = 0;
 	let lastClearNonce = 0;
 	let search = $state('');
@@ -352,6 +353,7 @@ export function createRecordMapSession(input: RecordMapSessionInput) {
 
 	function selectMark(id: string, focusOnMap = false) {
 		focusedStopId = null;
+		selectionFromFocus = false;
 		selectedId = id;
 		if (focusOnMap) {
 			const mark = markById.get(id);
@@ -363,6 +365,7 @@ export function createRecordMapSession(input: RecordMapSessionInput) {
 	function clearSelection() {
 		selectedId = null;
 		focusedStopId = null;
+		selectionFromFocus = false;
 	}
 
 	$effect(() => {
@@ -389,6 +392,7 @@ export function createRecordMapSession(input: RecordMapSessionInput) {
 		lastAttempt = currentAttempt;
 		if (scopeChanged) {
 			selectedId = null;
+			selectionFromFocus = false;
 			search = '';
 		}
 		if (!key) {
@@ -636,6 +640,7 @@ export function createRecordMapSession(input: RecordMapSessionInput) {
 		if (!req || req.nonce === lastFocusedNonce) return;
 		lastFocusedNonce = req.nonce;
 		focusedStopId = req.id;
+		selectionFromFocus = true;
 		selectedId = null;
 		void tick().then(() => input.onScrollToTop());
 	});
@@ -654,7 +659,8 @@ export function createRecordMapSession(input: RecordMapSessionInput) {
 		}
 	});
 	$effect(() => {
-		input.onselectionchange?.(selected?.id ?? focusedStopId);
+		const activeId = selected?.id ?? focusedStopId;
+		input.onselectionchange?.(activeId, activeId !== null && selectionFromFocus);
 	});
 
 	const nearbyRecordValues = $derived.by(() => {

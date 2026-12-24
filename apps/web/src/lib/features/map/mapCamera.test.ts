@@ -166,6 +166,24 @@ describe('panTo', () => {
 		expect(setPadding).not.toHaveBeenCalled();
 	});
 
+	it('uses an instantaneous tagged easeTo when animation is turned off explicitly', async () => {
+		const { panTo } = await loadModule();
+		const { map, flyTo, easeTo } = stubMap();
+
+		panTo(map, [-73.6, 45.5], 16, undefined, false);
+
+		expect(easeTo).toHaveBeenCalledOnce();
+		const [options, eventData] = easeTo.mock.calls[0]!;
+		expect(options).toMatchObject({
+			center: [-73.6, 45.5],
+			zoom: 16,
+			duration: 0,
+			offset: [-280, -160],
+		});
+		expect(eventData).toEqual({ cameraIntent: 'focus' });
+		expect(flyTo).not.toHaveBeenCalled();
+	});
+
 	it('is a no-op without a map', async () => {
 		const { panTo } = await loadModule();
 		expect(() => panTo(null, [-73.6, 45.5], 16)).not.toThrow();
@@ -192,6 +210,15 @@ describe('focusCoordinate', () => {
 
 		focusCoordinate(map, [-73.6, 45.5], 16);
 		expect(flyTo.mock.calls[0]?.[0]).toMatchObject({ zoom: 16 });
+	});
+
+	it('forwards explicit non-animated focus to easeTo even with motion allowed', async () => {
+		const { focusCoordinate } = await loadModule();
+		const { map, flyTo, easeTo } = stubMap(11);
+
+		expect(focusCoordinate(map, [-73.6, 45.5], 16, undefined, false)).toBe(true);
+		expect(easeTo.mock.calls[0]?.[0]).toMatchObject({ zoom: 16, duration: 0 });
+		expect(flyTo).not.toHaveBeenCalled();
 	});
 
 	it('returns false without a map', async () => {

@@ -1215,3 +1215,42 @@ it('holds "Try again" for the whole window on a second busy failure after the cl
 		vi.useRealTimers();
 	}
 });
+
+it('reports fromFocus only while a URL-focused stop selection is active', async () => {
+	answerWith({
+		measure: 'late',
+		stop: ['s1', 's2'],
+		state: [3, 3],
+		sample: [40, 50],
+		value: [200, 350],
+		evidence: { days_not_measured: [] },
+	});
+	const stops = [
+		{ id: 's1', name: 'Alpha', lon: -73.58, lat: 45.51 },
+		{ id: 's2', name: 'Beta', lon: -73.56, lat: 45.52 },
+	];
+	const onselectionchange = vi.fn();
+	const map = { getContainer: () => document.createElement('div') };
+	const view = render(MapRecordPanelHarness, {
+		props: {
+			...panelProps,
+			map,
+			layer: 'stops',
+			locale: 'en',
+			stops,
+			focusedStopRequest: { id: 's1', nonce: 1 },
+			onselectionchange,
+		} as never,
+	});
+	await view.findByText('20.0%');
+	expect(onselectionchange).toHaveBeenLastCalledWith('s1', true);
+
+	// Clearing via Back drops both the selection and its focus origin.
+	await fireEvent.click(view.getByRole('button', { name: 'Back' }));
+	await waitFor(() => expect(onselectionchange).toHaveBeenLastCalledWith(null, false));
+
+	// Selecting a stop directly from the map is not marked as link-focused.
+	const onPick = vi.mocked(attachRecordMap).mock.lastCall![2];
+	onPick('s2');
+	await waitFor(() => expect(onselectionchange).toHaveBeenLastCalledWith('s2', false));
+});
