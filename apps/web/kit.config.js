@@ -60,8 +60,11 @@ const config = {
 		// Can be removed in Svelte 6.
 		runes: projectRunes(import.meta.dirname),
 	},
-	inlineStyleThreshold: 60_000,
-	// Runtime nonces authorize streamed load results. Prerendered pages still use hashes.
+	// Inline only tiny stylesheets: larger ones are immutable assets the browser keeps across pages,
+	// not bytes repeated in every HTML response.
+	inlineStyleThreshold: 4_096,
+	// Runtime nonces authorize streamed load results. Prerendered pages use hashes, and
+	// hooks.server.ts swaps the nonce for hashes on any page that arrives whole, so it can be cached.
 	csp: {
 		mode: 'auto',
 		directives: cspDirectives(

@@ -28,7 +28,9 @@ export const handleError: HandleServerError = ({ kind, error, event }) => {
 const HTML_EDGE_TTL_S = 30;
 const HTML_EDGE_CACHE_NAME = 'transit-html-v1';
 const HTML_EDGE_CACHE_CONTROL = `public, max-age=0, s-maxage=${HTML_EDGE_TTL_S}`;
-const HTML_PUBLIC_CACHE_CONTROL = 'no-store';
+// Browsers revalidate every use (SvelteKit answers a matching ETag with 304) and may keep the page
+// in the back/forward cache, which `no-store` would forbid.
+const HTML_PUBLIC_CACHE_CONTROL = 'public, max-age=0, must-revalidate';
 const EDGE_CACHE_STATUS = 'x-transit-edge-cache';
 
 interface EdgeCache {
@@ -89,6 +91,69 @@ function isHtml(response: Response): boolean {
 
 function hasScriptNonce(response: Response): boolean {
 	return response.headers.get('content-security-policy')?.includes("'nonce-") === true;
+}
+
+const NONCE_SOURCE = /'nonce-([A-Za-z0-9+/=]+)'/;
+
+function escapeRegExp(text: string): string {
+	return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+async function sha256Source(content: string): Promise<string> {
+	const digest = new Uint8Array(
+		await crypto.subtle.digest('SHA-256', new TextEncoder().encode(content)),
+	);
+	let binary = '';
+	for (const byte of digest) binary += String.fromCharCode(byte);
+	return `'sha256-${btoa(binary)}'`;
+}
+
+/**
+ * SvelteKit's `auto` CSP gives every server render a fresh nonce, because a streamed Record page
+ * adds inline scripts after its headers are sent and only a nonce can authorize them. A page that
+ * arrives whole (SvelteKit sets an ETag only when nothing streams) can name each of its scripts by
+ * hash instead, as a prerendered page does. Only the scripts SvelteKit marked with this response's
+ * nonce are hashed, so nothing gains trust; the page then carries nothing per-request and can be
+ * kept by the edge and the browser's back/forward cache. Anything unexpected (the nonce in more
+ * than one directive, or on anything but those scripts) keeps the nonce and the page uncached.
+ */
+async function replaceNonceWithHashes(response: Response): Promise<Response> {
+	const csp = response.headers.get('content-security-policy');
+	const nonce = csp ? NONCE_SOURCE.exec(csp)?.[1] : undefined;
+	if (
+		!csp ||
+		!nonce ||
+		csp.split(`'nonce-${nonce}'`).length !== 2 ||
+		response.status !== 200 ||
+		!response.body ||
+		!response.headers.has('etag') ||
+		!isHtml(response)
+	) {
+		return response;
+	}
+	const html = await response.text();
+	const open = `<script nonce="${nonce}">`;
+	const marked = new RegExp(`${escapeRegExp(open)}([\\s\\S]*?)</script>`, 'g');
+	const hashes = new Set<string>();
+	for (const [, content = ''] of html.matchAll(marked)) hashes.add(await sha256Source(content));
+	const body = html.replaceAll(open, '<script>');
+	const headers = new Headers(response.headers);
+	if (body.includes(nonce)) {
+		return new Response(html, {
+			status: response.status,
+			statusText: response.statusText,
+			headers,
+		});
+	}
+	const sources = [...hashes].filter((hash) => !csp.includes(hash));
+	headers.set(
+		'content-security-policy',
+		csp.replace(`'nonce-${nonce}'`, sources.join(' ')).replace(/ {2,}/g, ' ').replace(/ ;/g, ';'),
+	);
+	// The nonce made every render's ETag unique; the hashed page can now be revalidated.
+	headers.set('etag', `"${(await sha256Source(body)).slice(8, -1)}"`);
+	headers.delete('content-length');
+	return new Response(body, { status: response.status, statusText: response.statusText, headers });
 }
 
 function responseCanEnterHtmlCache(response: Response): boolean {
@@ -216,11 +281,15 @@ export const handle: Handle = async ({ event, resolve }) => {
 			),
 		preload: ({ type, path }) => type !== 'font' || preloadFont(path),
 	});
-	let response = mutableResponse(resolved, event.request.method === 'HEAD');
+	let response = mutableResponse(
+		streamedRecord ? resolved : await replaceNonceWithHashes(resolved),
+		event.request.method === 'HEAD',
+	);
 	if (streamedRecord && response.ok) {
 		response = streamedResponse(response, event.request);
 	} else if (automaticSelection || response.status === 307 || hasScriptNonce(response)) {
-		// Temporary redirects (geo selection, Day-1 Live default) and runtime nonces stay uncached.
+		// Temporary redirects (geo selection, Day-1 Live default) and streamed pages that still
+		// carry this response's nonce stay uncached.
 		response.headers.set('cache-control', 'no-store');
 	}
 
