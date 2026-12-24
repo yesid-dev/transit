@@ -38,16 +38,24 @@ test('opens the line page when the first page-data request gets a connection res
 	expect(pageErrors).toEqual([]);
 });
 
-test('still shows the error page when three page-data requests are reset', async ({ page }) => {
-	let remainingAborts = 3;
+test('still shows the error page when line page-data requests keep failing', async ({ page }) => {
 	let aborted = 0;
+	const reports: Array<{ referer: string | undefined; body: Record<string, unknown> }> = [];
+	await page.route('**/api/client-error', (route) => {
+		const request = route.request();
+		reports.push({
+			referer: request.headers()['referer'],
+			body: JSON.parse(request.postData() ?? '{}') as Record<string, unknown>,
+		});
+		return route.fulfill({ status: 204 });
+	});
 	await page.route('**/__data.json*', (route) => {
-		if (remainingAborts > 0) {
-			remainingAborts -= 1;
-			aborted += 1;
-			return route.abort('connectionreset');
-		}
-		return route.continue();
+		const invalidated = new URL(route.request().url()).searchParams.get('x-sveltekit-invalidated');
+		// Let SvelteKit's root-only error-page layout load ("1") through; abort leaf data loads
+		// regardless of press duration or tap preload timing.
+		if (invalidated === '1') return route.continue();
+		aborted += 1;
+		return route.abort('connectionreset');
 	});
 
 	await page.goto(LINES_PATH);
@@ -62,4 +70,18 @@ test('still shows the error page when three page-data requests are reset', async
 	).toBeVisible();
 	await expect(page.getByTestId('error-label')).toHaveText('OUT OF SERVICE');
 	expect(aborted).toBeGreaterThanOrEqual(2);
+	await expect
+		.poll(() => reports.find((entry) => entry.body.kind === 'unknown'))
+		.toMatchObject({
+			referer: undefined,
+			body: {
+				kind: 'unknown',
+				status: 500,
+				route: '/[[lang=locale]]/lines/[id]',
+			},
+		});
+	for (const entry of reports) {
+		expect(entry.referer).toBeUndefined();
+		expect(JSON.stringify(entry.body)).not.toContain('/lines/24');
+	}
 });
