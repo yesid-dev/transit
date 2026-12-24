@@ -356,6 +356,7 @@ test('desktop controls keep their column and control changes retain focus and sc
 		page,
 		'/?provider=stm&frameMode=record&period=7-days&recordFrom=2026-11-20&recordTo=2026-11-26',
 	);
+	await waitForFrameClearance(page);
 	const rail = page.getByRole('complementary', { name: 'Controls', exact: true });
 	expect(Math.abs((await rail.boundingBox())!.width - 259.2)).toBeLessThanOrEqual(2);
 	const bodyFont = await page.locator('body').evaluate((node) => getComputedStyle(node).fontFamily);
@@ -390,6 +391,7 @@ test('desktop controls keep their column and control changes retain focus and sc
 			url.searchParams.get('recordTo') === '2026-11-26',
 	);
 	await expect(main).toBeFocused();
+	await waitForFrameClearance(page);
 	expect(await page.evaluate(() => window.scrollY)).toBe(0);
 	expect((await main.boundingBox())!.x).toBe(x);
 
@@ -552,7 +554,7 @@ test('the footer, presets and Ottawa city label keep whole words at 200% text', 
 		'data-rail-layout',
 		'compact',
 	);
-	await page.evaluate(() => document.fonts.ready);
+	await waitForFrameClearance(page);
 	expect(
 		(await textDefects(page)).filter(
 			({ kind, selector }) => kind === 'broken-word' && selector.includes('footer-'),
@@ -571,7 +573,7 @@ test('the footer, presets and Ottawa city label keep whole words at 200% text', 
 		'data-rail-layout',
 		'compact',
 	);
-	await page.evaluate(() => document.fonts.ready);
+	await waitForFrameClearance(page);
 	expect(
 		(await textDefects(page)).filter(
 			({ kind, selector }) => kind === 'broken-word' && selector.includes('footer-'),
@@ -886,6 +888,7 @@ test('closed rail cards keep their text clear of the card edge and the focus rin
 	]) {
 		await open(page, href);
 		if (href.startsWith('/fr/map')) await waitForMapReady(page);
+		await waitForFrameClearance(page);
 		const rail = page.locator('.app-frame-controls-rail:not(.surface-rail--mobile)');
 		await expect(rail.locator('[data-slot="controls-rail"]').first()).toBeVisible();
 		const headers = await closedCardHeaders(rail);

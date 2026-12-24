@@ -394,21 +394,55 @@ it.each([
 	},
 );
 
-it.each([
-	['en', 'record'],
-	['en', 'live'],
-	['fr', 'record'],
-	['fr', 'live'],
-] as const)(
-	'opens both maps before the first card, the view shown first (%s, %s)',
-	(locale, mode) => {
+it.each(['en', 'fr'] as const)(
+	'opens the map once, before the first card, on the view the page shows (%s)',
+	async (locale) => {
+		const props = {
+			city: 'Montréal',
+			locale,
+			provider,
+			href,
+			record: {
+				period,
+				previous: previousPeriod(period),
+				punctuality: answer(measure()),
+				baseline: answer(measure()),
+				delivery: answer(delivered),
+				lines: answer(ranking),
+				stops: answer(ranking),
+			},
+		};
+		const { container, rerender } = render(Overview, { props: { ...props, mode: 'record' } });
+		const strip = container.querySelector<HTMLElement>('[data-slot="map-entry"]')!;
+		expect(strip.nextElementSibling).toHaveAttribute('data-slot', 'screen-answer');
+		// Switching the page's View switches the door and its address.
+		for (const mode of ['record', 'live', 'record'] as const) {
+			await rerender({ ...props, mode });
+			const words = mapEntryCopy[locale].network[mode];
+			const links = [...container.querySelectorAll<HTMLAnchorElement>('a[href*="/map"]')];
+			expect(links.map((link) => link.textContent)).toEqual([words.title]);
+			expect(strip).toContainElement(defined(links[0]));
+			expect(within(strip).getByText(words.line)).toBeVisible();
+			const target = new URL(defined(links[0]).getAttribute('href')!, href);
+			expect(target.pathname).toBe(locale === 'fr' ? '/fr/map' : '/map');
+			expect(target.searchParams.get('frameMode')).toBe(mode);
+			expect(target.searchParams.get('recordFrom')).toBe('2026-11-08');
+			expect(target.searchParams.get('mapLayer')).toBeNull();
+		}
+	},
+);
+
+it.each(['record', 'live'] as const)(
+	'omits the map entry card and stays one column when the vehicle type has no real-time data (%s)',
+	(mode) => {
 		const { container } = render(Overview, {
 			props: {
-				city: 'Montréal',
-				locale,
+				city: 'Fixture City',
+				locale: 'en',
 				mode,
 				provider,
 				href,
+				modeNotice: { short: 'Metro: real-time not available', long: 'No real-time data.' },
 				record: {
 					period,
 					previous: previousPeriod(period),
@@ -420,22 +454,8 @@ it.each([
 				},
 			},
 		});
-		const strip = container.querySelector<HTMLElement>('[data-slot="map-entry"]')!;
-		expect(strip.nextElementSibling).toHaveAttribute('data-slot', 'screen-answer');
-		const words = mapEntryCopy[locale].network;
-		const other = mode === 'live' ? 'record' : 'live';
-		const doors = within(strip).getAllByRole('link');
-		expect(doors.map((door) => door.textContent)).toEqual([words[mode].title, words[other].title]);
-		expect(within(strip).getByText(words[mode].line)).toBeVisible();
-		for (const [index, view] of [mode, other].entries()) {
-			const target = new URL(defined(doors[index]).getAttribute('href')!, href);
-			expect(target.pathname).toBe(locale === 'fr' ? '/fr/map' : '/map');
-			expect(target.searchParams.get('frameMode')).toBe(view);
-			expect(target.searchParams.get('recordFrom')).toBe('2026-11-08');
-			expect(target.searchParams.get('mapLayer')).toBeNull();
-		}
-		// The strip replaces the Live now card's own link to the map.
-		const live = screen.getByRole('article', { name: overviewCopy[locale].live });
-		expect(live.querySelector('a[href*="/map"]')).toBeNull();
+		expect(container.querySelector('[data-slot="map-entry"]')).toBeNull();
+		expect(container.querySelector('a[href*="/map"]')).toBeNull();
+		expect(container.querySelector('[data-slot="screen-content"]')).not.toHaveClass('with-entry');
 	},
 );

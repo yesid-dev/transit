@@ -120,7 +120,7 @@
 		routeTypesById?: ReadonlyMap<string, number | null | undefined>;
 		/** The agency publishes no real-time data for the chosen vehicle type. */
 		modeNotice?: { short: string; long: string };
-		/** The city's basemap picture for the doors to the map. */
+		/** The city's basemap picture for the door to the map. */
 		mapPicture?: MapEntryPicture | null;
 		record: {
 			period: DateWindow;
@@ -190,6 +190,7 @@
 			city: provider,
 			source: new URL(pinned),
 			placement: 'overview',
+			realTime: !modeNotice,
 			hasRecord: true,
 			picture: mapPicture,
 		}),
@@ -525,14 +526,7 @@
 					: undefined}
 			/>
 		{/await}
-		<OverviewContent
-			{locale}
-			{cities}
-			{cityGroups}
-			{entry}
-			network={liveNetwork}
-			noLiveData={!!modeNotice}
-		>
+		<OverviewContent {locale} {cities} {cityGroups} {entry} network={liveNetwork}>
 			<DashboardGrid
 				gutter={false}
 				minTile="max(22rem, calc((100% - var(--space-card-gap)) / 2))"

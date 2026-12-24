@@ -42,6 +42,9 @@
 	import { selectSilentTripRows } from './silentTripRows.ts';
 	import AboutLiveFigures from '../record/AboutLiveFigures.svelte';
 	import { overviewCopy } from '../home/overviewRecord.copy.ts';
+	import MapEntryCard from '../mapEntry/MapEntryCard.svelte';
+	import { mapEntry, type MapEntryPicture } from '../mapEntry/mapEntry.ts';
+	import { lateVehiclesFact } from '../mapEntry/mapEntryFacts.ts';
 
 	let {
 		capture,
@@ -54,6 +57,7 @@
 		url,
 		routeType,
 		modeNotice,
+		mapPicture = null,
 	}: {
 		capture: Awaitable<CaptureSnapshot | null>;
 		subject: string;
@@ -67,7 +71,19 @@
 		routeType?: number;
 		/** The agency publishes no real-time data for the chosen vehicle type. */
 		modeNotice?: { short: string; long: string };
+		/** The city's basemap picture for the door to the map. */
+		mapPicture?: MapEntryPicture | null;
 	} = $props();
+	const entry = $derived(
+		mapEntry({ kind: 'network' }, 'live', {
+			locale,
+			city: city ?? '',
+			source: url,
+			placement: 'network',
+			realTime: !modeNotice,
+			picture: mapPicture,
+		}),
+	);
 	const routeTypesById = $derived(routeTypeMap(schedule?.routes));
 	const t = (en: string, fr: string) => choose(locale, en, fr);
 	const statusTitle = $derived(t('Vehicles by status', 'Véhicules par état'));
@@ -233,6 +249,9 @@
 					</p>
 				{/if}
 			</div>
+			{#if entry}
+				<MapEntryCard {entry} fact={lateVehiclesFact(live, locale)} />
+			{/if}
 			<RecordCard title={statusTitle} stampRule>
 				{#if view?.bands.length}
 					<div class="status-reading">

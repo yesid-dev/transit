@@ -1,4 +1,9 @@
 import { expect, it, vi } from 'vitest';
+import providers from '../../../../e2e/providers.json';
+import { WHOLE_POSTER } from '#lib/features/mapEntry/posterProjection.ts';
+import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
+import { rememberRequestEdition } from '#lib/server/timetable.ts';
+import { defined } from '../../../tests/defined.ts';
 
 const ports = vi.hoisted(() => ({
 	bucket: vi.fn(),
@@ -71,5 +76,39 @@ it.each(['live', 'record'] as const)(
 			expect(
 				urls.filter((request) => request.searchParams.get('measure') === 'delay_distribution'),
 			).toHaveLength(1);
+	},
+);
+
+it.each(['live', 'record'] as const)(
+	'frames the city picture from the layout timetable in Network %s',
+	async (mode) => {
+		ports.engine.mockResolvedValue(new Response(null, { status: 503 }));
+		const provider = defined(providers.providers[0]);
+		const url = new URL(
+			`https://transit.yesid.dev/network?provider=${provider.id}&frameMode=${mode}`,
+		);
+		const request = new Request(url);
+		rememberRequestEdition(request, {
+			date: '2026-11-14',
+			routes: [],
+			stops: Array.from({ length: 60 }, (_, i) => ({
+				id: `S${i}`,
+				name: `Stop ${i}`,
+				lon: -75.7 + i / 1000,
+				lat: 45.4 + i / 2000,
+			})),
+		} as unknown as ScheduleEdition);
+		const data = await load({
+			url,
+			request,
+			fetch: vi.fn(async () => new Response(null, { status: 503 })),
+			locals: {},
+			parent: async () => ({
+				providerId: provider.id,
+				provider: { ...provider, bounds: provider.max_bounds },
+			}),
+		} as unknown as Parameters<typeof load>[0]);
+		expect(data?.mapPicture?.posters.light).toMatch(/-light-mobile-/u);
+		expect(data?.mapPicture?.frame).not.toEqual(WHOLE_POSTER);
 	},
 );

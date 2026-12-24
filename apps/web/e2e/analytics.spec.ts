@@ -165,13 +165,13 @@ test('a portfolio link click is a custom event', async ({ page, context }) => {
 test('opening a map from the Overview strip names the map and the page', async ({ page }) => {
 	const payloads = await capturePlausible(page);
 	await captureBeacon(page);
-	const overview = `http://${domain}:${port}/?provider=stm&frameMode=record`;
+	const overview = `http://${domain}:${port}/?provider=stm&frameMode=`;
 	const context = { locale: 'en', theme: 'dark', provider: 'stm', placement: 'overview' };
 	const sent = (name: string) => payloads.filter(({ n }) => n === name);
 
-	await page.goto(overview);
+	await page.goto(overview + 'record');
 	await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
-	// The first door covers the picture, so a tap on it opens the map of the view shown.
+	// The door covers the picture, so a tap on it opens the map of the view shown.
 	const picture = page.locator('[data-slot="map-entry"] img').filter({ visible: true });
 	await picture.scrollIntoViewIfNeeded();
 	const box = (await picture.locator('../..').boundingBox())!;
@@ -179,13 +179,35 @@ test('opening a map from the Overview strip names the map and the page', async (
 	await expect.poll(() => sent('Map Open Record').map(({ p }) => p)).toEqual([context]);
 	await expect(page).toHaveURL(/\/map\?.*frameMode=record/);
 
-	await page.goto(overview);
+	await page.goto(overview + 'live');
 	await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
 	await page.getByRole('link', { name: mapEntryCopy.en.network.live.title, exact: true }).click();
 	await expect.poll(() => sent('Map Open Live').map(({ p }) => p)).toEqual([context]);
 	await expect(page).toHaveURL(/\/map\?.*frameMode=live/);
 	expect(new URL(sent('Map Open Live')[0]!.u).pathname).toBe('/');
 	expect(sent('Map Open Record')).toHaveLength(1);
+});
+
+test('opening a map from the Network page names the map and placement', async ({ page }) => {
+	const payloads = await capturePlausible(page);
+	await captureBeacon(page);
+	const network = `http://${domain}:${port}/network?provider=stm&frameMode=`;
+	const context = { locale: 'en', theme: 'dark', provider: 'stm', placement: 'network' };
+	const sent = (name: string) => payloads.filter(({ n }) => n === name);
+
+	await page.goto(network + 'record&recordFrom=2026-11-20&recordTo=2026-11-22');
+	await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
+	await page.getByRole('link', { name: mapEntryCopy.en.network.record.title, exact: true }).click();
+	await expect.poll(() => sent('Map Open Record').map(({ p }) => p)).toEqual([context]);
+	await expect(page).toHaveURL(/\/map\?.*frameMode=record/);
+	expect(new URL(sent('Map Open Record')[0]!.u).pathname).toBe('/network');
+
+	await page.goto(network + 'live');
+	await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
+	await page.getByRole('link', { name: mapEntryCopy.en.network.live.title, exact: true }).click();
+	await expect.poll(() => sent('Map Open Live').map(({ p }) => p)).toEqual([context]);
+	await expect(page).toHaveURL(/\/map\?.*frameMode=live/);
+	expect(new URL(sent('Map Open Live')[0]!.u).pathname).toBe('/network');
 });
 
 test('toggling the theme sends one theme_switch event and updates subsequent pageviews', async ({

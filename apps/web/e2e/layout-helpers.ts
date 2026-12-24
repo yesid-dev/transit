@@ -1,8 +1,17 @@
 import type { Page } from '@playwright/test';
 
-/** Take the data-loading baseline after fonts and the frame's chrome measurement settle. */
+/**
+ * Wait for fonts, two rendering frames, and the header clearance measurement to settle.
+ * Media query listeners and resize observers run before paint; the second frame ensures
+ * ResizeObserver callbacks (such as AppFrame reacting to text-size changes) have flushed
+ * without polling for a specific rail state.
+ */
 export async function waitForFrameClearance(page: Page): Promise<void> {
 	await page.evaluate(() => document.fonts.ready);
+	await page.evaluate(
+		() =>
+			new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+	);
 	await page.waitForFunction(() => {
 		const header = document.querySelector('[data-slot="site-header"]');
 		if (!header) return false;

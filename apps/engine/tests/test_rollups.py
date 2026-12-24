@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import shutil
+from collections import Counter
+from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
 from hashlib import sha256
@@ -9,6 +11,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import duckdb
 import pytest
 from conftest import FakeStoreIO
 from test_engine import FRIDAY, SATURDAY, THURSDAY, Trip, _build_store
@@ -27,7 +30,9 @@ from transit_engine.gps_integrity import (
     compute_day_gps_integrity,
     gps_integrity,
 )
+from transit_engine.measures import Question, ask
 from transit_engine.partials import PartialResults
+from transit_engine.ranking import Ranking, rank
 from transit_engine.rollups import ROLLUP_SCHEMA_VERSION, ROLLUPS_PREFIX
 from transit_engine.store import COLD_MARKER, Store, cold_marker_payload
 
@@ -437,3 +442,126 @@ def test_missing_rollup_is_probed_only_once_per_day_in_window_queries(
     probed_rollups = [path for path in io.reads if ROLLUPS_PREFIX in path]
     # Once for gps_integrity, once for missing_data (never re-probed inside compute_day_*).
     assert probed_rollups == [expected, expected]
+
+
+class _DirectStoreIO(FakeStoreIO):
+    """Object storage alone, faked over a local folder so DuckDB never loads httpfs."""
+
+    def __init__(self, root: Path) -> None:
+        super().__init__(remote_prefix=root.as_posix(), local_mirror=root)
+        self.root = root.as_posix()
+
+    def connect(self, store: Store) -> duckdb.DuckDBPyConnection:
+        return replace(store, s3_endpoint=None, io=None).connect()
+
+    def take_requests(self) -> Counter[str]:
+        """Return the storage requests since the last call."""
+        requests = Counter(
+            f"{verb} {path.removeprefix(self.root)}"
+            for verb, paths in (("LIST", self.globs), ("GET", self.reads), ("HEAD", self.heads))
+            for path in paths
+        )
+        for paths in (self.globs, self.reads, self.heads):
+            paths.clear()
+        return requests
+
+
+def _direct_store(root: Path) -> tuple[Store, _DirectStoreIO]:
+    io = _DirectStoreIO(root)
+    store = Store(
+        root.as_posix(),
+        cleaning_version=13,
+        s3_endpoint="fixture.r2.cloudflarestorage.com",
+        io=io,
+    )
+    return store.with_default_partial_results(), io
+
+
+def _window_requests(*days: date) -> Counter[str]:
+    """Requests that prove each day's receipt and the two tables the question reads."""
+    return Counter(
+        request
+        for day in days
+        for folder in (f"/stm/{day.isoformat()}/v13",)
+        for request in (
+            f"LIST {folder}",
+            f"GET {folder}/manifest.json",
+            f"HEAD {folder}/stop_events.parquet",
+            f"HEAD {folder}/trip_days.parquet",
+        )
+    )
+
+
+def _coverage_requests(*days: date) -> Counter[str]:
+    """Requests that find each day's feed polls and its rollup."""
+    return Counter(
+        request
+        for day in days
+        for folder, rollups in (
+            (f"/stm/{day.isoformat()}/v13", f"/{ROLLUPS_PREFIX}/stm/{day.isoformat()}"),
+        )
+        for request in (
+            f"LIST {folder}",
+            f"GET {folder}/manifest.json",
+            f"HEAD {folder}/{FEED_POLLS}",
+            f"LIST {rollups}",
+            f"GET {rollups}/v13.json",
+        )
+    )
+
+
+def _punctuality_answers(store: Store) -> Iterator[dict[str, Any]]:
+    """Ask one window the way a page, the map's late stops and a ranking do."""
+    yield ask(store, Question("punctuality", "stm", THURSDAY, SATURDAY))
+    yield ask(store, Question("late", "stm", THURSDAY, SATURDAY, group="stop_id", map_view=True))
+    yield rank(store, Ranking(Question("late", "stm", THURSDAY, SATURDAY), "line"))
+
+
+def test_direct_storage_reads_each_day_summary_once_across_punctuality_questions(
+    tmp_path: Path,
+) -> None:
+    root, _, mirror = _make_multiday_fixture(tmp_path)
+    days = (THURSDAY, FRIDAY, SATURDAY)
+    for day in days:
+        _write_rollup(root, "stm", day, 13, _build_rollup_json_from_live(mirror, "stm", day))
+    expected = [_strip_query_ms(answer) for answer in _punctuality_answers(mirror)]
+    store, io = _direct_store(root)
+
+    requests = []
+    for _ in range(2):
+        for answer, mirrored in zip(_punctuality_answers(store), expected, strict=True):
+            assert _strip_query_ms(answer) == mirrored
+            assert mirrored["evidence"]["hours_covered"]["days_evaluated"] > 0
+            requests.append(io.take_requests())
+
+    # The first question pays five more requests a day; every later one only its own window.
+    assert requests[0] == _window_requests(*days) + _coverage_requests(*days)
+    assert _coverage_requests(*days).total() == 5 * len(days)
+    assert requests[1:] == [_window_requests(*days)] * 5
+
+
+def test_direct_storage_reads_a_republished_day_again(tmp_path: Path) -> None:
+    root, _, mirror = _make_multiday_fixture(tmp_path)
+    days = (THURSDAY, FRIDAY, SATURDAY)
+    for day in days:
+        _write_rollup(root, "stm", day, 13, _build_rollup_json_from_live(mirror, "stm", day))
+    store, io = _direct_store(root)
+    before = [_strip_query_ms(answer) for answer in _punctuality_answers(store)]
+    io.take_requests()
+
+    # Only the poll log changes: the question's own tables stay the same, the receipt does not.
+    _write_polls(mirror, FRIDAY, hours=(8,))
+    _write_rollup(root, "stm", FRIDAY, 13, _build_rollup_json_from_live(mirror, "stm", FRIDAY))
+    expected = [_strip_query_ms(answer) for answer in _punctuality_answers(mirror)]
+    after = []
+    requests = []
+    for answer in _punctuality_answers(store):
+        after.append(_strip_query_ms(answer))
+        requests.append(io.take_requests())
+
+    assert after == expected
+    for old, new in zip(before, after, strict=True):
+        covered = [answer["evidence"]["hours_covered"]["covered"] for answer in (old, new)]
+        assert covered[1] == covered[0] - 1
+    assert requests[0] == _window_requests(*days) + _coverage_requests(FRIDAY)
+    assert requests[1:] == [_window_requests(*days)] * 2
