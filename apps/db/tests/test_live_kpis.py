@@ -376,6 +376,34 @@ def test_provider_dir_filters_to_public_providers_only(tmp_path: Path) -> None:
     assert result["routes_total"] == 200
 
 
+def test_a_slowly_polled_city_stays_live_between_its_polls(tmp_path: Path) -> None:
+    # A 150 s vehicle feed (fresh for 300 s) read 100 s after its last poll.
+    provider_dir = tmp_path / "providers"
+    provider_dir.mkdir()
+    (provider_dir / "stm.yaml").write_text("id: stm\nstage: public\n", encoding="utf-8")
+    (provider_dir / "slow.yaml").write_text(
+        "id: slow\nstage: public\nmax_gap_seconds: 360\n", encoding="utf-8"
+    )
+    (provider_dir / "brisk.yaml").write_text(
+        "id: brisk\nstage: public\nmax_gap_seconds: 45\n", encoding="utf-8"
+    )
+    for city in ("stm", "slow", "brisk"):
+        _write_snapshot(
+            tmp_path / "public",
+            city,
+            feeds={"vehicle_positions": _feed("vehicle_positions", age_s=100, fresh_for_s=300)},
+            vehicles=[{"route_id": "1", "delay": 30}],
+            routes_total=10,
+        )
+
+    result = LiveKpiAggregator(tmp_path / "public", provider_dir=provider_dir).summarize(NOW)
+    # Cities at the default 60 s cap, or a shorter declared spacing, are not live.
+    assert (result["cities_total"], result["cities_live"], result["vehicles"]) == (3, 1, 1)
+    assert result["expires_at"] == (NOW + timedelta(seconds=200)).isoformat().replace(
+        "+00:00", "Z"
+    )
+
+
 def test_origin_server_serves_kpis_behind_bearer_auth(tmp_path: Path) -> None:
     root = tmp_path / "public"
     _write_snapshot(

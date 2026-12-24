@@ -6,7 +6,7 @@ import json
 import math
 import stat
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -15,6 +15,8 @@ from typing import TypeGuard
 import yaml  # type: ignore[import-untyped]
 
 AGGREGATE_VERSION = 2
+# A city polled more slowly declares max_gap_seconds, which replaces this cap so its
+# vehicles stay live between two ordinary polls.
 KPI_VEHICLE_LIVE_AGE_LIMIT_SECONDS = 60
 CLOCK_FUTURE_SKEW_SECONDS = 5
 TOP_ROUTES_LIMIT = 5
@@ -249,16 +251,29 @@ def _parse_city_snapshot(
     )
 
 
-def load_public_cities(provider_dir: Path) -> tuple[str, ...]:
-    """Read the sorted IDs of all ``stage: public`` provider declarations in ``provider_dir``."""
-    cities: set[str] = set()
+def _public_declarations(provider_dir: Path) -> Iterator[tuple[str, Mapping[str, object]]]:
     for path in sorted(provider_dir.glob("*.yaml")):
         raw = yaml.safe_load(path.read_text(encoding="utf-8"))
         if not isinstance(raw, Mapping) or raw.get("stage") != "public":
             continue
         provider_id = raw.get("id")
-        cities.add(provider_id if isinstance(provider_id, str) and provider_id else path.stem)
-    return tuple(sorted(cities))
+        yield (provider_id if isinstance(provider_id, str) and provider_id else path.stem), raw
+
+
+def load_public_cities(provider_dir: Path) -> tuple[str, ...]:
+    """Read the sorted IDs of all ``stage: public`` provider declarations in ``provider_dir``."""
+    return tuple(sorted({city for city, _ in _public_declarations(provider_dir)}))
+
+
+def load_vehicle_age_limits(provider_dir: Path) -> dict[str, int]:
+    """Each public city's live vehicle age cap when its declared poll spacing is longer."""
+    limits: dict[str, int] = {}
+    for city, raw in _public_declarations(provider_dir):
+        gap = raw.get("max_gap_seconds")
+        if isinstance(gap, int) and not isinstance(gap, bool):
+            if gap > KPI_VEHICLE_LIVE_AGE_LIMIT_SECONDS:
+                limits[city] = gap
+    return limits
 
 
 class LiveKpiAggregator:
@@ -276,6 +291,9 @@ class LiveKpiAggregator:
         provider_dir: Path | None = None,
     ) -> None:
         self._root = root
+        self._vehicle_age_limits = (
+            load_vehicle_age_limits(provider_dir) if provider_dir is not None else {}
+        )
         if public_cities is not None:
             self._public_cities: tuple[str, ...] | None = tuple(sorted(set(public_cities)))
         elif provider_dir is not None:
@@ -361,10 +379,10 @@ class LiveKpiAggregator:
             vehicle_feeds = _active_family_feeds(summary.vehicle_feeds)
             if not summary.has_vehicles or not vehicle_feeds:
                 continue
-            if not all(
-                _is_current_feed(feed, now_s, KPI_VEHICLE_LIVE_AGE_LIMIT_SECONDS)
-                for feed in vehicle_feeds
-            ):
+            age_limit = self._vehicle_age_limits.get(
+                summary.city, KPI_VEHICLE_LIVE_AGE_LIMIT_SECONDS
+            )
+            if not all(_is_current_feed(feed, now_s, age_limit) for feed in vehicle_feeds):
                 continue
 
             cities_live += 1
@@ -376,10 +394,7 @@ class LiveKpiAggregator:
                 routes_total_sum += summary.routes_total
 
             city_captured_s = min(feed.captured_at_s for feed in vehicle_feeds)
-            city_expiry_s = min(
-                _feed_expiry_s(feed, KPI_VEHICLE_LIVE_AGE_LIMIT_SECONDS)
-                for feed in vehicle_feeds
-            )
+            city_expiry_s = min(_feed_expiry_s(feed, age_limit) for feed in vehicle_feeds)
             newest_captured_s = (
                 city_captured_s
                 if newest_captured_s is None
