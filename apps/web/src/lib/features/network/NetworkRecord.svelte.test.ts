@@ -71,11 +71,12 @@ describe('NetworkRecord map entry card', () => {
 	};
 
 	it.each(['en', 'fr'] as const)(
-		'sits after the first grid, keeps controls, and tracks clicks (%s)',
+		'sits after the first grid, pins the period with filters, and tracks clicks (%s)',
 		async (locale) => {
-			const params =
-				'provider=newcity&frameMode=record&period=7-days&recordFrom=2026-11-08&recordTo=2026-11-14&day_type=weekday&time_band=morning&route_type=3';
-			const url = new URL(`https://transit.test${locale === 'fr' ? '/fr' : ''}/network?${params}`);
+			// No dates in the address: the door pins record.period alongside the page's filters.
+			const url = new URL(
+				`https://transit.test${locale === 'fr' ? '/fr' : ''}/network?provider=newcity&day_type=weekday&time_band=morning&route_type=3`,
+			);
 			const { container } = render(NetworkRecord, {
 				props: { ...props, locale, url, mapPicture: picture },
 			});
@@ -87,19 +88,32 @@ describe('NetworkRecord map entry card', () => {
 			expect(link).toHaveAccessibleDescription(words.line);
 			const target = new URL(link.getAttribute('href')!, url);
 			expect(target.pathname).toBe(locale === 'fr' ? '/fr/map' : '/map');
-			expect(target.searchParams.toString()).toBe(params);
+			expect(Object.fromEntries(target.searchParams)).toEqual({
+				provider: 'newcity',
+				frameMode: 'record',
+				recordFrom: '2026-12-04',
+				recordTo: '2026-12-04',
+				day_type: 'weekday',
+				time_band: 'morning',
+				route_type: '3',
+			});
 			expect(entry.querySelectorAll('img')).toHaveLength(2);
 			await fireEvent.click(link);
 			expect(trackMapOpen).toHaveBeenCalledExactlyOnceWith('record', 'network');
 		},
 	);
 
-	it('is words-only without a poster and absent without a city', () => {
+	it('is words-only without a poster, and absent without a city or real-time data', () => {
 		const wordsOnly = render(NetworkRecord, { props });
 		expect(wordsOnly.container.querySelector('[data-slot="map-entry"] img')).toBeNull();
 		const noCity = render(NetworkRecord, {
 			props: { ...props, record: { ...record, city: '' } } as typeof props,
 		});
 		expect(noCity.container.querySelector('[data-slot="map-entry"]')).toBeNull();
+		const noRealTime = render(NetworkRecord, {
+			props: { ...props, realTime: false },
+		});
+		expect(noRealTime.container.querySelector('[data-slot="map-entry"]')).toBeNull();
+		expect(noRealTime.container.querySelector('a[href*="/map"]')).toBeNull();
 	});
 });

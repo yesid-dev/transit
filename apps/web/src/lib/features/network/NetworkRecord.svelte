@@ -87,6 +87,7 @@
 		operator,
 		locale,
 		url,
+		realTime = true,
 		mapPicture = null,
 	}: {
 		record: Ready<ReturnType<typeof loadNetworkRecord>> | null;
@@ -94,6 +95,8 @@
 		operator: string;
 		locale: Locale;
 		url: URL;
+		/** False when the agency publishes no real-time data for the chosen vehicle type. */
+		realTime?: boolean;
 		/** The city's basemap picture for the door to the map. */
 		mapPicture?: MapEntryPicture | null;
 	} = $props();
@@ -110,8 +113,9 @@
 			? mapEntry({ kind: 'network' }, 'record', {
 					locale,
 					city: record.city,
-					source: url,
+					source: pinnedRecordUrl(url, { city: record.city, period: record.period }),
 					placement: 'network',
+					realTime,
 					hasRecord: true,
 					picture: mapPicture,
 				})

@@ -63,6 +63,7 @@
 			operator={names.short}
 			{locale}
 			{url}
+			realTime={!modeNotice}
 			mapPicture={data.mapPicture}
 		/>
 	{:else}

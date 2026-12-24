@@ -80,7 +80,7 @@
 			city: city ?? '',
 			source: url,
 			placement: 'network',
-			hasRecord: false,
+			realTime: !modeNotice,
 			picture: mapPicture,
 		}),
 	);
@@ -250,10 +250,7 @@
 				{/if}
 			</div>
 			{#if entry}
-				<MapEntryCard
-					{entry}
-					fact={lateVehiclesFact(live, { locale, unavailable: Boolean(modeNotice) })}
-				/>
+				<MapEntryCard {entry} fact={lateVehiclesFact(live, locale)} />
 			{/if}
 			<RecordCard title={statusTitle} stampRule>
 				{#if view?.bands.length}

@@ -477,6 +477,7 @@ describe('NetworkLive capture-state parity with c30d15cf and no-data wording', (
 			},
 		});
 		expect(noLiveMode.container.querySelector('[data-slot="map-entry"]')).toBeNull();
+		expect(noLiveMode.container.querySelector('a[href*="/map"]')).toBeNull();
 		const wordsOnly = render(NetworkLive, {
 			props: { ...base, locale: 'en', url, capture: liveFleet([420]) },
 		});

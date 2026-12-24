@@ -17,26 +17,19 @@
 		cityGroups,
 		entry,
 		network,
-		noLiveData,
 		children,
 	}: ComponentProps<typeof OverviewIntro> & {
 		entry: MapEntry | null;
 		/** The Live now card's reading while it is current. */
 		network: NetworkFile | null;
-		/** The agency publishes no real-time data for the chosen vehicle type. */
-		noLiveData: boolean;
 		children: Snippet;
 	} = $props();
 
-	const fact = $derived(
-		entry?.door.view === 'live'
-			? lateVehiclesFact(network, { locale, unavailable: noLiveData })
-			: null,
-	);
+	const fact = $derived(entry?.door.view === 'live' ? lateVehiclesFact(network, locale) : null);
 </script>
 
 <div class="overview-content">
-	<div class="screen-content" data-slot="screen-content">
+	<div class="screen-content" class:with-entry={entry} data-slot="screen-content">
 		<OverviewIntro {locale} {cities} {cityGroups} />
 		{#if entry}<MapEntryCard {entry} {fact} />{/if}
 		{@render children()}
@@ -65,46 +58,46 @@
 		}
 	}
 	/* Two 22rem cards and their gap. The last row of the opening takes what the door needs, so the
-	   introduction keeps its place against the title. */
+	   introduction keeps its place against the title. Without a door, the opening stays one column. */
 	@container overview (inline-size >= 45.5rem) {
-		.screen-content {
+		.screen-content.with-entry {
 			grid-template: auto 1fr / repeat(2, minmax(0, 1fr));
 		}
-		.screen-content > :global([data-screen-intro]) {
+		.screen-content.with-entry > :global([data-screen-intro]) {
 			grid-area: 1 / 1;
 		}
-		.screen-content > :global([data-slot='covered-cities']) {
+		.screen-content.with-entry > :global([data-slot='covered-cities']) {
 			grid-area: 2 / 1;
 		}
-		.screen-content > :global([data-slot='map-entry']) {
+		.screen-content.with-entry > :global([data-slot='map-entry']) {
 			grid-area: 1 / 2;
 			align-self: start;
 		}
-		.screen-content:has(> :global([data-slot='covered-cities']))
+		.screen-content.with-entry:has(> :global([data-slot='covered-cities']))
 			> :global([data-slot='map-entry']) {
 			grid-row-end: span 2;
 		}
-		.screen-content > :global([data-slot='screen-answer']) {
+		.screen-content.with-entry > :global([data-slot='screen-answer']) {
 			grid-column: 1 / -1;
 		}
 		/* The list of cities opens under both columns while its toggle stays in the first. Without
 		   ::details-content it opens in the first column. */
 		@supports selector(::details-content) {
-			.screen-content > :global([data-slot='covered-cities']) {
+			.screen-content.with-entry > :global([data-slot='covered-cities']) {
 				display: grid;
 				grid-template-columns: subgrid;
 				grid-column: 1 / -1;
 			}
-			.screen-content > :global([data-slot='covered-cities'][open]) {
+			.screen-content.with-entry > :global([data-slot='covered-cities'][open]) {
 				grid-template-rows: subgrid;
 				grid-row-end: span 2;
 				row-gap: 0;
 			}
-			.screen-content > :global([data-slot='covered-cities'] > summary) {
+			.screen-content.with-entry > :global([data-slot='covered-cities'] > summary) {
 				grid-column: 1;
 				place-self: start;
 			}
-			.screen-content > :global([data-slot='covered-cities']::details-content) {
+			.screen-content.with-entry > :global([data-slot='covered-cities']::details-content) {
 				grid-area: 2 / 1 / auto / -1;
 			}
 		}
