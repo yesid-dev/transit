@@ -10,6 +10,7 @@ import {
 	recordCorridors,
 	recordFeatures,
 	recordLayerMarks,
+	recordMapGapNotes,
 	recordMapSampleText,
 	recordRampStep,
 	recordStopRadii,
@@ -25,6 +26,25 @@ const stops = [
 	{ id: 'D', name: 'Delta', lat: 45.5, lon: -73.57 },
 ];
 const evidence = { days_not_measured: [] };
+
+it('dates each run of low-coverage days after the days without readings', () => {
+	const gaps = {
+		days_not_measured: ['2026-11-20'],
+		days_not_measured_reasons: { '2026-11-20': 'no_raw_captures' },
+		days_excluded_low_coverage: ['2026-11-13', '2026-11-12', '2026-11-16'],
+	};
+	expect(recordMapGapNotes(gaps, 'en')).toEqual([
+		'Transit has no saved live readings for 20 November 2026.',
+		'12 to 13 November 2026: 2 days excluded (under 25% of scheduled stops observed).',
+		'16 November 2026: 1 day excluded (under 25% of scheduled stops observed).',
+	]);
+	expect(recordMapGapNotes(gaps, 'fr').slice(1)).toEqual([
+		'Du 12 au 13 novembre 2026\u00a0: 2 jours exclus (moins de 25\u00a0% des passages prévus observés).',
+		'16 novembre 2026\u00a0: 1 jour exclu (moins de 25\u00a0% des passages prévus observés).',
+	]);
+	// An older engine never names excluded days.
+	expect(recordMapGapNotes(evidence, 'en')).toEqual([]);
+});
 
 it('keeps separate waits for each line and direction and draws the longest wait per stop', () => {
 	const raw = {

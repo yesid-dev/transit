@@ -47,6 +47,7 @@ from transit_engine.measures.registry import ask, methods
 from transit_engine.measures.series import answer_csv
 from transit_engine.measures.window import (
     ReadWindow,
+    attach_punctuality_coverage,
     daily_partial,
     read_window,
     route_type_clause,
@@ -84,6 +85,7 @@ __all__ = [
     "Text",
     "answer_csv",
     "ask",
+    "attach_punctuality_coverage",
     "coverage_evidence",
     "csv_columns",
     "daily_partial",

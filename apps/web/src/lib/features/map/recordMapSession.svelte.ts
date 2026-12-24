@@ -281,9 +281,15 @@ export function createRecordMapSession(input: RecordMapSessionInput) {
 	const answer = $derived(request?.key === scope ? request.answer : null);
 	const waiting = $derived(Boolean(scope && request?.key === scope && request.waiting));
 	const gapNotes = $derived(answer ? recordMapGapNotes(answer.evidence, input.locale) : []);
-	const noMeasuredDays = $derived(
-		gapNotes.length > 0 && answer?.evidence.days_measured?.length === 0,
-	);
+	// The notes explain an empty map: no day was measured, or every measured day was left out.
+	const noMeasuredDays = $derived.by(() => {
+		if (!answer || !gapNotes.length) return false;
+		const { days_measured, days_included, days_excluded_low_coverage } = answer.evidence;
+		return (
+			days_measured?.length === 0 ||
+			Boolean(days_excluded_low_coverage?.length && days_included?.length === 0)
+		);
+	});
 	$effect(() => input.onsourcedate(answer?.evidence.source_date ?? null));
 	const pending = $derived(Boolean(scope && (scope !== request?.key || waiting)));
 	const chooseLine = $derived(
