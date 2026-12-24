@@ -21,7 +21,7 @@
           { "route": "50", "vehicles": 1, "avgDelayS": 60 }
         ]
       },
-      "hero": { "mode": "live", "routes": ["10", "20", "30", "40", "50"] }
+      "hero": { "mode": "live" }
     },
     {
       "name": "one-route-without-delay",
@@ -43,7 +43,7 @@
           { "route": "50", "vehicles": 1, "avgDelayS": null }
         ]
       },
-      "hero": { "mode": "live", "routes": ["10", "20", "30", "40"] }
+      "hero": { "mode": "live" }
     },
     {
       "name": "no-route-with-delay",
@@ -65,10 +65,10 @@
           { "route": "50", "vehicles": 1, "avgDelayS": null }
         ]
       },
-      "hero": { "mode": "demo", "routes": [] }
+      "hero": { "mode": "live" }
     },
     {
-      "name": "nullable-lanes",
+      "name": "no-delay-reading",
       "status": 200,
       "headers": {},
       "body": {
@@ -87,7 +87,7 @@
           { "route": "50", "vehicles": 1, "avgDelayS": null }
         ]
       },
-      "hero": { "mode": "demo", "routes": [] }
+      "hero": { "mode": "live" }
     },
     {
       "name": "empty-network",
@@ -103,7 +103,7 @@
         "routesTotal": 6,
         "topRoutes": []
       },
-      "hero": { "mode": "demo", "routes": [] }
+      "hero": { "mode": "demo" }
     },
     {
       "name": "stale-vehicles-with-schedule",
@@ -119,7 +119,7 @@
         "routesTotal": 6,
         "topRoutes": []
       },
-      "hero": { "mode": "demo", "routes": [] }
+      "hero": { "mode": "demo" }
     },
     {
       "name": "cold-unavailable",
@@ -135,7 +135,7 @@
         "routesTotal": null,
         "topRoutes": []
       },
-      "hero": { "mode": "demo", "routes": [] }
+      "hero": { "mode": "demo" }
     }
   ]
 }
