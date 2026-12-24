@@ -3,8 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { lineIdSchema } from '#lib/schemas/types.ts';
+import { sharedDefaultQuestion } from './defaultQuestions.ts';
 import {
 	capRoutesForCity,
+	cityReceiptsDigest,
 	parseWarmArgs,
 	runWarm,
 	warmQuestions,
@@ -443,12 +445,12 @@ describe('warm-default-views 12-city scalability', () => {
 		expect(waits.filter((ms) => ms > 0)).toEqual([60_000]);
 	});
 
-	it('re-warms saved cities when x-transit-record-receipts changes', async () => {
+	it('keys each city on its own receipts, not on a revision any city changes', async () => {
 		const cleanRoot = await makeTempDir('warm-clean-');
 		const stateDir = await makeTempDir('warm-state-');
 		await writeCityManifest(cleanRoot, 'alpha', '2026-11-20', '13');
-
-		const oneProvider = [providers[0]!];
+		await writeCityManifest(cleanRoot, 'beta', '2026-11-20', '13');
+		const requested: string[] = [];
 		const baseOpts = {
 			env: {
 				ENGINE_CLEAN_ROOT: cleanRoot,
@@ -459,27 +461,188 @@ describe('warm-default-views 12-city scalability', () => {
 			wait: async () => {},
 			log: () => {},
 		};
+		const fetcher = (receiptsRevision: string) =>
+			makeFakeFetcher(providers, { receiptsRevision, onRequest: (u) => requested.push(u) });
 
-		const first = await runWarm([], {
-			...baseOpts,
-			fetcher: makeFakeFetcher(oneProvider, { receiptsRevision: 'rcpt-1' }),
-		});
-		expect(first.savedCities).toEqual(['alpha']);
+		const first = await runWarm([], { ...baseOpts, fetcher: fetcher('rcpt-1') });
+		expect(first.savedCities.toSorted()).toEqual(['alpha', 'beta']);
 
-		const unchanged = await runWarm([], {
-			...baseOpts,
-			fetcher: makeFakeFetcher(oneProvider, { receiptsRevision: 'rcpt-1' }),
-		});
-		expect(unchanged.skippedCities).toEqual(['alpha']);
-		expect(unchanged.sent).toBe(0);
+		// The global receipts revision moves whenever any city gains a day: nothing re-warms.
+		requested.length = 0;
+		const unrelated = await runWarm([], { ...baseOpts, fetcher: fetcher('rcpt-2') });
+		expect(unrelated.skippedCities.toSorted()).toEqual(['alpha', 'beta']);
+		expect(unrelated.sent).toBe(0);
 
-		const updated = await runWarm([], {
-			...baseOpts,
-			fetcher: makeFakeFetcher(oneProvider, { receiptsRevision: 'rcpt-2' }),
+		// A rebuilt earlier day of beta, outside the newest day, re-warms beta only.
+		await writeCityManifest(cleanRoot, 'beta', '2026-11-12', '13', '{"rebuilt":true}\n');
+		requested.length = 0;
+		const betaDay = await runWarm([], { ...baseOpts, fetcher: fetcher('rcpt-3') });
+		expect(betaDay.skippedCities).toEqual(['alpha']);
+		expect(betaDay.savedCities).toEqual(['beta']);
+		expect(requested.some((u) => u.includes('/v2/alpha/'))).toBe(false);
+
+		// A new stretch receipt of alpha re-warms alpha only.
+		const stretch = join(cleanRoot, 'stretch', 'v13', 'alpha', '2026-11-20');
+		await mkdir(stretch, { recursive: true });
+		await writeFile(join(stretch, 'manifest.json'), '{"stretch":1}\n', 'utf8');
+		const alphaStretch = await runWarm([], { ...baseOpts, fetcher: fetcher('rcpt-3') });
+		expect(alphaStretch.skippedCities).toEqual(['beta']);
+		expect(alphaStretch.savedCities).toEqual(['alpha']);
+	});
+
+	it('digests only the city own day and stretch manifests up to the cleaning version', async () => {
+		const cleanRoot = await makeTempDir('warm-clean-');
+		await writeCityManifest(cleanRoot, 'alpha', '2026-11-20', '13');
+		const before = await cityReceiptsDigest(cleanRoot, 'alpha', 13);
+		expect(before).toMatch(/^[0-9a-f]{64}$/);
+		// Another city, a newer cleaning version and stray folders leave it unchanged.
+		await writeCityManifest(cleanRoot, 'beta', '2026-11-20', '13', '{"other":true}\n');
+		await writeCityManifest(cleanRoot, 'alpha', '2026-11-20', '14', '{"next":true}\n');
+		await mkdir(join(cleanRoot, 'alpha', 'not-a-day', 'v13'), { recursive: true });
+		expect(await cityReceiptsDigest(cleanRoot, 'alpha', 13)).toBe(before);
+		// A changed manifest of the city itself changes it.
+		await writeCityManifest(cleanRoot, 'alpha', '2026-11-20', '13', '{"changed":true}\n');
+		expect(await cityReceiptsDigest(cleanRoot, 'alpha', 13)).not.toBe(before);
+		expect(await cityReceiptsDigest(cleanRoot, 'missing', 13)).toMatch(/^[0-9a-f]{64}$/);
+	});
+
+	it('saves each city default views as soon as they are warm and resumes with later passes', async () => {
+		const cleanRoot = await makeTempDir('warm-clean-');
+		const stateDir = await makeTempDir('warm-state-');
+		await writeCityManifest(cleanRoot, 'alpha', '2026-11-20', '13');
+		await writeCityManifest(cleanRoot, 'beta', '2026-11-20', '13');
+		const env = {
+			ENGINE_CLEAN_ROOT: cleanRoot,
+			ENGINE_CLEANING_VERSION: '13',
+			STATE_DIRECTORY: stateDir,
+		};
+
+		// The time budget runs out once Tier 1 is done, before any follow-up is sent.
+		let clockMs = 0;
+		const passes: string[] = [];
+		const defaultViews: string[] = [];
+		let tierOneDone = false;
+		const logPasses = (line: string) => {
+			const parsed = JSON.parse(line);
+			if ('pass' in parsed) passes.push(`${parsed.city ?? 'shared'}:${parsed.pass}`);
+		};
+		const interrupted = await runWarm(['--max-minutes', '10'], {
+			env,
+			nowDate: fixedNow,
+			nowMs: () => clockMs,
+			wait: async (ms) => {
+				clockMs += ms;
+			},
+			log: logPasses,
+			fetcher: makeFakeFetcher(providers, {
+				onRequest: (url) => {
+					if (url.endsWith('/v2/cities')) return;
+					if (url === sharedDefaultQuestion) {
+						tierOneDone = true;
+						clockMs += 11 * 60_000;
+					} else if (!tierOneDone) {
+						defaultViews.push(url);
+					}
+				},
+			}),
 		});
-		expect(updated.skippedCities).toEqual([]);
-		expect(updated.savedCities).toEqual(['alpha']);
-		expect(updated.sent).toBeGreaterThan(0);
+		expect(interrupted.budgetReached).toBe(true);
+		expect(interrupted.savedCities).toEqual([]);
+		expect(interrupted.defaultSavedCities).toEqual(['alpha', 'beta']);
+		expect(interrupted.coldCities).toEqual(['alpha', 'beta']);
+		expect(passes).toEqual(['alpha:default', 'beta:default', 'shared:default']);
+		expect(defaultViews.length).toBeGreaterThan(0);
+		expect(await readFile(join(stateDir, 'city-alpha.default.generation'), 'utf8')).toMatch(
+			/^[0-9a-f]{64}\n$/,
+		);
+
+		// The next run sends no default view again and finishes the follow-ups.
+		passes.length = 0;
+		const requested: string[] = [];
+		const resumed = await runWarm([], {
+			env,
+			nowDate: fixedNow,
+			wait: async () => {},
+			log: logPasses,
+			fetcher: makeFakeFetcher(providers, { onRequest: (u) => requested.push(u) }),
+		});
+		expect(resumed.ok).toBe(true);
+		expect(passes).toEqual(['alpha:follow-up', 'beta:follow-up']);
+		expect(resumed.savedCities.toSorted()).toEqual(['alpha', 'beta']);
+		expect(resumed.defaultSavedCities).toEqual([]);
+		expect(requested.filter((u) => defaultViews.includes(u))).toEqual([]);
+
+		// With every pass warm, a third run skips both cities outright.
+		const settled = await runWarm([], {
+			env,
+			nowDate: fixedNow,
+			wait: async () => {},
+			log: () => {},
+			fetcher: makeFakeFetcher(providers),
+		});
+		expect(settled.skippedCities.toSorted()).toEqual(['alpha', 'beta']);
+		expect(settled.sent).toBe(0);
+	});
+
+	it('paces only after views the Engine answered, never after cache hits', async () => {
+		let clock = 0;
+		const waits: number[] = [];
+		const urls = [
+			'https://example.test/v2/demo/a',
+			'https://example.test/v2/demo/b',
+			'https://example.test/v2/demo/c',
+			'https://example.test/v2/demo/d',
+		];
+		const cold = new Set([urls[1]]);
+		await warmQuestions(urls, {
+			now: () => clock,
+			pacingMs: 150,
+			wait: async (ms) => {
+				waits.push(ms);
+				clock += ms;
+			},
+			fetcher: async (address) =>
+				Response.json(
+					{},
+					cold.has(String(address))
+						? { headers: { 'server-timing': 'store;desc=r2;dur=5' } }
+						: { headers: { 'cache-status': 'Transit; hit' } },
+				),
+		});
+		// Only the cold view b is followed by a pause.
+		expect(waits).toEqual([150]);
+	});
+
+	it('skips the pause between batches when the last view was a cache hit', async () => {
+		const cleanRoot = await makeTempDir('warm-clean-');
+		const stateDir = await makeTempDir('warm-state-');
+		await writeCityManifest(cleanRoot, 'alpha', '2026-11-20', '13');
+		await writeCityManifest(cleanRoot, 'beta', '2026-11-20', '13');
+		const waits: number[] = [];
+		const answer = makeFakeFetcher(providers, { stored: false });
+		const result = await runWarm(['--pacing-ms', '150'], {
+			env: {
+				ENGINE_CLEAN_ROOT: cleanRoot,
+				ENGINE_CLEANING_VERSION: '13',
+				STATE_DIRECTORY: stateDir,
+			},
+			nowDate: fixedNow,
+			wait: async (ms) => {
+				waits.push(ms);
+			},
+			log: () => {},
+			// Every view, the schedule ones included, comes from the cache.
+			fetcher: async (address, options) => {
+				const response = await answer(address, options);
+				const headers = new Headers(response.headers);
+				headers.set('x-transit-cache', 'hit');
+				return new Response(response.body, { status: response.status, headers });
+			},
+		});
+		expect(result.ok).toBe(true);
+		expect(result.sent).toBeGreaterThan(0);
+		expect(result.hits).toBe(result.sent);
+		expect(waits).toEqual([]);
 	});
 
 	it('stops mid-batch inside warmQuestions when deadlineMs is reached', async () => {
