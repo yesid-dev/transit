@@ -225,6 +225,25 @@ def _coverage_partial_key(
     )
 
 
+def kept_day_coverage(
+    store: Store, city: str, version: str, day: date, receipt_sha: str
+) -> DayCoverageSummary | None:
+    """Return the summary kept for this exact receipt, computed with polls and trips."""
+    if store.partial_results is None:
+        return None
+    kept = store.partial_results.get(
+        _coverage_partial_key(
+            city,
+            day.isoformat(),
+            version,
+            receipt_sha,
+            has_feed_polls=True,
+            has_trip_days=True,
+        )
+    )
+    return kept if isinstance(kept, DayCoverageSummary) else None
+
+
 def rollup_method_versions(city: str, manifest: dict[str, Any] | None) -> tuple[str, ...]:
     """Daily rollup method versions that agree with this engine for the city and day."""
     if manifest is None:
@@ -582,19 +601,8 @@ def missing_data(
                     receipt_sha,
                     manifest,
                 )
-                if hydrated is None and store.partial_results is not None:
-                    cached = store.partial_results.get(
-                        _coverage_partial_key(
-                            city,
-                            day.isoformat(),
-                            version,
-                            receipt_sha,
-                            has_feed_polls=True,
-                            has_trip_days=True,
-                        )
-                    )
-                    if isinstance(cached, DayCoverageSummary):
-                        hydrated = cached
+                if hydrated is None:
+                    hydrated = kept_day_coverage(store, city, version, day, receipt_sha)
             probed.append((day, status, reason, paths, manifest, receipt_sha, hydrated))
 
     live_paths = [
