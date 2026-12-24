@@ -102,6 +102,30 @@ describe('POST /relay/e', () => {
 		});
 	});
 
+	it.each([
+		['Map Open Live', 'overview', 'footer'],
+		['Map Open Record', 'line', 'menu'],
+		['Portfolio Click', 'footer', 'overview'],
+		['Repo Click', 'page', 'rankings'],
+	])(
+		'forwards %s with a place of its own kind (%s), never another event’s (%s)',
+		async (n, own, crossed) => {
+			const upstream = vi.fn(async () => new Response('', { status: 202 }));
+			vi.stubGlobal('fetch', upstream);
+			for (const placement of [own, crossed, 'anything else'])
+				await call({
+					...pageview,
+					n,
+					p: { locale: 'en', theme: 'dark', provider: 'stm', kind: 'route', placement },
+				});
+			const sent = (upstream.mock.calls as unknown as [string, RequestInit][]).map(
+				([, init]) => JSON.parse(init.body as string).p,
+			);
+			const context = { locale: 'en', theme: 'dark', provider: 'stm' };
+			expect(sent).toEqual([{ ...context, placement: own }, context, context]);
+		},
+	);
+
 	it('forwards built-in theme_switch events with approved dimensions only', async () => {
 		const upstream = vi.fn(async () => new Response('', { status: 202 }));
 		vi.stubGlobal('fetch', upstream);

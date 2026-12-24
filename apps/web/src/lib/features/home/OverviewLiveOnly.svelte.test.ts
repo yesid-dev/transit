@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { ManifestSchema } from '#lib/schemas/index.ts';
 import { dayOneRecordNotice } from '#lib/site/dayOneRecord.ts';
+import { mapEntryCopy } from '../mapEntry/mapEntry.copy.ts';
 import { overviewCopy } from './overviewRecord.copy.ts';
 import OverviewLiveOnly from './OverviewLiveOnly.svelte';
 
@@ -85,10 +86,19 @@ describe.each(['en', 'fr'] as const)('the Overview of a city with no record yet 
 			// Live now holds real readings and opens the live screens of this city.
 			const live = screen.getByRole('article', { name: t.live });
 			expect(within(live).getByText(t.reporting)).toBeVisible();
-			const map = within(live).getByRole('link', { name: t.openMap }).getAttribute('href')!;
+
+			// One door to the live map, with the late count the Live now card reads; no Record map yet.
+			const doors = mapEntryCopy[locale].network;
+			const door = screen.getByRole('link', { name: doors.live.title });
+			expect(live).not.toContainElement(door);
+			const map = door.getAttribute('href')!;
 			expect(map).toContain('/map?');
 			expect(map).toContain('provider=fixture-city');
 			expect(map).toContain('frameMode=live');
+			expect(door).toHaveAccessibleDescription(
+				locale === 'fr' ? '1 véhicule en retard' : '1 vehicle late now',
+			);
+			expect(screen.queryByRole('link', { name: doors.record.title })).toBeNull();
 
 			const about = screen.getByRole('article', { name: t.aboutLive });
 			expect(within(about).getByRole('link', { name: t.dataHealth })).toHaveAttribute(

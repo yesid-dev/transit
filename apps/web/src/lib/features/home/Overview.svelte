@@ -28,7 +28,7 @@
 		RecordAnswer as EngineRecord,
 	} from '#lib/server/engine.ts';
 	import type { DateWindow } from '#lib/record/window.ts';
-	import type { Manifest } from '#lib/schemas/index.ts';
+	import type { Manifest, NetworkFile } from '#lib/schemas/index.ts';
 	import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 	import AboutFigures from '../record/AboutFigures.svelte';
 	import { aboutMethodField, aboutTransitHref } from '../record/aboutMethodRow.ts';
@@ -61,7 +61,8 @@
 	import AboutLiveFigures from '../record/AboutLiveFigures.svelte';
 	import AboutFiguresWaiting from './AboutFiguresWaiting.svelte';
 	import OverviewContribute from './OverviewContribute.svelte';
-	import OverviewIntro from './OverviewIntro.svelte';
+	import { mapEntry, type MapEntryPicture } from '../mapEntry/mapEntry.ts';
+	import OverviewContent from './OverviewContent.svelte';
 	import OverviewLiveCard from './OverviewLiveCard.svelte';
 	import RecordRanking from './RecordRanking.svelte';
 	import {
@@ -97,6 +98,7 @@
 		routeType,
 		routeTypesById,
 		modeNotice,
+		mapPicture = null,
 	}: {
 		locale: Locale;
 		city: string;
@@ -112,12 +114,14 @@
 		/** Every city Transit covers today, named in the introduction. */
 		cities?: readonly string[];
 		/** The same cities under their provinces, as the header's city picker groups them. */
-		cityGroups?: ComponentProps<typeof OverviewIntro>['cityGroups'];
+		cityGroups?: ComponentProps<typeof OverviewContent>['cityGroups'];
 		/** The rail's Mode, which the Live now card counts by. */
 		routeType?: number;
 		routeTypesById?: ReadonlyMap<string, number | null | undefined>;
 		/** The agency publishes no real-time data for the chosen vehicle type. */
 		modeNotice?: { short: string; long: string };
+		/** The city's basemap picture for the doors to the map. */
+		mapPicture?: MapEntryPicture | null;
 		record: {
 			period: DateWindow;
 			previous: DateWindow;
@@ -180,7 +184,18 @@
 		file('lines', t.downloadRankings),
 		file('stops', t.downloadStops),
 	]);
+	const entry = $derived(
+		mapEntry({ kind: 'network' }, mode, {
+			locale,
+			city: provider,
+			source: new URL(pinned),
+			placement: 'overview',
+			hasRecord: true,
+			picture: mapPicture,
+		}),
+	);
 	let liveCaptureAge = $state<number | null>(null);
+	let liveNetwork = $state.raw<NetworkFile | null>(null);
 	// The home route decides Day 1 itself (OverviewLiveOnly), so these readings are decided as read.
 	const answerOf = <A,>(result: EngineResult<A>) => answered(recordOutcome(result))?.answer ?? null;
 	const overviewReadings = $derived(
@@ -439,6 +454,7 @@
 			{operatorOf}
 			{link}
 			onCaptureAge={(age) => (liveCaptureAge = age)}
+			onNetwork={(network) => (liveNetwork = network)}
 		/>
 	{/key}
 {/snippet}
@@ -509,9 +525,14 @@
 					: undefined}
 			/>
 		{/await}
-		<div class="screen-content" data-slot="screen-content">
-			<OverviewIntro {locale} {cities} {cityGroups} />
-
+		<OverviewContent
+			{locale}
+			{cities}
+			{cityGroups}
+			{entry}
+			network={liveNetwork}
+			noLiveData={!!modeNotice}
+		>
 			<DashboardGrid
 				gutter={false}
 				minTile="max(22rem, calc((100% - var(--space-card-gap)) / 2))"
@@ -522,7 +543,7 @@
 					{@render card()}
 				{/each}
 			</DashboardGrid>
-		</div>
+		</OverviewContent>
 	</RecordGroup>
 	<RecordGroup>
 		<RecordCard interactive title={t.rankings} {stamp} stampRule>
@@ -600,15 +621,5 @@
 			min-block-size: 1lh;
 			line-height: 1.5;
 		}
-	}
-	.screen-content {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr);
-		gap: var(--space-card-gap);
-		min-inline-size: 0;
-	}
-	/* Keep the empty second track while the browser parses the first card. */
-	.screen-content :global(.overview-cards) {
-		grid-template-columns: repeat(auto-fill, minmax(min(var(--min-tile), 100%), 1fr));
 	}
 </style>

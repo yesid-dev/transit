@@ -27,7 +27,9 @@
 	import { getLocale } from '#lib/i18n/index.ts';
 	import { INITIAL_MAP_GLYPHS } from '#lib/components/map/mapGlyphs.ts';
 	import { prefersReducedMotion } from '@yesid/motion/stores/reducedMotion';
+	import { cityPosters } from './cityPosters.ts';
 	import { mapCopy } from './map.copy';
+	import { mapCredit } from './mapCredit.ts';
 	import { getV1Context } from '#lib/live/boot.ts';
 	import { mapSourceCreditContext } from '#lib/site/mapRecordSourceDate.ts';
 	import {
@@ -54,22 +56,14 @@
 		const match = /^([\s\S]*\s)(\S+)$/.exec(clean);
 		return match ? { head: match[1], tail: match[2] } : { head: '', tail: clean };
 	});
-	const receipts = import.meta.glob<{
-		provider_id: string;
-		posters: Array<{ filename: string; theme: string; width: number }>;
-	}>('/static/map/*-posters.json', { eager: true, import: 'default' });
-	const selected = receipts[`/static${v1.provider?.posters_url}`];
-	const receipt = selected?.provider_id === v1.manifest.provider ? selected : undefined;
+	const posters = cityPosters({
+		id: v1.manifest.provider,
+		posters_url: v1.provider?.posters_url,
+	});
 	// Both themes are drawn and the document's theme, set before the first paint, shows one. The
 	// script's theme is not known on the server, so choosing here flashed the dark poster in light.
 	// Lazy loading keeps the hidden theme's picture from downloading.
-	const posterSets = (['light', 'dark'] as const).flatMap((posterTheme) => {
-		const mobile = receipt?.posters.find((p) => p.theme === posterTheme && p.width === 390);
-		const desktop = receipt?.posters.find((p) => p.theme === posterTheme && p.width === 1280);
-		return mobile && desktop ? [{ theme: posterTheme, mobile, desktop }] : [];
-	});
 	let posterFailed = $state(false);
-	const hasPoster = $derived(posterSets.length === 2 && !posterFailed);
 
 	let root = $state<HTMLDivElement | null>(null);
 	let phase = $state<ProgressiveState>('static');
@@ -248,18 +242,18 @@
 		aria-labelledby="map-progressive-heading"
 		style:transition={$prefersReducedMotion ? 'none' : undefined}
 	>
-		{#if hasPoster}
-			{#each posterSets as poster (poster.theme)}
-				<picture class="map-progressive-picture" data-poster-theme={poster.theme}>
+		{#if posters && !posterFailed}
+			{#each ['light', 'dark'] as const as theme (theme)}
+				<picture class="map-progressive-picture" data-poster-theme={theme}>
 					<source
 						media="(min-width: 1024px)"
 						type="image/avif"
-						srcset={`/map/${poster.desktop.filename}`}
+						srcset={posters[theme].desktop}
 						width="1280"
 						height="720"
 					/>
 					<img
-						src={`/map/${poster.mobile.filename}`}
+						src={posters[theme].mobile}
 						onerror={() => (posterFailed = true)}
 						width="390"
 						height="844"
@@ -305,9 +299,9 @@
 			</div>
 
 			<p class="map-progressive-attribution">
-				<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
+				<a href={mapCredit.data.href}>{mapCredit.data.label}</a>
 				<span aria-hidden="true"> · </span>
-				<a href="https://github.com/protomaps/basemaps">© Protomaps</a>
+				<a href={mapCredit.tiles.href}>{mapCredit.tiles.label}</a>
 				{#if sourceCredit}<span class="poster-mobile-credit">{sourceCredit()}</span>{/if}
 			</p>
 

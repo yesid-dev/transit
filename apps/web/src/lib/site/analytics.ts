@@ -12,14 +12,32 @@ export const ANALYTICS_EVENTS = [
 	'Nearby Stop',
 	'Portfolio Click',
 	'Repo Click',
+	'Map Open Live',
+	'Map Open Record',
 	'404',
 ] as const;
+
+/** Where a link to yesid.dev or to a repository sits on the page. */
+export const LINK_PLACEMENTS = ['menu', 'footer', 'page'] as const;
+
+/** The kinds of page a map entry card can sit on. */
+export const MAP_ENTRY_PLACEMENTS = [
+	'overview',
+	'network',
+	'line',
+	'stop',
+	'vehicles',
+	'departure',
+	'stops',
+	'rankings',
+] as const;
+export type MapEntryPlacement = (typeof MAP_ENTRY_PLACEMENTS)[number];
 
 export const ANALYTICS_DIMENSIONS = {
 	locale: ['en', 'fr'],
 	theme: ['dark', 'light'],
 	kind: ['route', 'stop', 'vehicle', 'address'],
-	placement: ['menu', 'footer', 'page'],
+	placement: [...LINK_PLACEMENTS, ...MAP_ENTRY_PLACEMENTS],
 } as const;
 
 const cityPreset = (providers: readonly string[]) =>
@@ -52,6 +70,11 @@ export function trackEvent(name: AnalyticsEvent, props?: AnalyticsEventProps): v
 	else pending = [...pending, [name, props]];
 }
 
+/** A click on a map entry card: which map it opened and the kind of page it was on. */
+export function trackMapOpen(view: 'live' | 'record', placement: MapEntryPlacement): void {
+	trackEvent(view === 'live' ? 'Map Open Live' : 'Map Open Record', { placement });
+}
+
 export function outboundEvent({
 	hostname,
 	pathname,
@@ -61,7 +84,7 @@ export function outboundEvent({
 	return undefined;
 }
 
-function linkPlacement(link: Element): NonNullable<AnalyticsEventProps['placement']> {
+function linkPlacement(link: Element): (typeof LINK_PLACEMENTS)[number] {
 	if (link.closest('footer')) return 'footer';
 	if (link.closest('header, nav, [role="dialog"]')) return 'menu';
 	return 'page';

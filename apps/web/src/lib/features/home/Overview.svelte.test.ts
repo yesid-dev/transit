@@ -7,6 +7,7 @@ import Overview from './Overview.svelte';
 import RecordAnswer from '../record/RecordAnswer.svelte';
 import { delivered, measure, period, ranking, stateText } from './overviewRecord.fixture.ts';
 import { previousPeriod } from './overviewRecord.ts';
+import { mapEntryCopy } from '../mapEntry/mapEntry.copy.ts';
 import { overviewCopy } from './overviewRecord.copy.ts';
 import { defined } from '../../../tests/defined.ts';
 
@@ -390,5 +391,51 @@ it.each([
 		const record = screen.getByRole('article', { name: overviewCopy.en.record });
 		await waitFor(() => expect(record.textContent).toContain('12 to 13 Oct 2026'));
 		expect(record.textContent!.includes('The record starts')).toBe(blamesTheStart);
+	},
+);
+
+it.each([
+	['en', 'record'],
+	['en', 'live'],
+	['fr', 'record'],
+	['fr', 'live'],
+] as const)(
+	'opens both maps before the first card, the view shown first (%s, %s)',
+	(locale, mode) => {
+		const { container } = render(Overview, {
+			props: {
+				city: 'Montréal',
+				locale,
+				mode,
+				provider,
+				href,
+				record: {
+					period,
+					previous: previousPeriod(period),
+					punctuality: answer(measure()),
+					baseline: answer(measure()),
+					delivery: answer(delivered),
+					lines: answer(ranking),
+					stops: answer(ranking),
+				},
+			},
+		});
+		const strip = container.querySelector<HTMLElement>('[data-slot="map-entry"]')!;
+		expect(strip.nextElementSibling).toHaveAttribute('data-slot', 'screen-answer');
+		const words = mapEntryCopy[locale].network;
+		const other = mode === 'live' ? 'record' : 'live';
+		const doors = within(strip).getAllByRole('link');
+		expect(doors.map((door) => door.textContent)).toEqual([words[mode].title, words[other].title]);
+		expect(within(strip).getByText(words[mode].line)).toBeVisible();
+		for (const [index, view] of [mode, other].entries()) {
+			const target = new URL(defined(doors[index]).getAttribute('href')!, href);
+			expect(target.pathname).toBe(locale === 'fr' ? '/fr/map' : '/map');
+			expect(target.searchParams.get('frameMode')).toBe(view);
+			expect(target.searchParams.get('recordFrom')).toBe('2026-11-08');
+			expect(target.searchParams.get('mapLayer')).toBeNull();
+		}
+		// The strip replaces the Live now card's own link to the map.
+		const live = screen.getByRole('article', { name: overviewCopy[locale].live });
+		expect(live.querySelector('a[href*="/map"]')).toBeNull();
 	},
 );

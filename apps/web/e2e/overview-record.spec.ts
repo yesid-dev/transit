@@ -10,6 +10,7 @@ import {
 	liveSummaryUrl,
 	overviewReadsCapture,
 } from './capture-fixture';
+import { mapEntryCopy } from '../src/lib/features/mapEntry/mapEntry.copy';
 
 test.beforeEach(({ browserName }, info) => {
 	test.skip(browserName !== 'chromium' || info.project.name !== 'desktop');
@@ -337,6 +338,12 @@ for (const width of [390, 1440]) {
 								.getByRole('radio', { checked: true });
 				await frameEnd.focus();
 				await expect(frameEnd).toBeFocused();
+				// The strip's two doors come first, the map of the view shown before the other.
+				const doors = mapEntryCopy[locale].network;
+				for (const { title: door } of [doors.record, doors.live]) {
+					await page.keyboard.press('Tab');
+					await expect(main.getByRole('link', { name: door, exact: true })).toBeFocused();
+				}
 				await page.keyboard.press('Tab');
 				await expect(copy).toBeFocused();
 				const download = record.getByRole('button', { name: fr ? 'Télécharger' : 'Download' });
@@ -390,6 +397,39 @@ for (const width of [390, 1440]) {
 				expect(await main.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(width);
 			});
 		}
+	}
+}
+
+for (const locale of ['en', 'fr'] as const) {
+	for (const width of [390, 1440] as const) {
+		const fr = locale === 'fr';
+		test(`Live now tabs through the live door, then the Record door (${locale}, ${width}px)`, async ({
+			page,
+		}) => {
+			await page.setViewportSize({ width, height: 900 });
+			await page.goto(`${fr ? '/fr' : '/'}?provider=stm&frameMode=live&${period}`);
+			await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
+			const main = page.getByRole('main');
+			const live = main.getByRole('article', { name: fr ? 'En direct' : 'Live now', exact: true });
+			await expect(live.locator('[data-slot="band-bar"]')).toBeVisible();
+			const frameEnd =
+				width === 390
+					? page.getByRole('button', {
+							name: fr ? /^Options.*Ouvrir les options/ : /^Controls.*Open controls/,
+						})
+					: page
+							.getByRole('radiogroup', { name: 'Mode', exact: true })
+							.getByRole('radio', { checked: true });
+			await frameEnd.focus();
+			await expect(frameEnd).toBeFocused();
+			const doors = mapEntryCopy[locale].network;
+			for (const { title: door } of [doors.live, doors.record]) {
+				await page.keyboard.press('Tab');
+				await expect(main.getByRole('link', { name: door, exact: true })).toBeFocused();
+			}
+			await page.keyboard.press('Tab');
+			await expect(live.locator(':focus')).toHaveCount(1);
+		});
 	}
 }
 
@@ -542,6 +582,10 @@ test('changing the custom period updates the Record card and Back restores the v
 	const main = page.getByRole('main');
 	const record = main.getByRole('article', { name: 'Record', exact: true });
 	await expect(record.getByText('Record · 8 to 14 Nov 2026').first()).toBeVisible();
+	// The strip's picture is framed on the city's stops, and a change of controls keeps the frame.
+	const picture = main.locator('[data-slot="map-entry"] .stage');
+	const frame = (await picture.getAttribute('style'))!;
+	expect(frame).toMatch(/--a: (?!0;)/);
 	await (await openFrameControls(page)).getByRole('button', { name: 'Choose other dates' }).click();
 	const picker = await customDatesPanel(page);
 	await picker.getByLabel('From', { exact: true }).fill('2026-11-08');
@@ -553,6 +597,7 @@ test('changing the custom period updates the Record card and Back restores the v
 	await expect(page).toHaveURL(/recordTo=2026-11-08/);
 	await expect(record.getByText('Same weekday last week')).toBeVisible();
 	await expect(record.getByText(/78\.8%, 1 Nov 2026/)).toBeVisible();
+	await expect(picture).toHaveAttribute('style', frame);
 	await (await openFrameControls(page)).getByRole('radio', { name: 'Live now' }).click();
 	await closeCompactFrameControls(page);
 	await expect(main.getByRole('article').first()).toHaveAccessibleName('Live now');

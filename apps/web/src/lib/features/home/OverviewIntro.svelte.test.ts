@@ -321,8 +321,8 @@ it('threads the grouped catalog through the Overview', async () => {
 	});
 	const content = container.querySelector('[data-slot="screen-content"]')!;
 	expect(intro(container)).toHaveTextContent(words.fr.counted);
-	expect([...content.children].slice(0, 3).map((child) => child.getAttribute('data-slot'))).toEqual(
-		[null, 'covered-cities', 'screen-answer'],
+	expect([...content.children].slice(0, 4).map((child) => child.getAttribute('data-slot'))).toEqual(
+		[null, 'covered-cities', 'map-entry', 'screen-answer'],
 	);
 	expect(screen.getByText(words.fr.more)).toBeInTheDocument();
 });
