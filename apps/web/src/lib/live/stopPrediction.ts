@@ -49,31 +49,31 @@ export function stopPrediction(
 	return { predictedAt, delay, scheduledAt, toward };
 }
 
-/** The departures a stop still expects, soonest first, as the stop page and the map both list them. */
+export type StopPrediction = NonNullable<ReturnType<typeof stopPrediction>> & {
+	key: string;
+	instance: string;
+	trip: string;
+	line: string | null;
+	direction: number | null;
+	start: string | null;
+};
+
+/** The departures each stop still expects, soonest first: the stop page and the map both list these. */
 export function stopPredictions(
 	report: CaptureTripReport,
-	id: string,
 	now: number,
 	headsigns?: ReadonlyMap<string, Readonly<Record<number, string>>>,
-) {
-	const readings = new Map<
-		string,
-		NonNullable<ReturnType<typeof stopPrediction>> & {
-			key: string;
-			instance: string;
-			trip: string;
-			line: string | null;
-			direction: number | null;
-			start: string | null;
-		}
-	>();
+): Map<string, StopPrediction[]> {
+	const stops = new Map<string, Map<string, StopPrediction>>();
 	for (const trip of report.trip_updates) {
 		const line = trip.route_id || null;
 		const instance = JSON.stringify([line, trip.trip_id, trip.start_date, trip.start_time]);
 		for (const stop of trip.stops) {
-			if (stop.stop_id !== id) continue;
+			if (!stop.stop_id) continue;
 			const reading = stopPrediction(trip, stop, now, line ? headsigns?.get(line) : undefined);
 			if (!reading) continue;
+			const readings = stops.get(stop.stop_id) ?? new Map<string, StopPrediction>();
+			stops.set(stop.stop_id, readings);
 			const key = JSON.stringify([instance, stop.sequence]);
 			if ((readings.get(key)?.predictedAt ?? Infinity) <= reading.predictedAt) continue;
 			readings.set(key, {
@@ -87,5 +87,10 @@ export function stopPredictions(
 			});
 		}
 	}
-	return [...readings.values()].sort((a, b) => a.predictedAt - b.predictedAt);
+	return new Map(
+		[...stops].map(([id, readings]) => [
+			id,
+			[...readings.values()].sort((a, b) => a.predictedAt - b.predictedAt),
+		]),
+	);
 }

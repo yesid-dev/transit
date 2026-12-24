@@ -338,11 +338,10 @@ export function searchHitHref(hit: SearchTarget, from: SearchOrigin): string {
 			setLiveMapChoice(params, { kind: 'line', id: hit.id });
 			return `/map?${params}`;
 		}
-		if (hit.kind === 'stop' && isRecordMap) {
+		if (hit.kind === 'stop') {
 			const params = new URLSearchParams(from.params);
-			params.delete('selectedVehicle');
-			params.delete('line');
-			params.delete('lineTrip');
+			setLiveMapChoice(params, null);
+			if (!isRecordMap) return chromeSearchHref(hit, params, 'map');
 			setMapFocusSearchParams(params, 'stop', hit.id);
 			return `/map?${params}`;
 		}

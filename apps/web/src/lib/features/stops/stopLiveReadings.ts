@@ -1,12 +1,16 @@
 import type { Locale } from '#lib/i18n/index.ts';
 import type { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 import type { CaptureTripReport } from '#lib/live/captureSnapshot.ts';
-import { stopPredictions, uniqueDirectionHeadsigns } from '#lib/live/stopPrediction.ts';
+import {
+	stopPredictions,
+	uniqueDirectionHeadsigns,
+	type StopPrediction,
+} from '#lib/live/stopPrediction.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 import type { LinePattern } from '#lib/site/linePatterns.ts';
 import { riderHeadsign } from '#lib/site/presenter.ts';
 
-export type StopPrediction = ReturnType<typeof stopPredictions>[number];
+export type { StopPrediction };
 
 export function stopLiveReadings(
 	report: CaptureTripReport,
@@ -20,7 +24,7 @@ export function stopLiveReadings(
 			uniqueDirectionHeadsigns(patterns),
 		]),
 	);
-	const rows = stopPredictions(report, id, now, headsigns);
+	const rows = stopPredictions(report, now, headsigns).get(id) ?? [];
 	const cutoff = now + 15 * 60_000;
 	const count = new Set(rows.filter((row) => row.predictedAt <= cutoff).map((row) => row.instance))
 		.size;

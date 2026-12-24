@@ -1248,6 +1248,88 @@ describe('MapHero UI state and DOM bindings', () => {
 		expect(new URL(envState.currentHref).search).toBe('?frameMode=live');
 	});
 
+	it.each(['line=24', 'line=24&lineTrip=trip-1', 'selectedVehicle=bus-1'])(
+		'ends on the focused stop when the link also carries %s, even if the map settles mid-rewrite',
+		async (choice) => {
+			envState.isDesktop = true;
+			envState.setPageUrl(`http://localhost/map?frameMode=live&${choice}&focus=stop:stop-1`);
+			const rewrites: string[] = [];
+			envState.setNextGoto((target) => {
+				rewrites.push(target);
+				return new Promise(() => {});
+			});
+			const ports = createStubPorts();
+			render(MapHero, {
+				props: { stage: ports.stage, mapPort: ports.mapPort, livePort: ports.livePort },
+			});
+			await waitFor(() => expect(rewrites).toEqual(['/map?frameMode=live']));
+
+			// The map settles while the page still has the old address, then the address arrives.
+			await fireEvent.click(screen.getByTestId('map-stage-stub-idle'));
+			await tick();
+			envState.setPageUrl('http://localhost/map?frameMode=live');
+			await tick();
+
+			expect(await screen.findByRole('link', { name: 'Stop now' })).toBeVisible();
+			expect(
+				screen
+					.getAllByRole('heading', { level: 2 })
+					.some((heading) => /Sherbrooke/u.test(heading.textContent ?? '')),
+			).toBe(true);
+			expect(ports.focusedCoords.map(({ coord }) => coord)).toEqual([[-73.57, 45.51]]);
+			expect(envState.visitedUrls).toEqual([]);
+		},
+	);
+
+	it.each(['frameMode=live', 'frameMode=record&mapLayer=stops'])(
+		'opens the phone panel for a focused stop, and only drops the focus of an unknown one (%s)',
+		async (view) => {
+			vi.stubGlobal(
+				'fetch',
+				vi.fn(() => new Promise(() => {})),
+			);
+			vi.stubGlobal('innerWidth', 390);
+			const follow = async (stop: string) => {
+				envState.reset();
+				envState.setPageUrl(`http://localhost/map?${view}&focus=stop:${stop}`);
+				const ports = createStubPorts();
+				const rendered = render(MapHero, {
+					props: { stage: ports.stage, mapPort: ports.mapPort, livePort: ports.livePort },
+				});
+				await waitFor(() => expect(envState.visitedUrls).toHaveLength(1));
+				await settled();
+				await tick();
+				const result = {
+					search: new URL(envState.currentHref).search,
+					panel: document.querySelector('[data-slot="map-mobile-sheet"]') !== null,
+					focused: ports.focusedCoords.length,
+				};
+				rendered.unmount();
+				return { ...result, leases: ports.leaseSubscriptions };
+			};
+			expect(await follow('stop-1')).toMatchObject({ search: `?${view}`, panel: true, focused: 1 });
+			expect(await follow('gone')).toEqual({
+				search: `?${view}`,
+				panel: false,
+				focused: 0,
+				leases: 0,
+			});
+		},
+	);
+
+	it('keeps the line in the address when the focused stop is unknown', async () => {
+		envState.isDesktop = true;
+		envState.setPageUrl('http://localhost/map?frameMode=live&line=24&focus=stop:gone');
+		const ports = createStubPorts();
+		render(MapHero, {
+			props: { stage: ports.stage, mapPort: ports.mapPort, livePort: ports.livePort },
+		});
+		await waitFor(() => expect(envState.visitedUrls).toHaveLength(1));
+		expect(new URL(envState.currentHref).search).toBe('?frameMode=live&line=24');
+		await fireEvent.click(screen.getByTestId('map-stage-stub-idle'));
+		expect(await screen.findByRole('link', { name: 'Line Record' })).toBeVisible();
+	});
+
 	it('keeps a superseded explicit detail filter after its stale-token rejection and preserves it when detail closes', async () => {
 		envState.isDesktop = true;
 		const ports = createStubPorts();

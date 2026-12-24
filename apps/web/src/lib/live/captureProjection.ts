@@ -183,12 +183,9 @@ export function captureDepartures(
 ): StopDeparturesFile & CaptureEvidence {
 	const trips = projectedTrips ?? captureTrips(report, now);
 	const usableDelay = captureFeedHealth(report.feed, now).state === 'live';
-	const stopIds = new Set(
-		report.trip_updates.flatMap((trip) => trip.stops.flatMap(({ stop_id }) => stop_id ?? [])),
-	);
 	const stops: Record<string, StopDeparture[]> = {};
-	for (const id of stopIds) {
-		const rows = stopPredictions(report, id, now).map((row) => {
+	for (const [id, rows] of stopPredictions(report, now)) {
+		stops[id] = rows.map((row) => {
 			const delay = usableDelay ? row.delay : null;
 			return {
 				route: row.line,
@@ -199,7 +196,6 @@ export function captureDepartures(
 				...(row.start ? { direction_id: row.direction, start_time: row.start } : {}),
 			};
 		});
-		if (rows.length) stops[id] = rows;
 	}
 	return {
 		generated_utc: trips.generated_utc,
