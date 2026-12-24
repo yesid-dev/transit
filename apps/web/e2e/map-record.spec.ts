@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Locator } from '@playwright/test';
+import { mapEntryCopy } from '../src/lib/features/mapEntry/mapEntry.copy';
 import { captureFixture, captureUrl, captureVehicle } from './capture-fixture';
 import { recordMapFixture, recordMapPeriod } from './map-record-fixture';
 import {
@@ -255,21 +256,21 @@ for (const locale of ['en', 'fr'] as const) {
 		}
 	});
 
-	test(`${locale} Line Record opens corridors for the same line, dates and direction`, async ({
+	test(`${locale} Line Record opens the late stops of the same line, dates and direction`, async ({
 		page,
 	}) => {
 		const received = await recordMapFixture(page);
 		await page.goto(`${prefix}/lines/24?${recordMapPeriod}&direction=0`);
 		await page
 			.getByRole('link', {
-				name: fr ? 'Voir le retard à l’horaire sur la carte' : 'See schedule delay on the map',
+				name: mapEntryCopy[locale].line.record.title({ number: '24', label: '24' }),
 			})
 			.click();
 		await expect
 			.poll(() => Object.fromEntries(received.at(-1) ?? []))
 			.toMatchObject({
 				city: 'stm',
-				line: '24',
+				lines: '["24"]',
 				direction: '0',
 				from: '2026-11-18',
 				to: '2026-11-21',

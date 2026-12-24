@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { statusGlyph } from '@yesid/ui/brand';
+	import { StatusMark } from '@yesid/ui/brand';
 	import type { Attachment } from 'svelte/attachments';
 	import type { MapEntryPicture } from './mapEntry.ts';
 	import { POSTER, type PosterPoint } from './posterProjection.ts';
@@ -59,22 +59,20 @@
 			/>
 		{/each}
 		{#if trace}
-			<svg viewBox="0 0 {POSTER.width} {POSTER.height}">
+			<svg class="trace" viewBox="0 0 {POSTER.width} {POSTER.height}">
 				<path class="casing" d={trace} />
 				<path class="ink" d={trace} />
 			</svg>
 		{/if}
 		{#each drawing.vehicles as { at, status }, index (index)}
-			{@const { path, viewBox } = statusGlyph(status)}
-			<svg
+			<span
 				class="mark vehicle"
-				data-status={status}
-				{viewBox}
+				class:late={status === 'late'}
 				style:left={left(at)}
 				style:top={top(at)}
 			>
-				<path d={path} fill="currentColor" fill-rule="evenodd" />
-			</svg>
+				<StatusMark {status} label="" />
+			</span>
 		{/each}
 		{#if drawing.ring}
 			<span class="mark ring" style:left={left(drawing.ring)} style:top={top(drawing.ring)}></span>
@@ -104,7 +102,7 @@
 		block-size: var(--h);
 	}
 	img,
-	svg:not(.mark) {
+	.trace {
 		position: absolute;
 		inset: 0;
 		inline-size: 100%;
@@ -128,27 +126,29 @@
 		stroke: var(--accent-text);
 		stroke-width: 3px;
 	}
-	/* The same marks as the page's own list of vehicles, on a halo that parts them from the map. */
+	/* The mark of the page's own list of vehicles, without its word, on a halo that parts it from the
+	   map. Its shape and colour stay the kit's. */
 	.vehicle {
+		display: grid;
 		inline-size: 12px;
 		block-size: 12px;
-		overflow: visible;
-		color: var(--dataviz-status-unknown);
+		font-size: 12px;
+		line-height: 0;
 	}
-	.vehicle path {
+	.vehicle.late {
+		z-index: 1;
+	}
+	.vehicle :global(.status-word) {
+		display: none;
+	}
+	.vehicle :global(.status-glyph) {
+		overflow: visible;
+	}
+	.vehicle :global(.status-glyph path) {
 		stroke: var(--card);
 		stroke-width: 2px;
+		stroke-linejoin: round;
 		paint-order: stroke;
-	}
-	.vehicle[data-status='on_time'] {
-		color: var(--dataviz-status-on-time);
-	}
-	.vehicle[data-status='early'] {
-		color: var(--dataviz-status-early);
-	}
-	.vehicle[data-status='late'] {
-		z-index: 1;
-		color: var(--dataviz-status-late);
 	}
 	.ring {
 		display: grid;

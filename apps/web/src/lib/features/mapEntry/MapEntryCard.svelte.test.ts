@@ -138,8 +138,10 @@ it('draws a line’s route or stops, and its vehicles by their status', async ()
 		}),
 	});
 	expect(container.querySelector('.ink')).toHaveAttribute('d', 'M1 1L2 2');
-	const vehicles = [...container.querySelectorAll<SVGElement>('.vehicle')];
-	expect(vehicles.map(({ dataset }) => dataset.status)).toEqual(['late', 'on_time']);
+	const vehicles = [...container.querySelectorAll<HTMLElement>('.vehicle')];
+	// The kit's own status marks, as in the page's list of vehicles.
+	const marks = [...container.querySelectorAll<HTMLElement>('.vehicle [data-slot="status-mark"]')];
+	expect(marks.map(({ dataset }) => dataset.status)).toEqual(['late', 'on_time']);
 	expect(vehicles.map(({ style }) => [style.left, style.top])).toEqual([
 		['50%', '25%'],
 		['10%', '50%'],
