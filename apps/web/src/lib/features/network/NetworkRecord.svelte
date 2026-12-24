@@ -78,6 +78,8 @@
 	import { recordOutcomeReader } from '../record/recordOutcomeReader.ts';
 	import { networkCrowdingRows } from './networkRecordText.ts';
 	import { overviewCopy } from '../home/overviewRecord.copy.ts';
+	import MapEntryCard from '../mapEntry/MapEntryCard.svelte';
+	import { mapEntry, type MapEntryPicture } from '../mapEntry/mapEntry.ts';
 
 	let {
 		record,
@@ -85,12 +87,15 @@
 		operator,
 		locale,
 		url,
+		mapPicture = null,
 	}: {
 		record: Ready<ReturnType<typeof loadNetworkRecord>> | null;
 		subject: string;
 		operator: string;
 		locale: Locale;
 		url: URL;
+		/** The city's basemap picture for the door to the map. */
+		mapPicture?: MapEntryPicture | null;
 	} = $props();
 	const t = (en: string, fr: string) => choose(locale, en, fr);
 	const term = $derived(overviewCopy[locale]);
@@ -99,6 +104,18 @@
 	);
 	const pinned = $derived(
 		pinnedRecordUrl(url, { pathnameOnly: true, city: record?.city, period: record?.period }),
+	);
+	const entry = $derived(
+		record
+			? mapEntry({ kind: 'network' }, 'record', {
+					locale,
+					city: record.city,
+					source: url,
+					placement: 'network',
+					hasRecord: true,
+					picture: mapPicture,
+				})
+			: null,
 	);
 	const copy = $derived({
 		bands: t('Early, on time and late', 'En avance, à l’heure et en retard'),
@@ -533,6 +550,7 @@
 						</RecordCard>
 					</section>
 				</DashboardGrid>
+				{#if entry}<MapEntryCard {entry} />{/if}
 				<!-- The trips table has six counts: a tile under 40rem would cut it off. -->
 				<DashboardGrid gutter={false} minTile="40rem">
 					<NetworkRecordReading

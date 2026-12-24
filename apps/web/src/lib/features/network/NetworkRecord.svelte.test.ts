@@ -1,12 +1,20 @@
-import { render } from '@testing-library/svelte';
-import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, within } from '@testing-library/svelte';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { dayOneRecordContext } from '#lib/site/dayOneRecordContext.ts';
+import { mapEntryCopy } from '../mapEntry/mapEntry.copy.ts';
+import { WHOLE_POSTER } from '../mapEntry/posterProjection.ts';
 import NetworkRecord from './NetworkRecord.svelte';
 import { defined } from '../../../tests/defined.ts';
 
+const { trackMapOpen } = vi.hoisted(() => ({ trackMapOpen: vi.fn() }));
+vi.mock('#lib/site/analytics.ts', async (importOriginal) => ({
+	...(await importOriginal<typeof import('#lib/site/analytics.ts')>()),
+	trackMapOpen,
+}));
 vi.mock('$app/state', () => ({
 	page: { url: new URL('https://transit.yesid.dev/network?provider=newcity'), data: {} },
 }));
+beforeEach(() => trackMapOpen.mockClear());
 
 const unanswered = { kind: 'timeout' as const };
 const record = {
@@ -45,6 +53,7 @@ describe('NetworkRecord on Day 1', () => {
 		expect(
 			defined(cards[0], 'the first card').closest('[data-slot="day-one-record"]'),
 		).not.toBeNull();
+		expect(view.container.querySelector('[data-slot="map-entry"]')).toBeNull();
 		expect(view.container.textContent).not.toMatch(/unavailable|Unavailable/);
 	});
 
@@ -52,5 +61,45 @@ describe('NetworkRecord on Day 1', () => {
 		const view = render(NetworkRecord, { props });
 		expect(view.container.querySelector('[data-slot="screen-answer"]')).not.toBeNull();
 		expect(view.container.textContent).toMatch(/The record is temporarily unavailable\./);
+	});
+});
+
+describe('NetworkRecord map entry card', () => {
+	const picture = {
+		posters: { light: '/map/light.avif', dark: '/map/dark.avif' },
+		frame: WHOLE_POSTER,
+	};
+
+	it.each(['en', 'fr'] as const)(
+		'sits after the first grid, keeps controls, and tracks clicks (%s)',
+		async (locale) => {
+			const params =
+				'provider=newcity&frameMode=record&period=7-days&recordFrom=2026-11-08&recordTo=2026-11-14&day_type=weekday&time_band=morning&route_type=3';
+			const url = new URL(`https://transit.test${locale === 'fr' ? '/fr' : ''}/network?${params}`);
+			const { container } = render(NetworkRecord, {
+				props: { ...props, locale, url, mapPicture: picture },
+			});
+			const entry = container.querySelector<HTMLElement>('[data-slot="map-entry"]')!;
+			expect(entry.previousElementSibling?.querySelector('#bands')).not.toBeNull();
+			expect(entry.nextElementSibling?.querySelector('#trend')).not.toBeNull();
+			const words = mapEntryCopy[locale].network.record;
+			const link = within(entry).getByRole('link', { name: words.title });
+			expect(link).toHaveAccessibleDescription(words.line);
+			const target = new URL(link.getAttribute('href')!, url);
+			expect(target.pathname).toBe(locale === 'fr' ? '/fr/map' : '/map');
+			expect(target.searchParams.toString()).toBe(params);
+			expect(entry.querySelectorAll('img')).toHaveLength(2);
+			await fireEvent.click(link);
+			expect(trackMapOpen).toHaveBeenCalledExactlyOnceWith('record', 'network');
+		},
+	);
+
+	it('is words-only without a poster and absent without a city', () => {
+		const wordsOnly = render(NetworkRecord, { props });
+		expect(wordsOnly.container.querySelector('[data-slot="map-entry"] img')).toBeNull();
+		const noCity = render(NetworkRecord, {
+			props: { ...props, record: { ...record, city: '' } } as typeof props,
+		});
+		expect(noCity.container.querySelector('[data-slot="map-entry"]')).toBeNull();
 	});
 });

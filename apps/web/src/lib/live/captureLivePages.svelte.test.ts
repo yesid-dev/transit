@@ -1,7 +1,9 @@
-import { render } from '@testing-library/svelte';
+import { fireEvent, render, within } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import LineLive from '#lib/features/lines/LineLive.svelte';
+import { mapEntryCopy } from '#lib/features/mapEntry/mapEntry.copy.ts';
+import { WHOLE_POSTER } from '#lib/features/mapEntry/posterProjection.ts';
 import NetworkLive from '#lib/features/network/NetworkLive.svelte';
 import StopLive from '#lib/features/stops/StopLive.svelte';
 import { parseCityId } from '#lib/engine/cityId.ts';
@@ -14,6 +16,12 @@ import {
 	type CaptureSnapshot,
 	type CaptureTripReport,
 } from './captureSnapshot.ts';
+
+const { trackMapOpen } = vi.hoisted(() => ({ trackMapOpen: vi.fn() }));
+vi.mock('#lib/site/analytics.ts', async (importOriginal) => ({
+	...(await importOriginal<typeof import('#lib/site/analytics.ts')>()),
+	trackMapOpen,
+}));
 
 vi.mock('$app/state', () => ({
 	page: {
@@ -79,6 +87,7 @@ function tripReport(tripFeed: CaptureFeed): CaptureTripReport {
 let restoreRuntime: (() => void) | null = null;
 
 beforeEach(() => {
+	trackMapOpen.mockClear();
 	vi.useFakeTimers();
 	vi.setSystemTime(NOW);
 	restoreRuntime = configureV1Runtime({
@@ -376,5 +385,102 @@ describe('NetworkLive capture-state parity with c30d15cf and no-data wording', (
 		);
 		expect(answer.textContent).toContain(sentence);
 		expect(answer.textContent).not.toMatch(/\bShowing\b/);
+	});
+
+	const picture = {
+		posters: { light: '/map/light.avif', dark: '/map/dark.avif' },
+		frame: WHOLE_POSTER,
+	};
+	const liveFleet = (delays: readonly (number | null)[]): CaptureSnapshot => ({
+		...snapshot(feed('vehicle_positions')),
+		feeds: { vehicle_positions: feed('vehicle_positions'), trip_updates: feed('trip_updates') },
+		vehicle_positions: delays.map((delay, i) => ({
+			id: `r-${i}` as never,
+			vehicle_id: `v-${i}` as never,
+			route_id: LINE,
+			trip_id: `t-${i}` as never,
+			start_date: null,
+			start_time: null,
+			direction_id: 0,
+			status: 1,
+			delay,
+			stop_id: null,
+			stop_sequence: null,
+			occupancy: null,
+			occupancy_percentage: null,
+			latitude: 45.5,
+			longitude: -73.6,
+			bearing: null,
+			speed_mps: null,
+			observed_at: ago(10),
+		})),
+	});
+	const base = {
+		subject: 'Example City',
+		operator: 'Example Transit',
+		healthLink: '/status?provider=example-city&frameMode=live',
+		city: CITY,
+		schedule: null,
+	};
+
+	it.each(['en', 'fr'] as const)(
+		'places the live map entry card after the answer, keeps controls, updates fact, and tracks clicks (%s)',
+		async (locale) => {
+			const params =
+				'provider=example-city&frameMode=live&period=28-days&recordFrom=2026-11-08&recordTo=2026-11-14&day_type=weekend&time_band=evening&route_type=3';
+			const url = new URL(`https://transit.test${locale === 'fr' ? '/fr' : ''}/network?${params}`);
+			const pending = new Promise<CaptureSnapshot | null>(() => {});
+			const { container, rerender } = render(NetworkLive, {
+				props: { ...base, locale, url, capture: pending, mapPicture: picture },
+			});
+			const words = mapEntryCopy[locale].network.live;
+			const door = () =>
+				within(container.querySelector('[data-slot="map-entry"]')!).getByRole('link', {
+					name: words.title,
+				});
+			expect(
+				container.querySelector('[data-slot="map-entry"]')?.previousElementSibling,
+			).toHaveAttribute('data-slot', 'screen-answer');
+			expect(door()).toHaveAccessibleDescription(words.line);
+			const target = new URL(door().getAttribute('href')!, url);
+			expect(target.pathname).toBe(locale === 'fr' ? '/fr/map' : '/map');
+			expect(target.searchParams.toString()).toBe(params);
+
+			await rerender({ capture: liveFleet([0, 420, 480, null]) });
+			expect(door()).toHaveAccessibleDescription(
+				locale === 'fr' ? '2 véhicules en retard' : '2 vehicles late now',
+			);
+			await fireEvent.click(door());
+			expect(trackMapOpen).toHaveBeenCalledExactlyOnceWith('live', 'network');
+
+			await rerender({ capture: liveFleet([0, 0]) });
+			expect(door()).toHaveAccessibleDescription(mapEntryCopy[locale].noneLate);
+
+			await rerender({ capture: liveFleet([null, null]) });
+			expect(door()).toHaveAccessibleDescription(words.line);
+		},
+	);
+
+	it('omits the live map entry card without a city or live mode, and renders words-only without a poster', () => {
+		const url = new URL('https://transit.test/network?provider=example-city&frameMode=live');
+		const noCity = render(NetworkLive, {
+			props: { ...base, locale: 'en', url, city: null, capture: liveFleet([420]) },
+		});
+		expect(noCity.container.querySelector('[data-slot="map-entry"]')).toBeNull();
+		const noLiveMode = render(NetworkLive, {
+			props: {
+				...base,
+				locale: 'en',
+				url,
+				capture: liveFleet([420]),
+				modeNotice: { short: 'No live data', long: 'No real-time data for this type.' },
+			},
+		});
+		expect(noLiveMode.container.querySelector('[data-slot="map-entry"]')).toBeNull();
+		const wordsOnly = render(NetworkLive, {
+			props: { ...base, locale: 'en', url, capture: liveFleet([420]) },
+		});
+		expect(wordsOnly.container.querySelector('[data-slot="map-entry"]')).not.toBeNull();
+		expect(wordsOnly.container.querySelector('[data-slot="map-entry"] img')).toBeNull();
 	});
 });

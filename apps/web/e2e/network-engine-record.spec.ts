@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { installHealthCapture } from './capture-fixture';
+import { captureFleet, captureUrl, installHealthCapture } from './capture-fixture';
+import { mapEntryCopy } from '../src/lib/features/mapEntry/mapEntry.copy';
 
 const period = 'recordFrom=2026-11-20&recordTo=2026-11-22';
 
@@ -253,3 +254,67 @@ for (const locale of ['en', 'fr'] as const) {
 		}
 	});
 }
+
+test('Network map entry cards keep controls and hold one height as live counts change', async ({
+	browser,
+	baseURL,
+	page,
+}) => {
+	const controls = `${period}&day_type=weekday&time_band=morning&route_type=3`;
+	for (const locale of ['en', 'fr'] as const) {
+		const root = locale === 'fr' ? '/fr' : '';
+		const words = mapEntryCopy[locale].network;
+		for (const view of ['record', 'live'] as const) {
+			await page.goto(`${root}/network?provider=stm&frameMode=${view}&${controls}`);
+			const link = page
+				.locator('[data-slot="map-entry"]')
+				.getByRole('link', { name: words[view].title, exact: true });
+			await expect(link).toBeVisible();
+			const target = new URL((await link.getAttribute('href'))!, baseURL);
+			expect(target.pathname).toBe(`${root}/map`);
+			expect(target.searchParams.toString()).toBe(`provider=stm&frameMode=${view}&${controls}`);
+		}
+		const ssrContext = await browser.newContext({ baseURL, javaScriptEnabled: false });
+		try {
+			const ssrPage = await ssrContext.newPage();
+			await ssrPage.goto(`${root}/network?provider=stm&frameMode=live`);
+			await expect(ssrPage.locator('[data-slot="map-entry"]')).toContainText(words.live.line);
+		} finally {
+			await ssrContext.close();
+		}
+	}
+
+	let fleet: readonly (number | null)[] = [null];
+	let liveRequests = 0;
+	await page.clock.install({ time: Date.parse('2026-11-22T12:00:00Z') });
+	await page.route(captureUrl, async (route) => {
+		liveRequests++;
+		await route.fulfill({
+			json: captureFleet(await page.evaluate(() => Date.now()), 'stm', fleet),
+		});
+	});
+	const samples = [
+		[Array.from({ length: 20 }, (_, i) => (i < 14 ? 480 : 0)), '14 vehicles late now'],
+		[[0, 0, 0], mapEntryCopy.en.noneLate],
+		[[null, null], mapEntryCopy.en.network.live.line],
+	] as const;
+	for (const width of [390, 1440]) {
+		await page.setViewportSize({ width, height: 900 });
+		liveRequests = 0;
+		await page.goto('/network?provider=stm&frameMode=live');
+		await expect(page.locator('html[data-hydrated]')).toBeAttached();
+		const card = page.locator('[data-slot="map-entry"]');
+		await expect(card).toContainText(mapEntryCopy.en.network.live.line);
+		await page.evaluate(() => document.fonts.ready);
+		const initialHeight = (await card.boundingBox())!.height;
+		for (const [delays, text] of samples) {
+			fleet = delays;
+			const response = page.waitForResponse((reply) => captureUrl.test(reply.url()));
+			await page.clock.fastForward(21_000);
+			await response;
+			await expect(card).toContainText(text);
+			expect(Math.abs((await card.boundingBox())!.height - initialHeight)).toBeLessThan(0.5);
+		}
+		expect(liveRequests).toBe(samples.length);
+	}
+});

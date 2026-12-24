@@ -63,6 +63,7 @@
 			operator={names.short}
 			{locale}
 			{url}
+			mapPicture={data.mapPicture}
 		/>
 	{:else}
 		<NetworkLive
@@ -76,6 +77,7 @@
 			schedule={data.schedule}
 			{routeType}
 			{modeNotice}
+			mapPicture={data.mapPicture}
 		/>
 	{/if}
 </Surface>
