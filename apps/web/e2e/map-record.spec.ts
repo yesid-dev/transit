@@ -2,11 +2,13 @@ import { expect, test, type Page, type Locator } from '@playwright/test';
 import { captureFixture, captureUrl, captureVehicle } from './capture-fixture';
 import { recordMapFixture, recordMapPeriod } from './map-record-fixture';
 import {
+	MAP_LOAD_TIMEOUT,
 	closeMapControls,
 	closeMapInView,
 	openMapControls,
 	openMapInView,
 	openMapLegend,
+	waitForMapReady,
 } from './map-frame-controls';
 
 async function pickLine(page: Page, input: Locator, code: string) {
@@ -92,10 +94,6 @@ for (const locale of ['en', 'fr'] as const) {
 		const livePeriod = new URLSearchParams(recordMapPeriod);
 		livePeriod.set('frameMode', 'live');
 		await page.goto(`${prefix}/map?${livePeriod}`);
-		await expect(page.getByTestId('map-progressive')).toHaveAttribute(
-			'data-map-progressive-state',
-			'ready',
-		);
 		await openMapControls(page);
 		const phone = page.viewportSize()!.width < 1024;
 		const layers = page.getByRole('radiogroup', { name: fr ? 'Couche' : 'Layer' });
@@ -329,7 +327,7 @@ test('a busy Record answer waits for a turn on the map itself, then loads', asyn
 		? page.locator('[data-slot="map-record-status"]')
 		: page.locator('[data-slot="map-record-waiting"]:visible');
 	// The panel asks once the map has loaded, which takes longer on a cold desktop page.
-	await expect(notice).toHaveText(waiting, { timeout: 15_000 });
+	await expect(notice).toHaveText(waiting, { timeout: MAP_LOAD_TIMEOUT });
 	await expect(page.getByText('The record is temporarily unavailable.')).toHaveCount(0);
 	busy = false;
 	await expect(notice).toHaveCount(0, { timeout: 25_000 });
@@ -487,6 +485,7 @@ test('mobile map shows a calm on-canvas loading indicator while fetching a Recor
 	});
 
 	await page.goto(`/map?${recordMapPeriod}&mapLayer=corridors`);
+	await waitForMapReady(page);
 	const resetBtn = page.locator('[data-slot="map-reset-view"]');
 	await expect(resetBtn).toBeVisible();
 	await expect(resetBtn.locator('svg.lucide-maximize')).toHaveCount(1);

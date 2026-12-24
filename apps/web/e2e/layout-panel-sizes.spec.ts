@@ -2,6 +2,7 @@ import { test } from './layout-test';
 import { expect } from '@playwright/test';
 import { textDefects } from './layout-helpers';
 import { knownTextDefect } from './layout-debt';
+import { waitForMapReady } from './map-frame-controls';
 import { readFileSync } from 'node:fs';
 // Opt-in suite: set TRANSIT_E2E_PANEL_SIZES=1 to include this spec in Playwright runs.
 const epoch = Date.parse(
@@ -24,6 +25,7 @@ for (const locale of ['en', 'fr'])
 							'&focus=vehicle:layout-bus',
 						{ waitUntil: 'networkidle' },
 					);
+					await waitForMapReady(page);
 					await expect
 						.poll(() =>
 							page
@@ -115,6 +117,7 @@ for (const locale of ['en', 'fr'])
 						await expect(handle).toHaveAttribute('aria-valuenow', String(width));
 					}
 					await page.reload({ waitUntil: 'networkidle' });
+					await waitForMapReady(page);
 					await expect
 						.poll(() =>
 							page

@@ -6,6 +6,7 @@ import {
 	openMapControls,
 	openMapInView,
 	openMapLegend,
+	waitForMapReady,
 } from './map-frame-controls';
 import { captureFixture, captureUrl, captureVehicle } from './capture-fixture';
 import { recordMapFixture, recordMapPeriod } from './map-record-fixture';
@@ -411,6 +412,7 @@ for (const locale of ['en', 'fr'] as const) {
 				mapview: '-73.57,45.51,14,0,0',
 			});
 			await page.goto(`${fr ? '/fr' : ''}/map?${params}`);
+			await waitForMapReady(page);
 
 			// Flat 2D baseline.
 			await expect.poll(async () => (await readRecordRender(page))?.pitch).toBe(0);

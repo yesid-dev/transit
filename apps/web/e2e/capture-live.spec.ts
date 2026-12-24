@@ -8,6 +8,7 @@ import {
 	type CaptureAlert,
 } from './capture-fixture';
 import { defined } from '../src/tests/defined';
+import { waitForMapReady } from './map-frame-controls';
 
 test('the Transit1 live vehicle reads the capture snapshot in English and French', async ({
 	page,
@@ -300,10 +301,7 @@ test('rail detail uses schedule geometry and omits vehicles from a line without 
 	const shapes = await (await shapeResponse).json();
 	expect(shapes.schedule.route_shapes['1-373'][0].shape.type).toBe('LineString');
 	await snapshotResponse;
-	await expect(page.getByTestId('map-progressive')).toHaveAttribute(
-		'data-map-progressive-state',
-		'ready',
-	);
+	await waitForMapReady(page);
 	const canvas = page.locator('.maplibregl-canvas');
 	await expect
 		.poll(async () => {

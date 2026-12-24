@@ -1,5 +1,10 @@
 import { csvText } from '../src/tests/csv';
-import { closeMapInView, openMapControls, openMapInView } from './map-frame-controls';
+import {
+	closeMapInView,
+	openMapControls,
+	openMapInView,
+	waitForMapReady,
+} from './map-frame-controls';
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import {
@@ -347,10 +352,7 @@ for (const locale of PUBLISHED_LOCALES) {
 		await page.clock.install({ time: Date.parse(GENERATED) + 30_000 });
 		await serveFleet(page, () => fleet());
 		await page.goto(`${localizeHref(map, locale)}?provider=stm`);
-		await expect(page.getByTestId('map-progressive')).toHaveAttribute(
-			'data-map-progressive-state',
-			'ready',
-		);
+		await waitForMapReady(page);
 		const trigger = page.locator('[data-slot="map-mobile-primary-trigger"]');
 		await trigger.press('Enter');
 		const sheet = page.locator('[data-slot="map-mobile-sheet"]');

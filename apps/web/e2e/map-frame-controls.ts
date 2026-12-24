@@ -1,6 +1,25 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { waitForFrameRailLayout } from './frame-controls';
 
+/**
+ * How long a spec waits for the map to boot. These specs assert geometry, focus and state, not
+ * speed. CI draws the map in software, where the cost grows with the canvas size, and Playwright's
+ * 5 s default was never chosen for that.
+ */
+export const MAP_LOAD_TIMEOUT = 15_000;
+
+/**
+ * Waits for the page's own booted state: first idle frame drawn and first reading in. It stays
+ * "ready", while the probe's `loaded` goes false again on every later map change.
+ */
+export async function waitForMapReady(page: Page) {
+	await expect(page.getByTestId('map-progressive')).toHaveAttribute(
+		'data-map-progressive-state',
+		'ready',
+		{ timeout: MAP_LOAD_TIMEOUT },
+	);
+}
+
 export function mapControlsPill(page: Page) {
 	return page.locator('[data-slot="map-mobile-controls-trigger"]');
 }
@@ -18,10 +37,7 @@ export async function expectAboveMapSource(page: Page, panel: Locator) {
 }
 
 export async function openMapControls(page: Page) {
-	await expect(page.getByTestId('map-progressive')).toHaveAttribute(
-		'data-map-progressive-state',
-		'ready',
-	);
+	await waitForMapReady(page);
 	const layout = await waitForFrameRailLayout(page);
 	if (layout === 'compact') {
 		await closeMapInView(page);
@@ -55,10 +71,7 @@ export async function closeMapControls(page: Page) {
 }
 
 export async function openMapInView(page: Page) {
-	await expect(page.getByTestId('map-progressive')).toHaveAttribute(
-		'data-map-progressive-state',
-		'ready',
-	);
+	await waitForMapReady(page);
 	await closeMapControls(page);
 	const trigger = page.locator('[data-slot="map-mobile-primary-trigger"]');
 	if (!(await trigger.isVisible())) return;

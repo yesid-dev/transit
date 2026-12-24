@@ -6,6 +6,7 @@ import { PUBLISHED_LOCALES } from '../src/lib/i18n/config';
 import { localizeHref } from '../src/lib/i18n/routing';
 import { stampCopy } from '../src/lib/live/stamp.copy';
 import { captureUrl, layoutCapture } from './capture-fixture';
+import { waitForMapReady } from './map-frame-controls';
 
 const fixture = (name: string) =>
 	JSON.parse(readFileSync(new URL(`./${name}`, import.meta.url), 'utf8'));
@@ -42,6 +43,7 @@ for (const lang of PUBLISHED_LOCALES)
 				if ((await stamp.getAttribute('data-form')) === 'live') {
 					await expect(stamp.locator('time')).not.toHaveCSS('white-space', 'nowrap');
 					if (path === '/map') {
+						await waitForMapReady(page);
 						// The kit chip has a decorative mark before its time label.
 						await expect
 							.poll(async () => (await stamp.locator('time').innerText()).trim())
