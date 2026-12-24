@@ -505,6 +505,12 @@ describe('server HTML edge cache', () => {
 			'<script nonce="abc">start()</script>',
 			`${nonceCsp('abc')}; style-src-elem 'nonce-abc'`,
 		],
+		[
+			'the nonce in a non-script directive only',
+			'<script nonce="abc">start()</script>',
+			"default-src 'self'; style-src 'self' 'nonce-abc'",
+		],
+		['an unclosed script tag carrying the nonce', '<script nonce="abc">start()', nonceCsp('abc')],
 	])('keeps the nonce and stays uncached with %s', async (_case, body, csp) => {
 		const cache = cacheHarness();
 		const response = await handle({
@@ -517,6 +523,59 @@ describe('server HTML edge cache', () => {
 		expect(await response.text()).toBe(body);
 		expect(response.headers.get('cache-control')).toBe('no-store');
 		expect(cache.put).not.toHaveBeenCalled();
+	});
+
+	it('answers 304 Not Modified on matching If-None-Match for both edge cache HIT and hashed SSR MISS', async () => {
+		const cache = cacheHarness();
+		const pageHtml = '<script nonce="n1">start()</script>';
+		const first = await handle({
+			event: event('https://transit.yesid.dev/metrics/archive', { cache }),
+			resolve: vi.fn(async () =>
+				html(pageHtml, {
+					headers: { 'content-security-policy': nonceCsp('n1'), etag: '"raw-n1"' },
+				}),
+			),
+		});
+		await Promise.all(cache.writes);
+		const stableEtag = first.headers.get('etag');
+		expect(stableEtag).toBeTruthy();
+
+		// 1. Edge cache HIT with matching weak If-None-Match -> 304 without calling resolve.
+		const [, stored] = cache.put.mock.calls[0] as [Request, Response];
+		const hitCache = cacheHarness(stored.clone());
+		const hitResolve = vi.fn(async () => html('should not run'));
+		const hit304 = await handle({
+			event: event('https://transit.yesid.dev/metrics/archive', {
+				cache: hitCache,
+				headers: { 'if-none-match': `W/${stableEtag}` },
+			}),
+			resolve: hitResolve,
+		});
+		expect(hit304.status).toBe(304);
+		expect(await hit304.text()).toBe('');
+		expect(hit304.headers.get('etag')).toBe(stableEtag);
+		expect(hit304.headers.get('x-transit-edge-cache')).toBe('HIT');
+		expect(hitResolve).not.toHaveBeenCalled();
+
+		// 2. Cold SSR MISS with matching If-None-Match -> populates cache and answers 304.
+		const missCache = cacheHarness();
+		const miss304 = await handle({
+			event: event('https://transit.yesid.dev/metrics/archive', {
+				cache: missCache,
+				headers: { 'if-none-match': stableEtag! },
+			}),
+			resolve: vi.fn(async () =>
+				html('<script nonce="n2">start()</script>', {
+					headers: { 'content-security-policy': nonceCsp('n2'), etag: '"raw-n2"' },
+				}),
+			),
+		});
+		await Promise.all(missCache.writes);
+		expect(miss304.status).toBe(304);
+		expect(await miss304.text()).toBe('');
+		expect(miss304.headers.get('etag')).toBe(stableEtag);
+		expect(miss304.headers.get('x-transit-edge-cache')).toBe('MISS');
+		expect(missCache.put).toHaveBeenCalledTimes(1);
 	});
 
 	it('keeps a discovery-failure fallback uncached after hashing its scripts', async () => {

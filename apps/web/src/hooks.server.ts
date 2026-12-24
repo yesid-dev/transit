@@ -28,8 +28,8 @@ export const handleError: HandleServerError = ({ kind, error, event }) => {
 const HTML_EDGE_TTL_S = 30;
 const HTML_EDGE_CACHE_NAME = 'transit-html-v1';
 const HTML_EDGE_CACHE_CONTROL = `public, max-age=0, s-maxage=${HTML_EDGE_TTL_S}`;
-// Browsers revalidate every use (SvelteKit answers a matching ETag with 304) and may keep the page
-// in the back/forward cache, which `no-store` would forbid.
+// Browsers revalidate every use (hooks.server.ts answers a matching ETag with 304) and may keep
+// the page in the back/forward cache, which `no-store` would forbid.
 const HTML_PUBLIC_CACHE_CONTROL = 'public, max-age=0, must-revalidate';
 const EDGE_CACHE_STATUS = 'x-transit-edge-cache';
 
@@ -108,22 +108,51 @@ async function sha256Source(content: string): Promise<string> {
 	return `'sha256-${btoa(binary)}'`;
 }
 
+function nonceInScriptSrcOnly(csp: string, nonceToken: string): boolean {
+	if (csp.split(nonceToken).length !== 2) return false;
+	const directive = csp
+		.split(';')
+		.map((part) => part.trim())
+		.find((part) => part.includes(nonceToken));
+	return directive != null && /^script-src(?:-elem)?(?:\s|$)/.test(directive);
+}
+
+function etagMatches(ifNoneMatch: string | null, etag: string | null): boolean {
+	if (!ifNoneMatch || !etag) return false;
+	const stripWeak = (tag: string) => tag.trim().replace(/^W\//, '');
+	const target = stripWeak(etag);
+	if (!target) return false;
+	return ifNoneMatch.split(',').some((candidate) => {
+		const trimmed = candidate.trim();
+		return trimmed === '*' || stripWeak(trimmed) === target;
+	});
+}
+
+function notModifiedResponse(response: Response): Response {
+	void response.body?.cancel();
+	const headers = new Headers(response.headers);
+	headers.delete('content-length');
+	return new Response(null, { status: 304, headers });
+}
+
 /**
  * SvelteKit's `auto` CSP gives every server render a fresh nonce, because a streamed Record page
  * adds inline scripts after its headers are sent and only a nonce can authorize them. A page that
  * arrives whole (SvelteKit sets an ETag only when nothing streams) can name each of its scripts by
  * hash instead, as a prerendered page does. Only the scripts SvelteKit marked with this response's
  * nonce are hashed, so nothing gains trust; the page then carries nothing per-request and can be
- * kept by the edge and the browser's back/forward cache. Anything unexpected (the nonce in more
- * than one directive, or on anything but those scripts) keeps the nonce and the page uncached.
+ * kept by the edge and the browser's back/forward cache. Anything unexpected (the nonce in a
+ * non-script directive, in more than one directive, or on anything but closed inline scripts) keeps
+ * the nonce and the page uncached.
  */
 async function replaceNonceWithHashes(response: Response): Promise<Response> {
 	const csp = response.headers.get('content-security-policy');
 	const nonce = csp ? NONCE_SOURCE.exec(csp)?.[1] : undefined;
+	const nonceToken = nonce ? `'nonce-${nonce}'` : '';
 	if (
 		!csp ||
 		!nonce ||
-		csp.split(`'nonce-${nonce}'`).length !== 2 ||
+		!nonceInScriptSrcOnly(csp, nonceToken) ||
 		response.status !== 200 ||
 		!response.body ||
 		!response.headers.has('etag') ||
@@ -135,10 +164,15 @@ async function replaceNonceWithHashes(response: Response): Promise<Response> {
 	const open = `<script nonce="${nonce}">`;
 	const marked = new RegExp(`${escapeRegExp(open)}([\\s\\S]*?)</script>`, 'g');
 	const hashes = new Set<string>();
-	for (const [, content = ''] of html.matchAll(marked)) hashes.add(await sha256Source(content));
+	let matchedCount = 0;
+	for (const [, content = ''] of html.matchAll(marked)) {
+		matchedCount += 1;
+		hashes.add(await sha256Source(content));
+	}
+	const openCount = html.split(open).length - 1;
 	const body = html.replaceAll(open, '<script>');
 	const headers = new Headers(response.headers);
-	if (body.includes(nonce)) {
+	if (matchedCount !== openCount || body.includes(nonce)) {
 		return new Response(html, {
 			status: response.status,
 			statusText: response.statusText,
@@ -148,7 +182,7 @@ async function replaceNonceWithHashes(response: Response): Promise<Response> {
 	const sources = [...hashes].filter((hash) => !csp.includes(hash));
 	headers.set(
 		'content-security-policy',
-		csp.replace(`'nonce-${nonce}'`, sources.join(' ')).replace(/ {2,}/g, ' ').replace(/ ;/g, ';'),
+		csp.replace(nonceToken, sources.join(' ')).replace(/ {2,}/g, ' ').replace(/ ;/g, ';').trim(),
 	);
 	// The nonce made every render's ETag unique; the hashed page can now be revalidated.
 	headers.set('etag', `"${(await sha256Source(body)).slice(8, -1)}"`);
@@ -170,6 +204,7 @@ function responseCanEnterHtmlCache(response: Response): boolean {
 }
 
 function mutableResponse(response: Response, head = false): Response {
+	if (head) void response.body?.cancel();
 	return new Response(head ? null : response.body, {
 		status: response.status,
 		statusText: response.statusText,
@@ -264,6 +299,9 @@ export const handle: Handle = async ({ event, resolve }) => {
 			applyDocumentHeaders(response, event.url);
 			response.headers.set('cache-control', HTML_PUBLIC_CACHE_CONTROL);
 			response.headers.set(EDGE_CACHE_STATUS, 'HIT');
+			if (etagMatches(event.request.headers.get('if-none-match'), response.headers.get('etag'))) {
+				return notModifiedResponse(response);
+			}
 			return response;
 		}
 	}
@@ -317,6 +355,13 @@ export const handle: Handle = async ({ event, resolve }) => {
 		} else {
 			response.headers.set(EDGE_CACHE_STATUS, 'BYPASS');
 		}
+	}
+	if (
+		(event.request.method === 'GET' || event.request.method === 'HEAD') &&
+		response.status === 200 &&
+		etagMatches(event.request.headers.get('if-none-match'), response.headers.get('etag'))
+	) {
+		return notModifiedResponse(response);
 	}
 	return response;
 };
