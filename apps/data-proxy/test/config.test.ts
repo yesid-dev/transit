@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { test } from "node:test";
 
-const configPath = process.env.WRANGLER_TOML ?? new URL("../wrangler.toml", import.meta.url);
+const configPath = process.env.WRANGLER_TOML ?? resolve(import.meta.dirname, "../wrangler.toml");
 const workflowPath =
   process.env.DEPLOY_WORKFLOW ??
-  new URL("../../../.github/workflows/deploy-data-proxy.yml", import.meta.url);
+  resolve(import.meta.dirname, "../../../.github/workflows/deploy-data-proxy.yml");
 
 function routePatterns(config: string): string[] {
   const routes = /routes\s*=\s*\[([\s\S]*?)\]/.exec(config);

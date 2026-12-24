@@ -37,7 +37,7 @@
 		"@testing-library/jest-dom": "^6.9.1",
 		"@testing-library/svelte": "^5.3.1",
 		"@types/d3-scale": "^4.0.9",
-		"@types/node": "^22",
+		"@types/node": "^26",
 		"@yesid/gates": "https://github.com/yesid-dev/yesid.design/releases/download/v0.76.0/yesid-gates-0.76.0.tgz",
 		"@yesid/tokens": "https://github.com/yesid-dev/yesid.design/releases/download/v0.76.0/yesid-tokens-0.76.0.tgz",
 		"bits-ui": "2.20.4",

@@ -16,7 +16,7 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parents[3]
 WORKFLOWS = REPO_ROOT / ".github/workflows"
 
-NODE_VERSION = "22.23.2"
+NODE_VERSION = "26.15.1"
 PYTHON_LINE = "3.12"
 PRODUCTION_PYTHON_VERSION = "3.12.14"
 BUN_VERSION = "1.4.4"
@@ -485,7 +485,7 @@ def test_node_and_bun_have_one_executable_workspace_contract() -> None:
     assert root_package["packageManager"] == f"bun@{BUN_VERSION}"
     assert root_package["engines"] == {
         "bun": BUN_VERSION,
-        "node": ">=22.17.0 <23",
+        "node": ">=26.0.0 <27",
     }
 
     setup = _yaml(REPO_ROOT / ".github/actions/setup/action.yml")

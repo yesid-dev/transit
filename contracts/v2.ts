@@ -2,7 +2,7 @@
  * Shared public `/v2` answer contracts for `apps/data-proxy` and `apps/web`.
  *
  * Pure erasable TypeScript with zero runtime dependencies so both the Cloudflare data-proxy Worker
- * (Node 22 native TypeScript stripping + Wrangler esbuild) and SvelteKit (`apps/web` + warm runner)
+ * (Node native TypeScript stripping + Wrangler esbuild) and SvelteKit (`apps/web` + warm runner)
  * import the exact same answer types, constants, and boundary guards.
  */
 
