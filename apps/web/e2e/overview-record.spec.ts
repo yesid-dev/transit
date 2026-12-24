@@ -338,12 +338,10 @@ for (const width of [390, 1440]) {
 								.getByRole('radio', { checked: true });
 				await frameEnd.focus();
 				await expect(frameEnd).toBeFocused();
-				// The strip's two doors come first, the map of the view shown before the other.
-				const doors = mapEntryCopy[locale].network;
-				for (const { title: door } of [doors.record, doors.live]) {
-					await page.keyboard.press('Tab');
-					await expect(main.getByRole('link', { name: door, exact: true })).toBeFocused();
-				}
+				// The strip's one door comes first, on the map of the view shown.
+				const door = mapEntryCopy[locale].network.record.title;
+				await page.keyboard.press('Tab');
+				await expect(main.getByRole('link', { name: door, exact: true })).toBeFocused();
 				await page.keyboard.press('Tab');
 				await expect(copy).toBeFocused();
 				const download = record.getByRole('button', { name: fr ? 'Télécharger' : 'Download' });
@@ -403,7 +401,7 @@ for (const width of [390, 1440]) {
 for (const locale of ['en', 'fr'] as const) {
 	for (const width of [390, 1440] as const) {
 		const fr = locale === 'fr';
-		test(`Live now tabs through the live door, then the Record door (${locale}, ${width}px)`, async ({
+		test(`Live now tabs through the live door, then the first card (${locale}, ${width}px)`, async ({
 			page,
 		}) => {
 			await page.setViewportSize({ width, height: 900 });
@@ -422,11 +420,9 @@ for (const locale of ['en', 'fr'] as const) {
 							.getByRole('radio', { checked: true });
 			await frameEnd.focus();
 			await expect(frameEnd).toBeFocused();
-			const doors = mapEntryCopy[locale].network;
-			for (const { title: door } of [doors.live, doors.record]) {
-				await page.keyboard.press('Tab');
-				await expect(main.getByRole('link', { name: door, exact: true })).toBeFocused();
-			}
+			const door = mapEntryCopy[locale].network.live.title;
+			await page.keyboard.press('Tab');
+			await expect(main.getByRole('link', { name: door, exact: true })).toBeFocused();
 			await page.keyboard.press('Tab');
 			await expect(live.locator(':focus')).toHaveCount(1);
 		});
@@ -586,6 +582,13 @@ test('changing the custom period updates the Record card and Back restores the v
 	const picture = main.locator('[data-slot="map-entry"] .stage');
 	const frame = (await picture.getAttribute('style'))!;
 	expect(frame).toMatch(/--a: (?!0;)/);
+	// The page points to the map once, on the view it shows; the frame is the same in both views.
+	const map = main.locator('a[href*="/map"]');
+	const expectDoor = async (view: 'live' | 'record') => {
+		await expect(map).toHaveText([mapEntryCopy.en.network[view].title]);
+		await expect(map).toHaveAttribute('href', new RegExp(`frameMode=${view}.*recordTo=2026-11-08`));
+		await expect(picture).toHaveAttribute('style', frame);
+	};
 	await (await openFrameControls(page)).getByRole('button', { name: 'Choose other dates' }).click();
 	const picker = await customDatesPanel(page);
 	await picker.getByLabel('From', { exact: true }).fill('2026-11-08');
@@ -597,14 +600,16 @@ test('changing the custom period updates the Record card and Back restores the v
 	await expect(page).toHaveURL(/recordTo=2026-11-08/);
 	await expect(record.getByText('Same weekday last week')).toBeVisible();
 	await expect(record.getByText(/78\.8%, 1 Nov 2026/)).toBeVisible();
-	await expect(picture).toHaveAttribute('style', frame);
+	await expectDoor('record');
 	await (await openFrameControls(page)).getByRole('radio', { name: 'Live now' }).click();
 	await closeCompactFrameControls(page);
 	await expect(main.getByRole('article').first()).toHaveAccessibleName('Live now');
 	await expect(record.getByText('Record · 8 Nov 2026').first()).toBeVisible();
+	await expectDoor('live');
 	await page.goBack();
 	await expect(main.getByRole('article').first()).toHaveAccessibleName('Record');
 	await expect(record.getByText('Record · 8 Nov 2026').first()).toBeVisible();
+	await expectDoor('record');
 });
 
 test('the header carries the Live view and dates through city and language changes', async ({
