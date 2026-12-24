@@ -58,6 +58,7 @@
 	import { getV1Runtime } from '#lib/live/runtime.ts';
 	import type { RouteFile, Vehicle } from '#lib/schemas/index.ts';
 	import { overviewCopy } from '../home/overviewRecord.copy.ts';
+	import { mapEntryCopy } from '../mapEntry/mapEntry.copy.ts';
 	import { countedRecordDays, recordConnection, tally } from '../record/recordText.ts';
 	import { recordSectionLinks } from '../record/recordLinks.ts';
 	import { pinnedRecordUrl } from '../record/recordScreen.ts';
@@ -589,7 +590,8 @@
 {#snippet actions()}
 	{#if liveMode}<a
 			href={href('/map')}
-			class="inline-flex min-h-11 items-center text-primary underline">{about.openMap}</a
+			class="inline-flex min-h-11 items-center text-primary underline"
+			>{mapEntryCopy[locale].network.live.title}</a
 		>
 	{:else if record}<RecordActionGroup
 			{locale}
@@ -715,7 +717,7 @@
 			)}
 		</p>
 		<a href={href('/map')} class="inline-flex min-h-11 items-center text-primary underline"
-			>{about.openMap}</a
+			>{mapEntryCopy[locale].network.live.title}</a
 		>
 	{:else if untracked}
 		<div class="grid gap-3">
@@ -732,7 +734,7 @@
 				)}
 			</p>
 			<a href={href('/map')} class="inline-flex min-h-11 items-center text-primary underline"
-				>{about.openMap}</a
+				>{mapEntryCopy[locale].network.live.title}</a
 			>
 		</div>
 	{:else}

@@ -225,3 +225,35 @@ it.each([
 		);
 	},
 );
+
+it('shares its reading with the page and keeps only the notices link in its foot', () => {
+	const network = {
+		generated_utc: generated,
+		vehicles_in_service: 5,
+		status_dist: { early: 1, on_time: 1, late: 3, unknown: 0 },
+		late_lines: [],
+	};
+	const family = { phase: 'ready', health: healthFrom({ state: 'live', ageSeconds: 10 }) };
+	createLiveStore.mockReturnValue({
+		start: vi.fn(),
+		stop: vi.fn(),
+		familyStates: { network: family, alerts: family },
+		alerts: { alerts: [] },
+		network,
+	});
+	const onNetwork = vi.fn();
+	const props = { locale: 'en' as const, manifest, operator: 'STM', link: (path: string) => path };
+	const withNotices = render(OverviewLiveCard, {
+		props: { ...props, alertsAvailable: true, onNetwork },
+	});
+	expect(onNetwork).toHaveBeenLastCalledWith(network);
+	const foot = withNotices.container.querySelector('footer')!;
+	expect(
+		within(foot)
+			.getAllByRole('link')
+			.map((link) => link.getAttribute('href')),
+	).toEqual(['/alerts']);
+	withNotices.unmount();
+	const { container } = render(OverviewLiveCard, { props: { ...props, alertsAvailable: false } });
+	expect(container.querySelector('footer')).toBeNull();
+});

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { navPillCopy } from '../src/lib/i18n/messages';
 import { SURFACE_NAV, YESID_HOUSE_LINK } from '../src/lib/content/nav';
+import { mapEntryCopy } from '../src/lib/features/mapEntry/mapEntry.copy';
 
 const { PUBLIC_PLAUSIBLE_DOMAIN: domain, PUBLIC_CF_BEACON_TOKEN: beaconToken } = JSON.parse(
 	readFileSync(new URL('./wrangler.json', import.meta.url), 'utf8'),
@@ -159,6 +160,32 @@ test('a portfolio link click is a custom event', async ({ page, context }) => {
 	await expect
 		.poll(() => payloads.find(({ n }) => n === 'Portfolio Click')?.p)
 		.toEqual({ locale: 'en', theme: 'dark', provider: 'stm', placement: 'footer' });
+});
+
+test('opening a map from the Overview strip names the map and the page', async ({ page }) => {
+	const payloads = await capturePlausible(page);
+	await captureBeacon(page);
+	const overview = `http://${domain}:${port}/?provider=stm&frameMode=record`;
+	const context = { locale: 'en', theme: 'dark', provider: 'stm', placement: 'overview' };
+	const sent = (name: string) => payloads.filter(({ n }) => n === name);
+
+	await page.goto(overview);
+	await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
+	// The first door covers the picture, so a tap on it opens the map of the view shown.
+	const picture = page.locator('[data-slot="map-entry"] img').filter({ visible: true });
+	await picture.scrollIntoViewIfNeeded();
+	const box = (await picture.locator('../..').boundingBox())!;
+	await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+	await expect.poll(() => sent('Map Open Record').map(({ p }) => p)).toEqual([context]);
+	await expect(page).toHaveURL(/\/map\?.*frameMode=record/);
+
+	await page.goto(overview);
+	await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
+	await page.getByRole('link', { name: mapEntryCopy.en.network.live.title, exact: true }).click();
+	await expect.poll(() => sent('Map Open Live').map(({ p }) => p)).toEqual([context]);
+	await expect(page).toHaveURL(/\/map\?.*frameMode=live/);
+	expect(new URL(sent('Map Open Live')[0]!.u).pathname).toBe('/');
+	expect(sent('Map Open Record')).toHaveLength(1);
 });
 
 test('toggling the theme sends one theme_switch event and updates subsequent pageviews', async ({

@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
-const createAnalytics = vi.hoisted(() => vi.fn(() => ({ trackEvent: vi.fn() })));
+const { createAnalytics, trackEvent } = vi.hoisted(() => {
+	const trackEvent = vi.fn();
+	return { trackEvent, createAnalytics: vi.fn(() => ({ trackEvent })) };
+});
 vi.mock('@yesid/analytics/client', () => ({ createAnalytics }));
 
-const { startAnalytics, outboundEvent } = await import('./analytics');
+const { startAnalytics, outboundEvent, trackMapOpen } = await import('./analytics');
 
 describe('outboundEvent', () => {
 	it('recognizes organization repository links while preserving personal profile handling', () => {
@@ -42,4 +45,13 @@ describe('startAnalytics', () => {
 			expect.objectContaining({ domain: 'transit.yesid.dev', endpoint: '/relay/e' }),
 		);
 	});
+});
+
+it('names the map a card opened and the kind of page the card was on', () => {
+	trackMapOpen('live', 'overview');
+	trackMapOpen('record', 'line');
+	expect(trackEvent.mock.calls).toEqual([
+		['Map Open Live', { placement: 'overview' }],
+		['Map Open Record', { placement: 'line' }],
+	]);
 });

@@ -12,6 +12,7 @@ import type { RequestHandler } from './$types';
 export const prerender = false;
 
 const eventNames = new Set<string>(['pageview', 'theme_switch', ...ANALYTICS_EVENTS]);
+const placedEvents = new Set(['Portfolio Click', 'Repo Click', 'Map Open Live', 'Map Open Record']);
 const allowed = (values: readonly string[], value: unknown): value is string =>
 	typeof value === 'string' && values.includes(value);
 const reply = (status: number) =>
@@ -59,10 +60,7 @@ function transitEvent(input: unknown, site: URL, domain: string) {
 		if (allowed(ANALYTICS_DIMENSIONS.theme, theme)) props.theme = theme;
 		if (typeof provider === 'string' && publishedNetwork(provider)) props.provider = provider;
 		if (n === 'Search Result' && allowed(ANALYTICS_DIMENSIONS.kind, kind)) props.kind = kind;
-		if (
-			(n === 'Portfolio Click' || n === 'Repo Click') &&
-			allowed(ANALYTICS_DIMENSIONS.placement, placement)
-		)
+		if (placedEvents.has(n) && allowed(ANALYTICS_DIMENSIONS.placement, placement))
 			props.placement = placement;
 	}
 	const referrer = typeof r === 'string' ? httpUrl(r) : null;

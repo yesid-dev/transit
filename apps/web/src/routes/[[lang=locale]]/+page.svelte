@@ -94,6 +94,7 @@
 			{routeType}
 			{routeTypesById}
 			{modeNotice}
+			mapPicture={data.mapPicture}
 		/>
 	{:else if data.provider}
 		<!-- No record period yet, as on a city's first capture day: Live now, and no Record figure. -->
@@ -116,6 +117,7 @@
 			{routeType}
 			{routeTypesById}
 			{modeNotice}
+			mapPicture={data.mapPicture}
 		/>
 	{:else}
 		<ScreenTitle title={overviewCopy[locale].title(city, frenchCityForm(data.provider))} />

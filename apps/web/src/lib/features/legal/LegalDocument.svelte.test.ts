@@ -142,13 +142,13 @@ describe('LegalDocument', () => {
 
 	it('binds both localized documents to the actual publication date, written as the app writes dates', () => {
 		expect(LEGAL_EFFECTIVE_DATES).toEqual({
-			privacy: '2026-12-07',
+			privacy: '2026-12-24',
 			terms: '2026-12-05',
 			accessibility: '2026-11-28',
 		});
-		expect(legalDocument('en', 'privacy').effectiveDate).toBe('7 December 2026');
+		expect(legalDocument('en', 'privacy').effectiveDate).toBe('24 December 2026');
 		expect(legalDocument('en', 'terms').effectiveDate).toBe('5 December 2026');
-		expect(legalDocument('fr', 'privacy').effectiveDate).toBe('7 décembre 2026');
+		expect(legalDocument('fr', 'privacy').effectiveDate).toBe('24 décembre 2026');
 		expect(legalDocument('fr', 'terms').effectiveDate).toBe('5 décembre 2026');
 	});
 
@@ -201,6 +201,11 @@ describe('LegalDocument', () => {
 		expect(en).toContain('A browser offline module can keep on your device');
 		const fr = JSON.stringify(legalDocument('fr', 'privacy').sections);
 		expect(fr).toContain('le clic sur un lien vers yesid.dev');
+		// Both policies name the map card's click and the two things it adds.
+		expect(en).toContain('opening the map from a map card');
+		expect(en).toContain('a map card adds the view opened and the kind of page');
+		expect(fr).toContain('l’ouverture de la carte depuis une vignette');
+		expect(fr).toContain('une vignette, la vue ouverte et le type de page');
 	});
 
 	it('describes only what this app stores and sends, without the old site', () => {

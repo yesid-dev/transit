@@ -102,6 +102,25 @@ describe('POST /relay/e', () => {
 		});
 	});
 
+	it.each(['Map Open Live', 'Map Open Record'])(
+		'forwards %s with the kind of page its card was on',
+		async (n) => {
+			const upstream = vi.fn(async () => new Response('', { status: 202 }));
+			vi.stubGlobal('fetch', upstream);
+			for (const placement of ['overview', 'anything else'])
+				await call({
+					...pageview,
+					n,
+					p: { locale: 'en', theme: 'dark', provider: 'stm', kind: 'route', placement },
+				});
+			const sent = (upstream.mock.calls as unknown as [string, RequestInit][]).map(
+				([, init]) => JSON.parse(init.body as string).p,
+			);
+			const context = { locale: 'en', theme: 'dark', provider: 'stm' };
+			expect(sent).toEqual([{ ...context, placement: 'overview' }, context]);
+		},
+	);
+
 	it('forwards built-in theme_switch events with approved dimensions only', async () => {
 		const upstream = vi.fn(async () => new Response('', { status: 202 }));
 		vi.stubGlobal('fetch', upstream);

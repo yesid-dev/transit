@@ -6,7 +6,7 @@
 	import RecordPending from '../record/RecordPending.svelte';
 	import RecordSkeleton from '../record/RecordSkeleton.svelte';
 	import type { Locale } from '#lib/i18n/index.ts';
-	import type { Manifest } from '#lib/schemas/index.ts';
+	import type { Manifest, NetworkFile } from '#lib/schemas/index.ts';
 	import { createLiveStore, type LiveFamilyState } from '#lib/live/store.svelte.ts';
 	import { feedAge, feedGap, feedRetained, feedWarning } from '#lib/live/feedHealth.ts';
 	import { lateNotice } from '#lib/live/liveNotice.ts';
@@ -42,6 +42,7 @@
 		operatorOf,
 		link,
 		onCaptureAge,
+		onNetwork,
 		routeType,
 		routeTypesById,
 		modeNotice,
@@ -55,6 +56,8 @@
 		operatorOf?: string | null;
 		link: (path: string, live?: boolean) => string;
 		onCaptureAge?: (age: number | null) => void;
+		/** Shares the card's live reading with the page, which has no live store of its own. */
+		onNetwork?: (network: NetworkFile | null) => void;
 		/** The rail's Mode; the parent re-keys the card when it changes. */
 		routeType?: number;
 		routeTypesById?: ReadonlyMap<string, number | null | undefined>;
@@ -87,6 +90,7 @@
 	const alertHealth = $derived(live?.familyStates.alerts.health);
 	const healthAge = $derived(health ? (feedAge(health)?.seconds ?? null) : null);
 	$effect(() => onCaptureAge?.(healthAge));
+	$effect(() => onNetwork?.(live?.network ?? null));
 	const late = $derived(
 		health ? lateNotice([health], { agency, locale, countNoData: false }) : null,
 	);
@@ -202,6 +206,16 @@
 	</FactRow>
 {/snippet}
 
+{#snippet alertsLink()}
+	{#if alertsAvailable}<a
+			class="inline-flex min-h-11 items-center text-primary underline"
+			href={link('/alerts', true)}>{t.readAlerts}</a
+		>{:else if officialAlertsUrl}<a
+			class="inline-flex min-h-11 items-center text-primary underline"
+			href={officialAlertsUrl}>{officialAlertsLabel(locale)}</a
+		>{/if}
+{/snippet}
+
 <!-- No ticking Live stamp while the chosen vehicle type has no real-time positions. -->
 <RecordCard
 	interactive
@@ -209,6 +223,7 @@
 	class="overview-live"
 	stamp={modeNotice ? undefined : stamp}
 	stampRule
+	links={alertsAvailable || officialAlertsUrl ? alertsLink : undefined}
 >
 	<div class="live-readings" class:no-agency-alerts={!alertsAvailable}>
 		{#if modeNotice}
@@ -297,18 +312,6 @@
 			{/if}
 		{/if}
 	</div>
-	{#snippet links()}
-		<a class="inline-flex min-h-11 items-center text-primary underline" href={link('/map', true)}
-			>{t.openMap}</a
-		>
-		{#if alertsAvailable}<a
-				class="inline-flex min-h-11 items-center text-primary underline"
-				href={link('/alerts', true)}>{t.readAlerts}</a
-			>{:else if officialAlertsUrl}<a
-				class="inline-flex min-h-11 items-center text-primary underline"
-				href={officialAlertsUrl}>{officialAlertsLabel(locale)}</a
-			>{/if}
-	{/snippet}
 </RecordCard>
 
 <style>

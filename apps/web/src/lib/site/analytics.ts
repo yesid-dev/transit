@@ -12,14 +12,29 @@ export const ANALYTICS_EVENTS = [
 	'Nearby Stop',
 	'Portfolio Click',
 	'Repo Click',
+	'Map Open Live',
+	'Map Open Record',
 	'404',
 ] as const;
+
+/** The kinds of page a map entry card can sit on. */
+export const MAP_ENTRY_PLACEMENTS = [
+	'overview',
+	'network',
+	'line',
+	'stop',
+	'vehicles',
+	'departure',
+	'stops',
+	'rankings',
+] as const;
+export type MapEntryPlacement = (typeof MAP_ENTRY_PLACEMENTS)[number];
 
 export const ANALYTICS_DIMENSIONS = {
 	locale: ['en', 'fr'],
 	theme: ['dark', 'light'],
 	kind: ['route', 'stop', 'vehicle', 'address'],
-	placement: ['menu', 'footer', 'page'],
+	placement: ['menu', 'footer', 'page', ...MAP_ENTRY_PLACEMENTS],
 } as const;
 
 const cityPreset = (providers: readonly string[]) =>
@@ -50,6 +65,11 @@ let pending: [AnalyticsEvent, AnalyticsEventProps | undefined][] = [];
 export function trackEvent(name: AnalyticsEvent, props?: AnalyticsEventProps): void {
 	if (analytics) analytics.trackEvent(name, props);
 	else pending = [...pending, [name, props]];
+}
+
+/** A click on a map entry card: which map it opened and the kind of page it was on. */
+export function trackMapOpen(view: 'live' | 'record', placement: MapEntryPlacement): void {
+	trackEvent(view === 'live' ? 'Map Open Live' : 'Map Open Record', { placement });
 }
 
 export function outboundEvent({

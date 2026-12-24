@@ -1,4 +1,5 @@
 import { getScheduleEdition } from '#lib/server/engine.ts';
+import { cityPicture } from '#lib/server/cityPicture.ts';
 import { layoutScheduleEdition } from '#lib/server/timetable.ts';
 import { questionProxyOrigin } from '#lib/server/engineTransport.ts';
 import { captureContext } from '#lib/live/captureContext.ts';
@@ -21,11 +22,13 @@ export const load: PageServerLoad = async ({ url, parent, request }) => {
 	const known = layoutScheduleEdition(request);
 	const edition = (): ScheduleEdition | Promise<ScheduleEdition | null> | null =>
 		known === undefined && provider ? getScheduleEdition(city, visitorIp) : (known ?? null);
+	const mapPicture = cityPicture(provider, known);
 	// No record period yet, as on a city's first capture day: the page shows Live now and the
 	// timetable's size, and asks the engine for no reading.
 	if (!period) {
 		return readyAnswers({
 			mode,
+			mapPicture,
 			record: null,
 			live: provider
 				? {
@@ -48,6 +51,7 @@ export const load: PageServerLoad = async ({ url, parent, request }) => {
 	) as Complete<ReturnType<typeof readOverviewRecord>>;
 	return readyAnswers({
 		mode,
+		mapPicture,
 		record: {
 			period,
 			...readings,
