@@ -52,3 +52,32 @@ it('asks once for a line, however often the page’s data changes, and never wit
 	expect(getScheduleShapes).toHaveBeenCalledTimes(2);
 	stop();
 });
+
+it.each([
+	['fails', '51', () => Promise.reject(new Error('offline'))],
+	['has no answer', '52', () => Promise.resolve([null])],
+])(
+	'draws nothing when the request %s, and asks again for the next card',
+	async (_, line, broken) => {
+		getScheduleShapes.mockReset().mockImplementationOnce(broken).mockResolvedValue(shapes(line));
+		const card = () => {
+			let route!: () => readonly string[];
+			const project = projection();
+			const stop = $effect.root(() => {
+				route = lineRoute(() => ({ city, line, project }));
+			});
+			flushSync();
+			return { stop, routes: () => route() };
+		};
+		const first = card();
+		await vi.waitFor(() => expect(getScheduleShapes).toHaveBeenCalledOnce());
+		await new Promise((resolve) => setTimeout(resolve));
+		expect(first.routes()).toEqual([]);
+		first.stop();
+
+		const next = card();
+		await vi.waitFor(() => expect(next.routes()).toHaveLength(1));
+		expect(getScheduleShapes).toHaveBeenCalledTimes(2);
+		next.stop();
+	},
+);

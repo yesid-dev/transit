@@ -39,8 +39,9 @@ function routesOf(key: string, city: CityId, line: string, project: Project) {
 	if (latest?.key === key) return latest.routes;
 	const routes = import('#lib/providers/repositories/scheduleShapes.ts')
 		.then(({ getScheduleShapes }) => getScheduleShapes([line], { providerId: city }))
+		.catch(() => [null])
 		.then(([map]) => {
-			// The reader answers null when it couldn't ask: the next card tries again.
+			// No answer, or one the reader couldn't ask for (null): the next card tries again.
 			if (!map && latest?.key === key) latest = undefined;
 			return routePaths(map?.route_shapes[line] ?? [], project);
 		});
@@ -62,12 +63,9 @@ export function lineRoute(
 		if (!project) return;
 		const key = keyOf({ city, line });
 		let active = true;
-		routesOf(key, city, line, project).then(
-			(routes) => {
-				if (active) drawn = { key, routes };
-			},
-			() => {},
-		);
+		void routesOf(key, city, line, project).then((routes) => {
+			if (active) drawn = { key, routes };
+		});
 		return () => {
 			active = false;
 		};
