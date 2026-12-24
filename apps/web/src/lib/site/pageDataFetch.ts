@@ -72,11 +72,12 @@ export interface PageDataFetchObservers {
  * Consume a clone first so a truncated fixed response fails before navigation
  * commits. Keep the original Response and leave deferred streams untouched.
  *
- * One immediate re-ask for a lost or cut page-data GET is safe because any server
- * or app failure arrives as an HTTP response, which is never re-asked. Each re-ask
- * is reported so a rising transport loss rate or malformed body stays visible.
- * Non-JSON 5xx answers (for example an edge 502 HTML page) skip SvelteKit's
- * handleError hook, so they are reported here without re-asking.
+ * One immediate re-ask for a lost or cut page-data GET is bounded and safe: HTTP
+ * error responses are returned from the first attempt and never re-asked, and every
+ * re-ask is reported (distinguishing a lost connection from a malformed 200 body)
+ * so both transport drops and body-format defects stay visible. Non-JSON 5xx answers
+ * (for example an edge 502 HTML page) skip SvelteKit's handleError hook, so they are
+ * reported here without re-asking.
  */
 export function pageDataFetch(
 	fetcher: typeof fetch,
