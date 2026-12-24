@@ -41,8 +41,9 @@
 	}>();
 
 	function currentSnapshot(): CaptureSnapshot | null {
-		if (refreshed?.seed === capture) return refreshed.snapshot;
-		if (seedResolved?.seed === capture) return seedResolved.snapshot;
+		// An absent capture (another route's data) must not match a reading that is not held yet.
+		if (refreshed && refreshed.seed === capture) return refreshed.snapshot;
+		if (seedResolved && seedResolved.seed === capture) return seedResolved.snapshot;
 		return null;
 	}
 
