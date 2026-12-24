@@ -916,7 +916,6 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 			options.callbacks.onready?.();
 		},
 		onMapRecovering() {
-			pendingCompactStopRefocus = null;
 			options.callbacks.onBeforeRecovery?.();
 			core.beginRecovery(focusController.pending !== null);
 			options.callbacks.onrecovering?.();

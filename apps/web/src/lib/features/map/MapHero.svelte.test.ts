@@ -1375,6 +1375,50 @@ describe('MapHero UI state and DOM bindings', () => {
 		},
 	);
 
+	it('still applies the second non-animated phone stop focus after WebGL recovery between initial focus and sheet mount', async () => {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(() => new Promise(() => {})),
+		);
+		vi.stubGlobal('innerWidth', 390);
+		envState.setPageUrl('http://localhost/map?frameMode=live&focus=stop:stop-1');
+		const ports = createStubPorts();
+		const rendered = render(MapHero, {
+			props: {
+				controlsVisible: false,
+				stage: ports.stage,
+				mapPort: ports.mapPort,
+				livePort: ports.livePort,
+			},
+		});
+		await waitFor(() => expect(ports.focusedCoords).toHaveLength(1));
+		expect(ports.focusedCoords[0]).toMatchObject({
+			coord: [-73.57, 45.51],
+			minZoom: 16,
+			animate: false,
+		});
+
+		// Context loss happens after the behind-the-poster focus and before controls appear.
+		await fireEvent.click(screen.getByTestId('map-stage-stub-begin-recovery'));
+		await rendered.rerender({
+			controlsVisible: true,
+			stage: ports.stage,
+			mapPort: ports.mapPort,
+			livePort: ports.livePort,
+		});
+		await tick();
+		// Still recovering: wait for the restored map before applying the sheet-offset refocus.
+		expect(ports.focusedCoords).toHaveLength(1);
+
+		await fireEvent.click(screen.getByTestId('map-stage-stub-complete-recovery'));
+		await waitFor(() => expect(ports.focusedCoords).toHaveLength(2));
+		expect(ports.focusedCoords[1]).toEqual({
+			coord: [-73.57, 45.51],
+			minZoom: 16,
+			animate: false,
+		});
+	});
+
 	it('keeps manual phone opens and first-line filter picks on the handle while leaving desktop stop focus animated', async () => {
 		vi.stubGlobal('innerWidth', 390);
 		const phonePorts = createStubPorts();
