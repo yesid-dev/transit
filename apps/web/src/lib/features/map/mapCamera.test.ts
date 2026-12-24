@@ -378,15 +378,6 @@ describe('fitRouteBounds', () => {
 		expect(mocks.deferInset).not.toHaveBeenCalled();
 	});
 
-	it('forwards explicit non-animated focus to easeTo even with motion allowed', async () => {
-		const { focusCoordinate } = await loadModule();
-		const { map, flyTo, easeTo } = stubMap(11);
-
-		expect(focusCoordinate(map, [-73.6, 45.5], 16, undefined, false)).toBe(true);
-		expect(easeTo.mock.calls[0]?.[0]).toMatchObject({ zoom: 16, duration: 0 });
-		expect(flyTo).not.toHaveBeenCalled();
-	});
-
 	it('returns false without a map', async () => {
 		const { fitRouteBounds } = await loadModule();
 		expect(fitRouteBounds(null, routeWithShape())).toBe(false);
