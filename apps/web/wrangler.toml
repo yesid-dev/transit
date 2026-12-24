@@ -11,6 +11,8 @@ preview_urls = true
 
 routes = [
   { pattern = "transit.yesid.dev/*", zone_name = "yesid.dev" },
+  # The same Worker answers on transitstats.ca. That zone's own rules decide what reaches it.
+  { pattern = "transitstats.ca/*", zone_name = "transitstats.ca" },
 ]
 
 [assets]
