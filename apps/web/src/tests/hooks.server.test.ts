@@ -259,14 +259,26 @@ describe('server HTML edge cache', () => {
 	it('keeps location-dependent page data private and passes the location to the layout', async () => {
 		const request = {
 			...event('https://transit.yesid.dev/fr/network?frameMode=live', {
-				cf: { latitude: '45.42', longitude: '-75.70' },
+				cf: {
+					latitude: '45.42',
+					longitude: '-75.70',
+					country: 'CA',
+					regionCode: 'ON',
+					city: 'Ottawa',
+				},
 			}),
 			isDataRequest: true,
 		};
 		const response = await handle({
 			event: request,
 			resolve: vi.fn(async (event) => {
-				expect(event.locals.approximateLocation).toEqual({ lat: 45.42, lon: -75.7 });
+				expect(event.locals.approximateLocation).toEqual({
+					lat: 45.42,
+					lon: -75.7,
+					country: 'CA',
+					regionCode: 'ON',
+					city: 'Ottawa',
+				});
 				return new Response('{}', { headers: { 'content-type': 'application/json' } });
 			}),
 		});
