@@ -195,6 +195,10 @@ describe('Stop capture and Record loading', () => {
 		harness.getRecordAnswer.mockResolvedValueOnce(answer);
 		await expect(load(event({ id: '57135', query: dated, timetable }))).rejects.toMatchObject({
 			status: 503,
+			body: {
+				code: 'TEMPORARILY_UNAVAILABLE',
+				message: 'Transit could not load this stop right now.',
+			},
 		});
 	});
 

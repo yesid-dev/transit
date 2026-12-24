@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers';
 
 export async function admitTelemetry(
-	channel: 'vitals' | 'relay',
+	channel: 'vitals' | 'relay' | 'error',
 	address: string | null,
 ): Promise<Response | null> {
 	try {

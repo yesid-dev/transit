@@ -13,6 +13,7 @@ import { injectAnnouncementBannerBoot, injectThemeBoot } from '@yesid/ui/head';
 import { siteBanner } from '#lib/site/announcement.ts';
 import * as publicEnv from '$app/env/public';
 import { documentServerTiming } from '#lib/server/questionTiming.ts';
+import { errorName } from '#lib/site/errorName.ts';
 import { version } from '$app/env';
 import reloadNotice from '#lib/pwa/reloadNotice.js?raw';
 
@@ -20,9 +21,26 @@ export const init: ServerInit = configureTransitUi;
 
 export const handleError: HandleServerError = ({ kind, error, event }) => {
 	if (kind === 'validation' || (kind !== 'unknown' && error.status < 500)) return;
-	// Route templates are code-owned. URLs, headers, messages and stacks may
-	// contain address searches or other personal input and must not be persisted.
-	console.error({ event: 'server_error', route: event.route.id });
+	// Route templates, statuses, codes and error names are code-owned. URLs, headers,
+	// messages and stacks may contain address searches or other personal input and must not be persisted.
+	if (kind === 'unknown') {
+		console.error({
+			event: 'server_error',
+			route: event.route.id,
+			kind,
+			status: 500,
+			name: errorName(error),
+		});
+		return;
+	}
+	const code = kind === 'app' ? error.code : undefined;
+	console.error({
+		event: 'server_error',
+		route: event.route.id,
+		kind,
+		status: error.status,
+		...(code ? { code } : {}),
+	});
 };
 
 const HTML_EDGE_TTL_S = 30;

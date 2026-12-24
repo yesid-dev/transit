@@ -27,7 +27,15 @@ export const load: PageServerLoad = async ({ params, parent, url, request, setHe
 	const id = params.id;
 	if (!validTripId(id)) error(404);
 	const { providerId: city, lang, provider, discoveryError } = await parent();
-	if (discoveryError) error(503);
+	const unavailable = (): never =>
+		error(
+			503,
+			lang === 'fr'
+				? 'Transit n’a pas pu charger ce trajet pour le moment.'
+				: 'Transit could not load this trip right now.',
+			{ code: 'TEMPORARILY_UNAVAILABLE' },
+		);
+	if (discoveryError) unavailable();
 	if (!provider) error(404);
 	setHeaders({ 'cache-control': 'no-store' });
 	const ip = request.headers.get('cf-connecting-ip');
@@ -104,10 +112,5 @@ export const load: PageServerLoad = async ({ params, parent, url, request, setHe
 						: 'This trip is unavailable in Live.',
 			});
 	}
-	error(
-		503,
-		lang === 'fr'
-			? 'Les données du trajet sont temporairement indisponibles.'
-			: 'Trip data is temporarily unavailable.',
-	);
+	unavailable();
 };

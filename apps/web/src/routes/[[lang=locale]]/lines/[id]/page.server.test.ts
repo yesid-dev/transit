@@ -60,6 +60,26 @@ describe('Line Record and Schedule on transit1', () => {
 			outsideCurrentTimetable: true,
 		});
 	});
+
+	it.each([
+		['en', 'Transit could not load this line right now.'],
+		['fr', 'Transit n’a pas pu charger cette ligne pour le moment.'],
+	] as const)(
+		'marks an unconfirmed line as temporarily unavailable (%s)',
+		async (lang, message) => {
+			harness.getRecordAnswer.mockResolvedValueOnce({ kind: 'unreachable' });
+			const request = event('unconfirmed');
+			const boot = await request.parent();
+			Object.assign(request, {
+				params: { id: 'unconfirmed', ...(lang === 'fr' ? { lang } : {}) },
+				parent: async () => ({ ...boot, lang }),
+			});
+			await expect(load(request)).rejects.toMatchObject({
+				status: 503,
+				body: { code: 'TEMPORARILY_UNAVAILABLE', message },
+			});
+		},
+	);
 	const dates = 'recordFrom=2026-11-08&recordTo=2026-11-14';
 	function framed(query = '') {
 		const request = event('24');

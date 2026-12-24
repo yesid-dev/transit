@@ -49,8 +49,9 @@ export const load: PageServerLoad = async (event) => {
 		error(
 			503,
 			lang === 'fr'
-				? 'Ce départ est temporairement indisponible.'
-				: 'This departure is temporarily unavailable.',
+				? 'Transit n’a pas pu charger ce départ pour le moment.'
+				: 'Transit could not load this departure right now.',
+			{ code: 'TEMPORARILY_UNAVAILABLE' },
 		);
 	if (onlyTrip) {
 		if (mode !== 'live')

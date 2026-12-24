@@ -6,7 +6,7 @@ import { LEGAL_EFFECTIVE_DATES, legalDocument } from './legal.copy';
 const reviewed = {
 	privacy: {
 		date: '2026-12-24',
-		fingerprint: '72e9bd97508d2ba10f992687b976b434aac290658593d679ebabfaa7b70c2407',
+		fingerprint: '4fff0a06e09b72cf7339d34afea1fdcc1caa184c41d42712c317281f1ba66866',
 	},
 	terms: {
 		date: '2026-12-05',

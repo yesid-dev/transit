@@ -8,7 +8,8 @@ declare global {
 				| 'VEHICLE_NOT_FOUND'
 				| 'DEPARTURE_NOT_FOUND'
 				| 'TRIP_ENDED'
-				| 'TRIP_UNAVAILABLE';
+				| 'TRIP_UNAVAILABLE'
+				| 'TEMPORARILY_UNAVAILABLE';
 			/** The ended trip's line page, when the live feed still names its line. */
 			line?: string;
 		}

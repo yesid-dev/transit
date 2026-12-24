@@ -53,8 +53,9 @@ export const load: PageServerLoad = async (event) => {
 			error(
 				503,
 				lang === 'fr'
-					? 'Cette ligne est temporairement indisponible.'
-					: 'This line is temporarily unavailable.',
+					? 'Transit n’a pas pu charger cette ligne pour le moment.'
+					: 'Transit could not load this line right now.',
+				{ code: 'TEMPORARILY_UNAVAILABLE' },
 			);
 	}
 	const outsideCurrentTimetable = schedule != null && !knownLine;

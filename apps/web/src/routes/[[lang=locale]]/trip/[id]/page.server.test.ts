@@ -8,14 +8,20 @@ vi.mock('#lib/server/engine.ts', () => ({ query }));
 const now = '2026-11-27T15:00:00Z';
 const trip = { trip_id: '123', route_id: '24', start_time: '10:00:00', direction_id: 0 };
 
-function loadTrip() {
-	const url = new URL('https://transit.yesid.dev/trip/123');
+function loadTrip({
+	lang = 'en',
+	discoveryError = false,
+}: { lang?: 'en' | 'fr'; discoveryError?: boolean } = {}) {
+	const url = new URL(`https://transit.yesid.dev${lang === 'fr' ? '/fr' : ''}/trip/123`);
 	return load({
-		params: { id: '123' },
+		params: { id: '123', ...(lang === 'fr' ? { lang } : {}) },
 		parent: async () => ({
 			providerId: 'stm',
-			lang: 'en',
-			provider: { inputs: { trip_updates: true, vehicle_positions: false } },
+			lang,
+			discoveryError,
+			provider: discoveryError
+				? null
+				: { inputs: { trip_updates: true, vehicle_positions: false } },
 		}),
 		url,
 		request: new Request(url),
@@ -64,9 +70,29 @@ it.each([
 				feed,
 			},
 		});
-		await expect(loadTrip()).rejects.toMatchObject({ status });
+		await expect(loadTrip()).rejects.toMatchObject(
+			status === 503
+				? {
+						status,
+						body: {
+							code: 'TEMPORARILY_UNAVAILABLE',
+							message: 'Transit could not load this trip right now.',
+						},
+					}
+				: { status },
+		);
 	},
 );
+
+it.each([
+	['en', 'Transit could not load this trip right now.'],
+	['fr', 'Transit n’a pas pu charger ce trajet pour le moment.'],
+] as const)('marks a discovery failure as temporarily unavailable (%s)', async (lang, message) => {
+	await expect(loadTrip({ lang, discoveryError: true })).rejects.toMatchObject({
+		status: 503,
+		body: { code: 'TEMPORARILY_UNAVAILABLE', message },
+	});
+});
 
 it.each([
 	['an ID the live feed never held', [], 'TRIP_UNAVAILABLE'],

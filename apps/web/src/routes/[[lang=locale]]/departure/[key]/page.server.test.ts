@@ -216,7 +216,13 @@ it('answers 404 for a departure absent from the archive and 503 for an unavailab
 		body: { code: 'DEPARTURE_NOT_FOUND' },
 	});
 	getRecordAnswer.mockResolvedValueOnce({ kind: 'timeout' });
-	await expect(load(event(search))).rejects.toMatchObject({ status: 503 });
+	await expect(load(event(search))).rejects.toMatchObject({
+		status: 503,
+		body: {
+			code: 'TEMPORARILY_UNAVAILABLE',
+			message: 'Transit n’a pas pu charger ce départ pour le moment.',
+		},
+	});
 });
 
 it.each([
@@ -269,7 +275,13 @@ it.each([
 		if (expected === 200) {
 			await expect(load(req)).resolves.toMatchObject({ mode: 'live' });
 		} else {
-			await expect(load(req)).rejects.toMatchObject({ status: expected });
+			await expect(load(req)).rejects.toMatchObject({
+				status: expected,
+				body: {
+					code: 'TEMPORARILY_UNAVAILABLE',
+					message: 'Transit n’a pas pu charger ce départ pour le moment.',
+				},
+			});
 		}
 	},
 );
