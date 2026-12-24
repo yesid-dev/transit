@@ -130,8 +130,8 @@
 	}
 	/* The same marks as the page's own list of vehicles, on a halo that parts them from the map. */
 	.vehicle {
-		inline-size: 14px;
-		block-size: 14px;
+		inline-size: 12px;
+		block-size: 12px;
 		overflow: visible;
 		color: var(--dataviz-status-unknown);
 	}

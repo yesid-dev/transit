@@ -2,6 +2,11 @@
 	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 	import RecordScreen from '#lib/features/record/RecordScreen.svelte';
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
+	import { lineRoute } from '#lib/features/mapEntry/lineRoute.svelte.ts';
+	import { mapEntry } from '#lib/features/mapEntry/mapEntry.ts';
+	import MapEntryCard from '#lib/features/mapEntry/MapEntryCard.svelte';
+	import { cityProjection } from '#lib/features/mapEntry/posterProjection.ts';
+	import { lineIsScheduleOnly } from '#lib/site/providerCapabilities.ts';
 	import { page } from '$app/state';
 	import { SvelteURL } from 'svelte/reactivity';
 	import { Button } from '@yesid/ui/button';
@@ -135,6 +140,37 @@
 			setParams: data.mode === 'record' ? { day: activeDay } : undefined,
 		}),
 	);
+	const route = lineRoute(() => ({
+		city: data.city,
+		line: data.identity?.line ?? '',
+		project: data.mapPicture && cityProjection(data.provider),
+	}));
+	/** The door to this departure's line on the live map, in Live view. */
+	const entry = $derived.by(() => {
+		if (data.mode !== 'live' || !data.identity || data.lineMissing) return null;
+		const { line: id } = data.identity;
+		const type = display.directory.type(id);
+		return mapEntry(
+			{
+				kind: 'line',
+				id,
+				name: display.lineName(id),
+				types: [type],
+				live:
+					data.provider?.inputs.vehicle_positions !== false &&
+					!lineIsScheduleOnly(data.provider, id, type),
+			},
+			'live',
+			{
+				locale: data.lang,
+				city: data.city,
+				source: pinned,
+				placement: 'departure',
+				hasRecord: true,
+				picture: data.mapPicture && { ...data.mapPicture, drawing: { routes: route() } },
+			},
+		);
+	});
 	const local = (path: string) => carryFrameState(localizeHref(path, data.lang, data.city), pinned);
 	const lineHref = $derived(
 		data.identity ? local(`/lines/${encodeURIComponent(data.identity.line)}`) : undefined,
@@ -259,6 +295,13 @@
 			: undefined}
 		dot={false}
 	/>
+{/snippet}
+
+{#snippet lineDoor()}
+	{#if entry}
+		<!-- The answer pulls what follows it closer from 80rem; the card keeps the page's own gap. -->
+		<div class="min-w-0 min-[1280px]:mt-4 print:hidden"><MapEntryCard {entry} /></div>
+	{/if}
 {/snippet}
 
 {#snippet recordBody(observed: DepartureAnswer)}
@@ -667,6 +710,7 @@
 						<div data-slot="screen-answer" class="min-[1280px]:-mb-4">
 							<RecordPending locale={data.lang} shape="answer" live />
 						</div>
+						{@render lineDoor()}
 						<RecordCard title={tripCopy[data.lang].reportedPredictions}>
 							<RecordPending locale={data.lang} shape={predictionsShape} live />
 						</RecordCard>
@@ -703,6 +747,7 @@
 								/>
 							{/if}
 						</div>
+						{@render lineDoor()}
 						{#if selected && data.v1}{#key selected}<DeparturePredictions
 									id={selected}
 									locale={data.lang}

@@ -18,6 +18,7 @@ import { scheduledClock } from '#lib/site/presenter.ts';
 import { frameClock, parseAnswerFrameState } from '#lib/site/frameState.ts';
 import { detailNotFoundCopy } from '#lib/site/errorPage.ts';
 import { localizeHref } from '#lib/i18n/index.ts';
+import { subjectPicture } from '#lib/server/cityPicture.ts';
 import { validTripId } from '#lib/server/entityIdentity.ts';
 import { READY_WAIT_MS, readyAnswers, streamed } from '#lib/server/readyAnswers.ts';
 import { fetchCaptureTripScope } from '#lib/live/captureSnapshot.ts';
@@ -153,6 +154,9 @@ export const load: PageServerLoad = async (event) => {
 			day,
 			fallbackDay,
 			mode,
+			// The layout sends this screen the stops of its own line.
+			mapPicture:
+				identity && mode === 'live' ? subjectPicture(provider, schedule?.stops ?? []) : null,
 			headsigns: directionHeadsigns(
 				identity ? schedule?.route_directions?.[identity.line] : undefined,
 			),
