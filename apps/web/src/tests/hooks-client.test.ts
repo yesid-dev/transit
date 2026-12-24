@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
 	preciseClock: vi.fn((clock: unknown) => ({ precise: clock })),
 }));
 
+vi.mock('$app/env', () => ({ version: '1798141110099' }));
 vi.mock('@yesid/ui/state', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@yesid/ui/state')>()),
 	clock: mocks.clock,
@@ -17,7 +18,7 @@ vi.mock('#lib/live/runtime.ts', () => ({ configureV1Runtime: mocks.configureRunt
 vi.mock('#lib/ui/configure.ts', () => ({ configureTransitUi: mocks.configureUi }));
 vi.mock('#lib/live/preciseClock.ts', () => ({ preciseServerClock: mocks.preciseClock }));
 
-import { init } from '../hooks.client';
+import { handleError, init } from '../hooks.client';
 
 beforeEach(() => vi.clearAllMocks());
 afterEach(() => vi.unstubAllGlobals());
@@ -57,6 +58,8 @@ describe('client init', () => {
 	}
 
 	it('asks once more when a page-data request gets no answer', async () => {
+		const sendBeacon = vi.fn(() => true);
+		vi.stubGlobal('navigator', { sendBeacon });
 		const response = new Response('{"type":"data","nodes":[]}', {
 			headers: { 'content-type': 'application/json' },
 		});
@@ -69,6 +72,16 @@ describe('client init', () => {
 		expect(fetcher).toHaveBeenCalledTimes(2);
 		expect(fetcher).toHaveBeenNthCalledWith(1, url, options);
 		expect(fetcher).toHaveBeenNthCalledWith(2, url, options);
+		expect(sendBeacon).toHaveBeenCalledOnce();
+		const [endpoint, body] = sendBeacon.mock.calls[0] as unknown as [string, Blob];
+		expect(endpoint).toBe('/api/client-error');
+		expect(JSON.parse(await body.text())).toEqual({
+			kind: 'retry',
+			name: 'page_data_retry',
+			route: null,
+			where: null,
+			version: '1798141110099',
+		});
 	});
 
 	it.each([500, 503, 404])('does not ask again for an answered request (%i)', async (status) => {
@@ -130,5 +143,81 @@ describe('client init', () => {
 		expect(await window.fetch('https://transit.test/api/example')).toBe(response);
 		expect(response.bodyUsed).toBe(false);
 		expect(fetcher).toHaveBeenCalledOnce();
+	});
+
+	it('reports a browser error without its message, address or stack', async () => {
+		const sendBeacon = vi.fn(() => true);
+		vi.stubGlobal('navigator', { sendBeacon });
+
+		const error = new TypeError('address=123 private street');
+		error.stack = [
+			'TypeError: address=123 private street',
+			'    at eval (https://transit.yesid.dev/_app/immutable/nodes/18.CVJZF-DV.js:1:26673)',
+			'    at https://transit.yesid.dev/_app/immutable/chunks/batch.js:4:12',
+		].join('\n');
+		const event = {
+			params: { id: '25' },
+			route: { id: '/[[lang=locale]]/lines/[id]' as const },
+			url: new URL('https://transit.yesid.dev/lines/25?q=123+private+street'),
+		};
+
+		expect(handleError({ kind: 'unknown', error, event })).toBeUndefined();
+		expect(sendBeacon).toHaveBeenCalledOnce();
+		const [endpoint, blob] = sendBeacon.mock.calls[0] as unknown as [string, Blob];
+		expect(endpoint).toBe('/api/client-error');
+		const raw = await blob.text();
+		expect(raw).not.toContain('private');
+		expect(raw).not.toContain('transit.yesid.dev');
+		expect(raw).not.toContain('batch.js');
+		expect(JSON.parse(raw)).toEqual({
+			kind: 'unknown',
+			status: 500,
+			name: 'TypeError',
+			route: '/[[lang=locale]]/lines/[id]',
+			where: '/_app/immutable/nodes/18.CVJZF-DV.js:1:26673',
+			version: '1798141110099',
+		});
+
+		// App errors below 500 are expected navigation outcomes and stay quiet.
+		sendBeacon.mockClear();
+		expect(
+			handleError({
+				kind: 'app',
+				error: { status: 404, message: 'Not found' },
+				event,
+			}),
+		).toBeUndefined();
+		expect(sendBeacon).not.toHaveBeenCalled();
+
+		// App 5xx and framework errors report status and error type without message.
+		expect(
+			handleError({
+				kind: 'app',
+				error: { status: 503, message: 'private detail' },
+				event,
+			}),
+		).toBeUndefined();
+		expect(sendBeacon).toHaveBeenCalledOnce();
+		const appRaw = await (sendBeacon.mock.calls[0] as unknown as [string, Blob])[1].text();
+		expect(appRaw).not.toContain('private');
+		expect(JSON.parse(appRaw)).toMatchObject({
+			kind: 'app',
+			status: 503,
+			name: 'object',
+			route: '/[[lang=locale]]/lines/[id]',
+			where: null,
+		});
+
+		// Non-Error throws report only their typeof, never the thrown value.
+		sendBeacon.mockClear();
+		handleError({ kind: 'unknown', error: 'address=123 private street', event });
+		const stringRaw = await (sendBeacon.mock.calls[0] as unknown as [string, Blob])[1].text();
+		expect(stringRaw).not.toContain('private');
+		expect(JSON.parse(stringRaw)).toMatchObject({
+			kind: 'unknown',
+			status: 500,
+			name: 'string',
+			where: null,
+		});
 	});
 });

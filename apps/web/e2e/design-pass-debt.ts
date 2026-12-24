@@ -124,12 +124,13 @@ const budgets: Partial<Record<Screen, Budget>> = {
 	},
 };
 // Reading pages vary by city and language, so each case keeps its own ceiling: the height
-// measured by hosted CI plus 1%, never above the debt value it replaced (STM English). Privacy
-// grew on 2026-12-07 with the data address request count paragraphs; its ceilings were re-measured.
+// measured plus 1%, never above the debt value it replaced (STM English). Privacy grew on
+// 2026-12-07 with the data address request count paragraphs and on 2026-12-24 with the map card
+// and browser error-report sentences; its ceilings were re-measured.
 const caseBudgets: Partial<Record<string, Budget>> = {
 	'privacy/stm/en': {
-		390: { height: 13811, beforeFigure: 0 },
-		1440: { height: 8076, beforeFigure: 0 },
+		390: { height: 14105, beforeFigure: 0 },
+		1440: { height: 8145, beforeFigure: 0 },
 	},
 	'terms/stm/en': {
 		390: { height: 6090, beforeFigure: 0 },
@@ -144,8 +145,8 @@ const caseBudgets: Partial<Record<string, Budget>> = {
 		1440: { height: 1360, beforeFigure: 0 },
 	},
 	'privacy/octranspo/en': {
-		390: { height: 13759, beforeFigure: 0 },
-		1440: { height: 8024, beforeFigure: 0 },
+		390: { height: 14053, beforeFigure: 0 },
+		1440: { height: 8093, beforeFigure: 0 },
 	},
 	'terms/octranspo/en': {
 		390: { height: 6040, beforeFigure: 0 },
@@ -160,8 +161,8 @@ const caseBudgets: Partial<Record<string, Budget>> = {
 		1440: { height: 1310, beforeFigure: 0 },
 	},
 	'privacy/stm/fr': {
-		390: { height: 16154, beforeFigure: 0 },
-		1440: { height: 9110, beforeFigure: 0 },
+		390: { height: 16578, beforeFigure: 0 },
+		1440: { height: 9258, beforeFigure: 0 },
 	},
 	'terms/stm/fr': {
 		390: { height: 6920, beforeFigure: 0 },
@@ -176,8 +177,8 @@ const caseBudgets: Partial<Record<string, Budget>> = {
 		1440: { height: 1360, beforeFigure: 0 },
 	},
 	'privacy/octranspo/fr': {
-		390: { height: 16102, beforeFigure: 0 },
-		1440: { height: 9110, beforeFigure: 0 },
+		390: { height: 16525, beforeFigure: 0 },
+		1440: { height: 9206, beforeFigure: 0 },
 	},
 	'terms/octranspo/fr': {
 		390: { height: 6870, beforeFigure: 0 },

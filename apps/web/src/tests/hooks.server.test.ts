@@ -33,7 +33,18 @@ it('logs unexpected server failures without personal request or error details', 
 			route: { id: '/api/geocode' },
 		},
 	});
-	expect(log.mock.calls).toEqual([[{ event: 'server_error', route: '/api/geocode' }]]);
+	expect(log.mock.calls).toEqual([
+		[
+			{
+				event: 'server_error',
+				route: '/api/geocode',
+				kind: 'unknown',
+				status: 500,
+				name: 'Error',
+			},
+		],
+	]);
+	expect(JSON.stringify(log.mock.calls)).not.toContain('private');
 });
 
 it('keeps expected client errors quiet but reports deliberate server failures', () => {
@@ -54,7 +65,24 @@ it('keeps expected client errors quiet but reports deliberate server failures', 
 		error: { status: 503, message: 'private detail' },
 		event: requestEvent,
 	});
-	expect(log.mock.calls).toEqual([[{ event: 'server_error', route: '/[[lang=locale]]' }]]);
+	handleError({
+		kind: 'app',
+		error: { status: 503, code: 'TEMPORARILY_UNAVAILABLE', message: 'private detail' },
+		event: { ...requestEvent, route: { id: '/[[lang=locale]]/stop/[id]' } },
+	});
+	expect(log.mock.calls).toEqual([
+		[{ event: 'server_error', route: '/[[lang=locale]]', kind: 'app', status: 503 }],
+		[
+			{
+				event: 'server_error',
+				route: '/[[lang=locale]]/stop/[id]',
+				kind: 'app',
+				status: 503,
+				code: 'TEMPORARILY_UNAVAILABLE',
+			},
+		],
+	]);
+	expect(JSON.stringify(log.mock.calls)).not.toContain('private');
 });
 
 interface CacheHarness {

@@ -206,6 +206,11 @@ describe('LegalDocument', () => {
 		expect(en).toContain('a map card adds the view opened and the kind of page');
 		expect(fr).toContain('l’ouverture de la carte depuis une vignette');
 		expect(fr).toContain('une vignette, la vue ouverte et le type de page');
+		// Both policies cover browser error and retry reports without visitor input.
+		expect(en).toContain('When a page fails in your browser or retries a lost page-data request');
+		expect(fr).toContain(
+			'Lorsqu’une page échoue dans votre navigateur ou redemande des données de page perdues',
+		);
 	});
 
 	it('describes only what this app stores and sends, without the old site', () => {
