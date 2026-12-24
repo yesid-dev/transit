@@ -5,12 +5,15 @@ import logging
 import os
 import re
 import shutil
-from collections.abc import Callable, Iterator
-from contextlib import AbstractContextManager, contextmanager, suppress
+from collections import deque
+from collections.abc import Callable, Iterable, Iterator
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
 from dataclasses import dataclass
 from datetime import timedelta
 from email.utils import parsedate_to_datetime
 from hashlib import md5
+from itertools import chain, islice
 from pathlib import Path, PureWindowsPath
 from tempfile import NamedTemporaryFile
 from typing import Any, Protocol, cast
@@ -75,6 +78,69 @@ class ObjectLeaseHead:
     age: timedelta
 
 
+@dataclass(frozen=True)
+class LeaseClaim:
+    """The outcome of claiming an exclusive lease on one storage key."""
+
+    acquired: bool
+    # True when the claim replaced a holder whose lease had already expired.
+    took_over: bool = False
+
+
+class ConditionalLeaseStore(Protocol):
+    def head_lease(self, key: str) -> ObjectLeaseHead | None: ...
+
+    def put_lease(
+        self,
+        key: str,
+        *,
+        body: bytes,
+        state: str,
+        if_none_match: str | None = None,
+        if_match: str | None = None,
+    ) -> str | None: ...
+
+
+@contextmanager
+def conditional_lease(
+    store: ConditionalLeaseStore, key: str, *, duration: timedelta
+) -> Iterator[LeaseClaim]:
+    """Hold a lease object through conditional writes, so hosts sharing storage take turns."""
+    current = store.head_lease(key)
+    takeover = False
+    if current is None:
+        if_none_match: str | None = "*"
+        if_match: str | None = None
+    else:
+        if current.state == "held":
+            if current.age < duration:
+                yield LeaseClaim(acquired=False)
+                return
+            takeover = True
+        elif current.state != "open":
+            raise ValueError(f"Unexpected lease state: {key}")
+        if_none_match = None
+        if_match = current.etag
+
+    acquired_etag = store.put_lease(
+        key,
+        body=uuid4().hex.encode(),
+        state="held",
+        if_none_match=if_none_match,
+        if_match=if_match,
+    )
+    if acquired_etag is None:
+        yield LeaseClaim(acquired=False)
+        return
+
+    try:
+        yield LeaseClaim(acquired=True, took_over=takeover)
+    finally:
+        # Each write gets a different ETag. A late retry must never release a
+        # different owner's lease or acquire against an earlier open version.
+        store.put_lease(key, body=uuid4().hex.encode(), state="open", if_match=acquired_etag)
+
+
 def _sha256_b64(sha256_hex: str) -> str:
     return base64.b64encode(bytes.fromhex(sha256_hex)).decode("ascii")
 
@@ -83,20 +149,46 @@ def _sha256_b64(sha256_hex: str) -> str:
 class BronzeStorage:
     storage_backend: str
 
-    @property
-    def is_remote(self) -> bool:
-        return False
-
-    @property
-    def supports_concurrent_reads(self) -> bool:
-        return False
-
-    @property
-    def supports_leases(self) -> bool:
-        return False
-
     def ensure_ready(self) -> None:
         return
+
+    def claim_lease(
+        self, key: str, *, duration: timedelta
+    ) -> AbstractContextManager[LeaseClaim]:
+        """Claim exclusive work on ``key`` for up to ``duration`` across every host.
+
+        Storage that only one host writes needs no coordination and always grants it.
+        """
+        del key, duration
+        return nullcontext(LeaseClaim(acquired=True))
+
+    def exists_after_claim(self, storage_path: str) -> bool:
+        """Whether another host wrote ``storage_path`` while a claim was pending.
+
+        Storage that only one host writes cannot change under a granted claim, so it
+        answers without reading.
+        """
+        del storage_path
+        return False
+
+    def exists_cheaply(self, storage_path: str) -> bool:
+        """Whether an object exists, assuming it does where checking costs a request.
+
+        Callers rewrite objects on a schedule before they expire, so only storage on
+        this machine, where the check is free, is actually checked.
+        """
+        return self.exists(storage_path)
+
+    def read_ordered[T, R](
+        self, read: Callable[[T], R], items: Iterable[T], *, workers: int, window: int
+    ) -> Iterator[R]:
+        """Yield ``read(item)`` for each item in order.
+
+        Remote storage overlaps up to ``workers`` reads with at most ``window`` results
+        in flight, never a whole day of payloads; local reads run one at a time.
+        """
+        del workers, window
+        yield from map(read, items)
 
     def put_if_absent(
         self, temp_path: Path, storage_path: str, *, sha256_hex: str | None = None
@@ -111,20 +203,6 @@ class BronzeStorage:
     def put_overwrite(
         self, storage_path: str, body: bytes, *, content_type: str = "application/json"
     ) -> str:
-        raise NotImplementedError
-
-    def head_lease(self, key: str) -> ObjectLeaseHead | None:
-        raise NotImplementedError
-
-    def put_lease(
-        self,
-        key: str,
-        *,
-        body: bytes,
-        state: str,
-        if_none_match: str | None = None,
-        if_match: str | None = None,
-    ) -> str | None:
         raise NotImplementedError
 
     def open_stream(self, storage_path: str) -> AbstractContextManager[ByteStream]:
@@ -308,17 +386,38 @@ class S3BronzeStorage(BronzeStorage):
     endpoint_url: str
     client: Any
 
-    @property
-    def is_remote(self) -> bool:
+    def claim_lease(
+        self, key: str, *, duration: timedelta
+    ) -> AbstractContextManager[LeaseClaim]:
+        return conditional_lease(self, key, duration=duration)
+
+    def exists_after_claim(self, storage_path: str) -> bool:
+        return self.exists(storage_path)
+
+    def exists_cheaply(self, storage_path: str) -> bool:
+        del storage_path
         return True
 
-    @property
-    def supports_concurrent_reads(self) -> bool:
-        return True
-
-    @property
-    def supports_leases(self) -> bool:
-        return True
+    def read_ordered[T, R](
+        self, read: Callable[[T], R], items: Iterable[T], *, workers: int, window: int
+    ) -> Iterator[R]:
+        pending = iter(items)
+        if workers <= 1:
+            yield from map(read, pending)
+            return
+        first = list(islice(pending, 2))
+        if len(first) < 2:
+            # A pool for a single read only adds a thread.
+            yield from map(read, first)
+            return
+        in_flight: deque[Future[R]] = deque()
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for item in chain(first, pending):
+                in_flight.append(pool.submit(read, item))
+                if len(in_flight) >= window:
+                    yield in_flight.popleft().result()
+            while in_flight:
+                yield in_flight.popleft().result()
 
     def _put_create_only(
         self, storage_path: str, body: object, *, sha256_hex: str | None = None
@@ -513,11 +612,16 @@ class S3BronzeStorage(BronzeStorage):
         return f"s3://{self.bucket}/{storage_path}"
 
 
+def is_remote_location(location: str) -> bool:
+    """Whether a storage location names shared object storage rather than a local directory."""
+    return location.startswith("s3://")
+
+
 def storage_for_location(
     location: str, role: str, *, max_pool_connections: int = 10
 ) -> tuple[BronzeStorage, str]:
     """Open local directory or s3://bucket[/prefix] storage from CLEAN_<ROLE>_S3_* env vars."""
-    if not location.startswith("s3://"):
+    if not is_remote_location(location):
         return LocalBronzeStorage(storage_backend="local", root=Path(location)), ""
     parsed = _S3_URL.fullmatch(location)
     if not parsed or any(part in {".", ".."} for part in (parsed[2] or "").split("/")):

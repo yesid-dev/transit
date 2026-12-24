@@ -449,7 +449,7 @@ def run_clean_days(
                 with lease as acquired:
                     if not acquired:
                         busy.append(day)
-                    elif clean.is_remote and clean.exists(marker):
+                    elif clean.exists_after_claim(marker):
                         skipped.append(day)
                         ready = True
                     else:
@@ -505,7 +505,7 @@ def run_clean_days(
                 if not acquired:
                     stretch_busy.append(day)
                     continue
-                if clean.is_remote and clean.exists(stretch_marker):
+                if clean.exists_after_claim(stretch_marker):
                     continue
                 if editions is None:
                     editions = discover_editions(raw, raw_prefix, declaration)

@@ -188,7 +188,7 @@ class ObjectStorageTarget:
     def bundle_present(self, key: str) -> bool:
         # No remote HEAD requests: BUNDLE_REFRESH_SECONDS rewrites before expiry. A
         # backend on this machine is cheap to check, so a removed bundle is rewritten.
-        return self.storage.is_remote or self.storage.exists(f"{self.prefix}{key}")
+        return self.storage.exists_cheaply(f"{self.prefix}{key}")
 
     def prunable_bundles(
         self, bundle_dir: str, *, generations: Sequence[str], keep: int

@@ -1,5 +1,6 @@
 import json
 import tempfile
+from contextlib import AbstractContextManager
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from io import StringIO
@@ -16,7 +17,12 @@ from transit_ops.clean_day import CLEANING_VERSION
 from transit_ops.clean_day_lock import claim_clean_day
 from transit_ops.clean_day_output import version_key
 from transit_ops.ingestion.common import build_realtime_object_storage_path
-from transit_ops.ingestion.storage import LocalBronzeStorage, ObjectLeaseHead
+from transit_ops.ingestion.storage import (
+    LeaseClaim,
+    LocalBronzeStorage,
+    ObjectLeaseHead,
+    conditional_lease,
+)
 from transit_ops.providers.registry import ProviderRegistry
 from transit_ops.stretch_day import (
     CleanDayNotMeasured,
@@ -464,9 +470,10 @@ class _LeaseLocalStorage(LocalBronzeStorage):
         object.__setattr__(self, "_leases", {})
         object.__setattr__(self, "_counter", 0)
 
-    @property
-    def supports_leases(self) -> bool:
-        return True
+    def claim_lease(
+        self, key: str, *, duration: timedelta
+    ) -> AbstractContextManager[LeaseClaim]:
+        return conditional_lease(self, key, duration=duration)
 
     def head_lease(self, key: str) -> ObjectLeaseHead | None:
         entry = self._leases.get(key)  # type: ignore[attr-defined]

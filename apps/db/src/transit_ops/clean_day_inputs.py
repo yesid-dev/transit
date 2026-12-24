@@ -4,9 +4,7 @@ import csv
 import hashlib
 import json
 import zlib
-from collections import deque
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
-from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from heapq import merge
@@ -423,26 +421,8 @@ def read_loose_captures(
             file.family, file.endpoint, file.captured, file.key.rsplit("/", 1)[-1], payload
         )
 
-    if not storage.supports_concurrent_reads:
-        yield from map(read, files)
-        return
-    items = iter(files)
-    first = next(items, None)
-    if first is None:
-        return
-    second = next(items, None)
-    if second is None:
-        yield read(first)
-        return
     # Keep a bounded sliding window in flight without retaining a full day of payloads in memory.
-    window: deque[Future[DayCapture]] = deque()
-    with ThreadPoolExecutor(max_workers=10) as pool:
-        for item in chain((first, second), items):
-            window.append(pool.submit(read, item))
-            if len(window) >= 20:
-                yield window.popleft().result()
-        while window:
-            yield window.popleft().result()
+    yield from storage.read_ordered(read, files, workers=10, window=20)
 
 
 def archived_captures(

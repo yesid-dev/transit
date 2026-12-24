@@ -37,7 +37,12 @@ from transit_ops.core.models import ProviderManifest
 from transit_ops.gtfs.rt_identity import RouteIdentity, resolve_trip_ids
 from transit_ops.gtfs.rt_scope import alert_in_scope
 from transit_ops.gtfs.types import normalize_route_type
-from transit_ops.ingestion.storage import BronzeStorage, LocalBronzeStorage, storage_for_location
+from transit_ops.ingestion.storage import (
+    BronzeStorage,
+    LocalBronzeStorage,
+    is_remote_location,
+    storage_for_location,
+)
 from transit_ops.live.models import (
     UNMEASURED,
     FeedStatus,
@@ -1312,7 +1317,7 @@ def main() -> None:
     if (
         capture_state is None
         and sys.platform == "linux"
-        and raw.is_remote
+        and is_remote_location(args.source)
         and not args.at
     ):
         capture_state = _default_capture_state(args.city)
