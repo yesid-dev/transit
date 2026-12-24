@@ -69,7 +69,7 @@ export default {
         });
       }
       if (!response) return noStoreResponse(null, { status: 404 });
-      for (const [name, value] of Object.entries(exposedCorsHeaders("X-Transit-Source"))) {
+      for (const [name, value] of Object.entries(exposedCorsHeaders("X-Transit-Source", "X-Transit-Cache"))) {
         response.headers.set(name, value);
       }
       response.headers.set("x-transit-source", "clean");
