@@ -1,4 +1,5 @@
 import { directionHeadsigns } from '#lib/features/lines/directions.ts';
+import { subjectPicture } from '#lib/server/cityPicture.ts';
 import { loadLineRecord, lineDirection } from '#lib/server/lineRecord.ts';
 import { lineIdentity, validLineId } from '#lib/server/entityIdentity.ts';
 import { detailNotFoundCopy } from '#lib/site/errorPage.ts';
@@ -97,6 +98,7 @@ export const load: PageServerLoad = async (event) => {
 		stopCodes: Object.fromEntries(
 			stops.flatMap((stop) => (stop.code ? [[stop.id, stop.code]] : [])),
 		),
+		mapPicture: subjectPicture(provider, stops),
 		seoTitle: linePageTitle(name),
 		record:
 			period && (!frameLive || showLiveReadings)

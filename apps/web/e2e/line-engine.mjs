@@ -244,6 +244,7 @@ export function lineEngine(url, { stableRanking = false } = {}) {
 			body: {
 				cells,
 				coverage_note,
+				...(group === 'stop' ? { info: [{ minimum_sample: 30, minimum_coverage: 0.25 }] } : {}),
 				evidence:
 					group === 'day' && from !== to ? { ...evidence, days_not_measured: [to] } : evidence,
 			},

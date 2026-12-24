@@ -47,11 +47,12 @@
 		recordStamp,
 	} from '#lib/site/presenter.ts';
 	import { providerHasAlerts } from '#lib/site/providerCapabilities.ts';
+	import type { MapEntryPicture } from '#lib/features/mapEntry/mapEntry.ts';
+	import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 	import type { loadLineRecord, LineSection } from '#lib/server/lineRecord.ts';
 	import { lineSectionAnswer, type LineAnswer } from './lineSections.ts';
 	import type { EngineResult, RecordAnswer, RecordMeasure } from '#lib/server/engine.ts';
 	import { carryFrameState } from '#lib/site/frameState.ts';
-	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import { overviewCopy } from '../home/overviewRecord.copy.ts';
 	import LineRecordReadings from './LineRecordReadings.svelte';
 	import LineRecordTop from './LineRecordTop.svelte';
@@ -72,6 +73,8 @@
 		headsigns,
 		stopNames,
 		stopCodes,
+		stops,
+		mapPicture,
 		operator,
 	}: {
 		heading: Snippet;
@@ -84,6 +87,10 @@
 		headsigns: Record<number, string>;
 		stopNames: Record<string, string>;
 		stopCodes: Record<string, string>;
+		/** The line's stops in the current timetable. */
+		stops: ScheduleEdition['stops'];
+		/** The city's basemap picture framed on them. */
+		mapPicture: MapEntryPicture | null;
 		operator: string;
 	} = $props();
 
@@ -187,7 +194,6 @@
 		alerts: { shape: 'notice', count: 2 },
 	} satisfies Partial<Record<LineSection, RecordWaiting>>);
 
-	const display = transitDisplay();
 	const t = (en: string, fr: string) => choose(locale, en, fr);
 	const title = (section: LineSection) => t(...lineSectionTitles[section]);
 	const term = $derived(overviewCopy[locale]);
@@ -198,17 +204,6 @@
 		}),
 	);
 	const link = (path: string) => carryFrameState(localizeHref(path, locale, record.city), pinned);
-	const corridorMap = $derived.by(() => {
-		const target = new URL(link('/map'), pinned);
-		target.searchParams.set('mapLayer', 'corridors');
-		target.searchParams.set('recordLine', record.line);
-		if (record.direction != null) target.searchParams.set('recordDirection', record.direction);
-		// This page ignores the vehicle type, but the map applies it: any type other than the
-		// line's own would leave the map empty.
-		if (target.searchParams.get('route_type') !== String(display.directory.type(record.line)))
-			target.searchParams.delete('route_type');
-		return target.pathname + target.search;
-	});
 	const stamp = $derived({ kind: 'record' as const, label: recordStamp(record.period, locale) });
 	const answerFor = <S extends LineSection>(section: S) =>
 		lineSectionAnswer(record.sections, section)!;
@@ -414,9 +409,6 @@
 			},
 		]}
 	/>
-	<a class="inline-flex min-h-11 w-fit items-center text-primary underline" href={corridorMap}
-		>{t('See schedule delay on the map', 'Voir le retard à l’horaire sur la carte')}</a
-	>
 {/snippet}
 
 <div
@@ -449,6 +441,8 @@
 		{record}
 		{pinned}
 		{headsigns}
+		{stops}
+		{mapPicture}
 		{operator}
 	/>
 	{#if scheduleOnly}

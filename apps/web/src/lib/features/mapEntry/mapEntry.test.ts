@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mapEntry, type MapEntryPage } from './mapEntry.ts';
+import { mapEntry, type MapEntryPage, type MapEntrySubject } from './mapEntry.ts';
 import { WHOLE_POSTER } from './posterProjection.ts';
 
 const source = new URL(
@@ -115,5 +115,51 @@ describe('the door to one stop', () => {
 	it('is closed on the live map when the agency publishes nothing live for the stop', () => {
 		expect(mapEntry({ ...stop, live: false }, 'live', onStop)).toBeNull();
 		expect(mapEntry({ ...stop, live: false }, 'record', onStop)).not.toBeNull();
+	});
+});
+
+describe('the door to one line', () => {
+	const line = {
+		kind: 'line',
+		id: 'route-51',
+		name: { number: '51', label: '51 · Main' },
+		types: [3],
+		live: true,
+	} as const;
+	const onLine = { ...page, placement: 'line' } as const;
+	const opened = (href: string) => Object.fromEntries(address(href).searchParams);
+	const kept = {
+		provider: 'fixture_city',
+		recordFrom: '2026-11-08',
+		recordTo: '2026-11-14',
+		day_type: 'weekday',
+		time_band: 'am_peak',
+	};
+
+	it.each([
+		['en', 'record', 'Line 51 on the Record map', 'Harbour on the Record map'],
+		['en', 'live', 'Line 51 on the live map', 'Harbour on the live map'],
+		['fr', 'record', 'Ligne 51 sur la carte du bilan', 'Harbour sur la carte du bilan'],
+		['fr', 'live', 'Ligne 51 sur la carte en direct', 'Harbour sur la carte en direct'],
+	] as const)('names it by its number, or by its name (%s, %s)', (locale, view, title, named) => {
+		const door = (subject: MapEntrySubject) => mapEntry(subject, view, { ...onLine, locale })!.door;
+		expect(door(line).title).toBe(title);
+		expect(door({ ...line, name: { number: null, label: 'Harbour' } }).title).toBe(named);
+	});
+
+	it('opens the line’s vehicles, or the late stops of the way the page reads', () => {
+		expect(opened(mapEntry(line, 'live', onLine)!.door.href)).toEqual({
+			...kept,
+			frameMode: 'live',
+			route_type: '3',
+			line: 'route-51',
+		});
+		const record = { ...kept, frameMode: 'record', mapLayer: 'stops', recordLine: 'route-51' };
+		expect(opened(mapEntry({ ...line, types: [1] }, 'record', onLine)!.door.href)).toEqual(record);
+		const oneWay = { ...line, types: [1], direction: '0' };
+		expect(opened(mapEntry(oneWay, 'record', onLine)!.door.href)).toEqual({
+			...record,
+			recordDirection: '0',
+		});
 	});
 });

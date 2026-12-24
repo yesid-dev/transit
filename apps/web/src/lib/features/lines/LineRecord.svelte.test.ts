@@ -47,6 +47,8 @@ const props = {
 	headsigns: { 0: 'North', 1: 'South' },
 	stopNames: { S1: 'Main Street' },
 	stopCodes: { S1: '1001' },
+	stops: [{ id: 'S1', name: 'Main Street', lat: 45.5, lon: -73.6 }],
+	mapPicture: null,
 	operator: 'New City Transit',
 } as unknown as Parameters<typeof LineRecord>[1];
 const dayOne = {
@@ -70,7 +72,7 @@ describe('LineRecord on Day 1', () => {
 	});
 });
 
-describe('the link to the schedule delay map', () => {
+describe('the door to the Record map', () => {
 	const mapLink = (query: string) => {
 		const directory = createLineDirectory([{ id: '10', short: '10', type: 3 }], {
 			line: (id) => id,
@@ -83,7 +85,12 @@ describe('the link to the schedule delay map', () => {
 			} as unknown as typeof props,
 			context: new Map([[Symbol.for('transit.line-directory'), () => directory]]),
 		});
-		const link = view.getByRole('link', { name: 'See schedule delay on the map' });
+		const link = view.getByRole('link', { name: 'Line 10 on the Record map' });
+		expect(link).toHaveAccessibleDescription('Where this line ran late');
+		// After the first two charts, and the page's only door to the map.
+		const card = view.container.querySelector('.paired-line-readings')?.nextElementSibling;
+		expect(card).toContainElement(link);
+		expect(view.container.querySelectorAll('a[href*="/map"]')).toHaveLength(1);
 		const target = new URL(link.getAttribute('href')!, 'https://transit.yesid.dev');
 		view.unmount();
 		return target;
@@ -99,7 +106,7 @@ describe('the link to the schedule delay map', () => {
 			recordTo: '2026-12-04',
 			day_type: 'weekday',
 			time_band: 'morning',
-			mapLayer: 'corridors',
+			mapLayer: 'stops',
 			recordLine: '10',
 			recordDirection: '1',
 		});
@@ -114,4 +121,51 @@ describe('the link to the schedule delay map', () => {
 		expect(mapLink('route_type=3').searchParams.get('route_type')).toBe('3');
 		expect(mapLink('route_type=1').searchParams.has('route_type')).toBe(false);
 	});
+});
+
+it('names the stop with the most late arrivals once the readings arrive', async () => {
+	const answer = {
+		form: 'series',
+		coverage_note: null,
+		info: [{ minimum_sample: 30, minimum_coverage: 0.25 }],
+		evidence: {
+			start_date: '2026-12-04',
+			end_date: '2026-12-04',
+			days_included: ['2026-12-04'],
+			days_measured: ['2026-12-04'],
+			days_not_measured: [],
+			cleaning_versions: [13],
+			method_version: 'test',
+			query_ms: 1,
+		},
+		cells: [
+			{
+				key: { direction: 0, stop_sequence: 1, stop: 'S1' },
+				state: 'measured',
+				state_text: { en: 'Measured', fr: 'Mesuré' },
+				value: { late: 0.122 },
+				evidence: {
+					counts: { late: 122, classified: 1000, scheduled: 1100 },
+					days_included: ['2026-12-04'],
+				},
+			},
+		],
+	};
+	const stops = Promise.resolve({ kind: 'answer', answer });
+	const view = render(LineRecord, {
+		props: {
+			...props,
+			record: {
+				...record,
+				sections: record.sections.map((entry) =>
+					entry.section === 'stops' ? { ...entry, answer: stops } : entry,
+				),
+			},
+		} as unknown as typeof props,
+	});
+	await vi.waitFor(() =>
+		expect(view.container.querySelector('[data-slot="map-entry"]')).toHaveTextContent(
+			'Most late arrivals: 12.2% at Main Street',
+		),
+	);
 });

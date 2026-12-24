@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { statusGlyph } from '@yesid/ui/brand';
 	import type { Attachment } from 'svelte/attachments';
 	import type { MapEntryPicture } from './mapEntry.ts';
 	import { POSTER, type PosterPoint } from './posterProjection.ts';
@@ -17,6 +18,10 @@
 		/** Called with the address of a picture that can't be shown. */
 		onfail: (poster: string) => void;
 	} = $props();
+
+	// A zero-length segment with round ends draws a dot.
+	const dots = $derived(drawing.stops?.map(([x, y]) => `M${x.toFixed(1)} ${y.toFixed(1)}h0`));
+	const trace = $derived((drawing.routes ?? dots ?? []).join(''));
 
 	const left = ([x]: PosterPoint) => `${(x / POSTER.width) * 100}%`;
 	const top = ([, y]: PosterPoint) => `${(y / POSTER.height) * 100}%`;
@@ -53,6 +58,24 @@
 				{@attach reportFailure(posters[theme])}
 			/>
 		{/each}
+		{#if trace}
+			<svg viewBox="0 0 {POSTER.width} {POSTER.height}">
+				<path class="casing" d={trace} />
+				<path class="ink" d={trace} />
+			</svg>
+		{/if}
+		{#each drawing.vehicles as { at, status }, index (index)}
+			{@const { path, viewBox } = statusGlyph(status)}
+			<svg
+				class="mark vehicle"
+				data-status={status}
+				{viewBox}
+				style:left={left(at)}
+				style:top={top(at)}
+			>
+				<path d={path} fill="currentColor" fill-rule="evenodd" />
+			</svg>
+		{/each}
 		{#if drawing.ring}
 			<span class="mark ring" style:left={left(drawing.ring)} style:top={top(drawing.ring)}></span>
 		{/if}
@@ -80,7 +103,8 @@
 		inline-size: var(--w);
 		block-size: var(--h);
 	}
-	img {
+	img,
+	svg:not(.mark) {
 		position: absolute;
 		inset: 0;
 		inline-size: 100%;
@@ -90,6 +114,41 @@
 	.mark {
 		position: absolute;
 		translate: -50% -50%;
+	}
+	.casing,
+	.ink {
+		fill: none;
+		stroke: var(--card);
+		stroke-linecap: round;
+		stroke-linejoin: round;
+		stroke-width: 5.5px;
+		vector-effect: non-scaling-stroke;
+	}
+	.ink {
+		stroke: var(--accent-text);
+		stroke-width: 3px;
+	}
+	/* The same marks as the page's own list of vehicles, on a halo that parts them from the map. */
+	.vehicle {
+		inline-size: 14px;
+		block-size: 14px;
+		overflow: visible;
+		color: var(--dataviz-status-unknown);
+	}
+	.vehicle path {
+		stroke: var(--card);
+		stroke-width: 2px;
+		paint-order: stroke;
+	}
+	.vehicle[data-status='on_time'] {
+		color: var(--dataviz-status-on-time);
+	}
+	.vehicle[data-status='early'] {
+		color: var(--dataviz-status-early);
+	}
+	.vehicle[data-status='late'] {
+		z-index: 1;
+		color: var(--dataviz-status-late);
 	}
 	.ring {
 		display: grid;

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { mapEntry, type MapEntryPage } from './mapEntry.ts';
+import { mapEntry, type MapEntryDrawing, type MapEntryPage } from './mapEntry.ts';
 import MapEntryCard from './MapEntryCard.svelte';
 import { WHOLE_POSTER } from './posterProjection.ts';
 
@@ -121,6 +121,41 @@ it('counts a click and a middle click with the view opened, never a right click'
 		['record', 'overview'],
 		['live', 'overview'],
 	]);
+});
+
+it('draws a line’s route or stops, and its vehicles by their status', async () => {
+	const network = entry('live');
+	const drawn = (drawing: MapEntryDrawing) => ({
+		entry: { ...network, picture: { ...picture, drawing } },
+	});
+	const { container, rerender } = render(MapEntryCard, {
+		props: drawn({
+			routes: ['M1 1L2 2'],
+			vehicles: [
+				{ at: [195, 211], status: 'late' },
+				{ at: [39, 422], status: 'on_time' },
+			],
+		}),
+	});
+	expect(container.querySelector('.ink')).toHaveAttribute('d', 'M1 1L2 2');
+	const vehicles = [...container.querySelectorAll<SVGElement>('.vehicle')];
+	expect(vehicles.map(({ dataset }) => dataset.status)).toEqual(['late', 'on_time']);
+	expect(vehicles.map(({ style }) => [style.left, style.top])).toEqual([
+		['50%', '25%'],
+		['10%', '50%'],
+	]);
+	await rerender(
+		drawn({
+			stops: [
+				[10, 20],
+				[30.04, 40],
+			],
+		}),
+	);
+	expect(container.querySelector('.ink')).toHaveAttribute('d', 'M10.0 20.0h0M30.0 40.0h0');
+	expect(container.querySelector('.vehicle, .ring')).toBeNull();
+	await rerender(drawn({ routes: [] }));
+	expect(container.querySelector('.ink')).toBeNull();
 });
 
 it('sets a fact’s number apart from the words around it, and rings the stop it is about', async () => {

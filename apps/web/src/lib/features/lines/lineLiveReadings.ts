@@ -62,6 +62,8 @@ export function lineVehicleRows(snapshot: CaptureSnapshot | null, line: string, 
 			toward: vehicle.direction_id,
 			stop: vehicle.stop_id,
 			reportedAt,
+			lon: vehicle.longitude,
+			lat: vehicle.latitude,
 		});
 	}
 	return [...rows.values()];
@@ -76,6 +78,8 @@ export type LiveVehicleRow = {
 	toward: number | null;
 	stop: string | null;
 	reportedAt: number | null;
+	lon: number;
+	lat: number;
 };
 
 export function lineSilentCount(snapshot: CaptureSnapshot | null, line: string, now: number) {

@@ -1,8 +1,10 @@
 import type { Locale } from '#lib/i18n/index.ts';
 import type { MapEntryPlacement } from '#lib/site/analytics.ts';
 import { frameLink } from '#lib/site/frameRoutes.ts';
+import type { StatusCode } from '#lib/schemas/index.ts';
 import { mapFocusValue } from '#lib/search/mapFocus.ts';
 import { parseFrameRouteType, type FrameMode } from '#lib/site/frameState.ts';
+import type { LineName } from '#lib/site/lineDirectory.ts';
 import { mapEntryCopy } from './mapEntry.copy.ts';
 import { frameCentre, type PosterFrame, type PosterPoint } from './posterProjection.ts';
 
@@ -22,12 +24,23 @@ export type MapEntrySubject =
 			readonly kind: 'stop';
 			/** The code on the stop's sign, if it has one. */
 			readonly code: string | null;
+	  })
+	| (OneSubject & {
+			readonly kind: 'line';
+			readonly name: Pick<LineName, 'number' | 'label'>;
+			/** The one way the page reads, or null for both. */
+			readonly direction?: string | null;
 	  });
 
 /** What is drawn over the picture, in the picture's own pixels. */
 export interface MapEntryDrawing {
-	/** The stop the card is about. */
+	/** The stop the card is about, or the line's stop its sentence names. */
 	readonly ring?: PosterPoint;
+	/** A line's stops. */
+	readonly stops?: readonly PosterPoint[];
+	/** A line's route, as SVG paths. */
+	readonly routes?: readonly string[];
+	readonly vehicles?: readonly { readonly at: PosterPoint; readonly status: StatusCode }[];
 }
 
 /** A city's basemap picture in both themes and the part of it to show. */
@@ -68,14 +81,24 @@ export interface MapEntry {
 function doorOf(subject: MapEntrySubject, mode: FrameMode, locale: Locale) {
 	const copy = mapEntryCopy[locale];
 	if (subject.kind === 'network') return { ...copy.network[mode], params: undefined };
-	const { title, line } = copy.stop[mode];
+	const layer = mode === 'record' ? { mapLayer: 'stops' } : {};
+	if (subject.kind === 'stop') {
+		const { title, line } = copy.stop[mode];
+		return {
+			title: title(subject.code),
+			line,
+			params: { ...layer, focus: mapFocusValue('stop', subject.id) },
+		};
+	}
+	const { title, line } = copy.line[mode];
+	const { id, direction } = subject;
 	return {
-		title: title(subject.code),
+		title: title(subject.name),
 		line,
-		params: {
-			...(mode === 'record' ? { mapLayer: 'stops' } : {}),
-			focus: mapFocusValue('stop', subject.id),
-		},
+		params:
+			mode === 'live'
+				? { line: id }
+				: { ...layer, recordLine: id, ...(direction ? { recordDirection: direction } : {}) },
 	};
 }
 

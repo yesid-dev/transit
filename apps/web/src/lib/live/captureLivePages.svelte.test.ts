@@ -20,6 +20,7 @@ vi.mock('$app/state', () => ({
 		url: new URL('https://transit.yesid.dev/lines/10?provider=example-city&frameMode=live'),
 		data: {
 			provider: {
+				inputs: {},
 				labels: { en: { operator: 'Example Transit' } },
 				download_licence: { source: { fr: 'd’Example Transit' } },
 			},
@@ -183,6 +184,7 @@ describe('LineLive capture-state parity with c30d15cf, no-data wording and stamp
 				tracksVehicles: false,
 				hasAlerts: false,
 				mainStops: [],
+				mapPicture: null,
 				capture: snap,
 				trips: null,
 				record: null,
@@ -199,6 +201,59 @@ describe('LineLive capture-state parity with c30d15cf, no-data wording and stamp
 		expect(answer.textContent).not.toMatch(/\bShowing\b/);
 		expect(answer.querySelector('[data-slot="stamp"]')?.textContent?.trim() ?? null).toBe(stamp);
 	});
+});
+
+it('names the latest vehicle of the line’s own list on the map entry card', () => {
+	const vehicle = (id: string, delay: number, stop: string | null) => ({
+		id,
+		vehicle_id: id,
+		route_id: LINE,
+		trip_id: id,
+		direction_id: null,
+		stop_id: stop,
+		observed_at: ago(5),
+		delay,
+		latitude: 45.5,
+		longitude: -73.6,
+	});
+	const view = render(LineLive, {
+		props: {
+			heading,
+			line: LINE,
+			name: 'Line 10',
+			city: CITY,
+			locale: 'en',
+			url: URL_BASE,
+			operator: 'Example Transit',
+			timeZone: 'America/Toronto',
+			scheduleOnly: false,
+			knownLine: true,
+			tracksVehicles: false,
+			hasAlerts: false,
+			mainStops: [],
+			mapPicture: null,
+			capture: {
+				...snapshot(feed('vehicle_positions')),
+				feeds: {
+					vehicle_positions: feed('vehicle_positions'),
+					trip_updates: feed('trip_updates'),
+				},
+				vehicle_positions: [vehicle('1', 330, null), vehicle('2', 510, STOP)],
+			} as unknown as CaptureSnapshot,
+			trips: null,
+			record: null,
+			stopNames: { [STOP]: 'Main & 1st' },
+			headsigns: {},
+			predictionHeadsigns: {},
+		},
+	});
+	const card = view.container.querySelector('[data-slot="map-entry"]')!;
+	expect(card).toHaveTextContent('Furthest behind: 8.5 min, next stop Main & 1st');
+	expect(view.container.querySelector('#line-detail-live')?.textContent).toContain('8.5 min');
+	expect(view.container.querySelector('#line-detail-profile')?.nextElementSibling).toContainElement(
+		card as HTMLElement,
+	);
+	expect(card.querySelector('a')).toHaveAttribute('href', expect.stringContaining('line=10'));
 });
 
 describe('StopLive capture-state parity with c30d15cf, not-published precedence and stamp age', () => {
