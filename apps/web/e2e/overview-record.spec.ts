@@ -655,3 +655,21 @@ test('the header carries the Live view and dates through city and language chang
 		page.getByRole('heading', { name: 'À propos des chiffres en direct' }),
 	).toBeVisible();
 });
+
+test('Overview hides the map entry card and keeps one column for a vehicle type without real-time data', async ({
+	page,
+}) => {
+	for (const width of [390, 1440]) {
+		await page.setViewportSize({ width, height: 900 });
+		for (const view of ['record', 'live'] as const) {
+			await page.goto(`/?provider=stm&frameMode=${view}&${period}&route_type=1`);
+			await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
+			const main = page.getByRole('main');
+			await expect(main.locator('[data-slot="map-entry"]')).toHaveCount(0);
+			await expect(main.locator('a[href*="/map"]')).toHaveCount(0);
+			const content = (await main.locator('[data-slot="screen-content"]').boundingBox())!;
+			const intro = (await main.locator('[data-screen-intro]').boundingBox())!;
+			expect(Math.abs(intro.width - content.width)).toBeLessThanOrEqual(1);
+		}
+	}
+});

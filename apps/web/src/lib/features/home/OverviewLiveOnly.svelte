@@ -78,6 +78,7 @@
 			city: provider,
 			source: new URL(href),
 			placement: 'overview',
+			realTime: !modeNotice,
 			hasRecord: false,
 			picture: mapPicture,
 		}),
@@ -127,14 +128,7 @@
 					: operator}
 			/>
 		{/await}
-		<OverviewContent
-			{locale}
-			{cities}
-			{cityGroups}
-			{entry}
-			network={liveNetwork}
-			noLiveData={!!modeNotice}
-		>
+		<OverviewContent {locale} {cities} {cityGroups} {entry} network={liveNetwork}>
 			{#if mode === 'live' && firstDay}
 				<DashboardGrid
 					gutter={false}

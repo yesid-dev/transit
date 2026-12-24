@@ -21,6 +21,7 @@ const entry = (view: 'live' | 'record', page: Partial<MapEntryPage> = {}) =>
 		city: 'fixture_city',
 		source: new URL('https://transit.test/?provider=fixture_city'),
 		placement: 'overview',
+		realTime: true,
 		hasRecord: true,
 		picture,
 		...page,
