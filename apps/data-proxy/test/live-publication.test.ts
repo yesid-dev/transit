@@ -38,9 +38,9 @@ function jsonResponse(body: string): Response {
   });
 }
 
-test("concurrent cold misses for /v2/{city}/live coalesce into a single origin fetch per isolate", async (t) => {
+test("concurrent cold misses for /v2/{city}/live each load for themselves and never share a pending load", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date(NOW_ISO) });
-  const gate = deferred<Response>();
+  const gate = deferred<void>();
   let tunnelCalls = 0;
   let r2Calls = 0;
   const body = snapshotBody(new Date(Date.now() - 5_000).toISOString(), 3);
@@ -64,7 +64,8 @@ test("concurrent cold misses for /v2/{city}/live coalesce into a single origin f
       const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
       if (url.origin === LIVE_ORIGIN) {
         tunnelCalls += 1;
-        return gate.promise;
+        // Every call gets its own Response, as a real origin does.
+        return gate.promise.then(() => jsonResponse(body));
       }
       r2Calls += 1;
       return new Response(null, { status: 404 });
@@ -75,12 +76,14 @@ test("concurrent cold misses for /v2/{city}/live coalesce into a single origin f
     worker.fetch(new Request("https://data.yesid.dev/v2/demo/live"), harness.ctx),
   );
 
-  // Let all 10 requests pass Edge Cache lookup and admission.
+  // Let all 10 requests pass Edge Cache lookup and admission. None waits on another's load: a pending
+  // load is tied to the request that started it, and the Workers runtime fails any other request
+  // awaiting it once that request ends.
   await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.equal(tunnelCalls, 1);
+  assert.equal(tunnelCalls, 10);
   assert.equal(r2Calls, 0);
 
-  gate.resolve(jsonResponse(body));
+  gate.resolve();
   const responses = await Promise.all(pending);
   await harness.flush();
 
@@ -89,8 +92,13 @@ test("concurrent cold misses for /v2/{city}/live coalesce into a single origin f
     assert.equal(await response.text(), body);
     assert.match(response.headers.get("server-timing") ?? "", /^src;desc=tunnel, cache;desc=miss/);
   }
-  assert.equal(tunnelCalls, 1);
+  assert.equal(tunnelCalls, 10);
   assert.equal(r2Calls, 0);
+
+  // Once one load is kept, later requests read it without asking the origin.
+  const later = await worker.fetch(new Request("https://data.yesid.dev/v2/demo/live"), harness.ctx);
+  assert.equal(await later.text(), body);
+  assert.equal(tunnelCalls, 10);
   assert.equal(
     harness.cache?.entries.get("https://data.yesid.dev/__transit_question_cache/v2/live/demo/live")?.ttl,
     LIVE_TTL,
@@ -181,10 +189,11 @@ test("stale /v2/{city}/live returns immediately while deduplicating background r
   assert.equal(expired.headers.get("x-transit-cache"), null);
 });
 
-test("serveLiveKpis coalesces concurrent cold misses and serves stale while refreshing on 30s expiry", async (t) => {
+test("serveLiveKpis loads per request on a cold miss and serves stale while one refresh runs on 30s expiry", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date(NOW_ISO) });
   let originCalls = 0;
-  let gate = deferred<Response>();
+  let gate = deferred<void>();
+  let vehicles = 4000;
 
   const makeAggregate = (vehicles: number) => JSON.stringify({
     version: 2,
@@ -219,17 +228,18 @@ test("serveLiveKpis coalesces concurrent cold misses and serves stale while refr
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       assert.ok(url.endsWith(`/${KPI_AGGREGATE_KEY}`));
       originCalls += 1;
-      return gate.promise;
+      const pending = gate;
+      return pending.promise.then(() => jsonResponse(makeAggregate(vehicles)));
     },
   });
 
-  // 8 concurrent cold misses trigger 1 origin fetch.
+  // 8 concurrent cold misses each load for themselves: none awaits another request's load.
   const coldBurst = Array.from({ length: 8 }, () =>
     serveLiveKpis(new Request("https://data.yesid.dev/api/v1/kpis"), harness.ctx),
   );
   await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.equal(originCalls, 1);
-  gate.resolve(jsonResponse(makeAggregate(4000)));
+  assert.equal(originCalls, 8);
+  gate.resolve();
   const coldResponses = await Promise.all(coldBurst);
   await harness.flush();
   for (const response of coldResponses) {
@@ -238,7 +248,8 @@ test("serveLiveKpis coalesces concurrent cold misses and serves stale while refr
 
   // At 30s expiry, concurrent requests return immediately with 4000 while 1 refresh runs in waitUntil.
   t.mock.timers.tick(KPI_CADENCE_SECONDS * 1000);
-  gate = deferred<Response>();
+  gate = deferred<void>();
+  vehicles = 4123;
   const staleBurst = await Promise.all(
     Array.from({ length: 5 }, () =>
       serveLiveKpis(new Request("https://data.yesid.dev/api/v1/kpis"), harness.ctx),
@@ -248,13 +259,13 @@ test("serveLiveKpis coalesces concurrent cold misses and serves stale while refr
     assert.equal(((await response.json()) as { vehicles: number }).vehicles, 4000);
   }
   await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.equal(originCalls, 2);
+  assert.equal(originCalls, 9);
 
-  gate.resolve(jsonResponse(makeAggregate(4123)));
+  gate.resolve();
   await harness.flush();
   const next = await serveLiveKpis(new Request("https://data.yesid.dev/api/v1/kpis"), harness.ctx);
   assert.equal(((await next.json()) as { vehicles: number }).vehicles, 4123);
-  assert.equal(originCalls, 2);
+  assert.equal(originCalls, 9);
 });
 
 test("createLivePublicationCache enforces bounded LRU memory cap", async () => {

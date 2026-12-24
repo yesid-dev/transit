@@ -14,7 +14,7 @@ const revisionPattern = /^[0-9a-f-]{36}$/i;
 
 export type PurgeDays = Record<string, string>;
 
-const inFlightPurgeReads = new Map<string, Promise<PurgeDays | null>>();
+// Bumped by a purge, so a read that started before it never writes the older state back to the edge.
 let purgeGeneration = 0;
 
 function own(record: Record<string, string> | undefined, key: string): string | null {
@@ -69,29 +69,22 @@ export async function loadPurgeState(
     } catch {}
   }
 
-  const inFlightKey = `${origin ?? ""}|${city}`;
-  let pending = inFlightPurgeReads.get(inFlightKey);
-  if (!pending) {
-    const generation = purgeGeneration;
-    pending = readPurgeState(bucket, city)
-      .then(({ days }) => {
-        if (generation === purgeGeneration && cacheKey) {
-          scheduleCachePut(edgeCache, cacheKey, JSON.stringify(days), {
-            ttl: PURGE_CACHE_TTL,
-            contentType: "application/json",
-            waitUntil,
-            label: "Transit purge cache write failed",
-          });
-        }
-        return days;
-      })
-      .catch(() => null)
-      .finally(() => {
-        if (inFlightPurgeReads.get(inFlightKey) === pending) inFlightPurgeReads.delete(inFlightKey);
+  // Each request reads for itself: a read another request started is tied to that request's I/O.
+  const generation = purgeGeneration;
+  try {
+    const { days } = await readPurgeState(bucket, city);
+    if (generation === purgeGeneration && cacheKey) {
+      scheduleCachePut(edgeCache, cacheKey, JSON.stringify(days), {
+        ttl: PURGE_CACHE_TTL,
+        contentType: "application/json",
+        waitUntil,
+        label: "Transit purge cache write failed",
       });
-    inFlightPurgeReads.set(inFlightKey, pending);
+    }
+    return days;
+  } catch {
+    return null;
   }
-  return pending;
 }
 
 export function receiptScope(
@@ -165,9 +158,6 @@ export async function purgeRecord(
       });
       if (result) {
         purgeGeneration += 1;
-        for (const key of inFlightPurgeReads.keys()) {
-          if (key.endsWith(`|${city}`)) inFlightPurgeReads.delete(key);
-        }
         if (ctx.cache) {
           await cachePut(ctx.cache, purgeCacheKey(origin, city), JSON.stringify(updated), {
             ttl: PURGE_CACHE_TTL,

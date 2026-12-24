@@ -73,8 +73,9 @@ interface LoadedIndex {
   fromCache: boolean;
 }
 
+// Parsed indexes only: plain values any request may reuse. A pending index read stays with the
+// request that started it, since another request awaiting it fails once that request ends.
 const parsedIndexCache = new Map<string, { etag: string; index: LiveTripIndex }>();
-const inFlightIndexReads = new Map<string, Promise<LoadedIndex | null>>();
 
 // R2 keeps the original key so caches written before sources existed stay valid.
 const liveIndexCacheKey = (origin: string, city: string, source: string): Request =>
@@ -273,16 +274,7 @@ async function loadIndex(
     }
   }
 
-  if (bypassCache) return fetchIndexFromStore(store, city);
-
-  let pending = inFlightIndexReads.get(memoKey);
-  if (!pending) {
-    pending = fetchIndexFromStore(store, city).finally(() => {
-      if (inFlightIndexReads.get(memoKey) === pending) inFlightIndexReads.delete(memoKey);
-    });
-    inFlightIndexReads.set(memoKey, pending);
-  }
-  return pending;
+  return fetchIndexFromStore(store, city);
 }
 
 async function readRange(

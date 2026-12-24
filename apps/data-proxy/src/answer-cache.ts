@@ -20,6 +20,105 @@ const INDEX_REVISION_HEADER = "x-transit-cache-index-revision";
 const MAX_FAILED_REFRESHES = 256;
 const MAX_KV_WRITE_MEMOS = 512;
 
+/**
+ * How a versioned answer is kept.
+ * - `settled`: may become a settled answer (a closed period or the method registry). A settled answer lives a week
+ *   at the edge and 30 days in the shared R2 tier; until the Engine settles it, it is kept like `open`.
+ * - `open`: may still change. Thirty seconds at the edge, with a week-long KV last-good copy.
+ */
+export type VersionedFreshness = "settled" | "open";
+
+/**
+ * How a stale-while-revalidate answer is kept.
+ * - `catalogue`: the city catalogue, fresh for 30 seconds.
+ * - `index`: an index answer, fresh for the Engine's own refresh interval and tied to the catalogue `tag` it was
+ *   built from, so a new cut reads as stale at once.
+ */
+export type SwrFreshness =
+  | { class: "catalogue" }
+  | { class: "index"; freshMs: number; tag: string };
+
+export type FreshnessClass = VersionedFreshness | SwrFreshness["class"];
+
+/**
+ * Who pays for keeping an answer beyond the edge.
+ * - `budgeted`: slow answers only, within the per-isolate write budget.
+ * - `always`: every cacheable answer, outside the budget.
+ * - `awaited`: like `always`, and the R2 write finishes before the answer returns (the warm-up).
+ */
+export type PersistMode = "budgeted" | "always" | "awaited";
+
+export interface VersionedPolicy {
+  /** Looks in, and writes settled answers to, the shared R2 tier. */
+  shared: boolean;
+  /** Edge life of an answer the Engine settled. */
+  settledEdgeTtl: number;
+  /** Edge life of an answer that may still change. */
+  openEdgeTtl: number;
+  kvTtl: number;
+  /** Life of a settled R2 object, independent of kvTtl. */
+  sharedTtl: number;
+  edgeWriteLabel: string;
+  kvWriteLabel: string;
+}
+
+export interface SwrPolicy {
+  /** Fixed freshness; null when the caller's freshness class carries it. */
+  freshMs: number | null;
+  contentType: string;
+  edgeTtl: number;
+  kvTtl: number;
+  /** Copy a stale KV answer back to the edge while it refreshes. */
+  backfillEdgeOnStale: boolean;
+  edgeWriteLabel: string;
+  kvWriteLabel: string;
+}
+
+const QUESTION_EDGE_WRITE_LABEL = "Transit question cache write failed";
+const QUESTION_KV_WRITE_LABEL = "Last-good transit answer write failed";
+
+export const VERSIONED_POLICIES: Readonly<Record<VersionedFreshness, Readonly<VersionedPolicy>>> = {
+  settled: {
+    shared: true,
+    settledEdgeTtl: CLOSED_TTL,
+    openEdgeTtl: OPEN_TTL,
+    kvTtl: LAST_GOOD_TTL,
+    sharedTtl: SHARED_ANSWER_TTL,
+    edgeWriteLabel: QUESTION_EDGE_WRITE_LABEL,
+    kvWriteLabel: QUESTION_KV_WRITE_LABEL,
+  },
+  open: {
+    shared: false,
+    settledEdgeTtl: OPEN_TTL,
+    openEdgeTtl: OPEN_TTL,
+    kvTtl: LAST_GOOD_TTL,
+    sharedTtl: SHARED_ANSWER_TTL,
+    edgeWriteLabel: QUESTION_EDGE_WRITE_LABEL,
+    kvWriteLabel: QUESTION_KV_WRITE_LABEL,
+  },
+};
+
+export const SWR_POLICIES: Readonly<Record<SwrFreshness["class"], Readonly<SwrPolicy>>> = {
+  catalogue: {
+    freshMs: OPEN_TTL * 1000,
+    contentType: "application/json",
+    edgeTtl: SHARED_ANSWER_TTL,
+    kvTtl: LAST_GOOD_TTL,
+    backfillEdgeOnStale: false,
+    edgeWriteLabel: "Transit city cache write failed",
+    kvWriteLabel: "Last-good city catalog write failed",
+  },
+  index: {
+    freshMs: null,
+    contentType: "application/json",
+    edgeTtl: SHARED_ANSWER_TTL,
+    kvTtl: LAST_GOOD_TTL,
+    backfillEdgeOnStale: true,
+    edgeWriteLabel: "Transit index cache write failed",
+    kvWriteLabel: "Last-good transit index write failed",
+  },
+};
+
 /** What this isolate last put in, or found already in, KV under a key. The body itself is not kept. */
 export interface KvWriteMemo {
   sha256: string;
@@ -37,28 +136,13 @@ export interface WriteBudgetState {
   count: number;
 }
 
-interface SerializedErrorResponse {
-  status: number;
-  headers: [string, string][];
-  body: string;
-}
-
-type InFlightResult =
-  | Extract<AnswerResult<string>, { ok: true }>
-  | { ok: false; error: SerializedErrorResponse; failed?: boolean };
-
-interface InFlightVersionedOutcome {
-  result: InFlightResult;
-  fetchResult?: Extract<VersionedFetchResult, { ok: true }>;
-  sharedPersisted: boolean;
-  /** Answered without the Engine: a last good copy or the fallback reply. */
-  fellBack?: true;
-}
-
+/**
+ * State one isolate keeps between requests. It holds plain values only. A promise, stream or Response made by one
+ * request is tied to that request's I/O: another request awaiting or reading it fails once the first one ends.
+ */
 export interface RefreshState {
   refreshing: Set<string>;
   failedRefreshes: Map<string, FailedRefresh>;
-  inFlight: Map<string, Promise<InFlightVersionedOutcome>>;
   writeBudget: WriteBudgetState;
   /** Newest-last, capped at MAX_KV_WRITE_MEMOS keys. */
   kvWrites: Map<string, KvWriteMemo>;
@@ -105,18 +189,11 @@ export type SwrFetchResult =
     };
 
 export interface ReadSwrOptions {
+  freshness: SwrFreshness;
   edgeKey?: Request | null;
   kvKey?: string | null;
-  contentType?: string;
-  freshMs: number;
-  tag?: string | null;
   forceRefresh?: boolean;
-  backfillEdgeOnStale?: boolean;
   textBody?: boolean;
-  edgeTtl?: number;
-  kvTtl?: number;
-  edgeWriteLabel?: string;
-  kvWriteLabel?: string;
   fetch: () => Promise<SwrFetchResult>;
 }
 
@@ -161,18 +238,12 @@ export type VersionedFetchResult =
     };
 
 export interface ReadVersionedOptions {
+  freshness: VersionedFreshness;
+  persist?: PersistMode;
   edgeKey?: Request | null;
   kvKey?: string | null;
   r2Key?: string | null;
-  reusable?: boolean;
-  edgeClosedTtl?: number;
-  edgeOpenTtl?: number;
-  kvTtl?: number;
-  /** How long a settled R2 object stays usable; defaults to SHARED_ANSWER_TTL, independent of kvTtl. */
-  sharedTtl?: number;
-  awaitSharedWrite?: boolean;
-  alwaysPersist?: boolean;
-  shareInFlight?: boolean;
+  /** The visitor's request signal. The Engine call itself carries on so its answer is still kept. */
   signal?: AbortSignal;
   fallbackResponse: () => Response;
   fetch: () => Promise<VersionedFetchResult>;
@@ -195,7 +266,6 @@ export function createRefreshState(): RefreshState {
   return {
     refreshing: new Set(),
     failedRefreshes: new Map(),
-    inFlight: new Map(),
     writeBudget: { windowStart: 0, count: 0 },
     kvWrites: new Map(),
   };
@@ -215,30 +285,6 @@ async function sha256Hex(text: string): Promise<string> {
   let hex = "";
   for (const byte of new Uint8Array(digest)) hex += byte.toString(16).padStart(2, "0");
   return hex;
-}
-
-async function serializeErrorResponse(response: Response): Promise<SerializedErrorResponse> {
-  const headers: [string, string][] = [];
-  response.headers.forEach((value, name) => {
-    headers.push([name, value]);
-  });
-  let body = "";
-  try {
-    body = await response.text();
-  } catch {}
-  return { status: response.status, headers, body };
-}
-
-function materializeResult(result: InFlightResult): AnswerResult<BodyInit | null> {
-  if (!result.ok) {
-    const { status, headers, body } = result.error;
-    return {
-      ok: false,
-      response: new Response(body, { status, headers }),
-      ...(result.failed !== undefined && { failed: result.failed }),
-    };
-  }
-  return { ...result };
 }
 
 function awaitWithSignal<T>(
@@ -384,8 +430,8 @@ export function createAnswerCache({
     return true;
   }
 
-  function shouldPersistShared(timing: string | undefined, alwaysPersist: boolean): boolean {
-    if (alwaysPersist) return true;
+  function shouldPersistShared(timing: string | undefined, persist: PersistMode): boolean {
+    if (persist !== "budgeted") return true;
     if (minSharedWriteEngineMs > 0) {
       const durationMs = parseEngineDurationMs(timing);
       if (durationMs === null || durationMs < minSharedWriteEngineMs) return false;
@@ -431,10 +477,41 @@ export function createAnswerCache({
   }
 
   /**
+   * Whether KV already holds exactly `value` under `key`, and when it was written.
+   * The body hash sits in the KV metadata, so the stored body is opened as a stream and cancelled unread: a
+   * multi-megabyte answer costs one KV read, never its bytes. An entry written before hashes were kept is compared
+   * byte for byte, so the check stays exact.
+   */
+  async function storedKvCopy(
+    key: string,
+    value: string,
+    sha256: string,
+  ): Promise<{ metadata: KvMetadata; same: boolean } | null> {
+    if (!kvStore) return null;
+    let saved: { value: ReadableStream | null; metadata: KvMetadata | null };
+    try {
+      saved = await kvStore.getWithMetadata(key, "stream");
+    } catch {
+      console.warn("Last-good transit answer read failed");
+      return null;
+    }
+    const { value: body, metadata } = saved;
+    let consumed = false;
+    try {
+      if (!body || !metadata) return null;
+      if (typeof metadata.sha256 === "string") return { metadata, same: metadata.sha256 === sha256 };
+      consumed = true;
+      return { metadata, same: (await new Response(body).text()) === value };
+    } finally {
+      if (body && !consumed) await body.cancel().catch(() => {});
+    }
+  }
+
+  /**
    * Put an answer in KV unless the same answer is already there with enough life left.
-   * A copy this isolate wrote or confirmed costs nothing to skip. Otherwise one KV read (ten times cheaper than a
-   * write) shows whether the stored body and its `matches` fields are unchanged and written less than half the
-   * lifetime ago, so the expiry never lapses on an answer that keeps coming back unchanged.
+   * A copy this isolate wrote or confirmed costs nothing to skip. Otherwise one KV metadata read (ten times cheaper
+   * than a write) shows whether the stored body hash and its `matches` fields are unchanged and written less than
+   * half the lifetime ago, so the expiry never lapses on an answer that keeps coming back unchanged.
    * A skipped write leaves the stored `freshUntil` as it was, which can only read as staler, never fresher.
    * Any read or write failure falls through to a write attempt and never reaches the caller.
    */
@@ -468,14 +545,14 @@ export function createAnswerCache({
         rememberKvWrite(key, memo);
         return;
       }
-      const saved = await safeKvGet(key);
-      const storedAt = saved?.metadata?.writtenAt;
-      if (saved?.value === value && saved.metadata && matches(saved.metadata) && young(storedAt)) {
+      const stored = await storedKvCopy(key, value, sha256);
+      const storedAt = stored?.metadata.writtenAt;
+      if (stored?.same && matches(stored.metadata) && young(storedAt)) {
         rememberKvWrite(key, { sha256, signature, writtenAt: storedAt });
         return;
       }
       const writtenAt = now();
-      await kvStore.put(key, value, { expirationTtl, metadata: { ...metadata, writtenAt } });
+      await kvStore.put(key, value, { expirationTtl, metadata: { ...metadata, writtenAt, sha256 } });
       rememberKvWrite(key, { sha256, signature, writtenAt });
     } catch {
       console.warn(label);
@@ -526,8 +603,7 @@ export function createAnswerCache({
   async function readShared(
     r2Key: string | null | undefined,
     edgeKey: Request | null | undefined,
-    edgeClosedTtl: number,
-    sharedTtl: number,
+    policy: VersionedPolicy,
   ): Promise<
     | { state: "disabled" | "miss" | "error" }
     | { state: "hit"; result: AnswerResult<BodyInit | null> }
@@ -537,7 +613,7 @@ export function createAnswerCache({
       const object = await r2Store.get(r2Key);
       if (!object) return { state: "miss" };
       const contentType = object.httpMetadata?.contentType;
-      const remaining = Math.ceil((object.uploaded.getTime() + sharedTtl * 1000 - now()) / 1000);
+      const remaining = Math.ceil((object.uploaded.getTime() + policy.sharedTtl * 1000 - now()) / 1000);
       if (!contentType || remaining <= 0) {
         await object.body?.cancel?.();
         return { state: "miss" };
@@ -548,11 +624,11 @@ export function createAnswerCache({
         clientBody = forClient;
         writeEdge(
           edgeKey,
-          Math.min(edgeClosedTtl, remaining),
+          Math.min(policy.settledEdgeTtl, remaining),
           forEdge,
           contentType,
           {},
-          "Transit question cache write failed",
+          policy.edgeWriteLabel,
         );
       }
       return {
@@ -620,20 +696,17 @@ export function createAnswerCache({
   async function readSwr(options: ReadSwrOptions & { textBody: true }): Promise<AnswerResult<string>>;
   async function readSwr(options: ReadSwrOptions): Promise<AnswerResult<BodyInit | null>>;
   async function readSwr({
+    freshness,
     edgeKey = null,
     kvKey = null,
-    contentType = "application/json",
-    freshMs,
-    tag = null,
     forceRefresh = false,
-    backfillEdgeOnStale = false,
     textBody = false,
-    edgeTtl = SHARED_ANSWER_TTL,
-    kvTtl = LAST_GOOD_TTL,
-    edgeWriteLabel = "Transit cache write failed",
-    kvWriteLabel = "Last-good transit write failed",
     fetch: fetchFresh,
   }: ReadSwrOptions): Promise<AnswerResult<BodyInit | null>> {
+    const policy = SWR_POLICIES[freshness.class];
+    const { contentType } = policy;
+    const freshMs = freshness.class === "index" ? freshness.freshMs : policy.freshMs ?? 0;
+    const tag = freshness.class === "index" ? freshness.tag : null;
     const edgeHeaders = (freshUntil: number, storedTag: string | null | undefined): Record<string, string> => ({
       [FRESH_UNTIL_HEADER]: String(freshUntil),
       ...(storedTag != null && { [INDEX_REVISION_HEADER]: storedTag }),
@@ -649,14 +722,14 @@ export function createAnswerCache({
       const resolvedType = result.contentType ?? contentType;
       if (result.cacheable !== false) {
         const freshUntil = now() + freshMs;
-        writeEdge(edgeKey, edgeTtl, result.body, resolvedType, edgeHeaders(freshUntil, tag), edgeWriteLabel);
+        writeEdge(edgeKey, policy.edgeTtl, result.body, resolvedType, edgeHeaders(freshUntil, tag), policy.edgeWriteLabel);
         const metadata = tag != null ? { freshUntil, tag } : { freshUntil };
         writeKv(kvKey, result.body, {
-          expirationTtl: kvTtl,
+          expirationTtl: policy.kvTtl,
           metadata,
           signature: `swr|${tag ?? ""}`,
           matches: (stored) => (stored.tag ?? null) === (tag ?? null),
-          label: kvWriteLabel,
+          label: policy.kvWriteLabel,
         });
       }
       return {
@@ -707,8 +780,8 @@ export function createAnswerCache({
       const freshUntil = saved.metadata?.freshUntil ?? 0;
       const storedTag = tag != null ? saved.metadata?.tag : null;
       const stale = (tag != null && storedTag !== tag) || !(freshUntil > now());
-      if (!stale || backfillEdgeOnStale) {
-        writeEdge(edgeKey, edgeTtl, saved.value, contentType, edgeHeaders(freshUntil, storedTag), edgeWriteLabel);
+      if (!stale || policy.backfillEdgeOnStale) {
+        writeEdge(edgeKey, policy.edgeTtl, saved.value, contentType, edgeHeaders(freshUntil, storedTag), policy.edgeWriteLabel);
       }
       const lastGood = stale && triggerBackground(storedTag, freshUntil);
       return {
@@ -728,34 +801,32 @@ export function createAnswerCache({
   async function persistSharedAnswer(
     result: Extract<VersionedFetchResult, { ok: true }>,
     {
-      reusable,
+      policy,
       r2Key,
       kvKey,
-      kvTtl,
-      awaitSharedWrite,
+      persist,
     }: {
-      reusable: boolean;
+      policy: VersionedPolicy;
       r2Key: string | null;
       kvKey: string | null;
-      kvTtl: number;
-      awaitSharedWrite: boolean;
+      persist: PersistMode;
     },
   ): Promise<string | undefined> {
     let timing = result.timing;
     const settled = Boolean(result.settled);
-    const lastGoodSettled = reusable && settled;
+    const lastGoodSettled = policy.shared && settled;
     const putKv = (): Promise<void> => kvStore && kvKey
       ? putKvIfChanged(kvKey, result.body, {
-        expirationTtl: kvTtl,
+        expirationTtl: policy.kvTtl,
         metadata: { contentType: result.contentType, settled: lastGoodSettled },
         signature: `versioned|${result.contentType}|${lastGoodSettled}`,
         matches: (stored) => stored.contentType === result.contentType && Boolean(stored.settled) === lastGoodSettled,
-        label: "Last-good transit answer write failed",
+        label: policy.kvWriteLabel,
       })
       : Promise.resolve();
 
-    if (reusable && r2Store && r2Key && settled) {
-      if (awaitSharedWrite) {
+    if (policy.shared && r2Store && r2Key && settled) {
+      if (persist === "awaited") {
         let sharedStored = false;
         try {
           const started = performance.now();
@@ -783,22 +854,71 @@ export function createAnswerCache({
     return timing;
   }
 
+  /** Ask the Engine once for this request and keep a cacheable answer. */
+  async function answerFromEngine(
+    fetchFresh: () => Promise<VersionedFetchResult>,
+    {
+      policy,
+      persist,
+      edgeKey,
+      kvKey,
+      r2Key,
+      fallbackResponse,
+    }: {
+      policy: VersionedPolicy;
+      persist: PersistMode;
+      edgeKey: Request | null;
+      kvKey: string | null;
+      r2Key: string | null;
+      fallbackResponse: () => Response;
+    },
+  ): Promise<AnswerResult<BodyInit | null>> {
+    const result = await fetchFresh();
+    if (!result.ok) {
+      if (!result.fallback) return { ok: false, response: result.response };
+      const instead = result.response;
+      const lastGood = await readLastGood(kvKey, instead ? () => instead : fallbackResponse);
+      if (lastGood.ok && instead) await instead.body?.cancel().catch(() => {});
+      return lastGood;
+    }
+
+    let timing = result.timing;
+    if (result.cacheable && edgeKey) {
+      const settled = Boolean(result.settled);
+      const ttl = settled ? policy.settledEdgeTtl : policy.openEdgeTtl;
+      writeEdge(edgeKey, ttl, result.body, result.contentType, {}, policy.edgeWriteLabel);
+
+      const hasPersistentTarget = Boolean(
+        (policy.shared && r2Store && r2Key && settled) || (kvStore && kvKey),
+      );
+      if (hasPersistentTarget && shouldPersistShared(result.timing, persist)) {
+        timing = await persistSharedAnswer(result, { policy, r2Key, kvKey, persist });
+      }
+    }
+
+    return {
+      ok: true,
+      body: result.body,
+      contentType: result.contentType,
+      cached: false,
+      stale: false,
+      lastGood: false,
+      source: result.source ?? "engine",
+      timing,
+    };
+  }
+
   async function readVersioned({
+    freshness,
+    persist = "budgeted",
     edgeKey = null,
     kvKey = null,
     r2Key = null,
-    reusable = false,
-    edgeClosedTtl = CLOSED_TTL,
-    edgeOpenTtl = OPEN_TTL,
-    kvTtl = LAST_GOOD_TTL,
-    sharedTtl = SHARED_ANSWER_TTL,
-    awaitSharedWrite = false,
-    alwaysPersist = false,
-    shareInFlight = true,
     signal,
     fallbackResponse,
     fetch: fetchFresh,
   }: ReadVersionedOptions): Promise<AnswerResult<BodyInit | null>> {
+    const policy = VERSIONED_POLICIES[freshness];
     const cached = edgeKey ? await cacheMatch(edgeCache, edgeKey) : undefined;
     if (cached) {
       return {
@@ -812,14 +932,14 @@ export function createAnswerCache({
       };
     }
 
-    if (reusable) {
-      const shared = await readShared(r2Key, edgeKey, edgeClosedTtl, sharedTtl);
+    if (policy.shared) {
+      const shared = await readShared(r2Key, edgeKey, policy);
       if (shared.state === "hit") return shared.result;
       if (shared.state !== "miss") {
         const saved = await safeKvGet(kvKey);
         if (saved?.value != null && saved.metadata?.settled === true && saved.metadata.contentType) {
           const { value, metadata: { contentType } } = saved;
-          writeEdge(edgeKey, edgeClosedTtl, value, contentType, {}, "Transit question cache write failed");
+          writeEdge(edgeKey, policy.settledEdgeTtl, value, contentType, {}, policy.edgeWriteLabel);
           return {
             ok: true,
             body: value,
@@ -836,110 +956,20 @@ export function createAnswerCache({
     const denied = admit ? await admit() : null;
     if (denied) return { ok: false, response: denied };
 
-    const flightKey = edgeKey?.url ?? r2Key ?? kvKey;
-    const existing = flightKey ? refreshState.inFlight.get(flightKey) : undefined;
-    let joined: InFlightVersionedOutcome | undefined;
-    if (existing) {
-      schedule(existing);
-      const awaited = await awaitWithSignal(existing, signal);
-      if (awaited.aborted) return { ok: false, response: fallbackResponse() };
-      joined = awaited.value;
+    // Every request asks for itself. Concurrent misses are not joined through isolate memory: a promise made by
+    // one request is tied to its I/O, and the Workers runtime fails any other request still awaiting it once that
+    // request ends. Edge, R2 and KV share the answer once one request has kept it.
+    const flight = answerFromEngine(fetchFresh, { policy, persist, edgeKey, kvKey, r2Key, fallbackResponse });
+    // The Engine call outlives a visitor who leaves, inside this request's own waitUntil, so its answer is kept.
+    schedule(flight);
+    const awaited = await awaitWithSignal(flight, signal);
+    if (awaited.aborted) {
+      schedule(flight.then(async (result) => {
+        if (!result.ok) await result.response.body?.cancel().catch(() => {});
+      }));
+      return { ok: false, response: fallbackResponse() };
     }
-    // A caller that keeps its own flight (warm-up) asks for itself when the flight it joined
-    // fell back without the Engine, for example while the location holds back from it.
-    if (joined && (shareInFlight || !joined.fellBack)) {
-      const outcome = joined;
-      if (alwaysPersist && !outcome.sharedPersisted && outcome.fetchResult?.cacheable && edgeKey) {
-        outcome.sharedPersisted = true;
-        const timing = await persistSharedAnswer(outcome.fetchResult, {
-          reusable,
-          r2Key,
-          kvKey,
-          kvTtl,
-          awaitSharedWrite,
-        });
-        if (outcome.result.ok) {
-          return { ...outcome.result, timing };
-        }
-      }
-      return materializeResult(outcome.result);
-    }
-
-    let flightPromise: Promise<InFlightVersionedOutcome> | undefined;
-    flightPromise = (async (): Promise<InFlightVersionedOutcome> => {
-      try {
-        const result = await fetchFresh();
-        if (!result.ok) {
-          if (result.fallback) {
-            const instead = result.response;
-            const lastGood = await readLastGood(kvKey, instead ? () => instead : fallbackResponse);
-            if (lastGood.ok) return { result: lastGood, sharedPersisted: false, fellBack: true };
-            return {
-              result: {
-                ok: false,
-                error: await serializeErrorResponse(lastGood.response),
-                ...(lastGood.failed !== undefined && { failed: lastGood.failed }),
-              },
-              sharedPersisted: false,
-              fellBack: true,
-            };
-          }
-          return {
-            result: { ok: false, error: await serializeErrorResponse(result.response) },
-            sharedPersisted: false,
-          };
-        }
-
-        let timing = result.timing;
-        let sharedPersisted = false;
-        if (result.cacheable && edgeKey) {
-          const settled = Boolean(result.settled);
-          const ttl = reusable && settled ? edgeClosedTtl : edgeOpenTtl;
-          writeEdge(edgeKey, ttl, result.body, result.contentType, {}, "Transit question cache write failed");
-
-          const hasPersistentTarget = Boolean(
-            (reusable && r2Store && r2Key && settled) || (kvStore && kvKey),
-          );
-          if (hasPersistentTarget && shouldPersistShared(result.timing, alwaysPersist)) {
-            sharedPersisted = true;
-            timing = await persistSharedAnswer(result, {
-              reusable,
-              r2Key,
-              kvKey,
-              kvTtl,
-              awaitSharedWrite,
-            });
-          }
-        }
-
-        return {
-          result: {
-            ok: true,
-            body: result.body,
-            contentType: result.contentType,
-            cached: false,
-            stale: false,
-            lastGood: false,
-            source: result.source ?? "engine",
-            timing,
-          },
-          fetchResult: result,
-          sharedPersisted,
-        };
-      } finally {
-        if (flightKey && shareInFlight && refreshState.inFlight.get(flightKey) === flightPromise) {
-          refreshState.inFlight.delete(flightKey);
-        }
-      }
-    })();
-
-    if (flightKey && shareInFlight) {
-      refreshState.inFlight.set(flightKey, flightPromise);
-      schedule(flightPromise);
-    }
-    const awaited = await awaitWithSignal(flightPromise, signal);
-    if (awaited.aborted) return { ok: false, response: fallbackResponse() };
-    return materializeResult(awaited.value.result);
+    return awaited.value;
   }
 
   return {

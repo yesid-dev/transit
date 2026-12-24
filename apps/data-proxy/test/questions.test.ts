@@ -7,7 +7,7 @@ import { createProxyContext, type ProxyContext } from "../src/context.ts";
 import { resetShedding, SHED_SECONDS } from "../src/engine-shed.ts";
 import { KPI_CADENCE_SECONDS, KPI_VEHICLE_LIVE_AGE_LIMIT_SECONDS } from "../src/live-kpis.ts";
 import { parseQuestion, QUESTION_PARAMS } from "../src/question-params.ts";
-import { admit, probeEngine, resetKvWriteMemo, serveBoundQuestion } from "../src/questions.ts";
+import { admit, admitOnce, probeEngine, resetKvWriteMemo, serveBoundQuestion } from "../src/questions.ts";
 import type {
   EngineFetcher,
   FetchFn,
@@ -566,10 +566,11 @@ function fixture(_t: unknown, respond: (request: Request) => Response | Promise<
           metadata: options?.metadata ?? null,
         });
       },
-      async getWithMetadata(key) {
+      getWithMetadata: (async (key: string, type?: "stream") => {
         const entry = saved.get(key);
-        return entry ? { value: entry.value, metadata: entry.metadata } : { value: null, metadata: null };
-      },
+        if (!entry) return { value: null, metadata: null };
+        return { value: type === "stream" ? new Response(entry.value).body : entry.value, metadata: entry.metadata };
+      }) as KvStore["getWithMetadata"],
     },
   };
 
@@ -1482,15 +1483,16 @@ test("warm-up asks the Engine itself while the location holds back, even beside 
   };
   const visitor = f.fetch(MEASURE);
   await pauseRead;
-  const warm = f.fetch(MEASURE.replace("/v2/", "/v2/internal/warm/"), { authorization: "Bearer fixture-token" });
-  // Let warm-up reach the visitor's flight before the pause read finishes.
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  release();
-  const [held, warmed] = await Promise.all([visitor, warm]);
-  assert.equal(held.status, 503);
-  assert.match(held.headers.get("server-timing") ?? "", /src;desc=shed/);
+  // Warm-up never waits on the visitor's Engine call: it asks for itself and finishes first.
+  const warmed = await f.fetch(MEASURE.replace("/v2/", "/v2/internal/warm/"), { authorization: "Bearer fixture-token" });
   assert.equal(warmed.status, 200);
   assert.deepEqual(await warmed.json(), ANSWER);
+  release();
+  // The held-back visitor skips the Engine and answers from the copy warm-up just kept.
+  const held = await visitor;
+  assert.equal(held.status, 200);
+  assert.equal(held.headers.get("x-transit-answer"), "last-good");
+  assert.deepEqual(await held.json(), { stale: true, ...ANSWER });
   assert.equal(f.requests.length, 2);
   assert.equal(f.requests[1]?.headers.get("x-transit-warm"), "1");
 });
@@ -1580,6 +1582,38 @@ test("question rate keys are secret-derived, rotate at UTC midnight and share an
   assert.equal(await admit(env, ip), null);
   assert.equal(await admit(env, "192.0.2.2"), null);
   assert.deepEqual(keys.slice(3), ["shared", "shared"]);
+});
+
+test("one request's rate-limit refusal is decided once and handed out as a separate copy per caller", async () => {
+  let checks = 0;
+  const env: ProxyBindings = {
+    TRANSIT1_ENGINE_ACCESS_TOKEN: "fixture-engine-secret",
+    QUESTION_LIMIT: { async limit() { checks += 1; return { success: false }; } },
+  };
+  const authorize = admitOnce(env, "192.0.2.1");
+  const first = await authorize();
+  const second = await authorize();
+  assert.ok(first && second);
+  assert.notEqual(first, second);
+  assert.equal(checks, 1);
+  await first.body?.cancel();
+  assert.equal(second.bodyUsed, false);
+  assert.equal(second.status, 503);
+  assert.deepEqual(await second.json(), { message: "busy, try again" });
+  assert.equal(await admitOnce({ ...env, QUESTION_LIMIT: { async limit() { return { success: true }; } } }, null)(), null);
+});
+
+test("a refused background catalogue refresh leaves the visitor's own refusal readable", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-27T12:00:00Z") });
+  const f = fixture(t);
+  assert.equal((await f.fetch("/v2/cities")).status, 200);
+  // The catalogue is now stale, so the next question refreshes it in the background under the same refusal.
+  t.mock.timers.tick(31_000);
+  f.env.QUESTION_LIMIT = { async limit() { return { success: false }; } };
+  const refused = await f.fetch(`${MEASURE}&line=refused`);
+  assert.equal(refused.status, 503);
+  assert.equal(refused.headers.get("retry-after"), "60");
+  assert.deepEqual(await refused.json(), { message: "busy, try again" });
 });
 
 test("missing binding and unknown registry measures get honest responses", async (t) => {
@@ -2046,22 +2080,14 @@ test("accepts time_band and hour_from/hour_to on non-map measure and ranking and
   assert.equal(f.requests.length, countBefore);
 });
 
-test("record purge state coalesces 16 concurrent reads, caches empty 404 state, and updates Edge on purge", async (t) => {
+test("record purge state is read per request on a cold edge, caches empty 404 state, and updates Edge on purge", async (t) => {
   let value = 1;
   const f = fixture(t, () => Response.json({ value }, { headers: { "x-transit-days-pending": "0" } }));
   const objects = new Map<string, StoredR2Entry>();
   let purgeGets = 0;
-  let releaseFirstPurgeGet: Promise<void> | null = null;
-  const firstPurgeStarted = Promise.withResolvers<void>();
   f.env.QUESTION_ANSWERS = {
     async get(key) {
-      if (key === "purges/v1/demo.json") {
-        purgeGets += 1;
-        if (purgeGets === 1 && releaseFirstPurgeGet) {
-          firstPurgeStarted.resolve();
-          await releaseFirstPurgeGet;
-        }
-      }
+      if (key === "purges/v1/demo.json") purgeGets += 1;
       const saved = objects.get(key);
       return saved ? r2ObjectFrom(saved) : null;
     },
@@ -2080,24 +2106,19 @@ test("record purge state coalesces 16 concurrent reads, caches empty 404 state, 
     },
   };
 
-  const unblockPurge = Promise.withResolvers<void>();
-  releaseFirstPurgeGet = unblockPurge.promise;
-  const pending = Array.from({ length: 16 }, (_, index) =>
+  // All 16 look in the Edge Cache before any read lands, and none waits on another request's read.
+  const coldResponses = await Promise.all(Array.from({ length: 16 }, (_, index) =>
     f.fetch(`${MEASURE}&line=${index + 1}`),
-  );
-  await firstPurgeStarted.promise;
-  unblockPurge.resolve();
-  releaseFirstPurgeGet = null;
-  const coldResponses = await Promise.all(pending);
+  ));
   assert.ok(coldResponses.every((response) => response.status === 200));
-  assert.equal(purgeGets, 1);
+  assert.equal(purgeGets, 16);
 
   // Warm Edge Cache serves empty 404 purge state with 0 R2 reads.
   const warmResponses = await Promise.all(
     Array.from({ length: 16 }, (_, index) => f.fetch(`${MEASURE}&line=${index + 1}`)),
   );
   assert.ok(warmResponses.every((response) => response.headers.get("cache-status") === "Transit; hit"));
-  assert.equal(purgeGets, 1);
+  assert.equal(purgeGets, 16);
 
   // Purge writes through to Edge Cache immediately so subsequent reads rotate with 0 extra R2 purge GETs.
   value = 2;
@@ -2251,7 +2272,7 @@ test("stretch queries cache in Edge and R2 when stretch_receipts is present and 
   assert.equal(objects.size, objectsBeforeOldEngine);
 });
 
-test("live-trips coalesces cold index reads and retries once when a cached index ETag rotates", async (t) => {
+test("live-trips reads the index per request and retries once when a cached index ETag rotates", async (t) => {
   const f = fixture(t);
   let generation = 1;
   let indexGets = 0;
@@ -2307,8 +2328,8 @@ test("live-trips coalesces cold index reads and retries once when a cached index
   });
 
   // Release the first index read only after both requests looked for the index in the Edge
-  // Cache: the second then waits on the first read. Released earlier, a second request still
-  // hashing its rate-limit key on a busy machine raced it and read the index again.
+  // Cache, so both miss it. The second reads the index itself rather than awaiting the first
+  // request's read, which the Workers runtime would fail once the first request ended.
   let indexLookups = 0;
   const bothLooked = Promise.withResolvers<void>();
   const match = f.cache.match.bind(f.cache);
@@ -2332,7 +2353,7 @@ test("live-trips coalesces cold index reads and retries once when a cached index
   const [res1, res2] = await concurrent;
   assert.equal(at((await readJson<LiveTripsResult>(res1)).trip_updates, 0).trip_id, "t1-v1");
   assert.equal(at((await readJson<LiveTripsResult>(res2)).trip_updates, 0).trip_id, "t2-v1");
-  assert.equal(indexGets, 1);
+  assert.equal(indexGets, 2);
 
   // Rotating bundle causes cached index to hit 412, evict Edge Cache, re-fetch index, and succeed cleanly.
   generation = 2;
@@ -2340,7 +2361,7 @@ test("live-trips coalesces cold index reads and retries once when a cached index
   const refreshed = await f.fetch("/v2/demo/live-trips?trip=t1");
   assert.equal(refreshed.status, 200);
   assert.equal(at((await readJson<LiveTripsResult>(refreshed)).trip_updates, 0).trip_id, "t1-v2");
-  assert.equal(indexGets, 2);
+  assert.equal(indexGets, 3);
 });
 
 function kpiSampleState(
@@ -2753,7 +2774,7 @@ test("fast un-warmed answers stay in Edge Cache only while warm and slow answers
   assert.equal(objects.size, 3);
 });
 
-test("concurrent identical cold misses coalesce into one engine fetch and one R2 put", async (t) => {
+test("concurrent identical cold misses each ask the Engine and the kept answer serves the next visitor", async (t) => {
   const gate = Promise.withResolvers<void>();
   const f = fixture(t, async () => {
     await gate.promise;
@@ -2786,8 +2807,14 @@ test("concurrent identical cold misses coalesce into one engine fetch and one R2
   assert.deepEqual(await r1.json(), ANSWER);
   assert.deepEqual(await r2.json(), ANSWER);
   assert.deepEqual(await r3.json(), ANSWER);
-  assert.equal(f.requests.length, 1);
-  assert.equal(r2Puts, 1);
+  // No request awaited another's Engine call: a pending call is tied to the request that made it.
+  assert.equal(f.requests.length, 3);
+  assert.equal(r2Puts, 3);
+
+  const later = await f.fetch(path);
+  assert.deepEqual(await later.json(), ANSWER);
+  assert.equal(later.headers.get("cache-status"), "Transit; hit");
+  assert.equal(f.requests.length, 3);
 });
 
 test("settled stretch answers persist to R2 even when served fast from engine memory", async (t) => {
@@ -2815,7 +2842,7 @@ test("settled stretch answers persist to R2 even when served fast from engine me
   assert.equal(objects.size, 1);
 });
 
-test("leader disconnect during coalesced miss leaves the engine fetch running for followers", async (t) => {
+test("a visitor who leaves mid-miss gets 503 while its own Engine call runs on and keeps the answer", async (t) => {
   const gate = Promise.withResolvers<void>();
   let upstreamAborted = false;
   const f = fixture(t, async (request) => {
@@ -2827,33 +2854,31 @@ test("leader disconnect during coalesced miss leaves the engine fetch running fo
   });
   await f.fetch("/v2/cities");
 
-  const path = `${MEASURE}&line=leader-disconnect`;
-  const leaderAbort = new AbortController();
+  const path = `${MEASURE}&line=visitor-left`;
+  const leave = new AbortController();
   const tasks: Promise<unknown>[] = [];
   const ctx = f.context({ waitUntil: (task) => { tasks.push(task); } });
-  const p1 = worker.fetch(
+  const left = worker.fetch(
     new Request(`https://data.yesid.dev${path}`, {
       headers: { origin: "https://transit1.yesid.dev" },
-      signal: leaderAbort.signal,
-    }),
-    ctx,
-  );
-  const p2 = worker.fetch(
-    new Request(`https://data.yesid.dev${path}`, {
-      headers: { origin: "https://transit1.yesid.dev" },
+      signal: leave.signal,
     }),
     ctx,
   );
   await new Promise((resolve) => setTimeout(resolve, 10));
-  leaderAbort.abort();
-  const r1 = await p1;
+  leave.abort();
+  const r1 = await left;
   assert.equal(r1.status, 503);
   gate.resolve();
-  const r2 = await p2;
-  await Promise.all(tasks);
+  while (tasks.length) await Promise.all(tasks.splice(0));
   assert.equal(upstreamAborted, false);
-  assert.equal(r2.status, 200);
-  assert.deepEqual(await r2.json(), ANSWER);
+  assert.equal(f.requests.length, 1);
+
+  // The next visitor reads the answer the first one's Engine call kept.
+  const next = await f.fetch(path);
+  assert.equal(next.status, 200);
+  assert.deepEqual(await next.json(), ANSWER);
+  assert.equal(next.headers.get("cache-status"), "Transit; hit");
   assert.equal(f.requests.length, 1);
 });
 

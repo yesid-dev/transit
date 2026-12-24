@@ -1,13 +1,11 @@
 import {
-  CLOSED_TTL,
   createAnswerCache,
   createRefreshState,
   DEFAULT_SHARED_CACHE_MIN_ENGINE_MS,
   DEFAULT_SHARED_WRITE_BUDGET,
-  LAST_GOOD_TTL,
-  OPEN_TTL,
   SHARED_ANSWER_PREFIX,
   type AnswerCache,
+  type PersistMode,
 } from "./answer-cache.ts";
 import { answerRevision, cleaningVersion, readCatalogueView } from "./catalogue-view.ts";
 import { CleanObjectChanged } from "./clean-download-store.ts";
@@ -234,6 +232,30 @@ export function serviceToday(timezone: string): string | null {
   }
 }
 
+interface Refusal {
+  status: number;
+  headers: [string, string][];
+  body: string;
+}
+
+/**
+ * One rate-limit decision for one request, however many parts of it ask. A refusal is kept as plain values and
+ * each caller gets a Response of its own: a caller that cancels or reads its copy never leaves another holding a
+ * used body. (A clone would share one tee, whose cancel waits for every branch.)
+ */
+export function admitOnce(env: ProxyBindings, visitorIp: string | null | undefined): Authorize {
+  let decision: Promise<Refusal | null> | undefined;
+  const decide = async (): Promise<Refusal | null> => {
+    const denied = await admit(env, visitorIp);
+    if (!denied) return null;
+    return { status: denied.status, headers: [...denied.headers], body: await denied.text() };
+  };
+  return async () => {
+    const refusal = await (decision ??= decide());
+    return refusal ? new Response(refusal.body, { status: refusal.status, headers: refusal.headers }) : null;
+  };
+}
+
 export async function admit(env: ProxyBindings, visitorIp: string | null | undefined): Promise<Response | null> {
   try {
     if (!env.QUESTION_LIMIT) throw new Error("question limiter unavailable");
@@ -271,13 +293,11 @@ export async function loadPublicCities(
   const answerCache = answerCacheFor(ctx, authorize);
   const key = new Request(`${origin}/__transit_question_cache/v2/unversioned/cities`);
   const result = await answerCache.readSwr({
+    freshness: { class: "catalogue" },
     edgeKey: key,
     kvKey: CITY_CATALOG_KEY,
-    freshMs: OPEN_TTL * 1000,
     forceRefresh: refresh,
     textBody: true,
-    edgeWriteLabel: "Transit city cache write failed",
-    kvWriteLabel: "Last-good city catalog write failed",
     fetch: async () => {
       try {
         const { response, timing } = await fetchEngine(ctx.env, "/cities");
@@ -462,9 +482,8 @@ async function answerQuestion(
   if (warm && (!WARM_ROUTES.has(question.route) ||
       (question.city !== null && !ctx.publicCities.has(question.city)))) return message(404, "not found");
 
-  let admission: Promise<Response | null> | undefined;
   // The warmer uses the same cache key as public requests and marks upstream fetches so the engine keeps public record capacity free.
-  const authorize: Authorize = sharedAuthorize ?? (() => warm ? null : (admission ??= admit(ctx.env, visitorIp)));
+  const authorize: Authorize = sharedAuthorize ?? (warm ? () => null : admitOnce(ctx.env, visitorIp));
 
   const dated = Boolean(question.start || question.before);
   const deadline = warm && dated ? Date.now() + MAX_RECORD_BUDGET_MS : boundDeadline;
@@ -546,19 +565,15 @@ async function answerQuestion(
   const r2Key = reusable && storageKey ? `${SHARED_ANSWER_PREFIX}${storageKey}` : null;
   const answerCache = answerCacheFor(ctx, authorize);
 
-  const canCoalesce = Boolean(cacheKey || r2Key || storageKey);
+  // A kept answer outlives the visitor who asked: its Engine call ignores the visitor leaving.
+  const keepsAnswer = Boolean(cacheKey || r2Key || storageKey);
+  const persist: PersistMode = warm ? "awaited" : registry || (question.stretch && reusable) ? "always" : "budgeted";
   const result = await answerCache.readVersioned({
+    freshness: reusable ? "settled" : "open",
+    persist,
     edgeKey: cacheKey,
     kvKey: storageKey,
     r2Key,
-    reusable,
-    edgeClosedTtl: CLOSED_TTL,
-    edgeOpenTtl: OPEN_TTL,
-    kvTtl: LAST_GOOD_TTL,
-    awaitSharedWrite: warm,
-    alwaysPersist: warm || registry || (question.stretch && reusable),
-    // Never publish a warm-marked Engine call into visitor in-flight coalescing so a warm-only 503 cannot leak to a visitor.
-    shareInFlight: !warm,
     signal: request.signal,
     fallbackResponse: () => message(503, "engine unavailable", { "retry-after": "30" }),
     fetch: async () => {
@@ -579,7 +594,7 @@ async function answerQuestion(
       if (requirePublicCity) headers["x-transit-require-public-city"] = "1";
       if (warm) headers["x-transit-warm"] = "1";
       try {
-        const signal = canCoalesce
+        const signal = keepsAnswer
           ? (deadline ? AbortSignal.timeout(Math.max(0, deadline - Date.now())) : undefined)
           : (deadline
             ? AbortSignal.any([request.signal, AbortSignal.timeout(Math.max(0, deadline - Date.now()))])
@@ -726,14 +741,9 @@ async function serveIndex(
   const answerCache = answerCacheFor(ctx, authorize);
 
   const result = await answerCache.readSwr({
+    freshness: { class: "index", freshMs: INDEX_REFRESH_MS.get(question.route) ?? 0, tag },
     edgeKey: key,
     kvKey: storeKey,
-    contentType,
-    freshMs: INDEX_REFRESH_MS.get(question.route) ?? 0,
-    tag,
-    backfillEdgeOnStale: true,
-    edgeWriteLabel: "Transit index cache write failed",
-    kvWriteLabel: "Last-good transit index write failed",
     fetch: async () => {
       // Index questions have no unavailable form: an Engine without one refuses it itself.
       const decision = decide(question, engine);
