@@ -39,6 +39,7 @@ CITY_OF = {
     "montcalm": "de Montcalm",
     "mrchsl": "du Haut-Saint-Laurent",
 }
+ACCEPTED_R16 = frozenset({"monttremblant", "montcalm"})
 R16 = tuple(sorted(STOPS_BBOX))
 REALTIME = ("vehicle_positions", "trip_updates")
 
@@ -73,12 +74,18 @@ def test_declaration_stage_licence_labels_and_language(provider: str) -> None:
     assert declaration.max_gap_seconds == 180
     assert declaration.lines_without_live_data == []
 
-    # No reuse terms covering the Zenbus or Hubup endpoints were found: stay private.
-    assert declaration.licence.review == "pending"
-    assert declaration.download_licence is None
     assert set(declaration.attribution) == {"en", "fr"}
-    assert "pending licence review" in declaration.attribution["en"]
-    assert "en attente de vérification de licence" in declaration.attribution["fr"]
+    if provider in ACCEPTED_R16:
+        assert declaration.licence.review == "accepted"
+        assert declaration.download_licence is not None
+        assert "pending licence review" not in declaration.attribution["en"]
+        assert "en attente de vérification de licence" not in declaration.attribution["fr"]
+    else:
+        # No reuse terms covering the Zenbus or Hubup endpoints were found: stay private.
+        assert declaration.licence.review == "pending"
+        assert declaration.download_licence is None
+        assert "pending licence review" in declaration.attribution["en"]
+        assert "en attente de vérification de licence" in declaration.attribution["fr"]
 
     english, french = declaration.labels["en"], declaration.labels["fr"]
     assert english.city == french.city
