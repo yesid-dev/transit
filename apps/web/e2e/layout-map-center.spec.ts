@@ -68,6 +68,8 @@ for (const provider of providers.providers)
 			test(`${locale} ${provider.id} provider center ${width}x${height} @layout`, async ({
 				page,
 			}, info) => {
+				// The right panel case loads the map a second time.
+				if (process.env.TRANSIT_E2E_PANEL_SIZES === '1') test.setTimeout(60_000);
 				await page.setViewportSize({ width, height });
 				await page.clock.setFixedTime(Date.parse('2026-06-15T12:00:30Z'));
 				await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, (route) => route.abort());
