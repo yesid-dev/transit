@@ -73,7 +73,8 @@ async function expectOpened(page: Page, visit: Visit, pathname: string, heading:
 	await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toHaveAccessibleName(
 		heading,
 	);
-	await expect(page.getByText('Out of service')).toHaveCount(0);
+	// Found by its own element: a vehicle's Record may say "out of service" in its sentences.
+	await expect(page.locator('[data-slot="error-page"]')).toHaveCount(0);
 	expect(visit.errors).toEqual([]);
 	// A document load would pass without leaving anything.
 	expect(await page.evaluate(() => 'firstDocument' in window)).toBe(true);
@@ -152,6 +153,12 @@ test.describe('every Live view can be left', () => {
 				if (drawsCapture.some((start) => start === path))
 					expect(visit.refreshes, 'the click comes before the first refresh').toBe(0);
 				await followLink(page, `${pathname}?${search}`);
+				// Here the path and the heading stay the same, so the checks below would also pass on
+				// the Live view that is being left. Only the Record view prints its dates.
+				if (name === 'its Record view')
+					await expect(
+						page.getByRole('main').getByText('Record · 27 Oct to 2 Nov 2026').first(),
+					).toBeVisible();
 				await expectOpened(page, visit, pathname, heading);
 				if (search === record)
 					await expect(page).toHaveURL((url) => url.searchParams.get('frameMode') === 'record');
