@@ -1,9 +1,9 @@
 import '#lib/site/configureBrowserValidation.ts';
-import { version } from '$app/env';
 import { navigating } from '$app/state';
 import type { ClientInit, HandleClientError } from '@sveltejs/kit/hooks';
 import { clock } from '@yesid/ui/state';
 import { reportClientError } from '#lib/site/clientReport.ts';
+import { errorName } from '#lib/site/errorName.ts';
 import { pageDataFetch } from '#lib/site/pageDataFetch.ts';
 import { configureTransitUi } from '#lib/ui/configure.ts';
 import { dataRefresh } from '#lib/stores/index.ts';
@@ -11,15 +11,7 @@ import { preciseServerClock } from '#lib/live/preciseClock.ts';
 import { configureV1Runtime } from '#lib/live/runtime.ts';
 
 const IMMUTABLE_FRAME = /\/_app\/immutable\/[\w./-]{1,120}\.js:\d{1,7}:\d{1,7}/;
-const SAFE_ERROR_NAME = /^[A-Za-z_]{1,40}$/;
 const ROUTE_TEMPLATE = /^\/\[\[lang=locale\]\](?:\/[-\w.=()/[\]]{0,144})?$/;
-
-function errorName(error: unknown): string {
-	if (error instanceof Error) {
-		return SAFE_ERROR_NAME.test(error.name) ? error.name : 'Error';
-	}
-	return typeof error;
-}
 
 function errorWhere(error: unknown): string | null {
 	if (!(error instanceof Error) || typeof error.stack !== 'string') return null;
@@ -85,6 +77,5 @@ export const handleError: HandleClientError = ({ kind, error, event }) => {
 		name: errorName(error),
 		route: errorRoute(event),
 		where: errorWhere(error),
-		version,
 	});
 };

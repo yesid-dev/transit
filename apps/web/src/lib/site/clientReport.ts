@@ -2,13 +2,14 @@ import { version } from '$app/env';
 
 export const CLIENT_ERROR_ENDPOINT = '/api/client-error';
 
+const SAFE_VERSION = /^[\w.-]{0,32}$/;
+
 export interface ClientErrorReport {
 	readonly kind: 'unknown' | 'framework' | 'app' | 'retry';
 	readonly status?: number;
 	readonly name: string;
 	readonly route?: string | null;
 	readonly where?: string | null;
-	readonly version?: string;
 }
 
 /**
@@ -16,19 +17,13 @@ export interface ClientErrorReport {
  * Never throws, and never carries a message, address, query string or full stack.
  */
 export function reportClientError(report: ClientErrorReport): void {
-	const candidate =
-		typeof report.version === 'string'
-			? report.version
-			: typeof version === 'string'
-				? version
-				: '';
 	const body = JSON.stringify({
 		kind: report.kind,
 		...(report.status === undefined ? {} : { status: report.status }),
 		name: report.name,
 		route: report.route ?? null,
 		where: report.where ?? null,
-		version: /^[\w.-]{0,32}$/.test(candidate) ? candidate : '',
+		version: typeof version === 'string' && SAFE_VERSION.test(version) ? version : '',
 	});
 
 	try {

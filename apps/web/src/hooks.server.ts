@@ -13,19 +13,11 @@ import { injectAnnouncementBannerBoot, injectThemeBoot } from '@yesid/ui/head';
 import { siteBanner } from '#lib/site/announcement.ts';
 import * as publicEnv from '$app/env/public';
 import { documentServerTiming } from '#lib/server/questionTiming.ts';
+import { errorName } from '#lib/site/errorName.ts';
 import { version } from '$app/env';
 import reloadNotice from '#lib/pwa/reloadNotice.js?raw';
 
 export const init: ServerInit = configureTransitUi;
-
-const SAFE_ERROR_NAME = /^[A-Za-z_]{1,40}$/;
-
-function serverErrorName(error: unknown): string {
-	if (error instanceof Error) {
-		return SAFE_ERROR_NAME.test(error.name) ? error.name : 'Error';
-	}
-	return typeof error;
-}
 
 export const handleError: HandleServerError = ({ kind, error, event }) => {
 	if (kind === 'validation' || (kind !== 'unknown' && error.status < 500)) return;
@@ -37,7 +29,7 @@ export const handleError: HandleServerError = ({ kind, error, event }) => {
 			route: event.route.id,
 			kind,
 			status: 500,
-			name: serverErrorName(error),
+			name: errorName(error),
 		});
 		return;
 	}
