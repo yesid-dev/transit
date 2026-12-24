@@ -402,7 +402,7 @@ def series_answer(
     occupancy_days: set[str] = set()
     with service_query(store, question.city) as conn:
         window = read_window(conn, store, question, family, selected, batch_days=batch_days)
-        if family.id == PUNCTUALITY_ID and not question.map_view:
+        if family.id == PUNCTUALITY_ID:
             attach_punctuality_coverage(
                 conn,
                 store,

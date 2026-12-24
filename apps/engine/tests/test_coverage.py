@@ -5,6 +5,7 @@ import json
 from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from test_engine import FRIDAY, THURSDAY, Trip, _build_store, http
@@ -185,6 +186,73 @@ def test_punctuality_attaches_hours_covered_and_excludes_sub_25_day_from_multida
         FRIDAY.isoformat(),
         saturday.isoformat(),
     ]
+
+
+def _low_day_store(root: Path, *days: tuple[date, bool]) -> Store:
+    """Build days of 60 trips at stops s1 and s2: well observed, or 10% observed and all late."""
+
+    def trip(index: int, low: bool) -> Trip:
+        delays: tuple[int | None, ...] = (400 if index < 20 else 0, 400 if index < 3 else -90)
+        if low:
+            delays = (900, 900) if index < 6 else (None, None)
+        return Trip(
+            f"T{index}", "10", 0, "ran", None, True, delays, index, stop_ids=("s1", "s2")
+        )
+
+    trips = {day: tuple(trip(index, low) for index in range(60)) for day, low in days}
+    return replace(_build_store(root, 13, trips), partial_results=PartialResults())
+
+
+def _late_map(store: Store, start: date, end: date, **cuts: Any) -> dict[str, Any]:
+    return ask(store, Question("late", "stm", start, end, group="stop_id", map_view=True, **cuts))
+
+
+def test_map_late_stops_leave_out_the_low_coverage_days_their_pages_leave_out(
+    tmp_path: Path,
+) -> None:
+    store = _low_day_store(tmp_path, (THURSDAY, False), (FRIDAY, True))
+    selections: tuple[dict[str, Any], ...] = ({}, {"line": "10"}, {"day_type": "weekday"})
+    for cuts in selections:
+        stops = _late_map(store, THURSDAY, FRIDAY, **cuts)
+        assert stops["stop"] == ["s1", "s2"]
+        assert stops["value"] == [333, 50]
+        assert stops["sample"] == [60, 60]
+        assert stops["state"] == [3, 3]
+        assert stops["evidence"]["days_included"] == [THURSDAY.isoformat()]
+        for stop, value, sample in zip(
+            stops["stop"], stops["value"], stops["sample"], strict=True
+        ):
+            page = ask(store, Question("punctuality", "stm", THURSDAY, FRIDAY, stop=stop, **cuts))
+            assert value == round(1000 * page["value"]["late"])
+            assert sample == page["evidence"]["counts"]["classified"]
+            for key in ("days_included", "days_excluded_low_coverage", "hours_covered"):
+                assert stops["evidence"][key] == page["evidence"][key]
+        assert stops["evidence"]["days_excluded_low_coverage"] == [FRIDAY.isoformat()]
+
+
+def test_map_late_stops_are_empty_when_every_day_is_low_and_keep_a_single_low_day(
+    tmp_path: Path,
+) -> None:
+    monday = FRIDAY + timedelta(days=3)
+    store = _low_day_store(tmp_path, (FRIDAY, True), (monday, True))
+    low_days = [FRIDAY.isoformat(), monday.isoformat()]
+
+    empty = _late_map(store, FRIDAY, monday)
+    assert [empty[key] for key in ("stop", "value", "sample", "state")] == [[], [], [], []]
+    assert empty["evidence"]["days_included"] == []
+    assert empty["evidence"]["days_measured"] == low_days
+    assert empty["evidence"]["days_excluded_low_coverage"] == low_days
+
+    # One day alone is the reader's own choice of day: it stays, and each stop says it is too thin.
+    alone = _late_map(store, FRIDAY, FRIDAY)
+    assert "days_excluded_low_coverage" not in alone["evidence"]
+    assert alone["evidence"]["days_included"] == [FRIDAY.isoformat()]
+    assert alone["stop"] == ["s1", "s2"]
+    assert alone["sample"] == [6, 6]
+    assert alone["state"] == [0, 0]
+    page = ask(store, Question("punctuality", "stm", FRIDAY, FRIDAY, stop="s1"))
+    assert page["state"] == "not_measured"
+    assert "days_excluded_low_coverage" not in page["evidence"]
 
 
 def test_weekly_grouping_and_http_missing_data_endpoint_and_csv(tmp_path: Path) -> None:
