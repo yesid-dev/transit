@@ -1317,6 +1317,93 @@ describe('MapHero UI state and DOM bindings', () => {
 		},
 	);
 
+	it.each(['frameMode=live', 'frameMode=record&mapLayer=stops'])(
+		'waits for phone controls visibility before focusing a stop, marks the sheet detail, and keeps initial focus off the handle (%s)',
+		async (view) => {
+			vi.stubGlobal(
+				'fetch',
+				vi.fn(() => new Promise(() => {})),
+			);
+			vi.stubGlobal('innerWidth', 390);
+			envState.setPageUrl(`http://localhost/map?${view}&focus=stop:stop-1`);
+			const ports = createStubPorts();
+			const rendered = render(MapHero, {
+				props: {
+					controlsVisible: false,
+					stage: ports.stage,
+					mapPort: ports.mapPort,
+					livePort: ports.livePort,
+				},
+			});
+			await settled();
+			await tick();
+			expect(ports.focusedCoords).toEqual([]);
+			expect(envState.visitedUrls).toEqual([]);
+			expect(document.querySelector('[data-slot="map-mobile-sheet"]')).toBeNull();
+
+			await rendered.rerender({
+				controlsVisible: true,
+				stage: ports.stage,
+				mapPort: ports.mapPort,
+				livePort: ports.livePort,
+			});
+			await waitFor(() => expect(envState.visitedUrls).toHaveLength(1));
+			const sheet = await waitFor(() => {
+				const el = document.querySelector<HTMLElement>('[data-slot="map-mobile-sheet"]');
+				expect(el).not.toBeNull();
+				return el!;
+			});
+			expect(sheet).toHaveAttribute('data-map-sheet-mode', 'detail');
+			expect(ports.focusedCoords.map(({ coord }) => coord)).toEqual([[-73.57, 45.51]]);
+			const handle = sheet.querySelector<HTMLElement>('[data-sheet-handle]');
+			expect(handle).not.toBeNull();
+			await waitFor(() => expect(document.activeElement).toBe(sheet));
+			expect(document.activeElement).not.toBe(handle);
+		},
+	);
+
+	it('keeps manual phone sheet opens on the handle and leaves desktop stop focus immediate', async () => {
+		vi.stubGlobal('innerWidth', 390);
+		const phonePorts = createStubPorts();
+		const phoneView = render(MapHero, {
+			props: {
+				stage: phonePorts.stage,
+				mapPort: phonePorts.mapPort,
+				livePort: phonePorts.livePort,
+			},
+		});
+		await tick();
+		const listButton = phoneView.container.querySelector<HTMLElement>(
+			'[data-slot="map-mobile-primary-trigger"]',
+		)!;
+		await fireEvent.click(listButton);
+		const sheet = await waitFor(() => {
+			const el = document.querySelector<HTMLElement>('[data-slot="map-mobile-sheet"]');
+			expect(el).not.toBeNull();
+			return el!;
+		});
+		const handle = sheet.querySelector<HTMLElement>('[data-sheet-handle]')!;
+		await waitFor(() => expect(document.activeElement).toBe(handle));
+		phoneView.unmount();
+
+		envState.reset();
+		envState.isDesktop = true;
+		vi.stubGlobal('innerWidth', 1280);
+		envState.setPageUrl('http://localhost/map?frameMode=live&focus=stop:stop-1');
+		const desktopPorts = createStubPorts();
+		render(MapHero, {
+			props: {
+				controlsVisible: false,
+				stage: desktopPorts.stage,
+				mapPort: desktopPorts.mapPort,
+				livePort: desktopPorts.livePort,
+			},
+		});
+		await waitFor(() =>
+			expect(desktopPorts.focusedCoords.map(({ coord }) => coord)).toEqual([[-73.57, 45.51]]),
+		);
+	});
+
 	it('keeps the line in the address when the focused stop is unknown', async () => {
 		envState.isDesktop = true;
 		envState.setPageUrl('http://localhost/map?frameMode=live&line=24&focus=stop:gone');

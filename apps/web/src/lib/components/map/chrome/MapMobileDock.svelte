@@ -45,6 +45,8 @@
 		primaryTrigger?: HTMLButtonElement | null;
 		/** Bindable ref to the controls peek button. */
 		controlsTrigger?: HTMLButtonElement | null;
+		/** Bindable ref to the open sheet dialog container. */
+		sheetContent?: HTMLElement | null;
 		/** Optional sheet mode marker forwarded to `data-map-sheet-mode`. */
 		sheetMode?: string;
 		/** Content rendered inside the primary tab panel. */
@@ -63,6 +65,8 @@
 		onPanelChange?: (panel: MapMobileDockPanel) => void;
 		/** Called when Escape is pressed inside the sheet. */
 		onEscapeKeydown?: (event: KeyboardEvent) => void;
+		/** Called when the sheet opens and decides initial focus. */
+		onOpenAutoFocus?: (event: Event) => void;
 		/** Called when the sheet closes and restores focus. */
 		onCloseAutoFocus?: (event: Event) => void;
 		class?: string;
@@ -99,6 +103,7 @@
 		peekLabelCompact,
 		primaryTrigger = $bindable<HTMLButtonElement | null>(null),
 		controlsTrigger = $bindable<HTMLButtonElement | null>(null),
+		sheetContent = $bindable<HTMLElement | null>(null),
 		sheetMode,
 		primaryPanel,
 		secondaryPanel,
@@ -108,6 +113,7 @@
 		onOpenChange,
 		onPanelChange,
 		onEscapeKeydown,
+		onOpenAutoFocus,
 		onCloseAutoFocus,
 		class: className,
 	}: MapMobileDockProps = $props();
@@ -205,16 +211,18 @@
 {#if sheetVisible}
 	<Sheet {open} onOpenChange={handleOpenChange}>
 		<SheetContent
+			bind:ref={sheetContent}
 			side="bottom"
 			{modal}
 			{closeLabel}
 			{detents}
 			bind:detent
 			{handleLabel}
-			class="max-h-dvh overflow-hidden p-[min(1rem,16px)] data-[detent=peek]:py-[min(0.5rem,8px)] data-[detent=full]:z-[calc(var(--z-nav)+1)]"
+			class="max-h-dvh overflow-hidden p-[min(1rem,16px)] focus-visible:outline-none data-[detent=peek]:py-[min(0.5rem,8px)] data-[detent=full]:z-[calc(var(--z-nav)+1)]"
 			data-slot="map-mobile-sheet"
 			data-map-sheet-mode={sheetMode}
 			{onEscapeKeydown}
+			{onOpenAutoFocus}
 			{onCloseAutoFocus}
 		>
 			<SheetTitle class="sr-only">{sheetTitle}</SheetTitle>

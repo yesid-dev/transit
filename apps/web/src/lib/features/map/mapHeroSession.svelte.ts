@@ -70,6 +70,7 @@ export interface MapHeroSessionOptions {
 	readonly wide: () => boolean;
 	readonly mapWidthPx: () => number;
 	readonly reducedMotion: () => boolean;
+	readonly controlsVisible?: () => boolean;
 	readonly controlsSheetOpen: () => boolean;
 	readonly closeControlsSheet: () => void;
 	readonly pageProvider: () => PublicCity | null | undefined;
@@ -88,7 +89,10 @@ export interface MapHeroSessionOptions {
 		readonly onrecovering?: () => void;
 		readonly onfailure?: (failure: MapStageFailure | null) => void;
 		readonly onNearMeOriginFocus?: () => void;
-		readonly onOpenMobilePanel?: (panel: 'list' | 'legend') => void;
+		readonly onOpenMobilePanel?: (
+			panel: 'list' | 'legend',
+			options?: { readonly auto?: boolean },
+		) => void;
 		readonly onBeforeRecovery?: () => void;
 		readonly onAfterIdle?: () => void;
 	};
@@ -649,7 +653,7 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 				followedVehicle: followed,
 				select: (next) => {
 					selectionSession.select(next);
-					if (!options.wide()) options.callbacks.onOpenMobilePanel?.('list');
+					if (!options.wide()) options.callbacks.onOpenMobilePanel?.('list', { auto: true });
 				},
 			}),
 		);
@@ -685,7 +689,7 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 		if (options.wide() || !hasFirstIdle || !pendingMobileLookup) return;
 		pendingMobileLookup = false;
 		if (nearMeController.open || nearMeController.origin) {
-			options.callbacks.onOpenMobilePanel?.('list');
+			options.callbacks.onOpenMobilePanel?.('list', { auto: true });
 		}
 	});
 	$effect(() => {
@@ -726,6 +730,10 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 		void map;
 		if (!pending) return;
 		if (!selectionSession.focusReady(pending)) return;
+		// On a phone, wait until the sheet can mount so focus inset measurement sees it.
+		if (pending.kind === 'stop' && !options.wide() && !(options.controlsVisible?.() ?? true)) {
+			return;
+		}
 		untrack(() =>
 			core.consumeUrlFocusIfReady({
 				pending,
@@ -734,10 +742,11 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 				resolveTargets,
 				onFocusedStop: (stopId) => {
 					if (!hasStop(stopId)) return;
-					if (isRecordLayer)
+					if (isRecordLayer) {
 						recordFocusedStop = { id: stopId, nonce: (recordFocusedStop?.nonce ?? 0) + 1 };
-					else commitPickedSelection({ kind: 'stop', id: stopId });
-					if (!options.wide()) options.callbacks.onOpenMobilePanel?.('list');
+						recordSelectedId = stopId;
+					} else commitPickedSelection({ kind: 'stop', id: stopId });
+					if (!options.wide()) options.callbacks.onOpenMobilePanel?.('list', { auto: true });
 				},
 			}),
 		);

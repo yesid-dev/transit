@@ -1001,6 +1001,12 @@ describe('mapSession focus intent precedence, recovery, and camera rules', () =>
 		let pending: MapFocus | null = { kind: 'stop', id: 'stop-1' };
 		let ready = false;
 		let focusedStopId: string | null = null;
+		const order: string[] = [];
+		const baseFocus = port.focusCoordinate;
+		port.focusCoordinate = (map, coord, minZoom) => {
+			order.push('focusCoordinate');
+			return baseFocus(map, coord, minZoom);
+		};
 		const consumeOnce = (handle: (focus: MapFocus) => void) => {
 			if (!pending) return false;
 			const focus = pending;
@@ -1020,7 +1026,10 @@ describe('mapSession focus intent precedence, recovery, and camera rules', () =>
 				isFocusReady: () => ready,
 				consumeOnce,
 				resolveTargets: targets,
-				onFocusedStop: (id) => (focusedStopId = id),
+				onFocusedStop: (id) => {
+					order.push('onFocusedStop');
+					focusedStopId = id;
+				},
 			}),
 		).toBe(false);
 		expect(state.focusedCoords).toEqual([]);
@@ -1032,12 +1041,16 @@ describe('mapSession focus intent precedence, recovery, and camera rules', () =>
 				isFocusReady: () => ready,
 				consumeOnce,
 				resolveTargets: targets,
-				onFocusedStop: (id) => (focusedStopId = id),
+				onFocusedStop: (id) => {
+					order.push('onFocusedStop');
+					focusedStopId = id;
+				},
 			}),
 		).toBe(true);
 		expect(pending).toBeNull();
 		expect(state.focusedCoords).toEqual([{ coord: [-73.57, 45.51], minZoom: 16 }]);
 		expect(focusedStopId).toBe('stop-1');
+		expect(order).toEqual(['onFocusedStop', 'focusCoordinate']);
 	});
 
 	it('follows a live vehicle smoothly after first idle, fits a chosen line once, and resets north/3D perspective cleanly', () => {

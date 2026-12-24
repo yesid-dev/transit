@@ -925,8 +925,8 @@ export function createMapSession(options: MapSessionOptions) {
 		if (recovering || !map || !args.pending) return false;
 		if (!args.isFocusReady(args.pending)) return false;
 		return args.consumeOnce((focus) => {
-			focusSelection(focus, args.resolveTargets());
 			if (focus.kind === 'stop') args.onFocusedStop?.(focus.id);
+			focusSelection(focus, args.resolveTargets());
 		});
 	}
 

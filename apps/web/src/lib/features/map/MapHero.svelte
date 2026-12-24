@@ -124,8 +124,10 @@
 	let mobileScrollTop = 0;
 	let listScrollBeforeSelection: number | null = null;
 	let restoreListTrigger = false;
+	let autoOpenedSheet = false;
 	let inViewTrigger = $state<HTMLButtonElement | null>(null);
 	let controlsTrigger = $state<HTMLButtonElement | null>(null);
+	let sheetContent = $state<HTMLElement | null>(null);
 	let sheetTrigger: HTMLButtonElement | null = null;
 	let inViewBody = $state<HTMLDivElement | null>(null);
 	let returnVehicle = $state<string | null>(null);
@@ -161,6 +163,7 @@
 		wide: () => wide,
 		mapWidthPx: () => mapWidthPx,
 		reducedMotion: () => $prefersReducedMotion,
+		controlsVisible: () => controlsVisible,
 		controlsSheetOpen: () => controlsSheetOpen,
 		closeControlsSheet: () => mapControlsSheet?.setOpen(false),
 		pageProvider: () => page.data.provider,
@@ -183,7 +186,7 @@
 						?.focus({ preventScroll: true }),
 				);
 			},
-			onOpenMobilePanel: (panel) => showMapPanel(panel),
+			onOpenMobilePanel: (panel, opts) => showMapPanel(panel, null, Boolean(opts?.auto)),
 			onBeforeRecovery: () => {
 				const focused = document.activeElement;
 				const ownedFocus = focused instanceof HTMLElement && ownsMapFocus(focused) ? focused : null;
@@ -356,6 +359,7 @@
 		const instance = hero.map;
 		const target = hero.cameraFraming;
 		void hero.detailOpen;
+		void hero.recordSelectedId;
 		void hero.isRecordLayer;
 		void hero.panels.inViewOpen;
 		void controlsSheetOpen;
@@ -491,12 +495,19 @@
 		event.preventDefault();
 		closeDetail();
 	}
-	function showMapPanel(panel: 'list' | 'legend', trigger: HTMLButtonElement | null = null): void {
+	function showMapPanel(
+		panel: 'list' | 'legend',
+		trigger: HTMLButtonElement | null = null,
+		autoOpened = false,
+	): void {
 		if (wide) return;
 		if (mapControlsSheet?.open()) mapControlsSheet.setOpen(false);
 		if (trigger || !hero.panels.inViewOpen) sheetTrigger = trigger;
 		hero.panels.mobileTab = panel;
-		if (!hero.panels.inViewOpen) inViewDetent = 'half';
+		if (!hero.panels.inViewOpen) {
+			inViewDetent = 'half';
+			autoOpenedSheet = autoOpened;
+		}
 		hero.panels.inViewOpen = true;
 	}
 	function openMapControlsSheet(trigger: HTMLButtonElement | null = controlsTrigger): void {
@@ -504,6 +515,7 @@
 		if (hero.panels.inViewOpen) {
 			restoreListTrigger = false;
 			sheetTrigger = null;
+			autoOpenedSheet = false;
 			flushSync(() => {
 				hero.panels.inViewOpen = false;
 			});
@@ -848,6 +860,7 @@
 			bind:detent={inViewDetent}
 			bind:primaryTrigger={inViewTrigger}
 			bind:controlsTrigger
+			bind:sheetContent
 			sheetTitle={viewLabel}
 			listTabLabel={hero.reportState.listTabLabel}
 			secondaryTabLabel={t.legend.title}
@@ -858,7 +871,11 @@
 			handleLabel={sheetCopy[locale].height}
 			peekLabelFull={hero.reportState.peekReading(recordHeadline)}
 			peekLabelCompact={hero.reportState.peekReading(recordHeadline, true)}
-			sheetMode={hero.detailOpen ? 'detail' : hero.nearMeController.origin ? 'nearby' : 'in-view'}
+			sheetMode={hero.detailOpen || (hero.isRecordLayer && hero.recordSelectedId !== null)
+				? 'detail'
+				: hero.nearMeController.origin
+					? 'nearby'
+					: 'in-view'}
 			primaryPanel={phoneList}
 			secondaryPanel={phoneLegend}
 			onPeekHeight={(value) => (peekHeight = value)}
@@ -866,11 +883,26 @@
 			onOpenControls={() => openMapControlsSheet(controlsTrigger)}
 			onOpenChange={(open) => {
 				if (open && mapControlsSheet?.open()) mapControlsSheet.setOpen(false);
+				if (!open) autoOpenedSheet = false;
 				restoreListTrigger = !open && hero.panels.inViewOpen;
 				hero.panels.inViewOpen = open;
 			}}
 			onPanelChange={(panel) => {
 				hero.panels.mobileTab = panel === 'secondary' ? 'legend' : 'list';
+			}}
+			onOpenAutoFocus={(event) => {
+				if (!autoOpenedSheet) return;
+				autoOpenedSheet = false;
+				event.preventDefault();
+				// Keep automatic opens inside the dialog without showing a keyboard ring on the handle;
+				// a real Tab key still lands on the handle and shows its ring.
+				requestAnimationFrame(() => {
+					if (!sheetContent?.isConnected || sheetContent.getAttribute('data-state') !== 'open') {
+						return;
+					}
+					if (sheetContent.contains(document.activeElement)) return;
+					sheetContent.focus({ preventScroll: true });
+				});
 			}}
 			onEscapeKeydown={(event) => {
 				if (hero.panels.inViewOpen && hero.detailOpen) {
