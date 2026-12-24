@@ -48,7 +48,7 @@
 
 <div class="map-entry print:hidden" data-slot="map-entry">
 	<Card interactive textSize="inherit" class="gap-0 py-0">
-		<div class="layout" class:pictured={picture} class:named={entry.subject !== 'network'}>
+		<div class="layout" class:pictured={entry.picture} class:named={entry.subject !== 'network'}>
 			<div class="text">
 				<h2>
 					<a href={entry.door.href} aria-describedby={lineId} onclick={open} onauxclick={open}
@@ -64,11 +64,14 @@
 					<p id={lineId} class="line">{entry.door.staticLine}</p>
 				{/if}
 			</div>
-			{#if picture}
-				<p class="credit">
+			{#if entry.picture}
+				<!-- A picture that fails leaves its room, and its credit's, so nothing on the page moves. -->
+				<p class="credit" style:visibility={picture ? undefined : 'hidden'}>
 					<span>{mapCredit.data.label}</span>
 					<span>{mapCredit.tiles.label}</span>
 				</p>
+			{/if}
+			{#if picture}
 				<div class="picture">
 					<MapEntryPicture
 						{...picture}

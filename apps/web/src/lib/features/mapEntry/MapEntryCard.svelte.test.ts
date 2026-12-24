@@ -61,34 +61,33 @@ it('draws both themes of the picture as decoration, with its credit in words', (
 	expect(screen.getAllByRole('link')).toHaveLength(1);
 });
 
-/** A card in words only: no picture, no credit, and none of the picture's layout. */
-function expectWordsOnly(container: HTMLElement) {
-	expect(container.querySelector('img, .picture, .credit')).toBeNull();
-	expect(container.querySelector('.pictured')).toBeNull();
-	expect(container).not.toHaveTextContent('©');
-}
-
 it('is words only without a picture', () => {
 	const { container } = render(MapEntryCard, {
 		props: { entry: entry('live', { picture: null }) },
 	});
 	expect(screen.getByRole('link')).toHaveAccessibleName('Open the live map');
-	expectWordsOnly(container);
+	expect(container.querySelector('.pictured, .picture, .credit')).toBeNull();
+	expect(container).not.toHaveTextContent('©');
 });
 
 it.each([
 	['light', 0],
 	['dark', 1],
-] as const)('is words only once the %s picture fails', async (_, index) => {
+] as const)('shows words alone in the same room once the %s picture fails', async (_, index) => {
 	const { container, rerender } = render(MapEntryCard, { props: { entry: entry('live') } });
+	const expectWordsAlone = () => {
+		expect(container.querySelector('img, .picture')).toBeNull();
+		expect(container.querySelector('.pictured')).not.toBeNull();
+		expect(screen.getByText('© Protomaps')).not.toBeVisible();
+	};
 	await fireEvent.error(container.querySelectorAll('img')[index]!);
-	await waitFor(() => expectWordsOnly(container));
+	await waitFor(expectWordsAlone);
 	expect(screen.getByRole('link')).toHaveAccessibleName('Open the live map');
 
 	// A client navigation brings the same addresses in new data: they are not asked for again.
 	await rerender({ entry: entry('record', { picture: structuredClone(picture) }) });
 	expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Open the Record map');
-	expectWordsOnly(container);
+	expectWordsAlone();
 
 	const other = { ...picture, posters: { light: '/map/b-light.avif', dark: '/map/b-dark.avif' } };
 	await rerender({ entry: entry('live', { picture: other }) });

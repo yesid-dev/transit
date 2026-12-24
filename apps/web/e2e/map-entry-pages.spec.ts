@@ -143,7 +143,7 @@ test('a card keeps its height whatever its title, its sentence and its picture',
 	page,
 }) => {
 	const heightWith = (title: string, sentence: string) =>
-		page.locator('[data-slot="map-entry"]').evaluate(
+		card.evaluate(
 			(card, [title, sentence]) => {
 				const link = card.querySelector('a')!;
 				link.textContent = title!;
@@ -156,13 +156,21 @@ test('a card keeps its height whatever its title, its sentence and its picture',
 	const named = { number: null, label: 'Montmorency / Côte-Vertu / Bois-Franc par Snowdon' };
 	const late = `${t.furthestBehind} 12,5 min${t.nextStop('Édouard-Montpetit / Vincent-d’Indy')}`;
 
-	for (const pictured of [true, false]) {
-		// Without its pictures the card falls back to words.
-		if (!pictured) await page.route('**/map/*.avif', (route) => route.abort());
+	const card = page.locator('[data-slot="map-entry"]');
+	const heights: Record<string, number[]> = {};
+	for (const state of ['pictured', 'failed', 'words only']) {
+		// A picture that fails keeps its room. A card that never had one is words alone.
+		if (state === 'failed') await page.route('**/map/*.avif', (route) => route.abort());
 		await page.goto('/fr/lines/24?provider=stm&frameMode=live');
 		await settled(page);
-		await page.locator('[data-slot="map-entry"]').scrollIntoViewIfNeeded();
-		await expect(page.locator('[data-slot="map-entry"] img')).toHaveCount(pictured ? 2 : 0);
+		await card.scrollIntoViewIfNeeded();
+		await expect(card.locator('img')).toHaveCount(state === 'pictured' ? 2 : 0);
+		if (state === 'words only')
+			await card.evaluate((node) => {
+				node.querySelector('.credit')!.remove();
+				node.querySelector('.pictured')!.classList.remove('pictured');
+			});
+		const measured: number[] = (heights[state] = []);
 		for (const density of ['compact', 'default'])
 			for (const [width, text] of [
 				[360, 100],
@@ -183,14 +191,32 @@ test('a card keeps its height whatever its title, its sentence and its picture',
 				for (const line of [line24, named]) {
 					const title = t.on.live(t.line.name(line));
 					const plain = await heightWith(title, t.line.live);
-					const where = [width, text, density, pictured ? 'pictured' : 'words only', title].join(
-						', ',
-					);
+					measured.push(plain);
+					const where = [width, text, density, state, title].join(', ');
 					expect(await heightWith(title, late), where).toBe(plain);
 					expect(await heightWith(title, `${late} ${late}`), where).toBe(plain);
 				}
 			}
 	}
+	expect(heights.failed).toEqual(heights.pictured);
+});
+
+test('a picture that fails after the first paint moves nothing', async ({ page }) => {
+	let fail = () => {};
+	const failing = new Promise<void>((resolve) => (fail = resolve));
+	await page.route('**/map/*.avif', async (route) => {
+		await failing;
+		await route.abort();
+	});
+	await page.goto('/lines/24?provider=stm&frameMode=live');
+	await settled(page);
+	const card = page.locator('[data-slot="map-entry"]');
+	const boxes = async () => [await card.boundingBox(), await card.locator('a').boundingBox()];
+	await expect(card.locator('img')).toHaveCount(2);
+	const before = await boxes();
+	fail();
+	await expect(card.locator('img')).toHaveCount(0);
+	expect(await boxes()).toEqual(before);
 });
 
 test('a line’s card is in the first HTML of a cold visit, and stays for every direction', async ({
