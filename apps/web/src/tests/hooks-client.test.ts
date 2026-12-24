@@ -23,7 +23,28 @@ import { handleError, init } from '../hooks.client';
 beforeEach(() => vi.clearAllMocks());
 afterEach(() => vi.unstubAllGlobals());
 
+function stubReportFetch() {
+	const reportFetch = vi.fn<typeof fetch>(() =>
+		Promise.resolve(new Response(null, { status: 204 })),
+	);
+	vi.stubGlobal('fetch', reportFetch);
+	return reportFetch;
+}
+
+function lastReportCall(reportFetch: ReturnType<typeof stubReportFetch>) {
+	const [endpoint, init] = reportFetch.mock.calls.at(-1) as [string, RequestInit];
+	expect(endpoint).toBe('/api/client-error');
+	expect(init).toMatchObject({
+		method: 'POST',
+		keepalive: true,
+		referrerPolicy: 'no-referrer',
+		headers: { 'content-type': 'application/json' },
+	});
+	return String(init.body);
+}
+
 function initializeFetch(response?: Response) {
+	stubReportFetch();
 	const fetcher = vi.fn<typeof fetch>();
 	if (response) fetcher.mockResolvedValue(response);
 	vi.stubGlobal('window', { fetch: fetcher, location: { origin: 'https://transit.test' } });
@@ -58,12 +79,11 @@ describe('client init', () => {
 	}
 
 	it('asks once more when a page-data request gets no answer', async () => {
-		const sendBeacon = vi.fn(() => true);
-		vi.stubGlobal('navigator', { sendBeacon });
 		const response = new Response('{"type":"data","nodes":[]}', {
 			headers: { 'content-type': 'application/json' },
 		});
 		const fetcher = initializeFetch();
+		const reportFetch = stubReportFetch();
 		fetcher.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(response);
 
 		const url = 'https://transit.test/lines/24/__data.json?provider=stm';
@@ -72,10 +92,8 @@ describe('client init', () => {
 		expect(fetcher).toHaveBeenCalledTimes(2);
 		expect(fetcher).toHaveBeenNthCalledWith(1, url, options);
 		expect(fetcher).toHaveBeenNthCalledWith(2, url, options);
-		expect(sendBeacon).toHaveBeenCalledOnce();
-		const [endpoint, body] = sendBeacon.mock.calls[0] as unknown as [string, Blob];
-		expect(endpoint).toBe('/api/client-error');
-		expect(JSON.parse(await body.text())).toEqual({
+		expect(reportFetch).toHaveBeenCalledOnce();
+		expect(JSON.parse(lastReportCall(reportFetch))).toEqual({
 			kind: 'retry',
 			name: 'page_data_retry',
 			route: null,
@@ -145,9 +163,10 @@ describe('client init', () => {
 		expect(fetcher).toHaveBeenCalledOnce();
 	});
 
-	it('reports a browser error without its message, address or stack', async () => {
+	it('reports a browser error without its message, address, referrer or stack', () => {
 		const sendBeacon = vi.fn(() => true);
 		vi.stubGlobal('navigator', { sendBeacon });
+		const reportFetch = stubReportFetch();
 
 		const error = new TypeError('address=123 private street');
 		error.stack = [
@@ -162,10 +181,9 @@ describe('client init', () => {
 		};
 
 		expect(handleError({ kind: 'unknown', error, event })).toBeUndefined();
-		expect(sendBeacon).toHaveBeenCalledOnce();
-		const [endpoint, blob] = sendBeacon.mock.calls[0] as unknown as [string, Blob];
-		expect(endpoint).toBe('/api/client-error');
-		const raw = await blob.text();
+		expect(sendBeacon).not.toHaveBeenCalled();
+		expect(reportFetch).toHaveBeenCalledOnce();
+		const raw = lastReportCall(reportFetch);
 		expect(raw).not.toContain('private');
 		expect(raw).not.toContain('transit.yesid.dev');
 		expect(raw).not.toContain('batch.js');
@@ -179,7 +197,7 @@ describe('client init', () => {
 		});
 
 		// App errors below 500 are expected navigation outcomes and stay quiet.
-		sendBeacon.mockClear();
+		reportFetch.mockClear();
 		expect(
 			handleError({
 				kind: 'app',
@@ -187,7 +205,7 @@ describe('client init', () => {
 				event,
 			}),
 		).toBeUndefined();
-		expect(sendBeacon).not.toHaveBeenCalled();
+		expect(reportFetch).not.toHaveBeenCalled();
 
 		// App 5xx and framework errors report status and error type without message.
 		expect(
@@ -197,8 +215,8 @@ describe('client init', () => {
 				event,
 			}),
 		).toBeUndefined();
-		expect(sendBeacon).toHaveBeenCalledOnce();
-		const appRaw = await (sendBeacon.mock.calls[0] as unknown as [string, Blob])[1].text();
+		expect(reportFetch).toHaveBeenCalledOnce();
+		const appRaw = lastReportCall(reportFetch);
 		expect(appRaw).not.toContain('private');
 		expect(JSON.parse(appRaw)).toMatchObject({
 			kind: 'app',
@@ -209,9 +227,9 @@ describe('client init', () => {
 		});
 
 		// Non-Error throws report only their typeof, never the thrown value.
-		sendBeacon.mockClear();
+		reportFetch.mockClear();
 		handleError({ kind: 'unknown', error: 'address=123 private street', event });
-		const stringRaw = await (sendBeacon.mock.calls[0] as unknown as [string, Blob])[1].text();
+		const stringRaw = lastReportCall(reportFetch);
 		expect(stringRaw).not.toContain('private');
 		expect(JSON.parse(stringRaw)).toMatchObject({
 			kind: 'unknown',
@@ -221,12 +239,11 @@ describe('client init', () => {
 		});
 	});
 
-	it('drops non-template route values such as SvelteKit page-data navigation keys', async () => {
-		const sendBeacon = vi.fn(() => true);
-		vi.stubGlobal('navigator', { sendBeacon });
+	it('drops non-template route values such as SvelteKit page-data navigation keys', () => {
+		const reportFetch = stubReportFetch();
 
 		for (const rawRoute of ['/search?provider=stm&q=123+Main+Street', '/stop/57135']) {
-			sendBeacon.mockClear();
+			reportFetch.mockClear();
 			handleError({
 				kind: 'unknown',
 				error: new TypeError('Failed to fetch'),
@@ -237,8 +254,8 @@ describe('client init', () => {
 					url: new URL(`https://transit.yesid.dev${rawRoute}`),
 				},
 			});
-			expect(sendBeacon).toHaveBeenCalledOnce();
-			const raw = await (sendBeacon.mock.calls[0] as unknown as [string, Blob])[1].text();
+			expect(reportFetch).toHaveBeenCalledOnce();
+			const raw = lastReportCall(reportFetch);
 			expect(raw).not.toContain('Main');
 			expect(raw).not.toContain('57135');
 			expect(JSON.parse(raw)).toMatchObject({

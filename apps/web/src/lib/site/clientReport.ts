@@ -32,18 +32,11 @@ export function reportClientError(report: ClientErrorReport): void {
 	});
 
 	try {
-		const blob = new Blob([body], { type: 'application/json' });
-		if (typeof navigator !== 'undefined' && navigator.sendBeacon?.(CLIENT_ERROR_ENDPOINT, blob)) {
-			return;
-		}
-	} catch {
-		// Fall through to the keepalive fetch.
-	}
-	try {
 		void fetch(CLIENT_ERROR_ENDPOINT, {
 			method: 'POST',
 			body,
 			keepalive: true,
+			referrerPolicy: 'no-referrer',
 			headers: { 'content-type': 'application/json' },
 		}).catch(() => {});
 	} catch {
