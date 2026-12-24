@@ -17,6 +17,7 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import typer
@@ -31,6 +32,9 @@ PROVIDER_TIMEOUT_ENV = "TRANSIT_CLEAN_PROVIDER_TIMEOUT_SECONDS"
 # three-day catch-up; days already published stay published when a child is stopped.
 DEFAULT_PROVIDER_TIMEOUT_SECONDS = 90 * 60
 _TERMINATE_GRACE_SECONDS = 5.0
+# The parent names a file where each provider child writes how many days it built, so a
+# scheduled run that built nothing new can skip the open data catalog rebuild.
+BUILT_REPORT_ENV = "TRANSIT_CLEAN_BUILT_REPORT"
 
 ProviderCommandBuilder = Callable[[str, datetime, bool], Sequence[str]]
 
@@ -239,12 +243,17 @@ def _run_provider_child(
     *,
     deadline_seconds: float,
     grace_seconds: float = _TERMINATE_GRACE_SECONDS,
+    report_path: Path | None = None,
 ) -> ProviderFailure | None:
     sys.stdout.flush()
     sys.stderr.flush()
     with TemporaryDirectory(prefix=f"clean-provider-{provider}-") as scratch_dir:
         env = os.environ.copy()
         env["TMPDIR"] = scratch_dir
+        if report_path is not None:
+            env[BUILT_REPORT_ENV] = str(report_path)
+        else:
+            env.pop(BUILT_REPORT_ENV, None)
         if os.name == "nt":
             env["TEMP"] = scratch_dir
             env["TMP"] = scratch_dir
@@ -301,16 +310,24 @@ def run_scheduled(
     entries = plan_entries(active_registry)
     succeeded: list[str] = []
     failures: list[ProviderFailure] = []
-    for entry in entries:
-        provider = str(entry["provider"])
-        typer.echo(f"{'Timing stretches for' if stretch else 'Cleaning'} {provider}")
-        command = build_command(provider, scheduled_at, stretch)
-        failure = _run_provider_child(provider, command, deadline_seconds=timeout)
-        if failure is None:
-            succeeded.append(provider)
-        else:
-            failures.append(failure)
-            typer.echo(f"Failed {provider}: {failure.reason}", err=True)
+    # None means at least one provider did not report, so the total is unknown.
+    built_total: int | None = 0
+    with TemporaryDirectory(prefix="clean-reports-") as reports_dir:
+        for index, entry in enumerate(entries):
+            provider = str(entry["provider"])
+            typer.echo(f"{'Timing stretches for' if stretch else 'Cleaning'} {provider}")
+            command = build_command(provider, scheduled_at, stretch)
+            report_path = Path(reports_dir) / f"{index}.json"
+            failure = _run_provider_child(
+                provider, command, deadline_seconds=timeout, report_path=report_path
+            )
+            if failure is None:
+                succeeded.append(provider)
+                built = _read_built_report(report_path)
+                built_total = None if built is None or built_total is None else built_total + built
+            else:
+                failures.append(failure)
+                typer.echo(f"Failed {provider}: {failure.reason}", err=True)
     if failures:
         mode_label = "stretch-days" if stretch else "clean-days"
         summary = ", ".join(f"{item.provider} ({item.reason})" for item in failures)
@@ -320,8 +337,48 @@ def run_scheduled(
             err=True,
         )
     elif not stretch and os.environ.get("TRANSIT_PUBLISH_OPEN_DATA") == "1":
-        _run_open_data()
+        if built_total == 0 and _open_data_catalog_exists():
+            # The catalog lists measured days only, so with no new day it would come out the
+            # same; rebuilding it reads every published day from R2 for about 20 minutes.
+            typer.echo(
+                "Skipped the open data catalog: no provider built a new day and the "
+                "published catalog is present (--run-open-data rebuilds it on demand)"
+            )
+        else:
+            _run_open_data()
     return ScheduledRunResult(succeeded=tuple(succeeded), failed=tuple(failures))
+
+
+def _read_built_report(path: Path) -> int | None:
+    """Return the days a provider child reported building, or None when unknown."""
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    built = payload.get("built") if isinstance(payload, dict) else None
+    if not isinstance(built, int) or isinstance(built, bool) or built < 0:
+        return None
+    return built
+
+
+def _write_built_report(built: int) -> None:
+    target = os.environ.get(BUILT_REPORT_ENV, "").strip()
+    if not target:
+        return
+    Path(target).write_text(json.dumps({"built": built}), encoding="utf-8")
+
+
+def _open_data_catalog_exists() -> bool:
+    """Whether the published catalog is present; any doubt answers False so it rebuilds."""
+    from transit_ops.ingestion.storage import storage_for_location
+    from transit_ops.open_data_catalog import OPEN_DATA_PREFIX
+
+    try:
+        storage, prefix = storage_for_location("s3://transit-clean", "DEST")
+        return bool(storage.exists(f"{prefix}{OPEN_DATA_PREFIX}/catalog.json"))
+    except Exception as error:
+        typer.echo(f"Could not check the open data catalog, rebuilding it: {error}", err=True)
+        return False
 
 
 def _parse_scheduled_at(value: str | None) -> datetime:
@@ -338,7 +395,7 @@ def _parse_scheduled_at(value: str | None) -> datetime:
 
 def _run_provider(provider: str, *, scheduled_at: datetime, stretch: bool = False) -> None:
     try:
-        run_clean_days(
+        built = run_clean_days(
             provider,
             "s3://transit-raw",
             "s3://transit-clean",
@@ -349,11 +406,12 @@ def _run_provider(provider: str, *, scheduled_at: datetime, stretch: bool = Fals
     except typer.Exit as error:
         if error.exit_code:
             raise SystemExit(error.exit_code) from None
+        return
+    if isinstance(built, int) and not isinstance(built, bool):
+        _write_built_report(built)
 
 
 def _run_open_data() -> None:
-    from pathlib import Path
-
     from transit_ops.open_data_catalog import publish_open_data_catalog
 
     mirror_env = os.environ.get("TRANSIT_OPEN_DATA_LOCAL_MIRROR", "").strip()

@@ -261,6 +261,7 @@ def test_the_scheduled_services_run_in_order(monkeypatch: pytest.MonkeyPatch) ->
         command: list[str] | tuple[str, ...],
         *,
         deadline_seconds: float,
+        **_kwargs: object,
     ) -> None:
         assert deadline_seconds > 0
         stretch = "--stretch" in command

@@ -349,8 +349,10 @@ def run_clean_days(
     clean_tables: bool = True,
     stretch_tables: bool = True,
     lease_held: bool = False,
-) -> None:
+) -> int:
     """Clean explicit dates or catch up as of the scheduled run's start time.
+
+    Returns how many measured v13 days this run built and published.
 
     ``clean_tables`` builds missing v13 days and ``stretch_tables`` builds the
     stretch timing of v13 days that exist. The scheduled service runs them as two
@@ -581,3 +583,4 @@ def run_clean_days(
         typer.echo(f"{day}: {reason}", err=True)
     if failed:
         raise typer.Exit(1)
+    return len(built)
