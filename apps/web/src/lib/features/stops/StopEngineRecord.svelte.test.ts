@@ -158,31 +158,21 @@ describe('StopEngineRecord wheelchair boarding', () => {
 });
 
 describe('the door to the Record map', () => {
+	const counts = { classified: 1000, on_time: 400, late: 587, early: 13 };
+	const day = '2026-12-04';
+	const dates = { start_date: day, end_date: day, days_included: [day], days_measured: [day] };
 	const late = {
 		kind: 'answer' as const,
 		answer: {
 			form: 'measure',
 			state: 'measured',
-			state_text: { en: 'Measured', fr: 'Mesuré' },
 			value: { on_time: 0.4, late: 0.587, early: 0.013 },
 			coverage_note: null,
-			info: [],
-			evidence: {
-				start_date: '2026-12-04',
-				end_date: '2026-12-04',
-				days_included: ['2026-12-04'],
-				days_measured: ['2026-12-04'],
-				days_not_measured: [],
-				cleaning_versions: [13],
-				method_version: 'test',
-				query_ms: 1,
-				counts: { classified: 1000, on_time: 400, late: 587, early: 13 },
-			},
+			evidence: { ...dates, days_not_measured: [], counts },
 		},
 	};
 	const withPunctuality = (answer: unknown) => ({
 		...props,
-		vehicleTypes: [3],
 		url: new URL(
 			'https://transit.yesid.dev/stop/S1?provider=newcity&time_band=morning&route_type=3',
 		),
@@ -209,7 +199,6 @@ describe('the door to the Record map', () => {
 				recordFrom: '2026-12-04',
 				recordTo: '2026-12-04',
 				time_band: 'morning',
-				route_type: '3',
 				mapLayer: 'stops',
 				focus: 'stop:S1',
 			},
@@ -221,8 +210,11 @@ describe('the door to the Record map', () => {
 		);
 	});
 
-	it('is absent where only a timetable is published', () => {
-		const view = render(StopEngineRecord, { props: { ...props, scheduleOnly: true } });
-		expect(view.container.querySelector('[data-slot="map-entry"]')).toBeNull();
+	it('is absent where only a timetable is published, or the map has nothing of the stop', () => {
+		for (const closed of [{ scheduleOnly: true }, { realTime: false }]) {
+			const view = render(StopEngineRecord, { props: { ...props, ...closed } });
+			expect(view.container.querySelector('[data-slot="map-entry"]')).toBeNull();
+			view.unmount();
+		}
 	});
 });

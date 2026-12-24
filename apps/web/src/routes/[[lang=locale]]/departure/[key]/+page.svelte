@@ -2,11 +2,8 @@
 	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 	import RecordScreen from '#lib/features/record/RecordScreen.svelte';
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
-	import { lineRoute } from '#lib/features/mapEntry/lineRoute.svelte.ts';
+	import LineMapEntry from '#lib/features/mapEntry/LineMapEntry.svelte';
 	import { mapEntry } from '#lib/features/mapEntry/mapEntry.ts';
-	import MapEntryCard from '#lib/features/mapEntry/MapEntryCard.svelte';
-	import { cityProjection } from '#lib/features/mapEntry/posterProjection.ts';
-	import { lineIsScheduleOnly } from '#lib/site/providerCapabilities.ts';
 	import { page } from '$app/state';
 	import { SvelteURL } from 'svelte/reactivity';
 	import { Button } from '@yesid/ui/button';
@@ -140,34 +137,26 @@
 			setParams: data.mode === 'record' ? { day: activeDay } : undefined,
 		}),
 	);
-	const route = lineRoute(() => ({
-		city: data.city,
-		line: data.identity?.line ?? '',
-		project: data.mapPicture && cityProjection(data.provider),
-	}));
-	/** The door to this departure's line on the live map, in Live view. */
+	/** The door to this departure's line on the live map. */
 	const entry = $derived.by(() => {
-		if (data.mode !== 'live' || !data.identity || data.lineMissing) return null;
+		if (!data.identity) return null;
 		const { line: id } = data.identity;
-		const type = display.directory.type(id);
 		return mapEntry(
 			{
 				kind: 'line',
 				id,
 				name: display.lineName(id),
-				types: [type],
-				live:
-					data.provider?.inputs.vehicle_positions !== false &&
-					!lineIsScheduleOnly(data.provider, id, type),
+				type: display.directory.type(id),
+				live: data.provider?.inputs.vehicle_positions !== false,
 			},
-			'live',
+			data.mode,
 			{
 				locale: data.lang,
 				city: data.city,
 				source: pinned,
 				placement: 'departure',
-				hasRecord: true,
-				picture: data.mapPicture && { ...data.mapPicture, drawing: { routes: route() } },
+				realTime: data.realTime,
+				picture: data.mapPicture,
 			},
 		);
 	});
@@ -298,9 +287,8 @@
 {/snippet}
 
 {#snippet lineDoor()}
-	{#if entry}
-		<!-- The answer pulls what follows it closer from 80rem; the card keeps the page's own gap. -->
-		<div class="min-w-0 min-[1280px]:mt-4 print:hidden"><MapEntryCard {entry} /></div>
+	{#if entry && data.identity}
+		<LineMapEntry {entry} city={data.city} line={data.identity.line} />
 	{/if}
 {/snippet}
 

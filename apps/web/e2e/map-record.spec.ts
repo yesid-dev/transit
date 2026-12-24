@@ -256,25 +256,54 @@ for (const locale of ['en', 'fr'] as const) {
 		}
 	});
 
-	test(`${locale} Line Record opens the late stops of the same line, dates and direction`, async ({
+	test(`${locale} Line Record opens its late stops, then its corridors, for the same line, dates and direction`, async ({
 		page,
 	}) => {
 		const received = await recordMapFixture(page);
-		await page.goto(`${prefix}/lines/24?${recordMapPeriod}&direction=0`);
+		const controls = { day_type: 'weekday', time_band: 'morning' };
+		await page.goto(
+			`${prefix}/lines/24?${recordMapPeriod}&direction=0&${new URLSearchParams(controls)}`,
+		);
 		await page
 			.getByRole('link', {
-				name: mapEntryCopy[locale].line.record.title({ number: '24', label: '24' }),
+				name: mapEntryCopy[locale].on.record(fr ? 'Ligne 24' : 'Line 24'),
 			})
+			.click();
+		await waitForMapReady(page);
+		const address = () => Object.fromEntries(new URL(page.url()).searchParams);
+		const kept = {
+			...Object.fromEntries(new URLSearchParams(recordMapPeriod)),
+			...controls,
+			recordLine: '24',
+			recordDirection: '0',
+		};
+		expect(address()).toEqual({ ...kept, mapLayer: 'stops' });
+		const asked = {
+			city: 'stm',
+			direction: '0',
+			from: '2026-11-18',
+			to: '2026-11-21',
+			day_type: 'weekday',
+			hour_from: '5',
+			hour_to: '9',
+		};
+		await expect
+			.poll(() => Object.fromEntries(received.at(-1) ?? []))
+			.toEqual({ ...asked, lines: '["24"]' });
+		await openMapInView(page);
+		const list = page.getByRole('heading', { name: fr ? /, ligne 24$/u : /, line 24$/u });
+		await expect(list).toBeVisible();
+
+		// The line's stretches are one layer away, still for this line and direction.
+		await openMapControls(page);
+		await page
+			.getByRole('radiogroup', { name: fr ? 'Couche' : 'Layer' })
+			.getByRole('radio', { name: fr ? 'Retard à l’horaire' : 'Schedule delay' })
 			.click();
 		await expect
 			.poll(() => Object.fromEntries(received.at(-1) ?? []))
-			.toMatchObject({
-				city: 'stm',
-				lines: '["24"]',
-				direction: '0',
-				from: '2026-11-18',
-				to: '2026-11-21',
-			});
+			.toEqual({ ...asked, line: '24' });
+		await expect.poll(address).toEqual({ ...kept, mapLayer: 'corridors' });
 	});
 }
 

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { mapEntryCopy } from '../src/lib/features/mapEntry/mapEntry.copy';
 import { PUBLISHED_LOCALES } from '../src/lib/i18n/config';
 import { localizeHref } from '../src/lib/i18n/routing';
@@ -15,63 +15,67 @@ const controls = {
 	recordFrom: '2026-11-08',
 	recordTo: '2026-11-14',
 	day_type: 'weekday',
-	time_band: 'am_peak',
+	time_band: 'morning',
 };
 const line24 = { number: '24', label: '24' };
+const nothing = { rings: 0, dots: 0, routes: 0, late: 0 };
+/** Each page with a card: what it says once it has a reading, what it opens, and what it draws. */
 const cards = [
 	{
 		path: '/stop/S1',
 		view: 'record',
-		words: (t: Copy) => ({ title: t.stop.record.title(null), line: t.stop.record.line }),
-		fact: {
-			en: '15.0% of arrivals here were late',
-			fr: '15,0 % des passages ici étaient en retard',
-		},
+		fact: ['15.0% of arrivals here were late', '15,0 % des passages ici étaient en retard'],
 		opens: { mapLayer: 'stops', focus: 'stop:S1' },
+		draws: { ...nothing, rings: 1 },
 	},
 	{
 		path: '/stop/S1',
 		view: 'live',
-		words: (t: Copy) => ({ title: t.stop.live.title(null), line: t.stop.live.line }),
-		fact: {
-			en: 'Next: line 24 in 5 min',
-			fr: 'Prochain véhicule : ligne 24 dans 5 min',
-		},
+		fact: ['Next: line 24 in 5 min', 'Prochain véhicule : ligne 24 dans 5 min'],
 		opens: { focus: 'stop:S1' },
+		draws: { ...nothing, rings: 1 },
 	},
 	{
 		path: '/lines/24',
 		view: 'record',
-		words: (t: Copy) => ({ title: t.line.record.title(line24), line: t.line.record.line }),
-		fact: null,
+		fact: [
+			'Most late arrivals: 12.0% at B9 Atwater',
+			'Le plus de retards : 12,0 % à l’arrêt B9 Atwater',
+		],
 		opens: { mapLayer: 'stops', recordLine: '24' },
+		// Its stops as dots, outlined, and the latest one ringed.
+		draws: { ...nothing, rings: 1, dots: 2 },
 	},
 	{
 		path: '/lines/24',
 		view: 'live',
-		words: (t: Copy) => ({ title: t.line.live.title(line24), line: t.line.live.line }),
-		fact: {
-			en: 'Furthest behind: 8.5 min, next stop B9 Atwater',
-			fr: 'Plus en retard : 8,5 min, prochain arrêt B9 Atwater',
-		},
+		fact: [
+			'Furthest behind: 8.5 min, next stop B9 Atwater',
+			'Plus en retard : 8,5 min, prochain arrêt B9 Atwater',
+		],
 		opens: { line: '24' },
+		draws: { ...nothing, routes: 2, late: 1 },
 	},
 	{
 		path: '/departure/24-0-0700',
 		view: 'live',
-		words: (t: Copy) => ({ title: t.line.live.title(line24), line: t.line.live.line }),
 		fact: null,
 		opens: { line: '24' },
+		draws: { ...nothing, routes: 2 },
 	},
 ] as const;
-type Copy = (typeof mapEntryCopy)[(typeof PUBLISHED_LOCALES)[number]];
+
+async function settled(page: Page) {
+	await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
+	await expect(page.locator('[data-slot="screen-answer"] [data-slot="answer-lead"]')).toBeVisible();
+}
 
 for (const locale of PUBLISHED_LOCALES)
-	for (const { path, view, words, fact, opens } of cards)
-		test(`${locale}: ${path} opens the ${view} map from one card of one height`, async ({
-			page,
-		}) => {
-			const { title, line } = words(mapEntryCopy[locale]);
+	for (const { path, view, fact, opens, draws } of cards)
+		test(`${locale}: ${path} opens the ${view} map from one card`, async ({ page }) => {
+			const t = mapEntryCopy[locale];
+			const stop = path.startsWith('/stop');
+			const staticLine = stop ? t.stop[view] : t.line[view];
 			const refresh = await installStopCapture(page, 'stm', 'S1', at);
 			await page.route(captureUrl, async (route) => {
 				const now = await page.evaluate(() => Date.now());
@@ -81,7 +85,6 @@ for (const locale of PUBLISHED_LOCALES)
 			await page.route('**/api/schedule-map?*', (route) => {
 				const coordinates = [
 					[-73.62, 45.48],
-					[-73.6, 45.5],
 					[-73.58, 45.53],
 				];
 				const route_shapes = { 24: [{ dir: 0, shape: { type: 'LineString', coordinates } }] };
@@ -91,21 +94,22 @@ for (const locale of PUBLISHED_LOCALES)
 			await page.goto(localizeHref(`${path}?${query}`, locale, 'stm'));
 			const card = page.locator('[data-slot="map-entry"]');
 			const link = card.getByRole('link');
-			await expect(link).toHaveAccessibleName(title);
+			await expect(link).toHaveAccessibleName(
+				t.on[view](stop ? t.stop.name(null) : t.line.name(line24)),
+			);
 			await expect(card.locator('img')).toHaveCount(2);
-			await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
+			await settled(page);
 			if (view === 'live' && fact) {
-				await expect(link).toHaveAccessibleDescription(line);
+				await expect(link).toHaveAccessibleDescription(staticLine);
 				await refresh();
 			}
-			await expect(link).toHaveAccessibleDescription(fact?.[locale] ?? line);
-			await expect(
-				page.locator('[data-slot="screen-answer"] [data-slot="answer-lead"]'),
-			).toBeVisible();
-			// A line in Live view is drawn as it runs, with its vehicles; the rest is stops.
-			const live = view === 'live' && 'line' in opens;
-			await expect(card.locator('path[d*="L"]')).toHaveCount(live ? 2 : 0);
-			await expect(card.locator('[data-status="late"]')).toHaveCount(live && fact ? 1 : 0);
+			await expect(link).toHaveAccessibleDescription(fact?.[locale === 'fr' ? 1 : 0] ?? staticLine);
+
+			await expect(card.locator('.ring')).toHaveCount(draws.rings);
+			await expect(card.locator('path[d*="h0"]')).toHaveCount(draws.dots);
+			await expect(card.locator('path[d*="L"]')).toHaveCount(draws.routes);
+			await expect(card.locator('[data-status="late"]')).toHaveCount(draws.late);
+
 			await expect(page.getByRole('main').locator('a[href*="/map?"]')).toHaveCount(1);
 			const target = new URL((await link.getAttribute('href'))!, page.url());
 			expect(target.pathname).toBe(locale === 'fr' ? '/fr/map' : '/map');
@@ -116,37 +120,93 @@ for (const locale of PUBLISHED_LOCALES)
 				...opens,
 			});
 
-			// The sentence shown, the static line and a stop with a very long name: one height, and only
-			// the long name is cut.
-			const long = `${fact?.[locale] ?? line} ${'Côte-Saint-Luc / Notre-Dame '.repeat(6)}`;
-			const measure = (text: string) =>
-				link.evaluate((anchor, text) => {
-					const sentence = document.getElementById(anchor.getAttribute('aria-describedby')!)!;
-					sentence.textContent = text;
-					return {
-						height: anchor.closest('[data-slot="map-entry"]')!.getBoundingClientRect().height,
-						cut:
-							sentence.scrollHeight > sentence.clientHeight ||
-							sentence.scrollWidth > sentence.clientWidth,
-						sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-					};
-				}, text);
+			// The whole sentence shows at every width, and nothing pushes the page sideways.
+			const sentence = page.locator(`[id="${await link.getAttribute('aria-describedby')}"]`);
+			for (const [width, text] of [
+				[360, 100],
+				[390, 100],
+				[390, 200],
+				[1440, 100],
+			]) {
+				await page.setViewportSize({ width: width!, height: 900 });
+				await page.evaluate((text) => (document.documentElement.style.fontSize = `${text}%`), text);
+				const cut = await sentence.evaluate((node) => ({
+					sentence: node.scrollHeight > node.clientHeight || node.scrollWidth > node.clientWidth,
+					page: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+				}));
+				expect(cut, `${width}px at ${text}%`).toEqual({ sentence: false, page: false });
+			}
+		});
+
+test('a card keeps its height whatever its title, its sentence and its picture', async ({
+	page,
+}) => {
+	const heightWith = (title: string, sentence: string) =>
+		page.locator('[data-slot="map-entry"]').evaluate(
+			(card, [title, sentence]) => {
+				const link = card.querySelector('a')!;
+				link.textContent = title!;
+				document.getElementById(link.getAttribute('aria-describedby')!)!.textContent = sentence!;
+				return card.getBoundingClientRect().height;
+			},
+			[title, sentence],
+		);
+	const t = mapEntryCopy.fr;
+	const named = { number: null, label: 'Montmorency / Côte-Vertu / Bois-Franc par Snowdon' };
+	const late = `${t.furthestBehind} 12,5 min${t.nextStop('Édouard-Montpetit / Vincent-d’Indy')}`;
+
+	for (const pictured of [true, false]) {
+		// Without its pictures the card falls back to words.
+		if (!pictured) await page.route('**/map/*.avif', (route) => route.abort());
+		await page.goto('/fr/lines/24?provider=stm&frameMode=live');
+		await settled(page);
+		await page.locator('[data-slot="map-entry"]').scrollIntoViewIfNeeded();
+		await expect(page.locator('[data-slot="map-entry"] img')).toHaveCount(pictured ? 2 : 0);
+		for (const density of ['compact', 'default'])
 			for (const [width, text] of [
 				[360, 100],
 				[390, 100],
 				[390, 200],
 				[768, 100],
 				[1440, 100],
-			] as const) {
-				await page.setViewportSize({ width, height: 900 });
-				await page.evaluate((text) => (document.documentElement.style.fontSize = `${text}%`), text);
-				const shown = await measure(fact?.[locale] ?? line);
-				expect(shown, `${width}px at ${text}%`).toMatchObject({ cut: false, sideways: 0 });
-				expect(await measure(line)).toEqual(shown);
-				expect(await measure(long)).toEqual({ ...shown, cut: true });
-				test.info().annotations.push({
-					type: `card height at ${width}px, ${text}% text`,
-					description: `${shown.height}`,
-				});
+				[1920, 100],
+			]) {
+				await page.setViewportSize({ width: width!, height: 900 });
+				await page.locator('html').evaluate(
+					(html, [density, text]) => {
+						html.dataset.density = `${density}`;
+						html.style.fontSize = `${text}%`;
+					},
+					[density, text],
+				);
+				for (const line of [line24, named]) {
+					const title = t.on.live(t.line.name(line));
+					const plain = await heightWith(title, t.line.live);
+					const where = [width, text, density, pictured ? 'pictured' : 'words only', title].join(
+						', ',
+					);
+					expect(await heightWith(title, late), where).toBe(plain);
+					expect(await heightWith(title, `${late} ${late}`), where).toBe(plain);
+				}
 			}
-		});
+	}
+});
+
+test('a page without a card never asks for a route', async ({ page }) => {
+	const asked: string[] = [];
+	page.on('request', (request) => {
+		if (new URL(request.url()).pathname === '/api/schedule-map') asked.push(request.url());
+	});
+	const cardsOn = async (path: string) => {
+		await page.goto(`${path}&provider=stm`);
+		await settled(page);
+		await page.waitForLoadState('networkidle');
+		return page.locator('[data-slot="map-entry"]').count();
+	};
+	// A schedule-only line, then a departure in Record view.
+	expect(await cardsOn('/lines/9004?frameMode=live')).toBe(0);
+	expect(await cardsOn('/departure/24-0-0700?frameMode=record')).toBe(0);
+	expect(asked).toEqual([]);
+	expect(await cardsOn('/lines/24?frameMode=live')).toBe(1);
+	expect(asked).toHaveLength(1);
+});

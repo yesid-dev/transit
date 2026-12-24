@@ -6,7 +6,11 @@ import { detailNotFoundCopy } from '#lib/site/errorPage.ts';
 import { frameClock, parseAnswerFrameState, setFrameMode } from '#lib/site/frameState.ts';
 import { lineFrameView } from '#lib/site/lineFrame.ts';
 import { createLineDirectory } from '#lib/site/lineDirectory.ts';
-import { lineIsScheduleOnly, providerHasAlerts } from '#lib/site/providerCapabilities.ts';
+import {
+	lineIsScheduleOnly,
+	linesHaveRealTime,
+	providerHasAlerts,
+} from '#lib/site/providerCapabilities.ts';
 import { routeNameFallback } from '#lib/site/nameFallback.ts';
 import { linePageTitle } from '#lib/seo/riderPageTitle.ts';
 import { error, redirect } from '@sveltejs/kit';
@@ -98,6 +102,10 @@ export const load: PageServerLoad = async (event) => {
 		stopCodes: Object.fromEntries(
 			stops.flatMap((stop) => (stop.code ? [[stop.id, stop.code]] : [])),
 		),
+		// The Record map shows a line by its stops, so a line with none left has nothing there.
+		realTime:
+			(frameLive || stops.length > 0) &&
+			linesHaveRealTime(provider, [{ id, type: directory.type(id) }]),
 		mapPicture: subjectPicture(provider, stops),
 		seoTitle: linePageTitle(name),
 		record:

@@ -91,7 +91,7 @@
 		record,
 		heading,
 		lineCount,
-		vehicleTypes = [],
+		realTime = true,
 		mapPicture = null,
 		scheduleOnly = false,
 	}: {
@@ -103,8 +103,8 @@
 		record: Ready<ReturnType<typeof loadStopRecord>>;
 		heading: Snippet;
 		lineCount: number;
-		/** The vehicle types of the lines that stop here. */
-		vehicleTypes?: readonly (number | null)[];
+		/** The agency publishes real-time data for a line that stops here. */
+		realTime?: boolean;
 		/** The city's basemap picture framed on this stop. */
 		mapPicture?: MapEntryPicture | null;
 		/** Every line here is one the agency publishes no live data for, such as a metro. */
@@ -180,18 +180,14 @@
 	const outcomeOf = readings.outcome;
 	const answerOf = readings.answer;
 	const entry = $derived(
-		mapEntry(
-			{ kind: 'stop', id: stop.id, code: code || null, types: vehicleTypes, live: !scheduleOnly },
-			'record',
-			{
-				locale,
-				city: record.city,
-				source: pinned,
-				placement: 'stop',
-				hasRecord: true,
-				picture: mapPicture,
-			},
-		),
+		mapEntry({ kind: 'stop', id: stop.id, code: code || null, live: true }, 'record', {
+			locale,
+			city: record.city,
+			source: pinned,
+			placement: 'stop',
+			realTime,
+			picture: mapPicture,
+		}),
 	);
 	const punctuality = createSettledAwait(() => answers.punctuality);
 	/** A rate the card draws as a figure. */

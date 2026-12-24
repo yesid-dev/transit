@@ -11,9 +11,7 @@ import { frameCentre, type PosterFrame, type PosterPoint } from './posterProject
 /** One stop or one line, as its own page knows it. */
 interface OneSubject {
 	readonly id: string;
-	/** The vehicle types that serve it. The map keeps the page's type only when it is all of them. */
-	readonly types: readonly (number | null)[];
-	/** False when the agency publishes nothing the live map could show of it. */
+	/** For the live map alone: predictions are published for the stop, or positions for the line. */
 	readonly live: boolean;
 }
 
@@ -28,6 +26,7 @@ export type MapEntrySubject =
 	| (OneSubject & {
 			readonly kind: 'line';
 			readonly name: Pick<LineName, 'number' | 'label'>;
+			readonly type: number | null;
 			/** The one way the page reads, or null for both. */
 			readonly direction?: string | null;
 	  });
@@ -57,8 +56,13 @@ export interface MapEntryPage {
 	/** The page's address, whose period, days, time of day and vehicle type the map keeps. */
 	readonly source: URL;
 	readonly placement: MapEntryPlacement;
+	/**
+	 * False when the map has nothing of the subject to show in either view: no real-time data is
+	 * published for it, or the timetable doesn't place it.
+	 */
+	readonly realTime?: boolean;
 	/** False until the city's first day of record, when only the live map has something to show. */
-	readonly hasRecord: boolean;
+	readonly hasRecord?: boolean;
 	/** The city's own picture, framed on the subject, or null for a card in words only. */
 	readonly picture: MapEntryPicture | null;
 }
@@ -77,67 +81,56 @@ export interface MapEntry {
 	readonly picture: MapEntryPicture | null;
 }
 
+/** A line's page ignores the vehicle type, but the map hides every other type: keep only its own. */
+const typeChosenOn = ({ searchParams }: URL) =>
+	parseFrameRouteType(searchParams.get('route_type')) ??
+	parseFrameRouteType(searchParams.get('vehicleType'));
+
 /** A subject's words, and the map address that opens on it. */
-function doorOf(subject: MapEntrySubject, mode: FrameMode, locale: Locale) {
+function doorOf(subject: MapEntrySubject, mode: FrameMode, locale: Locale, source: URL) {
 	const copy = mapEntryCopy[locale];
 	if (subject.kind === 'network') return { ...copy.network[mode], params: undefined };
 	const layer = mode === 'record' ? { mapLayer: 'stops' } : {};
-	if (subject.kind === 'stop') {
-		const { title, line } = copy.stop[mode];
+	if (subject.kind === 'stop')
 		return {
-			title: title(subject.code),
-			line,
-			params: { ...layer, focus: mapFocusValue('stop', subject.id) },
+			title: copy.on[mode](copy.stop.name(subject.code)),
+			line: copy.stop[mode],
+			// The stop's page counts every vehicle type, so its map must too.
+			params: { ...layer, focus: mapFocusValue('stop', subject.id), route_type: null },
 		};
-	}
-	const { title, line } = copy.line[mode];
 	const { id, direction } = subject;
 	return {
-		title: title(subject.name),
-		line,
-		params:
-			mode === 'live'
+		title: copy.on[mode](copy.line.name(subject.name)),
+		line: copy.line[mode],
+		params: {
+			...(mode === 'live'
 				? { line: id }
-				: { ...layer, recordLine: id, ...(direction ? { recordDirection: direction } : {}) },
+				: { ...layer, recordLine: id, ...(direction ? { recordDirection: direction } : {}) }),
+			...(typeChosenOn(source) === subject.type ? {} : { route_type: null }),
+		},
 	};
-}
-
-/** A page about one stop or line ignores the vehicle type, but the map hides every other type. */
-function keepsVehicleType(source: URL, types: readonly (number | null)[]) {
-	const chosen =
-		parseFrameRouteType(source.searchParams.get('route_type')) ??
-		parseFrameRouteType(source.searchParams.get('vehicleType'));
-	return types.length > 0 && types.every((type) => type === chosen);
 }
 
 /**
  * The door to a subject's map in the page's own view, or null when there is no city to open or the
- * map has nothing of the subject to show.
+ * map has nothing of the subject to show. Every rule for a page without a card is here.
  */
 export function mapEntry(
 	subject: MapEntrySubject,
 	view: FrameMode,
-	{ locale, city, source, placement, hasRecord, picture }: MapEntryPage,
+	{ locale, city, source, placement, realTime = true, hasRecord = true, picture }: MapEntryPage,
 ): MapEntry | null {
-	if (!city) return null;
-	const mode = hasRecord ? view : 'live';
-	const one = subject.kind === 'network' ? null : subject;
-	if (one && mode === 'live' && !one.live) return null;
-	const { title, line, params } = doorOf(subject, mode, locale);
+	if (!city || !realTime) return null;
+	const mode = view === 'record' && !hasRecord ? 'live' : view;
+	if (subject.kind !== 'network' && mode === 'live' && !subject.live) return null;
+	// The Record map has no single departure to show.
+	if (placement === 'departure' && mode === 'record') return null;
+	const { title, line, params } = doorOf(subject, mode, locale, source);
 	return {
 		subject: subject.kind,
 		door: {
 			view: mode,
-			href: frameLink('/map', {
-				locale,
-				city,
-				mode,
-				source,
-				params: {
-					...params,
-					...(one && !keepsVehicleType(source, one.types) ? { route_type: null } : {}),
-				},
-			}),
+			href: frameLink('/map', { locale, city, mode, source, params }),
 			title,
 			staticLine: line,
 		},

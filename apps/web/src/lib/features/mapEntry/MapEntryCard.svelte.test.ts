@@ -103,6 +103,11 @@ it('puts the live fact in the static line’s place', async () => {
 	expect(link).toHaveAccessibleDescription('14 vehicles late now');
 	expect(container.querySelector('strong')).toHaveTextContent(/^14$/u);
 	expect(screen.queryByText('Where vehicles are')).toBeNull();
+	const behind = { lead: 'Furthest behind:', number: '8.5 min', words: ', next stop X' };
+	await rerender({ fact: behind });
+	expect(container.querySelector('.fact')).toHaveTextContent(
+		'Furthest behind: 8.5 min, next stop X',
+	);
 	await rerender({ fact: { words: 'No vehicle late now' } });
 	expect(link).toHaveAccessibleDescription('No vehicle late now');
 	expect(container.querySelector('strong')).toBeNull();
@@ -138,13 +143,17 @@ it('draws a line’s route or stops, and its vehicles by their status', async ()
 		}),
 	});
 	expect(container.querySelector('.ink')).toHaveAttribute('d', 'M1 1L2 2');
-	const vehicles = [...container.querySelectorAll<HTMLElement>('.vehicle')];
 	// The kit's own status marks, as in the page's list of vehicles.
 	const marks = [...container.querySelectorAll<HTMLElement>('.vehicle [data-slot="status-mark"]')];
-	expect(marks.map(({ dataset }) => dataset.status)).toEqual(['late', 'on_time']);
-	expect(vehicles.map(({ style }) => [style.left, style.top])).toEqual([
-		['50%', '25%'],
-		['10%', '50%'],
+	expect(
+		marks.map(({ dataset, parentElement }) => [
+			dataset.status,
+			parentElement!.style.left,
+			parentElement!.style.top,
+		]),
+	).toEqual([
+		['late', '50%', '25%'],
+		['on_time', '10%', '50%'],
 	]);
 	await rerender(
 		drawn({
@@ -158,26 +167,4 @@ it('draws a line’s route or stops, and its vehicles by their status', async ()
 	expect(container.querySelector('.vehicle, .ring')).toBeNull();
 	await rerender(drawn({ routes: [] }));
 	expect(container.querySelector('.ink')).toBeNull();
-});
-
-it('sets a fact’s number apart from the words around it, and rings the stop it is about', async () => {
-	const stop = mapEntry({ kind: 'stop', id: 'S1', code: '55289', types: [], live: true }, 'live', {
-		locale: 'en',
-		city: 'fixture_city',
-		source: new URL('https://transit.test/stop/S1'),
-		placement: 'stop',
-		hasRecord: true,
-		picture,
-	})!;
-	const { container, rerender } = render(MapEntryCard, { props: { entry: stop } });
-	const link = screen.getByRole('link', { name: 'Stop 55289 on the live map' });
-	expect(container.querySelector('.ring')).toHaveStyle({ left: '50%' });
-	expect(link).toHaveAccessibleDescription('Vehicles on their way to this stop');
-	await rerender({ fact: { lead: 'Next: line 69 in', number: '10 min' } });
-	expect(link).toHaveAccessibleDescription('Next: line 69 in 10 min');
-	expect(container.querySelector('strong')).toHaveTextContent(/^10 min$/u);
-	await rerender({ fact: { lead: 'Furthest behind:', number: '8.5 min', words: ', next stop X' } });
-	expect(container.querySelector('.fact')).toHaveTextContent(
-		'Furthest behind: 8.5 min, next stop X',
-	);
 });

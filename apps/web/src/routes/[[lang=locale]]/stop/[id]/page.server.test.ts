@@ -17,6 +17,8 @@ function event({
 	scheduleOnly = false,
 	lang = 'en',
 	timetable = true,
+	positions = true,
+	routes = ['24'],
 }: {
 	id?: string;
 	query?: string;
@@ -24,6 +26,8 @@ function event({
 	scheduleOnly?: boolean;
 	lang?: 'en' | 'fr';
 	timetable?: boolean;
+	positions?: boolean;
+	routes?: string[];
 } = {}) {
 	const url = new URL(`https://transit.yesid.dev/stop/${id}?${query}`);
 	const fetch = vi.fn(() => new Promise<Response>(() => {}));
@@ -36,12 +40,12 @@ function event({
 			lang,
 			providerId: 'stm',
 			provider: {
-				inputs: { trip_updates: tripUpdates },
+				inputs: { trip_updates: tripUpdates, vehicle_positions: positions },
 				lines_without_live_data: scheduleOnly ? [{ route_ids: [], route_types: [1] }] : [],
 			},
 			schedule: timetable
 				? {
-						stops: [{ id: 'S1', name: '  Van Horne / Rockland ', code: '56789', routes: ['24'] }],
+						stops: [{ id: 'S1', name: '  Van Horne / Rockland ', code: '56789', routes }],
 						routes: [{ id: '24', type: 1 }],
 					}
 				: null,
@@ -119,6 +123,18 @@ describe('Stop capture and Record loading', () => {
 			]);
 		},
 	);
+
+	it.each(['frameMode=live', dated])('knows which stops the maps can show (%s)', async (query) => {
+		harness.getRecordAnswer.mockResolvedValue(identity('archived'));
+		const realTime = async (options: Parameters<typeof event>[0]) =>
+			(await load(event({ ...options, query })))?.realTime;
+		expect(await realTime({})).toBe(true);
+		expect(await realTime({ tripUpdates: false })).toBe(true);
+		expect(await realTime({ scheduleOnly: true })).toBe(false);
+		expect(await realTime({ routes: [] })).toBe(false);
+		expect(await realTime({ id: 'archived' })).toBe(false);
+		expect(await realTime({ tripUpdates: false, positions: false })).toBe(false);
+	});
 
 	it('keeps Live available for an archived stop without requesting capture', async () => {
 		harness.getRecordAnswer.mockResolvedValueOnce(identity('archived'));

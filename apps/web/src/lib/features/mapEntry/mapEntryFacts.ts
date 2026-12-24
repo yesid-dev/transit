@@ -59,7 +59,9 @@ export function lateArrivalsFact(
 
 /**
  * The line's stop with the largest late share, the one the Record map leads with: both ways pooled,
- * judged by the Engine's own limits, the first in the timetable on a tie. Null when none was late.
+ * judged by the Engine's own limits, the first in the timetable on a tie. Null when none was late,
+ * and when a stop that isn't among the line's current ones is the latest or ties with it: the map
+ * may lead with that one, so no other stop is named.
  */
 export function latestStop<S extends { readonly id: string }>(
 	byStop: RecordAnswer | null | undefined,
@@ -70,6 +72,7 @@ export function latestStop<S extends { readonly id: string }>(
 	if (!limits) return null;
 	const pooled = new Map<string, { late: number; classified: number; scheduled: number }>();
 	for (const { key, evidence } of byStop.cells) {
+		if (key.stop == null) continue;
 		const id = String(key.stop);
 		const sum = pooled.get(id) ?? { late: 0, classified: 0, scheduled: 0 };
 		sum.late += evidence.counts.late ?? 0;
@@ -77,16 +80,20 @@ export function latestStop<S extends { readonly id: string }>(
 		sum.scheduled += evidence.counts.scheduled ?? 0;
 		pooled.set(id, sum);
 	}
-	let latest: { stop: S; late: number } | null = null;
-	for (const stop of stops) {
-		const sum = pooled.get(stop.id);
-		if (!sum?.classified || sum.classified < limits.minimum_sample) continue;
-		const { late, classified, scheduled } = sum;
+	let worst = 0;
+	let leaders = new Set<string>();
+	for (const [id, { late, classified, scheduled }] of pooled) {
+		if (!classified || classified < limits.minimum_sample) continue;
 		if (scheduled && classified / scheduled < (limits.minimum_coverage ?? 0)) continue;
 		const share = thousandths(late / classified);
-		if (share > (latest?.late ?? 0)) latest = { stop, late: share };
+		if (share === 0 || share < worst) continue;
+		if (share > worst) leaders = new Set();
+		worst = share;
+		leaders.add(id);
 	}
-	return latest;
+	const named = stops.filter(({ id }) => leaders.has(id));
+	const [stop] = named;
+	return stop && named.length === leaders.size ? { stop, late: worst } : null;
 }
 
 export function latestStopFact(

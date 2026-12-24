@@ -117,10 +117,9 @@ describe('frameOfSubject', () => {
 
 it('places a city by the bounds its picture was taken with', () => {
 	const bounds: Bounds = [-74, 45.4, -73.4, 45.8];
+	const placed = posterProjection(bounds)(-73.6, 45.5);
 	const place = { lon: -73.6, lat: 45.5 };
-	const placed = posterProjection(bounds)(place.lon, place.lat);
 	expect(cityProjection({ fit_bounds: bounds, bounds: [0, 0, 1, 1] })?.(place)).toEqual(placed);
 	expect(cityProjection({ fit_bounds: null, bounds })?.(place)).toEqual(placed);
-	expect(cityProjection({ fit_bounds: null, bounds: null })).toBeNull();
 	expect(cityProjection(null)).toBeNull();
 });

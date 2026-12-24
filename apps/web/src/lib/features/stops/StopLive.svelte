@@ -54,7 +54,7 @@
 		id,
 		code,
 		lines,
-		vehicleTypes,
+		realTime,
 		mapPicture,
 		name,
 		operator,
@@ -75,8 +75,8 @@
 		/** The code on the stop's sign, if it has one. */
 		code: string | null;
 		lines: readonly string[];
-		/** The vehicle types of the lines that stop here. */
-		vehicleTypes: readonly (number | null)[];
+		/** The agency publishes real-time data for a line that stops here. */
+		realTime: boolean;
 		/** The city's basemap picture framed on this stop. */
 		mapPicture: MapEntryPicture | null;
 		name: string;
@@ -102,17 +102,14 @@
 		frameLink(path, { locale, city, source: url, ...(mode ? { mode } : {}) });
 	const display = transitDisplay();
 	const entry = $derived(
-		mapEntry(
-			{
-				kind: 'stop',
-				id,
-				code,
-				types: vehicleTypes,
-				live: tripUpdatesPublished && !scheduleOnly,
-			},
-			'live',
-			{ locale, city, source: url, placement: 'stop', hasRecord: true, picture: mapPicture },
-		),
+		mapEntry({ kind: 'stop', id, code, live: tripUpdatesPublished }, 'live', {
+			locale,
+			city,
+			source: url,
+			placement: 'stop',
+			realTime,
+			picture: mapPicture,
+		}),
 	);
 	// The server sends the card with its static line; the reading takes its place in the browser.
 	let hydrated = $state(false);

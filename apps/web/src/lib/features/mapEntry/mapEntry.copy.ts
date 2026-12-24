@@ -11,28 +11,22 @@ export const mapEntryCopy = {
 		/** The words after the count of late vehicles. */
 		late: (one: boolean) => (one ? 'vehicle late now' : 'vehicles late now'),
 		noneLate: 'No vehicle late now',
-		/** One stop, by the code on its sign. */
-		stop: {
-			live: {
-				title: (code: string | null) => `${code ? `Stop ${code}` : 'This stop'} on the live map`,
-				line: 'Vehicles on their way to this stop',
-			},
-			record: {
-				title: (code: string | null) => `${code ? `Stop ${code}` : 'This stop'} on the Record map`,
-				line: 'Late arrivals here and at nearby stops',
-			},
+		/** One stop or line, on its map. */
+		on: {
+			live: (name: string) => `${name} on the live map`,
+			record: (name: string) => `${name} on the Record map`,
 		},
-		/** One line, by its number, or by its name when it has none. */
+		/** By the code on its sign. */
+		stop: {
+			name: (code: string | null) => (code ? `Stop ${code}` : 'This stop'),
+			live: 'Vehicles on their way to this stop',
+			record: 'Late arrivals here and at nearby stops',
+		},
+		/** By its number, or by its name when it has none. */
 		line: {
-			live: {
-				title: ({ number, label }: Line) => `${number ? `Line ${number}` : label} on the live map`,
-				line: 'Where its vehicles are',
-			},
-			record: {
-				title: ({ number, label }: Line) =>
-					`${number ? `Line ${number}` : label} on the Record map`,
-				line: 'Where this line ran late',
-			},
+			name: ({ number, label }: Line) => (number ? `Line ${number}` : label),
+			live: 'Where its vehicles are',
+			record: 'Where this line ran late',
 		},
 		/** The words after a stop's share of late arrivals. */
 		lateHere: 'of arrivals here were late',
@@ -53,29 +47,19 @@ export const mapEntryCopy = {
 		},
 		late: (one: boolean) => (one ? 'véhicule en retard' : 'véhicules en retard'),
 		noneLate: 'Aucun véhicule en retard',
+		on: {
+			live: (name: string) => `${name} sur la carte en direct`,
+			record: (name: string) => `${name} sur la carte du bilan`,
+		},
 		stop: {
-			live: {
-				title: (code: string | null) =>
-					`${code ? `Arrêt ${code}` : 'Cet arrêt'} sur la carte en direct`,
-				line: 'Véhicules en route vers cet arrêt',
-			},
-			record: {
-				title: (code: string | null) =>
-					`${code ? `Arrêt ${code}` : 'Cet arrêt'} sur la carte du bilan`,
-				line: 'Retards ici et aux arrêts voisins',
-			},
+			name: (code: string | null) => (code ? `Arrêt ${code}` : 'Cet arrêt'),
+			live: 'Véhicules en route vers cet arrêt',
+			record: 'Retards ici et aux arrêts voisins',
 		},
 		line: {
-			live: {
-				title: ({ number, label }: Line) =>
-					`${number ? `Ligne ${number}` : label} sur la carte en direct`,
-				line: 'Où sont ses véhicules',
-			},
-			record: {
-				title: ({ number, label }: Line) =>
-					`${number ? `Ligne ${number}` : label} sur la carte du bilan`,
-				line: 'Où cette ligne a été en retard',
-			},
+			name: ({ number, label }: Line) => (number ? `Ligne ${number}` : label),
+			live: 'Où sont ses véhicules',
+			record: 'Où cette ligne a été en retard',
 		},
 		lateHere: 'des passages ici étaient en retard',
 		next: (line: string, due: boolean) =>

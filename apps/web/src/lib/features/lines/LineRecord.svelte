@@ -1,12 +1,12 @@
 <script lang="ts">
-	import { untrack, type Snippet } from 'svelte';
+	import type { Snippet } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import {
 		pendingBlockSize,
 		skeletonBlockSize,
 		type RecordWaiting,
 	} from '../record/recordWaiting.ts';
-	import { isSettled, type Awaitable, type Ready } from '#lib/site/ready.ts';
+	import type { Awaitable, Ready } from '#lib/site/ready.ts';
 	import { page } from '$app/state';
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
 	import { SectionsToggle } from '@yesid/ui/brand';
@@ -60,7 +60,8 @@
 	import LineMeasurementLimits from './LineMeasurementLimits.svelte';
 	import LineRecordEvidence, { lineEvidenceSample } from './LineRecordEvidence.svelte';
 	import LineStopLadder from './LineStopLadder.svelte';
-	import { lineSectionTitles, lineTimetableOnly, lineViewHref } from './lineRecordText.ts';
+	import { lineSectionTitles, lineViewHref } from './lineRecordText.ts';
+	import { timetableOnlyReading } from './lineTimetable.svelte.ts';
 
 	let {
 		heading,
@@ -74,6 +75,7 @@
 		stopNames,
 		stopCodes,
 		stops,
+		realTime,
 		mapPicture,
 		operator,
 	}: {
@@ -89,6 +91,8 @@
 		stopCodes: Record<string, string>;
 		/** The line's stops in the current timetable. */
 		stops: ScheduleEdition['stops'];
+		/** The agency publishes real-time data for this line, and the timetable still places it. */
+		realTime: boolean;
 		/** The city's basemap picture framed on them. */
 		mapPicture: MapEntryPicture | null;
 		operator: string;
@@ -151,32 +155,11 @@
 	const recorded = $derived(readings.availability() === 'recorded');
 	const outcomeOf = readings.outcome;
 	const answerOf = readings.answer;
-	const timetableOnlyOf = (result: EngineResult<RecordAnswer>) => {
-		const answer = answerOf(result);
-		return !!answer && answer.form === 'measure' && lineTimetableOnly(answer);
-	};
-	// A reading drawn on the server decides at once, on the server and on hydration alike.
-	let timetableOnly = $state(
-		untrack(() => {
-			const first = record.sections.find(({ section }) => section === 'punctuality')?.answer;
-			return !scheduleOnly && !!first && isSettled(first) && timetableOnlyOf(first);
-		}),
-	);
-	$effect(() => {
-		if (scheduleOnly) return;
-		const pending = punctualityAnswer;
-		if (isSettled(pending)) {
-			timetableOnly = timetableOnlyOf(pending);
-			return;
-		}
-		let active = true;
-		void pending.then((result) => {
-			if (active) timetableOnly = timetableOnlyOf(result);
-		});
-		return () => {
-			active = false;
-		};
-	});
+	const timetable = timetableOnlyReading(() => ({
+		line: JSON.stringify([record.city, record.line, record.direction]),
+		answer: scheduleOnly ? undefined : punctualityAnswer,
+	}));
+	const timetableOnly = $derived(timetable() === true);
 	const wide = new MediaQuery('(min-width: 40rem)', true);
 	const stopRows = $derived(Object.keys(stopNames).length);
 	const shapes = $derived({
@@ -442,6 +425,7 @@
 		{pinned}
 		{headsigns}
 		{stops}
+		realTime={realTime && timetable() === false}
 		{mapPicture}
 		{operator}
 	/>

@@ -68,6 +68,7 @@
 		pinned,
 		headsigns,
 		stops,
+		realTime,
 		mapPicture,
 		operator,
 	}: {
@@ -80,6 +81,8 @@
 		headsigns: Record<number, string>;
 		/** The line's stops in the current timetable. */
 		stops: ScheduleEdition['stops'];
+		/** The Record map has readings to show for this line, as far as the page can tell yet. */
+		realTime: boolean;
 		/** The city's basemap picture framed on them. */
 		mapPicture: MapEntryPicture | null;
 		operator: string;
@@ -140,8 +143,8 @@
 				kind: 'line',
 				id: record.line,
 				name: display.lineName(record.line),
-				types: [display.directory.type(record.line)],
-				live: !scheduleOnly,
+				type: display.directory.type(record.line),
+				live: true,
 				direction: record.direction,
 			},
 			'record',
@@ -150,7 +153,7 @@
 				city: record.city,
 				source: pinned,
 				placement: 'line',
-				hasRecord: true,
+				realTime,
 				picture: mapPicture &&
 					project && {
 						...mapPicture,

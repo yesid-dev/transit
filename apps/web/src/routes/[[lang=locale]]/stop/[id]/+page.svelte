@@ -40,7 +40,6 @@
 	const code = $derived(data.stopCode || data.seed.id);
 	const stopLabel = $derived(locale === 'fr' ? `Arrêt ${code}` : `Stop ${code}`);
 	const name = $derived(data.seed.name === data.seed.id ? null : stopDisplayName(data.seed.name));
-	const vehicleTypes = $derived(data.stopLines.map((line) => display.directory.type(line)));
 	const lineLabels = $derived(uniqueLineLabels(data.stopLines.map(display.line), locale));
 	const lines = $derived(lineLabels.join(', '));
 	const timetableNotice =
@@ -108,7 +107,7 @@
 			record={stopRecord}
 			{heading}
 			lineCount={data.stopLines.length}
-			{vehicleTypes}
+			realTime={data.realTime}
 			mapPicture={data.mapPicture}
 			scheduleOnly={data.scheduleOnly}
 		/>
@@ -229,7 +228,7 @@
 						code={data.stopCode || null}
 						name={name ?? code}
 						lines={data.stopLines}
-						{vehicleTypes}
+						realTime={data.realTime}
 						mapPicture={data.mapPicture}
 						{operator}
 						{locale}

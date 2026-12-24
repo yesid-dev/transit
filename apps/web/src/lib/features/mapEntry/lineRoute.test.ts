@@ -16,6 +16,27 @@ it('draws each way a line runs once, without the points too close to see', () =>
 	]);
 });
 
+it('leaves out what is not a line of places, and keeps the rest', () => {
+	const several = {
+		dir: 0,
+		shape: {
+			type: 'MultiLineString',
+			coordinates: [
+				[
+					[1, 1],
+					[2, 2],
+				],
+			],
+		},
+	};
+	const broken = { dir: 0, shape: { type: 'LineString', coordinates: 'none' } };
+	const gaps = {
+		dir: 1,
+		shape: { type: 'LineString', coordinates: [[1, 1], null, [Number.NaN, 2], ['3', 3], [2, 2]] },
+	};
+	expect(routePaths([several, broken, gaps], project)).toEqual(['M100.0 100.0L200.0 200.0']);
+});
+
 it('draws nothing for a line without published shapes', () => {
 	expect(routePaths([], project)).toEqual([]);
 	expect(routePaths([{ dir: 0, shape: null }, shape(), shape([1, 1])], project)).toEqual([]);

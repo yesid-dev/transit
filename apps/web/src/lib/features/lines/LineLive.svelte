@@ -3,11 +3,9 @@
 	import type { Awaitable, Ready } from '#lib/site/ready.ts';
 	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
-	import { lineRoute } from '../mapEntry/lineRoute.svelte.ts';
+	import LineMapEntry from '../mapEntry/LineMapEntry.svelte';
 	import { mapEntry, type MapEntryPicture } from '../mapEntry/mapEntry.ts';
-	import MapEntryCard from '../mapEntry/MapEntryCard.svelte';
 	import { furthestBehindFact } from '../mapEntry/mapEntryFacts.ts';
-	import { cityProjection } from '../mapEntry/posterProjection.ts';
 	import RecordBandBar from '../record/charts/RecordBandBar.svelte';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import LiveCapture from '#lib/live/LiveCapture.svelte';
@@ -60,9 +58,9 @@
 		lineVehicleRows,
 		vehicleCounts,
 		type LineMainStop,
-		type LiveVehicleRow,
 	} from './lineLiveReadings.ts';
 	import { lineTimetableOnly } from './lineRecordText.ts';
+	import { timetableOnlyReading } from './lineTimetable.svelte.ts';
 	import type { RecordMeasure } from '#lib/server/engine.ts';
 
 	let {
@@ -79,6 +77,7 @@
 		tracksVehicles,
 		hasAlerts,
 		mainStops,
+		realTime,
 		mapPicture,
 		capture,
 		trips,
@@ -100,6 +99,8 @@
 		tracksVehicles: boolean;
 		hasAlerts: boolean;
 		mainStops: LineMainStop[];
+		/** The agency publishes real-time data for this line. */
+		realTime: boolean;
 		/** The city's basemap picture framed on this line's stops. */
 		mapPicture: MapEntryPicture | null;
 		capture: Awaitable<CaptureSnapshot | null> | null;
@@ -126,20 +127,31 @@
 		new URL(frameLink(url.pathname + url.search + url.hash, { locale, city, mode: 'live' }), url)
 			.href,
 	);
-	const project = $derived(cityProjection(page.data.provider));
-	const route = lineRoute(() => ({ city, line, project: mapPicture && project }));
 	// The server sends the card with its static line; the feed's readings take over in the browser.
 	let hydrated = $state(false);
 	onMount(() => {
 		hydrated = true;
 	});
-	const entryWith = (vehicles: readonly LiveVehicleRow[]) =>
+	const punctuality = $derived(
+		record?.sections.find(({ section }) => section === 'punctuality')?.answer,
+	);
+	const boundaries = $derived(
+		record?.sections.find(({ section }) => section === 'boundaries')?.answer,
+	);
+	const timetableOnly = timetableOnlyReading(() => ({
+		line: `${city}/${line}`,
+		answer: punctuality,
+	}));
+	const onTrips = (snapshot: CaptureSnapshot | null) =>
+		!!snapshot?.vehicle_positions?.some(({ route_id, trip_id }) => route_id === line && trip_id);
+	/** No card until the line's record, or a vehicle on a trip now, says the map can show the line. */
+	const entryFor = (snapshot: CaptureSnapshot | null) =>
 		mapEntry(
 			{
 				kind: 'line',
 				id: line,
 				name: display.lineName(line),
-				types: [display.directory.type(line)],
+				type: display.directory.type(line),
 				live: page.data.provider?.inputs.vehicle_positions !== false,
 			},
 			'live',
@@ -148,23 +160,10 @@
 				city,
 				source: url,
 				placement: 'line',
-				hasRecord: true,
-				picture: mapPicture &&
-					project && {
-						...mapPicture,
-						drawing: {
-							routes: route(),
-							vehicles: vehicles.map((row) => ({ at: project(row), status: row.status })),
-						},
-					},
+				realTime: realTime && (timetableOnly() === false || onTrips(snapshot)),
+				picture: mapPicture,
 			},
 		);
-	const punctuality = $derived(
-		record?.sections.find(({ section }) => section === 'punctuality')?.answer,
-	);
-	const boundaries = $derived(
-		record?.sections.find(({ section }) => section === 'boundaries')?.answer,
-	);
 
 	function describeRows(snapshot: CaptureSnapshot | null, now: number) {
 		return (
@@ -327,13 +326,10 @@
 				/>
 			{/if}
 		</div>
-		{@const reported = hydrated ? (rows ?? []) : []}
-		{@const entry = limits ? null : entryWith(reported)}
+		{@const entry = entryFor(snapshot)}
 		{#if entry}
-			<!-- The answer pulls what follows it closer from 80rem; the card keeps the page's own gap. -->
-			<div class="min-w-0 min-[1280px]:mt-4 print:hidden">
-				<MapEntryCard {entry} fact={furthestBehindFact(reported, locale)} />
-			</div>
+			{@const vehicles = hydrated ? (rows ?? []) : []}
+			<LineMapEntry {entry} {city} {line} {vehicles} fact={furthestBehindFact(vehicles, locale)} />
 		{/if}
 		{#if !limits}
 			<!-- The answer above carries this feed's Live stamp: one stamp per screen and feed. -->
@@ -469,7 +465,7 @@
 				{@render body(null, 0, null, false, true)}
 			{/snippet}
 			{#snippet children(snapshot, now, refreshed)}
-				{#if lineVehicleRows(snapshot, line, now) && punctuality && !snapshot?.vehicle_positions?.some(({ route_id, trip_id }) => route_id === line && trip_id)}
+				{#if lineVehicleRows(snapshot, line, now) && punctuality && !onTrips(snapshot)}
 					{#await punctuality}
 						{@render body(snapshot, now, null, refreshed, true)}
 					{:then result}

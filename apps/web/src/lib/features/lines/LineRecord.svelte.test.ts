@@ -1,5 +1,5 @@
 import { render } from '@testing-library/svelte';
-import { createRawSnippet } from 'svelte';
+import { createRawSnippet, tick } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { readMapRecordCuts } from '#lib/filters/mapReadings.ts';
 import { dayOneRecordContext } from '#lib/site/dayOneRecordContext.ts';
@@ -48,6 +48,7 @@ const props = {
 	stopNames: { S1: 'Main Street' },
 	stopCodes: { S1: '1001' },
 	stops: [{ id: 'S1', name: 'Main Street', lat: 45.5, lon: -73.6 }],
+	realTime: true,
 	mapPicture: null,
 	operator: 'New City Transit',
 } as unknown as Parameters<typeof LineRecord>[1];
@@ -123,49 +124,61 @@ describe('the door to the Record map', () => {
 	});
 });
 
-it('names the stop with the most late arrivals once the readings arrive', async () => {
-	const answer = {
-		form: 'series',
-		coverage_note: null,
-		info: [{ minimum_sample: 30, minimum_coverage: 0.25 }],
-		evidence: {
-			start_date: '2026-12-04',
-			end_date: '2026-12-04',
-			days_included: ['2026-12-04'],
-			days_measured: ['2026-12-04'],
-			days_not_measured: [],
-			cleaning_versions: [13],
-			method_version: 'test',
-			query_ms: 1,
-		},
-		cells: [
-			{
-				key: { direction: 0, stop_sequence: 1, stop: 'S1' },
-				state: 'measured',
-				state_text: { en: 'Measured', fr: 'Mesuré' },
-				value: { late: 0.122 },
-				evidence: {
-					counts: { late: 122, classified: 1000, scheduled: 1100 },
-					days_included: ['2026-12-04'],
-				},
+describe('the sentence and the door to the Record map', () => {
+	const dates = { start_date: '2026-12-04', end_date: '2026-12-04', days_measured: ['2026-12-04'] };
+	const answer = (form: 'measure' | 'series', state: string, classified: number, late = 0) => {
+		const counts = { late, classified, scheduled: classified };
+		const evidence = { ...dates, days_included: ['2026-12-04'], days_not_measured: [], counts };
+		const reading = { state, state_text: { en: state, fr: state }, value: {}, evidence };
+		return {
+			kind: 'answer',
+			answer: {
+				form,
+				...reading,
+				coverage_note: null,
+				info: [{ minimum_sample: 30, minimum_coverage: 0.25 }],
+				cells: [{ ...reading, key: { direction: 0, stop_sequence: 1, stop: 'S1' } }],
 			},
-		],
+		};
 	};
-	const stops = Promise.resolve({ kind: 'answer', answer });
-	const view = render(LineRecord, {
-		props: {
-			...props,
-			record: {
-				...record,
-				sections: record.sections.map((entry) =>
-					entry.section === 'stops' ? { ...entry, answer: stops } : entry,
-				),
-			},
-		} as unknown as typeof props,
+	const show = (answers: Record<string, unknown>, realTime = true) =>
+		render(LineRecord, {
+			props: {
+				...props,
+				realTime,
+				record: {
+					...record,
+					sections: sections.map((section) => ({
+						section,
+						answer: answers[section] ?? unanswered,
+					})),
+				},
+			} as unknown as typeof props,
+		});
+	const card = ({ container }: ReturnType<typeof show>) =>
+		container.querySelector('[data-slot="map-entry"]');
+
+	it('name the stop with the most late arrivals once the readings arrive', async () => {
+		const view = show({ stops: Promise.resolve(answer('series', 'measured', 1000, 122)) });
+		await vi.waitFor(() =>
+			expect(card(view)).toHaveTextContent('Most late arrivals: 12.2% at Main Street'),
+		);
 	});
-	await vi.waitFor(() =>
-		expect(view.container.querySelector('[data-slot="map-entry"]')).toHaveTextContent(
-			'Most late arrivals: 12.2% at Main Street',
-		),
-	);
+
+	it.each([
+		['the line is measured', answer('measure', 'too_few_to_judge', 3), true, true],
+		['the line is timetable only', answer('measure', 'not_measured', 0), true, false],
+		['no real-time data is published', answer('measure', 'too_few_to_judge', 3), false, false],
+	])('wait for the record to say that %s', async (_, punctuality, realTime, shown) => {
+		const pending = Promise.withResolvers<unknown>();
+		const view = show({ punctuality: pending.promise }, realTime);
+		await tick();
+		expect(card(view)).toBeNull();
+		pending.resolve(punctuality);
+		await vi.waitFor(() =>
+			expect(view.container.querySelector('#punctuality [data-record-pending]')).toBeNull(),
+		);
+		await tick();
+		expect(card(view) !== null).toBe(shown);
+	});
 });

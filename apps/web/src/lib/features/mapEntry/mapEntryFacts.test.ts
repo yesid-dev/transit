@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { recordStops } from '../map/recordMap.ts';
 import { MAP_RECORD_STATE, type MapRecordAnswer } from '../map/recordMapAnswer.ts';
-import {
-	compareRecordMarks,
-	createMapRecordPresentation,
-	findLeaderMark,
-} from '../map/mapRecordPresentation.ts';
+import { compareRecordMarks, findLeaderMark, valueText } from '../map/mapRecordPresentation.ts';
 import type { Locale } from '#lib/i18n/index.ts';
 import type { RecordMeasure, RecordSeries } from '#lib/server/engine.ts';
 import {
@@ -84,16 +80,7 @@ function mapLeader(answer: MapRecordAnswer, stops: ReturnType<typeof mapStops>, 
 		compareRecordMarks(a, b, false),
 	);
 	const leader = findLeaderMark(marks);
-	const presentation = createMapRecordPresentation({
-		layer: 'stops',
-		line: '',
-		city: 'fixture_city',
-		period: null,
-		url: new URL('https://transit.test/map'),
-		locale,
-		display: { lineName: (id) => ({ label: id }), directionLabel: () => '' },
-	});
-	return { stop: leader?.stop, figure: presentation.answer(leader).headline };
+	return { stop: leader?.stop, figure: valueText(leader?.value ?? 0, 'stops', locale) };
 }
 
 describe('lateArrivalsFact', () => {
@@ -104,13 +91,6 @@ describe('lateArrivalsFact', () => {
 			value: { late: late / classified },
 			evidence: { counts: { late, classified }, ...evidence },
 		}) as unknown as RecordMeasure;
-
-	it.each([
-		['en', '58.7% of arrivals here were late'],
-		['fr', '58,7 % des passages ici étaient en retard'],
-	] as const)('says the stop’s late share (%s)', (locale, words) => {
-		expect(said(lateArrivalsFact(punctuality(587, 1000), locale))).toBe(words);
-	});
 
 	it.each([
 		[587, 1000],
@@ -127,6 +107,12 @@ describe('lateArrivalsFact', () => {
 				mapLeader(answer, mapStops('S1'), locale).figure,
 			);
 		}
+	});
+
+	it('says what the share counts, in both languages', () => {
+		const share = punctuality(587, 1000);
+		expect(said(lateArrivalsFact(share, 'en'))).toBe('58.7% of arrivals here were late');
+		expect(said(lateArrivalsFact(share, 'fr'))).toBe('58,7 % des passages ici étaient en retard');
 	});
 
 	it('says nothing unless the share is measured with every day counted', () => {
@@ -185,15 +171,14 @@ describe('latestStop', () => {
 		{ stop: 'B', direction: 0, late: 5, classified: 20 },
 		{ stop: 'B', direction: 1, late: 40, classified: 200 },
 		{ stop: 'C', direction: 0, late: 20, classified: 29 },
-		{ stop: 'gone', direction: 0, late: 90, classified: 100 },
 	];
+	const gone = { stop: 'gone', direction: 0, late: 90, classified: 100 };
 
 	it('is the stop the Record map leads with, at the same figure', () => {
 		const stops = mapStops('C', 'A', 'B');
 		const answer = mapAnswer([
 			{ stop: 'A', late: 30, classified: 300 },
 			{ stop: 'B', late: 45, classified: 220 },
-			{ stop: 'gone', late: 90, classified: 100 },
 		]);
 		const latest = latestStop(byStop(cells), stops);
 		for (const locale of ['en', 'fr'] as const) {
@@ -204,6 +189,21 @@ describe('latestStop', () => {
 		}
 		expect(said(latestStopFact(latest, 'en'))).toBe('Most late arrivals: 20.5% at Stop B');
 		expect(said(latestStopFact(latest, 'fr'))).toBe('Le plus de retards : 20,5 % à l’arrêt Stop B');
+	});
+
+	it('names nobody when the map may lead with a stop the line no longer serves', () => {
+		const stops = mapStops('C', 'A', 'B');
+		const city = [...stops, ...mapStops('gone')];
+		const answer = mapAnswer([
+			{ stop: 'B', late: 45, classified: 220 },
+			{ stop: 'gone', late: 90, classified: 100 },
+		]);
+		expect(mapLeader(answer, city, 'en').stop).toBe('gone');
+		expect(latestStop(byStop([...cells, gone]), stops)).toBeNull();
+		// A tie with it is no surer; below the leader it changes nothing.
+		const level = { ...gone, late: 2050, classified: 10_000 };
+		expect(latestStop(byStop([...cells, level]), stops)).toBeNull();
+		expect(latestStop(byStop([...cells, { ...gone, late: 1 }]), stops)?.stop.id).toBe('B');
 	});
 
 	it('settles a tie as the map does, by the timetable’s order', () => {

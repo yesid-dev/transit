@@ -128,11 +128,12 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	/* A stop's or a line's sentence takes up to two lines. Its number comes first, so only a stop's
-	   name is ever cut. */
+	/* A stop's or a line's sentence has room for two lines, kept whichever sentence is shown, so the
+	   card never changes height. Its number comes first, so only a stop's name is ever cut. */
 	.named .line {
 		--lines: 2;
 		display: -webkit-box;
+		min-block-size: calc(var(--lines) * 1lh);
 		white-space: normal;
 		-webkit-box-orient: vertical;
 		-webkit-line-clamp: var(--lines);
@@ -177,12 +178,6 @@
 	@container (inline-size >= 48rem) {
 		.pictured {
 			grid-template-columns: minmax(0, 1fr) min(42%, 24rem);
-		}
-	}
-	/* Below that the card is as tall as its words, so both lines are kept whichever sentence shows. */
-	@container (inline-size < 48rem) {
-		.named .line {
-			min-block-size: calc(var(--lines) * 1lh);
 		}
 	}
 	@container (inline-size < 34rem) {
