@@ -39,6 +39,9 @@ def _write_measured_clean_day(
     *,
     version: str = CLEANING_VERSION,
     include_vehicle_positions: bool = True,
+    poll_feeds: tuple[str, ...] | None = None,
+    poll_every_seconds: int = 60,
+    scorecard_declaration: dict[str, object] | None = None,
 ) -> tuple[Path, bytes]:
     day_dir = root / provider / day.isoformat() / f"v{version}"
     day_dir.mkdir(parents=True, exist_ok=True)
@@ -138,18 +141,18 @@ def _write_measured_clean_day(
 
         # feed_polls.parquet: continuous coverage in hour 13 only (not hour 7), plus empty polls.
         poll_rows: list[tuple[object, ...]] = []
-        feeds = (
+        feeds = poll_feeds or (
             ("trip_updates", "vehicle_positions")
             if include_vehicle_positions
             else ("trip_updates",)
         )
         h2 = anchor + timedelta(hours=2)
         for feed in feeds:
-            for minute in range(0, 61):
-                ts = anchor + timedelta(hours=13, minutes=minute)
+            for second in range(0, 3601, poll_every_seconds):
+                ts = anchor + timedelta(hours=13, seconds=second)
                 poll_rows.append(
                     (
-                        provider, day, version, feed, ts, f"{feed}-{minute}",
+                        provider, day, version, feed, ts, f"{feed}-{second}",
                         "ok", ts - timedelta(seconds=10), 100, 12,
                     )
                 )
@@ -241,6 +244,8 @@ def _write_measured_clean_day(
         "schedule_sha256": "a" * 64,
         "files": files_meta,
     }
+    if scorecard_declaration is not None:
+        manifest["scorecard_declaration"] = scorecard_declaration
     manifest_bytes = (json.dumps(manifest, sort_keys=True) + "\n").encode("utf-8")
     (day_dir / "manifest.json").write_bytes(manifest_bytes)
     return day_dir, manifest_bytes
@@ -297,6 +302,87 @@ def test_build_daily_rollup_from_dir_matches_gps_and_missing_data_contract(
     assert missing["unconfirmed_trips"] == 1
     assert missing["feed_down_trips"] == 1
     assert missing["empty_polls"] == 2
+
+
+_SPLIT_FEEDS = (
+    "trip_updates_bus",
+    "trip_updates_ion",
+    "vehicle_positions_bus",
+    "vehicle_positions_ion",
+)
+_SPLIT_ENDPOINTS = {
+    "trip_updates": ["trip_updates_bus", "trip_updates_ion"],
+    "vehicle_positions": ["vehicle_positions_bus", "vehicle_positions_ion"],
+}
+
+
+def test_rollup_covers_a_family_split_across_endpoints(tmp_path: Path) -> None:
+    # GRT publishes each realtime family from a bus and an ION endpoint.
+    day = date(2026, 12, 19)
+    day_dir, _ = _write_measured_clean_day(
+        tmp_path,
+        "grt",
+        day,
+        poll_feeds=_SPLIT_FEEDS,
+        scorecard_declaration={
+            "live_source_lag_seconds": 30,
+            "feed_endpoints": _SPLIT_ENDPOINTS,
+            "endpoint_idle": {},
+        },
+    )
+    missing = build_daily_rollup_from_dir(declaration_for("grt"), day, day_dir)["missing_data"]
+    assert missing["covered_hours"] == 1
+    assert missing["missing_hours"] == [7]
+    assert missing["usable_polls"] == 4 * 61
+    assert missing["largest_gap_seconds"] == 60
+
+
+def test_rollup_does_not_hide_one_silent_endpoint_of_a_split_family(tmp_path: Path) -> None:
+    day = date(2026, 12, 19)
+    day_dir, _ = _write_measured_clean_day(
+        tmp_path,
+        "grt",
+        day,
+        poll_feeds=("trip_updates_bus", "vehicle_positions_bus", "vehicle_positions_ion"),
+        scorecard_declaration={
+            "live_source_lag_seconds": 30,
+            "feed_endpoints": _SPLIT_ENDPOINTS,
+            "endpoint_idle": {},
+        },
+    )
+    missing = build_daily_rollup_from_dir(declaration_for("grt"), day, day_dir)["missing_data"]
+    assert missing["covered_hours"] == 0
+    assert missing["partial_day"] is True
+
+
+@pytest.mark.parametrize(
+    ("recorded", "declared", "covered"),
+    [
+        (None, None, 0),
+        ({"live_source_lag_seconds": 0, "max_gap_seconds": 360}, None, 1),
+        # A receipt written before the spacing was recorded uses the declaration.
+        ({"live_source_lag_seconds": 0}, 360, 1),
+        ({"live_source_lag_seconds": 0, "max_gap_seconds": 600}, 120, 1),
+    ],
+)
+def test_rollup_joins_polls_at_the_declared_spacing(
+    tmp_path: Path,
+    recorded: dict[str, object] | None,
+    declared: int | None,
+    covered: int,
+) -> None:
+    # TransLink polls trip updates every 300 s and declares max_gap_seconds: 360.
+    day = date(2026, 11, 19)
+    base = declaration_for("stm")
+    declaration = base.model_copy(
+        update={"realtime": base.realtime.model_copy(update={"max_gap_seconds": declared})}
+    )
+    day_dir, _ = _write_measured_clean_day(
+        tmp_path, "stm", day, poll_every_seconds=300, scorecard_declaration=recorded
+    )
+    missing = build_daily_rollup_from_dir(declaration, day, day_dir)["missing_data"]
+    assert missing["covered_hours"] == covered
+    assert missing["largest_gap_seconds"] == 300
 
 
 def test_build_daily_rollup_sets_gps_integrity_null_without_vehicle_positions_feed(

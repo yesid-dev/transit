@@ -169,6 +169,9 @@ def clean_from_inputs(
         "feeds": [*sorted(set(feeds.values())), *(["alerts"] if sources else [])],
         "unpublished_vehicle_fields": sorted(set(declaration.realtime.unpublished_vehicle_fields)),
     }
+    if declaration.realtime.max_gap_seconds is not None:
+        # Rollups and the engine join usable polls at the spacing this day was cleaned with.
+        result.scorecard_declaration["max_gap_seconds"] = declaration.realtime.max_gap_seconds
     by_family: dict[str, list[str]] = {}
     for endpoint, family in sorted(feed_endpoints.items()):
         by_family.setdefault(family, []).append(endpoint)

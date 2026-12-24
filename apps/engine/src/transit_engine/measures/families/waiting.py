@@ -604,7 +604,8 @@ WAITING = Family(
         "broken by a missed observation or data interruption are left out. Both passages must "
         "fall in the same local period, and no unobserved trip that ran or could not be confirmed "
         "may be scheduled between them. Every recorded vehicle or trip-update feed must cover the "
-        f"entire interval, with usable readings at most {MAX_POLL_SPACING_SECONDS} s apart and "
+        f"entire interval, with usable readings at most {MAX_POLL_SPACING_SECONDS} s apart (or "
+        "the city’s declared longer spacing) and "
         f"publication age at most {MAX_POLL_AGE_SECONDS} s plus the declared source lag. The "
         "ending passage sets the hour; a departure filter uses the ending trip’s scheduled "
         "departure.",
@@ -614,7 +615,8 @@ WAITING = Family(
         "période locale, sans trajet effectué ou non confirmé prévu entre eux qui n’aurait pas "
         "été observé à cet arrêt. Chaque flux de positions ou de mises à jour des trajets "
         "enregistré doit couvrir tout l’intervalle, avec des relevés utilisables espacés d’au "
-        f"plus {MAX_POLL_SPACING_SECONDS}\u00a0s et des publications datant d’au plus "
+        f"plus {MAX_POLL_SPACING_SECONDS}\u00a0s (ou de l’espacement plus long déclaré pour la "
+        "ville) et des publications datant d’au plus "
         f"{MAX_POLL_AGE_SECONDS}\u00a0s plus le décalage déclaré de la source. Le passage qui "
         "termine l’intervalle détermine l’heure, et un filtre par départ utilise l’heure de "
         "départ prévue de ce trajet.",

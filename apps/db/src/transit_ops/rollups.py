@@ -15,6 +15,11 @@ from zoneinfo import ZoneInfo
 
 import duckdb
 
+from transit_ops.capture_coverage.poll_coverage import (
+    CONTINUOUS_COVERAGE_SQL,
+    poll_coverage_sql,
+    set_capture_limits,
+)
 from transit_ops.clean_day import CLEANING_VERSION
 from transit_ops.clean_day_inputs import declaration_for
 from transit_ops.core.models import FeedKind, ProviderManifest
@@ -26,7 +31,8 @@ ROLLUPS_PREFIX = "rollups/v1"
 ROLLUP_SCHEMA_VERSION = 1
 
 # Keep every diagnostic constant identical to
-# apps/engine/src/transit_engine/{gps_integrity,coverage,capture}.py.
+# apps/engine/src/transit_engine/{gps_integrity,coverage}.py; capture coverage itself
+# lives in transit_ops.capture_coverage.poll_coverage.
 GPS_INTEGRITY_METHOD_VERSION = "gps-integrity-v1"
 NULL_ISLAND_EPSILON_DEG = 0.01
 MIN_JUMP_DT_SECONDS = 5.0
@@ -36,11 +42,10 @@ MAX_PLAUSIBLE_SPEED_KMH = 130.0
 MAX_DAY_EXAMPLES = 10
 _EARTH_RADIUS_M = 6_371_000.0
 
-MISSING_DATA_METHOD_VERSION = "missing-data-v1"
+# v2 judges each endpoint of a split family and the city's declared poll spacing.
+MISSING_DATA_METHOD_VERSION = "missing-data-v2"
 MIN_HOUR_CAPTURE_COVERAGE = 0.8
 PARTIAL_DAY_HOURS_RATIO = 0.9
-MAX_POLL_AGE_SECONDS = 120
-MAX_POLL_SPACING_SECONDS = 120
 STOP_ELIGIBILITY_VERSION = 9
 
 STOP_EVENTS = "stop_events.parquet"
@@ -169,79 +174,6 @@ def _haversine_sql(lat1: str, lon1: str, lat2: str, lon2: str) -> str:
         f"cos(radians({lat1})) * cos(radians({lat2})) * "
         f"pow(sin(radians(({lon2}) - ({lon1})) / 2.0), 2)))))"
     )
-
-
-def _poll_coverage_sql() -> str:
-    return f"""
-        realtime_polls AS (
-            SELECT service_date, feed, captured_at_utc, feed_timestamp_utc, result, entity_count
-            FROM read_parquet(?, hive_partitioning = false)
-            WHERE provider = ? AND cleaning_version = ? AND service_date BETWEEN ? AND ?
-                AND feed IN ('trip_updates', 'vehicle_positions')
-        ), realtime_feed_counts AS (
-            SELECT service_date, count(DISTINCT feed) AS required_feeds
-            FROM realtime_polls GROUP BY service_date
-        ), poll_times AS (
-            SELECT service_date, feed, captured_at_utc, max(feed_timestamp_utc) AS published
-            FROM realtime_polls
-            WHERE result = 'ok' AND entity_count > 0 AND feed_timestamp_utc <= captured_at_utc
-            GROUP BY service_date, feed, captured_at_utc
-        ), poll_history AS (
-            SELECT *, max(published) OVER (
-                PARTITION BY service_date, feed ORDER BY captured_at_utc
-                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
-            ) AS earlier_publication
-            FROM poll_times
-        ), usable_polls AS (
-            SELECT *, epoch(captured_at_utc - lag(captured_at_utc) OVER (
-                PARTITION BY service_date, feed ORDER BY captured_at_utc
-            )) > {MAX_POLL_SPACING_SECONDS} AS starts_after_gap
-            FROM poll_history
-            WHERE (earlier_publication IS NULL OR published > earlier_publication)
-                AND epoch(captured_at_utc - published) <= coalesce(
-                    map_extract_value(getvariable('poll_age_limits'), service_date::VARCHAR),
-                    {MAX_POLL_AGE_SECONDS}
-                )
-        ), poll_runs AS (
-            SELECT *, count(*) FILTER (starts_after_gap) OVER (
-                PARTITION BY service_date, feed ORDER BY captured_at_utc
-            ) AS run
-            FROM usable_polls
-        ), coverage AS (
-            SELECT service_date, feed, min(captured_at_utc) AS covered_from,
-                max(captured_at_utc) AS covered_to
-            FROM poll_runs GROUP BY service_date, feed, run HAVING count(*) >= 2
-        )
-    """
-
-
-_CONTINUOUS_COVERAGE_SQL = """
-    continuous_coverage AS (
-        SELECT c.service_date, c.covered_from, c.covered_to
-        FROM coverage c JOIN realtime_feed_counts f USING (service_date)
-        WHERE f.required_feeds = 1
-        UNION ALL
-        SELECT t.service_date, greatest(t.covered_from, v.covered_from),
-            least(t.covered_to, v.covered_to)
-        FROM coverage t JOIN coverage v USING (service_date)
-        WHERE t.feed = 'trip_updates' AND v.feed = 'vehicle_positions'
-            AND t.covered_from <= v.covered_to AND v.covered_from <= t.covered_to
-    )
-"""
-
-
-def _poll_age_limit(manifest: dict[str, Any], declaration: ProviderManifest) -> int:
-    scorecard_decl = manifest.get("scorecard_declaration")
-    lag: object = None
-    if isinstance(scorecard_decl, dict):
-        lag = scorecard_decl.get("live_source_lag_seconds")
-    if lag is None:
-        lag = manifest.get("live_source_lag_seconds")
-    if lag is None:
-        lag = declaration.provider.live_source_lag_seconds
-    if isinstance(lag, bool) or not isinstance(lag, int) or lag < 0:
-        raise ValueError("live_source_lag_seconds must be a nonnegative integer")
-    return MAX_POLL_AGE_SECONDS + lag
 
 
 def _compute_gps_integrity_section(
@@ -501,15 +433,11 @@ def _compute_missing_data_section(
     largest_gap_seconds: int | None = None
 
     if feed_polls_path is not None:
-        limit = _poll_age_limit(manifest, declaration)
-        conn.execute(
-            "SET VARIABLE poll_age_limits = map(?::VARCHAR[], ?::BIGINT[])",
-            [[day_iso], [limit]],
-        )
-        poll_cte = _poll_coverage_sql()
+        set_capture_limits(conn, day_iso, manifest, declaration)
+        poll_cte = poll_coverage_sql()
         coverage_rows = conn.execute(
             f"""
-            WITH {poll_cte}, {_CONTINUOUS_COVERAGE_SQL}
+            WITH {poll_cte}, {CONTINUOUS_COVERAGE_SQL}
             SELECT epoch(covered_from), epoch(covered_to)
             FROM continuous_coverage
             WHERE service_date = ?
@@ -529,7 +457,7 @@ def _compute_missing_data_section(
             WITH {poll_cte}, poll_gaps AS (
                 SELECT epoch(
                     captured_at_utc - lag(captured_at_utc) OVER (
-                        PARTITION BY service_date, feed ORDER BY captured_at_utc
+                        PARTITION BY service_date, endpoint ORDER BY captured_at_utc
                     )
                 ) AS gap_s
                 FROM usable_polls

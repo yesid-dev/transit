@@ -12,7 +12,7 @@ from test_historical_measures import _write_table
 
 from transit_engine.answer_contract import MissingDataAnswer, violations
 from transit_engine.clean_manifest import FEED_POLLS
-from transit_engine.coverage import missing_data, missing_data_csv
+from transit_engine.coverage import MISSING_DATA_METHOD_VERSION, missing_data, missing_data_csv
 from transit_engine.measures import Question, ask, methods
 from transit_engine.partials import PartialResults
 from transit_engine.server import Engine
@@ -82,7 +82,7 @@ def test_missing_data_separates_bus_silent_from_feed_down_and_tracks_partial_hou
     answer = missing_data(store, "stm", day, day)
     assert violations(MissingDataAnswer, answer) == []
     assert answer["city"] == "stm"
-    assert answer["method_version"] == "missing-data-v1"
+    assert answer["method_version"] == "missing-data-v2"
     assert len(answer["days"]) == 1
 
     day_row = answer["days"][0]
@@ -253,4 +253,5 @@ def test_weekly_grouping_and_http_missing_data_endpoint_and_csv(tmp_path: Path) 
         ]
 
     # Registered in /how-we-measure diagnostic catalog.
-    assert any(entry["id"] == "missing_data" for entry in methods())
+    (entry,) = [entry for entry in methods() if entry["id"] == "missing_data"]
+    assert entry["method_version"] == MISSING_DATA_METHOD_VERSION
