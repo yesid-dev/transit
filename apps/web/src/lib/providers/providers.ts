@@ -69,21 +69,12 @@ function normalizeProviderUrl(url: URL, provider: string): URL {
 }
 
 const EARTH_RADIUS_KM = 6_371;
+const REGIONAL_OVERLAY_MIN_AREA_DEG2 = 0.4;
+const REGIONAL_OVERLAY_MIN_ENCLOSED = 2;
 
-// Regional and corridor overlays span across or nest inside primary municipal networks,
-// while exo suburban bus sectors extend their bounding boxes into downtown terminals.
-const REGIONAL_OVERLAY_IDS: ReadonlySet<string> = new Set([
-	'exo',
-	'gotransit',
-	'ontarionorthland',
-	'upexpress',
-]);
-
-function networkTier(id: string): number {
-	if (REGIONAL_OVERLAY_IDS.has(id)) return 2;
-	if (id.startsWith('exo_')) return 1;
-	return 0;
-}
+type BoundedProvider<T extends PublicProvider> = T & {
+	fit_bounds: readonly [number, number, number, number];
+};
 
 function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
 	const toRad = Math.PI / 180;
@@ -105,19 +96,92 @@ function boundsArea(bounds: readonly [number, number, number, number]): number {
 	return (east - west) * (north - south);
 }
 
+function enclosesBounds(
+	outer: readonly [number, number, number, number],
+	inner: readonly [number, number, number, number],
+): boolean {
+	return (
+		outer[0] <= inner[0] && outer[1] <= inner[1] && outer[2] >= inner[2] && outer[3] >= inner[3]
+	);
+}
+
+/**
+ * Derive geometric network tiers purely from declared bounds and labels:
+ * - Tier 2: wide regional overlays enclosing multiple smaller networks, or narrow corridors nested
+ *   inside a larger network serving the same city.
+ * - Tier 1: suburban feeder sectors sharing their operator with a Tier 2 regional overlay.
+ * - Tier 0: primary municipal networks.
+ */
+function classifyNetworkTiers<T extends PublicProvider>(
+	providers: readonly BoundedProvider<T>[],
+): Map<string, number> {
+	const regionalIds = new Set<string>();
+	for (const candidate of providers) {
+		const candidateArea = boundsArea(candidate.fit_bounds);
+		if (candidateArea < REGIONAL_OVERLAY_MIN_AREA_DEG2) continue;
+		let enclosed = 0;
+		for (const other of providers) {
+			if (other.id === candidate.id) continue;
+			if (boundsArea(other.fit_bounds) >= candidateArea) continue;
+			const [otherLat, otherLon] = boundsCenter(other.fit_bounds);
+			if (isInsideBounds(otherLat, otherLon, candidate.fit_bounds)) {
+				enclosed += 1;
+			}
+		}
+		if (enclosed >= REGIONAL_OVERLAY_MIN_ENCLOSED) {
+			regionalIds.add(candidate.id);
+		}
+	}
+
+	// Narrow single-corridor links nested inside a larger municipal network for the same city.
+	for (const candidate of providers) {
+		if (regionalIds.has(candidate.id)) continue;
+		const candidateCity = foldSearchText(candidate.labels.en.city);
+		const candidateArea = boundsArea(candidate.fit_bounds);
+		if (!candidateCity) continue;
+		for (const other of providers) {
+			if (other.id === candidate.id || regionalIds.has(other.id)) continue;
+			if (
+				foldSearchText(other.labels.en.city) === candidateCity &&
+				boundsArea(other.fit_bounds) > candidateArea &&
+				enclosesBounds(other.fit_bounds, candidate.fit_bounds)
+			) {
+				regionalIds.add(candidate.id);
+				break;
+			}
+		}
+	}
+
+	const regionalOperators = new Set(
+		providers
+			.filter(({ id }) => regionalIds.has(id))
+			.map(({ labels }) => foldSearchText(labels.en.operator))
+			.filter(Boolean),
+	);
+
+	const tiers = new Map<string, number>();
+	for (const entry of providers) {
+		if (regionalIds.has(entry.id)) {
+			tiers.set(entry.id, 2);
+		} else if (regionalOperators.has(foldSearchText(entry.labels.en.operator))) {
+			tiers.set(entry.id, 1);
+		} else {
+			tiers.set(entry.id, 0);
+		}
+	}
+	return tiers;
+}
+
 function cityTokensForProvider(
 	provider: Pick<PublicProvider, 'id' | 'labels' | 'geocode_context'>,
+	tier: number,
 ): string[] {
 	const tokens = new Set<string>();
 	for (const raw of [provider.labels.en.city, provider.labels.fr.city]) {
 		const folded = foldSearchText(raw);
 		if (folded) tokens.add(folded);
-		// Multi-municipality exo sector names such as "Terrebonne-Mascouche" or "Chambly-Richelieu-Carignan".
-		if (
-			provider.id.startsWith('exo_') &&
-			raw.includes('-') &&
-			!/\b(?:du|de|sainte|saint|sud)\b/iu.test(raw)
-		) {
+		// Multi-municipality hyphenated suburban sector labels (e.g. "CityA-CityB").
+		if (tier === 1 && raw.includes('-') && !/\b(?:du|de|sainte|saint|sud)\b/iu.test(raw)) {
 			for (const part of raw.split('-')) {
 				const foldedPart = foldSearchText(part);
 				if (foldedPart) tokens.add(foldedPart);
@@ -133,7 +197,7 @@ function cityTokensForProvider(
 }
 
 function pickClosestProvider<T extends PublicProvider>(
-	candidates: readonly (T & { fit_bounds: readonly [number, number, number, number] })[],
+	candidates: readonly BoundedProvider<T>[],
 	lat: number,
 	lon: number,
 	defaultProvider: string,
@@ -160,10 +224,12 @@ function resolveLocationProvider<T extends PublicProvider>(
 		return catalog.default_provider;
 	}
 	const withBounds = catalog.providers.filter(
-		(entry): entry is T & { fit_bounds: readonly [number, number, number, number] } =>
-			entry.fit_bounds != null,
+		(entry): entry is BoundedProvider<T> => entry.fit_bounds != null,
 	);
 	if (withBounds.length === 0) return catalog.default_provider;
+
+	const tiers = classifyNetworkTiers(withBounds);
+	const tierOf = (id: string) => tiers.get(id) ?? 0;
 
 	const inBounds = withBounds.filter(({ fit_bounds }) =>
 		isInsideBounds(location.lat, location.lon, fit_bounds),
@@ -181,8 +247,7 @@ function resolveLocationProvider<T extends PublicProvider>(
 			if (sameRegion.length > 0) {
 				candidates = sameRegion;
 			} else if (location.country === 'CA') {
-				// Only cross-province bounding boxes matched (e.g. Ontario Northland spilling into Québec);
-				// fall through to the closest local Canadian network instead.
+				// Only cross-province bounding boxes matched; fall through to closest Canadian city.
 				candidates = [];
 			}
 		}
@@ -191,29 +256,25 @@ function resolveLocationProvider<T extends PublicProvider>(
 				const foldedCity = foldSearchText(location.city);
 				if (foldedCity) {
 					const sameCity = candidates.filter((entry) =>
-						cityTokensForProvider(entry).includes(foldedCity),
+						cityTokensForProvider(entry, tierOf(entry.id)).includes(foldedCity),
 					);
 					if (sameCity.length > 0) candidates = sameCity;
 				}
 			}
-			const minTier = Math.min(...candidates.map(({ id }) => networkTier(id)));
-			const localCatalogExists = withBounds.some(({ id }) => networkTier(id) < 2);
-			// When only wide regional overlays match a Canadian visitor (e.g. Napanee inside
-			// Ontario Northland), fall through so they connect to the closest municipal network.
+			const minTier = Math.min(...candidates.map(({ id }) => tierOf(id)));
+			const localCatalogExists = withBounds.some(({ id }) => tierOf(id) < 2);
+			// When only wide regional overlays match a Canadian visitor, fall through
+			// so they connect to the closest municipal network.
 			if (!(location.country === 'CA' && minTier === 2 && localCatalogExists)) {
-				candidates = candidates.filter(({ id }) => networkTier(id) === minTier);
-				return pickClosestProvider(
-					candidates,
-					location.lat,
-					location.lon,
-					catalog.default_provider,
-				).id;
+				candidates = candidates.filter(({ id }) => tierOf(id) === minTier);
+				return pickClosestProvider(candidates, location.lat, location.lon, catalog.default_provider)
+					.id;
 			}
 		}
 	}
 
 	if (location.country === 'CA') {
-		const nonRegional = withBounds.filter(({ id }) => networkTier(id) < 2);
+		const nonRegional = withBounds.filter(({ id }) => tierOf(id) < 2);
 		const candidates = nonRegional.length > 0 ? nonRegional : withBounds;
 		return pickClosestProvider(candidates, location.lat, location.lon, catalog.default_provider).id;
 	}
