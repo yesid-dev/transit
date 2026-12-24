@@ -14,6 +14,7 @@ from transit_engine.sync_clean import (
     R2,
     REMOTE,
     SCHEDULE_FILE_PREFIXES,
+    public_cities,
     select_hot_days,
     sync,
     sync_stretches,
@@ -333,6 +334,50 @@ def test_r2_inventory_fails_clearly_when_provider_directory_is_empty(
             pass
 
     with pytest.raises(RuntimeError, match="No provider declarations found"):
+        StubR2().inventory(13)
+
+
+def test_r2_inventory_lists_only_public_cities_by_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for city, stage in (("alpha", "public"), ("beta", "capturing"), ("gamma", "public")):
+        (tmp_path / f"{city}.yaml").write_text(f"id: {city}\nstage: {stage}\n", encoding="utf-8")
+    (tmp_path / "delta.yaml").write_text("id: delta\n", encoding="utf-8")
+    monkeypatch.setenv("ENGINE_PROVIDER_DECLARATIONS", str(tmp_path))
+    calls: list[tuple[str, ...]] = []
+
+    class RecordingR2(R2):
+        def __init__(self) -> None:
+            pass
+
+        def run(self, *args: str, output: BinaryIO | int = -1) -> bytes:
+            calls.append(args)
+            return b"[]"
+
+    assert public_cities() == ("alpha", "gamma")
+    remote = RecordingR2()
+    remote.inventory(12)
+    remote.inventory_hashes(12)
+    listed = [call[1] for call in calls if "--include" in call]
+    # A capturing city, or one with no stage, is never listed: the engine refuses it.
+    assert listed == [f"{REMOTE}/alpha", f"{REMOTE}/gamma"] * 2
+    # An explicit city list is still honoured as given.
+    calls.clear()
+    remote.inventory(12, cities=("beta",))
+    assert [call[1] for call in calls if "--include" in call] == [f"{REMOTE}/beta"]
+
+
+def test_r2_inventory_fails_clearly_without_a_public_city(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "beta.yaml").write_text("id: beta\nstage: capturing\n", encoding="utf-8")
+    monkeypatch.setenv("ENGINE_PROVIDER_DECLARATIONS", str(tmp_path))
+
+    class StubR2(R2):
+        def __init__(self) -> None:
+            pass
+
+    with pytest.raises(RuntimeError, match="No public provider declarations"):
         StubR2().inventory(13)
 
 

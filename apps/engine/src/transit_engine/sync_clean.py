@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import BinaryIO
 from uuid import uuid4
 
-from transit_engine.capture import provider_directory
+from transit_engine.capture import provider_declaration, provider_directory
 from transit_engine.clean_manifest import STRETCH_VERSION, file_identities
 from transit_engine.store import (
     CITY,
@@ -65,6 +65,23 @@ _LINUX_RENAME_EXCHANGE = 2
 # --include is walked one delimited request per directory (two per city and day).
 # Each call is scoped to one city or one small prefix, so the listing stays small.
 _RECURSIVE_LISTING = ("--recursive", "--fast-list", "--files-only", "--no-modtime", "--no-mimetype")
+
+
+def public_cities() -> tuple[str, ...]:
+    """Cities whose declaration is ``stage: public``: the only ones the engine serves.
+
+    A capturing city also publishes clean days, but the engine refuses it, so its days
+    are neither listed nor mirrored here.
+    """
+    declared = sorted(
+        path.stem for path in provider_directory().glob("*.yaml") if CITY.fullmatch(path.stem)
+    )
+    if not declared:
+        raise RuntimeError(f"No provider declarations found in {provider_directory()}")
+    public = tuple(city for city in declared if provider_declaration(city).get("stage") == "public")
+    if not public:
+        raise RuntimeError(f"No public provider declarations found in {provider_directory()}")
+    return public
 
 
 class RcloneFailed(RuntimeError):
@@ -133,19 +150,7 @@ class R2:
         }
 
     def inventory(self, version: int, cities: Sequence[str] | None = None) -> dict[str, int]:
-        targets = (
-            tuple(cities)
-            if cities is not None
-            else tuple(
-                sorted(
-                    path.stem
-                    for path in provider_directory().glob("*.yaml")
-                    if CITY.fullmatch(path.stem)
-                )
-            )
-        )
-        if not targets:
-            raise RuntimeError(f"No provider declarations found in {provider_directory()}")
+        targets = tuple(cities) if cities is not None else public_cities()
         items: dict[str, int] = {}
         for city in targets:
             items.update(self.listing(city, "--include", f"/*/v{version}/**"))
@@ -165,19 +170,7 @@ class R2:
             and type(self).inventory_hashes is R2.inventory_hashes
         ):
             return {key: (size, None) for key, size in self.inventory(version, cities).items()}
-        targets = (
-            tuple(cities)
-            if cities is not None
-            else tuple(
-                sorted(
-                    path.stem
-                    for path in provider_directory().glob("*.yaml")
-                    if CITY.fullmatch(path.stem)
-                )
-            )
-        )
-        if not targets:
-            raise RuntimeError(f"No provider declarations found in {provider_directory()}")
+        targets = tuple(cities) if cities is not None else public_cities()
         items: dict[str, tuple[int, str | None]] = {}
         for city in targets:
             items.update(self.listing_hashes(city, "--include", f"/*/v{version}/**"))
