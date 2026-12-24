@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { observePhoneSwitch } from '#lib/features/record/__fixtures__/observePhoneSwitch.ts';
 import { healthFrom, type HealthShape } from '#lib/live/__fixtures__/feedHealth.ts';
 import { ManifestSchema } from '#lib/schemas/index.ts';
+import { mapLayerFor } from '#lib/site/frameState.ts';
 import VehicleFleet from './VehicleFleet.svelte';
 import { fleetView, projectVehicleFleet } from './vehicleFleet.ts';
 
@@ -357,4 +358,49 @@ it('falls back to the vehicle id in live lists when a vehicle carries a whitespa
 	const link = within(screen.getByRole('table')).getByRole('link', { name: '40061' });
 	expect(link).toBeVisible();
 	expect(link).toHaveAttribute('href', expect.stringContaining('/vehicle/40061'));
+});
+
+it.each([
+	['the Live list', 'live', { vehicle_positions: true, stable_vehicle_ids: true }],
+	['a type without live data', 'live', { vehicle_positions: false, stable_vehicle_ids: true }],
+	['an untracked Record list', 'record', { vehicle_positions: false, stable_vehicle_ids: false }],
+] as const)('opens the Live map with the vehicle type from %s', async (_, mode, inputs) => {
+	observePhoneSwitch(1024);
+	createLiveStore.mockReturnValue({
+		start: vi.fn(),
+		stop: vi.fn(),
+		familyStates: {
+			vehicles: { phase: 'ready', health: healthFrom({ state: 'live', ageSeconds: 10 }) },
+		},
+		vehicles: { generated_utc: new Date().toISOString(), vehicles: [] },
+	});
+	Object.assign(page, {
+		url: new URL(`https://transit.test/vehicles?frameMode=${mode}&route_type=3&mapLayer=stops`),
+	});
+	render(VehicleFleet, {
+		data: {
+			city: 'demo',
+			mode,
+			period: mode === 'record' ? { from: '2026-11-08', to: '2026-11-08' } : null,
+			seoTitle: 'Vehicles',
+			view: fleetView(new URLSearchParams()),
+			routeTypes: [1, 3],
+			v1: { manifest: liveManifest },
+			provider: {
+				labels: {
+					en: { city: 'Example', operator: 'Example Transit' },
+					fr: { city: 'Exemple', operator: 'Société Exemple' },
+				},
+				inputs,
+				lines_without_live_data: [],
+			},
+		} as unknown as FleetData,
+	});
+	await tick();
+	const href = screen.getByRole('link', { name: 'Open the live map' }).getAttribute('href')!;
+	const target = new URL(href, 'https://transit.test');
+	expect(target.pathname).toBe('/map');
+	expect(target.searchParams.get('provider')).toBe('demo');
+	expect(target.searchParams.get('route_type')).toBe('3');
+	expect(mapLayerFor(target.searchParams)).toBe('live');
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseCityId } from '#lib/engine/cityId.ts';
+import { captureDepartures } from '#lib/live/captureProjection.ts';
 import { captureTripScopeSchema, type CaptureTripReport } from '#lib/live/captureSnapshot.ts';
 import { lineIdSchema, stopIdSchema, tripIdSchema } from '#lib/schemas/types.ts';
 import { createLineDirectory } from '#lib/site/lineDirectory.ts';
@@ -79,6 +80,37 @@ describe('Stop trip predictions', () => {
 		expect(readings.count).toBe(2);
 		expect(readings.rows.map(({ trip }) => trip)).toEqual(['near', 'near', 'boundary', 'later']);
 		expect(defined(readings.rows[1], 'the second reading').scheduledAt).toBeNull();
+	});
+
+	it('lists the same departures as the map from one report', () => {
+		const skipped = trip('skipped', 4);
+		defined(skipped.stops[0]).relationship = 1;
+		const expected = trip('expected', 5);
+		const updates = report(
+			trip('later', 17),
+			trip('cancelled', 3, { relationship: 3 }),
+			trip('deleted', 3, { relationship: 7 }),
+			skipped,
+			expected,
+			expected,
+			trip('expected', 9, { start_time: '09:00:00' }),
+			trip('past', -1),
+		);
+		const page = stopLiveReadings(updates, '52847', now).rows;
+		const map = captureDepartures(updates, now).stops?.['52847'] ?? [];
+		expect(page.map(({ trip, start }) => [trip, start])).toEqual([
+			['expected', '08:00:00'],
+			['expected', '09:00:00'],
+			['later', '08:00:00'],
+		]);
+		expect(
+			map.map(({ route, trip, start_time, eta_utc }) => [
+				route,
+				trip,
+				start_time,
+				Date.parse(eta_utc),
+			]),
+		).toEqual(page.map(({ line, trip, start, predictedAt }) => [line, trip, start, predictedAt]));
 	});
 
 	it('uses published departure and arrival calls, and falls back only to a single headsign', () => {

@@ -725,9 +725,10 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 				isFocusReady: selectionSession.focusReady,
 				consumeOnce: focusController.consumeOnce,
 				resolveTargets,
-				isRecordLayer,
-				onRecordFocusedStop: (stopId) => {
-					recordFocusedStop = { id: stopId, nonce: (recordFocusedStop?.nonce ?? 0) + 1 };
+				onFocusedStop: (stopId) => {
+					if (isRecordLayer)
+						recordFocusedStop = { id: stopId, nonce: (recordFocusedStop?.nonce ?? 0) + 1 };
+					else commitPickedSelection({ kind: 'stop', id: stopId });
 					if (!options.wide()) options.callbacks.onOpenMobilePanel?.('list');
 				},
 			}),

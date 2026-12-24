@@ -1,7 +1,9 @@
 import { render } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
+import { readMapRecordCuts } from '#lib/filters/mapReadings.ts';
 import { dayOneRecordContext } from '#lib/site/dayOneRecordContext.ts';
+import { createLineDirectory } from '#lib/site/lineDirectory.ts';
 import LineRecord from './LineRecord.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
@@ -65,5 +67,51 @@ describe('LineRecord on Day 1', () => {
 		const view = render(LineRecord, { props });
 		expect(view.getByText('Where and when it fails')).toBeTruthy();
 		expect(view.container.textContent).toMatch(/The record is temporarily unavailable\./);
+	});
+});
+
+describe('the link to the schedule delay map', () => {
+	const mapLink = (query: string) => {
+		const directory = createLineDirectory([{ id: '10', short: '10', type: 3 }], {
+			line: (id) => id,
+		});
+		const view = render(LineRecord, {
+			props: {
+				...props,
+				url: new URL(`https://transit.yesid.dev/lines/10?provider=newcity&${query}`),
+				record: { ...record, direction: '1' },
+			} as unknown as typeof props,
+			context: new Map([[Symbol.for('transit.line-directory'), () => directory]]),
+		});
+		const link = view.getByRole('link', { name: 'See schedule delay on the map' });
+		const target = new URL(link.getAttribute('href')!, 'https://transit.yesid.dev');
+		view.unmount();
+		return target;
+	};
+
+	it('opens the same line, direction, dates, days and time of day', () => {
+		const target = mapLink('day_type=weekday&time_band=morning');
+		expect(target.pathname).toBe('/map');
+		expect(Object.fromEntries(target.searchParams)).toEqual({
+			provider: 'newcity',
+			frameMode: 'record',
+			recordFrom: '2026-12-04',
+			recordTo: '2026-12-04',
+			day_type: 'weekday',
+			time_band: 'morning',
+			mapLayer: 'corridors',
+			recordLine: '10',
+			recordDirection: '1',
+		});
+		expect(readMapRecordCuts(target.searchParams)).toEqual({
+			dayType: 'weekday',
+			timeBand: 'morning',
+			hours: [5, 9],
+		});
+	});
+
+	it('keeps the vehicle type only when the line has it', () => {
+		expect(mapLink('route_type=3').searchParams.get('route_type')).toBe('3');
+		expect(mapLink('route_type=1').searchParams.has('route_type')).toBe(false);
 	});
 });

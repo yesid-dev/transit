@@ -1231,6 +1231,23 @@ describe('MapHero UI state and DOM bindings', () => {
 		expect(ports.focusedCoords).toHaveLength(1);
 	});
 
+	it('selects a stop focused by the address in Live, as a tap on that stop does', async () => {
+		envState.isDesktop = true;
+		envState.setPageUrl('http://localhost/map?frameMode=live&focus=stop:stop-1');
+		const ports = createStubPorts();
+		render(MapHero, {
+			props: { stage: ports.stage, mapPort: ports.mapPort, livePort: ports.livePort },
+		});
+		await screen.findByRole('button', { name: 'Clear selection' });
+		expect(
+			screen
+				.getAllByRole('heading', { level: 2 })
+				.some((heading) => /Sherbrooke/u.test(heading.textContent ?? '')),
+		).toBe(true);
+		expect(ports.focusedCoords.map(({ coord }) => coord)).toEqual([[-73.57, 45.51]]);
+		expect(new URL(envState.currentHref).search).toBe('?frameMode=live');
+	});
+
 	it('keeps a superseded explicit detail filter after its stale-token rejection and preserves it when detail closes', async () => {
 		envState.isDesktop = true;
 		const ports = createStubPorts();

@@ -50,7 +50,8 @@
 	import type { loadLineRecord, LineSection } from '#lib/server/lineRecord.ts';
 	import { lineSectionAnswer, type LineAnswer } from './lineSections.ts';
 	import type { EngineResult, RecordAnswer, RecordMeasure } from '#lib/server/engine.ts';
-	import { carryFrameState, frameHref } from '#lib/site/frameState.ts';
+	import { carryFrameState } from '#lib/site/frameState.ts';
+	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import { overviewCopy } from '../home/overviewRecord.copy.ts';
 	import LineRecordReadings from './LineRecordReadings.svelte';
 	import LineRecordTop from './LineRecordTop.svelte';
@@ -186,6 +187,7 @@
 		alerts: { shape: 'notice', count: 2 },
 	} satisfies Partial<Record<LineSection, RecordWaiting>>);
 
+	const display = transitDisplay();
 	const t = (en: string, fr: string) => choose(locale, en, fr);
 	const title = (section: LineSection) => t(...lineSectionTitles[section]);
 	const term = $derived(overviewCopy[locale]);
@@ -197,11 +199,15 @@
 	);
 	const link = (path: string) => carryFrameState(localizeHref(path, locale, record.city), pinned);
 	const corridorMap = $derived.by(() => {
-		const target = new URL(localizeHref('/map', locale, record.city), pinned);
+		const target = new URL(link('/map'), pinned);
 		target.searchParams.set('mapLayer', 'corridors');
 		target.searchParams.set('recordLine', record.line);
 		if (record.direction != null) target.searchParams.set('recordDirection', record.direction);
-		return frameHref(target, { mode: 'record', period: { ...record.period, preset: null } });
+		// This page ignores the vehicle type, but the map applies it: any type other than the
+		// line's own would leave the map empty.
+		if (target.searchParams.get('route_type') !== String(display.directory.type(record.line)))
+			target.searchParams.delete('route_type');
+		return target.pathname + target.search;
 	});
 	const stamp = $derived({ kind: 'record' as const, label: recordStamp(record.period, locale) });
 	const answerFor = <S extends LineSection>(section: S) =>
