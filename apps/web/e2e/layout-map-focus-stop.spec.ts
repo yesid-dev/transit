@@ -48,6 +48,16 @@ async function readFocusedStopGeometry(page: Page, coord: [number, number]) {
 	}, coord);
 }
 
+async function requireFocusedStopGeometry(page: Page, coord: [number, number], label: string) {
+	const geometry = await readFocusedStopGeometry(page, coord);
+	expect(
+		geometry,
+		`${label}: map camera probe, runtime box, mobile sheet, and handle`,
+	).not.toBeNull();
+	if (!geometry) throw new Error(`${label}: missing focused stop geometry`);
+	return geometry;
+}
+
 const views = [
 	{
 		name: 'Live',
@@ -99,7 +109,7 @@ for (const view of views) {
 			})
 			.toBe(true);
 
-		const settled = (await readFocusedStopGeometry(page, coord))!;
+		const settled = await requireFocusedStopGeometry(page, coord, `${view.name} settled stop`);
 		expect(settled.pointY).toBeLessThan(settled.sheetTop);
 		expect(settled.pointY).toBeGreaterThan(settled.topChromeBottom);
 		expect(settled.sheetOutlineStyle).toBe('none');
@@ -110,7 +120,7 @@ for (const view of views) {
 
 		// A keyboard user who presses Tab still reaches the handle and sees its focus ring.
 		await page.keyboard.press('Tab');
-		const afterTab = (await readFocusedStopGeometry(page, coord))!;
+		const afterTab = await requireFocusedStopGeometry(page, coord, `${view.name} after Tab`);
 		expect(afterTab.handleFocused).toBe(true);
 		expect(afterTab.handleFocusVisible).toBe(true);
 		expect(afterTab.handleBoxShadow).not.toBe('none');
@@ -201,12 +211,18 @@ test.describe('with motion allowed', () => {
 			const samples = await page.evaluate(
 				() => (window as typeof window & { __stopFocusZooms?: number[] }).__stopFocusZooms ?? [],
 			);
-			expect(samples.length).toBeGreaterThan(0);
-			const firstPaintZoom = samples[0]!;
+			expect(samples.length, `${view.name}: zoom samples from first paint`).toBeGreaterThan(0);
+			const firstPaintZoom = samples[0];
+			expect(firstPaintZoom, `${view.name}: first-paint zoom sample`).toBeDefined();
+			if (firstPaintZoom === undefined) throw new Error(`${view.name}: missing first-paint zoom`);
 			const lowestZoom = Math.min(...samples);
 			expect(lowestZoom).toBeGreaterThanOrEqual(firstPaintZoom - 0.01);
 
-			const settled = (await readFocusedStopGeometry(page, coord))!;
+			const settled = await requireFocusedStopGeometry(
+				page,
+				coord,
+				`${view.name} settled stop with motion`,
+			);
 			expect(settled.zoom).toBeGreaterThanOrEqual(15.9);
 			expect(settled.pointY).toBeLessThan(settled.sheetTop);
 			expect(settled.pointY).toBeGreaterThan(settled.topChromeBottom);

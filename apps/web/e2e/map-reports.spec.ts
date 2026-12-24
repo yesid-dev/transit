@@ -490,26 +490,44 @@ test('phone Record stop and segment selections keep network fit zoom and round-t
 				: null;
 		});
 
-	const projectToViewport = (coord: [number, number]) =>
-		page.evaluate((target) => {
-			const probe = (
-				window as typeof window & {
-					__transitMap?: { project(c: [number, number]): { x: number; y: number } };
-				}
-			).__transitMap;
-			const rect = document.querySelector('[data-map-runtime]')?.getBoundingClientRect();
-			if (!probe || !rect) return null;
-			const pt = probe.project(target);
-			return { x: pt.x + rect.x, y: pt.y + rect.y };
-		}, coord);
+	const requireRecordCamera = async (label: string) => {
+		await expect
+			.poll(async () => (await readRecordCamera())?.ready, {
+				message: `${label}: wait for map render receipt camera`,
+			})
+			.toBe(true);
+		const camera = await readRecordCamera();
+		expect(camera, `${label}: map render receipt camera`).not.toBeNull();
+		if (!camera) throw new Error(`${label}: missing map render receipt camera`);
+		return camera;
+	};
+
+	const projectFlatMercator = (
+		camera: { center: [number, number]; zoom: number },
+		box: { x: number; y: number; width: number; height: number },
+		target: [number, number],
+	) => {
+		const worldSize = 512 * 2 ** camera.zoom;
+		const mercX = (lon: number) => ((lon + 180) / 360) * worldSize;
+		const mercY = (lat: number) => {
+			const sin = Math.sin((lat * Math.PI) / 180);
+			return (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * worldSize;
+		};
+		return {
+			x: box.x + box.width / 2 + (mercX(target[0]) - mercX(camera.center[0])),
+			y: box.y + box.height / 2 + (mercY(target[1]) - mercY(camera.center[1])),
+		};
+	};
 
 	// 1. Record stops: tapping a stop and opening Details must not lower zoom below closed-sheet minZoom.
 	await page.goto(`/map?${recordMapPeriod}&mapLayer=stops`);
 	await waitForMapReady(page);
-	await expect.poll(async () => (await readRecordCamera())?.ready).toBe(true);
-	const initialStops = (await readRecordCamera())!;
+	const initialStops = await requireRecordCamera('initial Record stops');
+	const mapBox = await page.locator('[data-map-runtime]').boundingBox();
+	expect(mapBox, 'map runtime bounding box').not.toBeNull();
+	if (!mapBox) throw new Error('missing map runtime bounding box');
 
-	const stopPt = (await projectToViewport([-73.621, 45.547]))!;
+	const stopPt = projectFlatMercator(initialStops, mapBox, [-73.621, 45.547]);
 	await page.mouse.click(stopPt.x, stopPt.y);
 	const detailsButton = page
 		.locator('[data-slot="map-hover-card"]')
@@ -522,7 +540,7 @@ test('phone Record stop and segment selections keep network fit zoom and round-t
 	await expect(sheet).toHaveAttribute('data-map-sheet-mode', 'in-view');
 	await expect(sheet.locator('[data-slot="record-map-selection"]')).toContainText('Jean-Talon');
 
-	const openStopCamera = (await readRecordCamera())!;
+	const openStopCamera = await requireRecordCamera('open Record stop details');
 	expect(openStopCamera.zoom).toBeCloseTo(initialStops.zoom, 6);
 	expect(openStopCamera.center[0]).toBeCloseTo(initialStops.center[0], 6);
 	expect(openStopCamera.center[1]).toBeCloseTo(initialStops.center[1], 6);
@@ -530,8 +548,7 @@ test('phone Record stop and segment selections keep network fit zoom and round-t
 	const stopHint = `${openStopCamera.center[0]},${openStopCamera.center[1]},${openStopCamera.zoom},0,0`;
 	await page.goto(`/map?${recordMapPeriod}&mapLayer=stops&mapview=${stopHint}`);
 	await waitForMapReady(page);
-	await expect.poll(async () => (await readRecordCamera())?.ready).toBe(true);
-	const reopenedStop = (await readRecordCamera())!;
+	const reopenedStop = await requireRecordCamera('reopened Record stop mapview');
 	expect(reopenedStop.zoom).toBeCloseTo(openStopCamera.zoom, 6);
 	expect(reopenedStop.center[0]).toBeCloseTo(openStopCamera.center[0], 6);
 	expect(reopenedStop.center[1]).toBeCloseTo(openStopCamera.center[1], 6);
@@ -539,8 +556,7 @@ test('phone Record stop and segment selections keep network fit zoom and round-t
 	// 2. Record corridors: opening a segment's details keeps the same camera with no jump or zoom-out.
 	await page.goto(`/map?${recordMapPeriod}&mapLayer=corridors`);
 	await waitForMapReady(page);
-	await expect.poll(async () => (await readRecordCamera())?.ready).toBe(true);
-	const initialCorridors = (await readRecordCamera())!;
+	const initialCorridors = await requireRecordCamera('initial Record corridors');
 
 	await openMapInView(page);
 	await expect(sheet).toHaveAttribute('data-map-sheet-mode', 'in-view');
@@ -550,7 +566,7 @@ test('phone Record stop and segment selections keep network fit zoom and round-t
 	await expect(sheet.locator('[data-slot="record-map-selection"]')).toBeVisible();
 	await expect(sheet).toHaveAttribute('data-map-sheet-mode', 'in-view');
 
-	const openCorridorCamera = (await readRecordCamera())!;
+	const openCorridorCamera = await requireRecordCamera('open Record corridor details');
 	expect(openCorridorCamera.zoom).toBeCloseTo(initialCorridors.zoom, 6);
 	expect(openCorridorCamera.center[0]).toBeCloseTo(initialCorridors.center[0], 6);
 	expect(openCorridorCamera.center[1]).toBeCloseTo(initialCorridors.center[1], 6);
@@ -558,8 +574,7 @@ test('phone Record stop and segment selections keep network fit zoom and round-t
 	const corridorHint = `${openCorridorCamera.center[0]},${openCorridorCamera.center[1]},${openCorridorCamera.zoom},0,0`;
 	await page.goto(`/map?${recordMapPeriod}&mapLayer=corridors&mapview=${corridorHint}`);
 	await waitForMapReady(page);
-	await expect.poll(async () => (await readRecordCamera())?.ready).toBe(true);
-	const reopenedCorridor = (await readRecordCamera())!;
+	const reopenedCorridor = await requireRecordCamera('reopened Record corridor mapview');
 	expect(reopenedCorridor.zoom).toBeCloseTo(openCorridorCamera.zoom, 6);
 	expect(reopenedCorridor.center[0]).toBeCloseTo(openCorridorCamera.center[0], 6);
 	expect(reopenedCorridor.center[1]).toBeCloseTo(openCorridorCamera.center[1], 6);
