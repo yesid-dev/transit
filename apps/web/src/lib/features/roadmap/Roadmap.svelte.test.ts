@@ -15,16 +15,16 @@ it.each(['en', 'fr'] as const)(
 		language.value = locale;
 		const { container } = render(Roadmap);
 
-		expect(ROADMAP_NETWORKS.capturingLicensed.length).toBe(8);
-		expect(ROADMAP_NETWORKS.capturingPending.length).toBe(14);
+		expect(ROADMAP_NETWORKS.capturingLicensed.length).toBe(10);
+		expect(ROADMAP_NETWORKS.capturingPending.length).toBe(12);
 
 		expect(
 			screen.getByRole('heading', {
 				level: 3,
 				name:
 					locale === 'en'
-						? '8 more licensed networks (target: December 25, 2026)'
-						: '8 nouveaux réseaux sous licence ouverte (cible\u00a0: 25 décembre 2026)',
+						? '10 more licensed networks (target: December 25, 2026)'
+						: '10 nouveaux réseaux sous licence ouverte (cible\u00a0: 25 décembre 2026)',
 			}),
 		).toBeVisible();
 		expect(
@@ -32,8 +32,8 @@ it.each(['en', 'fr'] as const)(
 				level: 3,
 				name:
 					locale === 'en'
-						? '14 more Canadian networks (target: January 8, 2027)'
-						: '14 autres réseaux canadiens (cible\u00a0: 8 janvier 2027)',
+						? '12 more Canadian networks (target: January 8, 2027)'
+						: '12 autres réseaux canadiens (cible\u00a0: 8 janvier 2027)',
 			}),
 		).toBeVisible();
 

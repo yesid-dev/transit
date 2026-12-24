@@ -2,12 +2,10 @@
 # Public keyless HTTPS GTFS static and GTFS-Realtime feeds hosted on Zenbus
 # (dataset=mrc-montcalm). Zenbus static and realtime join on every audited trip, route and
 # stop (1/1 vehicle trips and 1/1 trip updates once a trip was running; the 11:58 EST poll was a valid empty feed).
-# No Données Québec dataset and no published reuse terms for these Zenbus endpoints were
-# found on 2026-12-18 (no operator terms page).
-# Licence review stays pending and the capture stays private until the operator confirms
-# reuse of the Zenbus feeds in writing. Never promote to public before review.
+# Written permission to reuse the Zenbus feeds received by email from the MRC de Montcalm
+# on 2026-12-21 and confirmed by the project owner on 2026-12-24. Keep stage: capturing
+# until scheduled public promotion.
 # Realtime polls every 60 s: the 30 s phase slots are almost all taken by other providers.
-# The Transitland atlas labels this static dataset ODbL-1.0; that is a third-party label, not the operator's own statement.
 
 declaration: 2
 id: montcalm
@@ -24,12 +22,30 @@ stage: capturing
 capture_enabled: true
 clean_days_from: "2026-12-19"
 licence:
-  name: Pending confirmation (Zenbus feeds; no published reuse terms located)
+  name: Written permission from the MRC de Montcalm
   terms_url: https://www.mrcmontcalm.com/services/citoyens/transport-collectif-et-adapte
-  review: pending
+  review: accepted
+download_licence:
+  checked_on: "2026-12-24"
+  name:
+    en: "Written permission from the MRC de Montcalm"
+    fr: "Autorisation écrite de la MRC de Montcalm"
+  attribution:
+    en: "Data from the MRC de Montcalm via Zenbus, used with written permission of the MRC de Montcalm."
+    fr: "Données de la MRC de Montcalm via Zenbus, utilisées avec l’autorisation écrite de la MRC de Montcalm."
+  url:
+    en: https://www.mrcmontcalm.com/services/citoyens/transport-collectif-et-adapte
+    fr: https://www.mrcmontcalm.com/services/citoyens/transport-collectif-et-adapte
+  limits:
+    en: "Data used under written permission from the MRC de Montcalm. The data is provided as is, without warranty, and official marks and logos are excluded."
+    fr: "Données utilisées selon l’autorisation écrite de la MRC de Montcalm. Les données sont fournies telles quelles, sans garantie, et les marques et logos officiels sont exclus."
+  non_endorsement:
+    en: "Transit is independent of the MRC de Montcalm. The MRC de Montcalm does not sponsor or endorse Transit."
+    fr: "Transit est indépendant de la MRC de Montcalm. La MRC de Montcalm ne commandite ni n’approuve Transit."
+  source: {en: "the MRC de Montcalm", fr: "de la MRC de Montcalm"}
 attribution:
-  en: Data from the MRC de Montcalm via Zenbus (private capture pending licence review).
-  fr: Données de la MRC de Montcalm via Zenbus (capture privée en attente de vérification de licence).
+  en: Data from the MRC de Montcalm via Zenbus, used with written permission.
+  fr: Données de la MRC de Montcalm via Zenbus, utilisées avec autorisation écrite.
 reading_population: vehicle_evidence
 max_gap_seconds: 180
 
