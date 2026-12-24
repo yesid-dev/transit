@@ -58,13 +58,28 @@ export interface SitemapEntities {
 	readonly providerId?: string;
 }
 
+/**
+ * Backlink, SEO-audit and bulk-scrape crawlers that send no readers and crawl every filter
+ * combination. Search engines and assistants that answer readers' questions stay allowed.
+ */
+export const BLOCKED_CRAWLERS = [
+	'AhrefsBot',
+	'Bytespider',
+	'DotBot',
+	'MJ12bot',
+	'meta-webindexer',
+	'SemrushBot',
+	'SERankingBacklinksBot',
+] as const;
+
 export function buildRobotsTxt(config: PublicSiteConfig): string {
-	return robotsTxt({
+	const blocked = [...BLOCKED_CRAWLERS.map((agent) => `User-agent: ${agent}`), 'Disallow: /'];
+	return `${blocked.join('\n')}\n\n${robotsTxt({
 		// Crawlers must be able to read the noindex response header.
 		indexing: true,
 		sitemap: config.indexing ? `${config.siteOrigin}/sitemap.xml` : undefined,
 		disallow: ['/_kit', '/fr/_kit', '/api/'],
-	});
+	})}`;
 }
 
 export function buildLlmsTxt(
