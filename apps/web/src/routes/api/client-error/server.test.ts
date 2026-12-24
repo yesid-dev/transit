@@ -69,15 +69,18 @@ describe('/api/client-error POST handler', () => {
 		]);
 		expect(JSON.stringify(log.mock.calls)).not.toContain('private');
 
-		// The root localized route template is also accepted.
-		log.mockClear();
-		const rootRes = await POST(
-			event({ body: JSON.stringify({ ...validReport, route: '/[[lang=locale]]' }) }),
-		);
-		expect(rootRes.status).toBe(204);
-		expect(log.mock.calls).toEqual([
-			[{ event: 'client_error', ...validReport, route: '/[[lang=locale]]' }],
-		]);
+		// Root, hyphenated, nested and bracketed route templates are all accepted.
+		for (const route of [
+			'/[[lang=locale]]',
+			'/[[lang=locale]]/fleet-supply',
+			'/[[lang=locale]]/metrics/archive',
+			'/[[lang=locale]]/departure/[key]',
+		]) {
+			log.mockClear();
+			const routeRes = await POST(event({ body: JSON.stringify({ ...validReport, route }) }));
+			expect(routeRes.status).toBe(204);
+			expect(log.mock.calls).toEqual([[{ event: 'client_error', ...validReport, route }]]);
+		}
 
 		// A page-data retry omits status and still logs cleanly.
 		log.mockClear();
@@ -132,6 +135,18 @@ describe('/api/client-error POST handler', () => {
 		[
 			'malformed template prefix',
 			JSON.stringify({ ...validReport, route: '/[[lang=locale]]extra' }),
+		],
+		[
+			'forged numeric id in route',
+			JSON.stringify({ ...validReport, route: '/[[lang=locale]]/stop/57135' }),
+		],
+		[
+			'uppercase segment in route',
+			JSON.stringify({ ...validReport, route: '/[[lang=locale]]/stop/Main' }),
+		],
+		[
+			'numeric bracket param in route',
+			JSON.stringify({ ...validReport, route: '/[[lang=locale]]/stop/[57135]' }),
 		],
 		[
 			'origin in where',

@@ -347,11 +347,16 @@ describe('client init', () => {
 			route: '/[[lang=locale]]/search',
 		});
 
-		// Without a matching route template (for example an invalidation on the current page), send null.
+		// Without a matching route template (for example an invalidation on the current page
+		// or a forged numeric segment after the locale prefix), send null.
 		mocks.navigating.to = null;
-		for (const rawRoute of ['/search?provider=stm&q=123+Main+Street', '/stop/57135']) {
+		for (const [path, rawRoute] of [
+			['/search?provider=stm&q=123+Main+Street', '/search?provider=stm&q=123+Main+Street'],
+			['/stop/57135', '/stop/57135'],
+			['/stop/57135', '/[[lang=locale]]/stop/57135'],
+		] as const) {
 			reportFetch.mockClear();
-			const url = new URL(`https://transit.yesid.dev${rawRoute}`);
+			const url = new URL(`https://transit.yesid.dev${path}`);
 			vi.stubGlobal('window', { location: url });
 			handleError({
 				kind: 'unknown',

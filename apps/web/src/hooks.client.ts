@@ -11,7 +11,8 @@ import { preciseServerClock } from '#lib/live/preciseClock.ts';
 import { configureV1Runtime } from '#lib/live/runtime.ts';
 
 const IMMUTABLE_FRAME = /\/_app\/immutable\/[\w./-]{1,120}\.js:\d{1,7}:\d{1,7}/;
-const ROUTE_TEMPLATE = /^\/\[\[lang=locale\]\](?:\/[-\w.=()/[\]]{0,144})?$/;
+const ROUTE_TEMPLATE =
+	/^\/\[\[lang=locale\]\](?:\/(?:[a-z]{1,24}(?:-[a-z]{1,24}){0,3}|\[[a-z]{1,24}\])){0,6}$/;
 
 function errorWhere(error: unknown): string | null {
 	if (!(error instanceof Error) || typeof error.stack !== 'string') return null;
