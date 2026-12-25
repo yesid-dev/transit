@@ -243,11 +243,9 @@ it.each([
 	expect(name).toHaveAttribute('href', home);
 	expect(name).toHaveTextContent(/^Transit$/);
 	expect(name).not.toHaveAttribute('aria-label');
-	// The kit still renders the house mark and its divider. Neither shows, takes focus or is read.
-	expect(within(nav).queryByRole('link', { name: /yesid/i })).toBeNull();
-	const brand = name.closest('[data-slot="product-brand"]')!;
-	expect([...brand.children].filter((part) => part !== name)).toHaveLength(2);
-	for (const part of brand.children) if (part !== name) expect(part).not.toBeVisible();
+	// Not even hidden: the markup itself holds no house link and no divider beside the name.
+	expect(name.closest('[data-slot="product-brand"]')!.querySelectorAll('*')).toHaveLength(1);
+	expect(nav.closest('header')!.querySelector('a[href*="yesid.dev"]')).toBeNull();
 });
 
 it.each([

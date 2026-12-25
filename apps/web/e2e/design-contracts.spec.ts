@@ -115,9 +115,7 @@ for (const input of ['desktop', 'touch-only', 'hybrid'] as const) {
 				// The header shows the product name alone. The one house wordmark is the footer's, and
 				// it is still: the letter effect would split it into `div` letters.
 				await expect(page.locator('header [data-slot="product-brand-name"]')).toBeVisible();
-				await expect(
-					page.locator('header [data-slot="wordmark"]').filter({ visible: true }),
-				).toHaveCount(0);
+				await expect(page.locator('header [data-slot="wordmark"]')).toHaveCount(0);
 				const wordmark = page.locator('footer [data-slot="wordmark-letters"]');
 				await expect(wordmark).toHaveCount(1);
 				await expect(wordmark).toBeVisible();

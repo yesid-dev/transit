@@ -21,17 +21,15 @@ async function pillFits(pill: Locator) {
 	);
 }
 
-// The header shows the product name alone: the house mark and its divider take no room, and the
-// name starts where the brand does. A part that is not rendered cannot take focus or be read out.
+// The header's brand is the product name alone, on one line. The markup holds no house mark, no
+// divider beside the name and no link to yesid.dev, hidden or not.
 async function productNameAlone(pill: Locator) {
 	const brand = pill.locator('[data-slot="product-brand"]');
 	const name = brand.locator('[data-slot="product-brand-name"]');
 	await expect(name).toBeVisible();
-	await expect(brand.locator(':scope > *').filter({ visible: true })).toHaveCount(1);
-	await expect(pill.getByRole('link', { name: /yesid/i })).toHaveCount(0);
-	const [outer, inner] = [(await brand.boundingBox())!, (await name.boundingBox())!];
-	expect(Math.abs(inner.x - outer.x), 'room left where the mark was').toBeLessThanOrEqual(0.5);
-	expect(Math.abs(inner.width - outer.width), 'room beside the name').toBeLessThanOrEqual(0.5);
+	await singleLine(name);
+	await expect(brand.locator('*')).toHaveCount(1);
+	await expect(pill.locator('a[href*="yesid.dev"]')).toHaveCount(0);
 }
 
 async function singleLine(label: Locator) {
@@ -305,7 +303,6 @@ for (const locale of ['en', 'fr'] as const)
 			await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
 			const pill = page.getByTestId('nav-pill');
 			await pillFits(pill);
-			await singleLine(pill.locator('[data-slot="product-brand-name"]'));
 			await productNameAlone(pill);
 
 			if (width >= 1024) {
@@ -393,7 +390,7 @@ for (const locale of ['en', 'fr'] as const)
 				width,
 			);
 			await pillFits(pill);
-			await singleLine(pill.locator('[data-slot="product-brand-name"]'));
+			await productNameAlone(pill);
 			await expect(refresh).toHaveCount(0);
 			await expect(
 				pill.getByRole('button', { name: copy.searchAria.all, exact: true }),
@@ -408,4 +405,37 @@ for (const locale of ['en', 'fr'] as const)
 			);
 			await expect(page.getByTestId('footer').getByText(/^(SYSTEM|SYSTÈME)/)).toHaveCount(0);
 		}
+	});
+
+for (const locale of ['en', 'fr'] as const)
+	test(`${locale} the product name stands alone at 600px, with the phone menu open and at 200% text`, async ({
+		page,
+	}) => {
+		await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, (route) => route.abort());
+		await page.setViewportSize({ width: 600, height: 844 });
+		await page.goto(localizeHref('/privacy?provider=stm', locale));
+		await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
+		const pill = page.getByTestId('nav-pill');
+		const fits = async () => {
+			await pillFits(pill);
+			await productNameAlone(pill);
+		};
+		await fits();
+
+		await page.setViewportSize({ width: 390, height: 844 });
+		await pill.getByTestId('nav-menu-toggle').click();
+		await expect(page.getByRole('dialog', { name: navPillCopy[locale].menu })).toBeVisible();
+		await fits();
+		await page.keyboard.press('Escape');
+		await expect(page.getByRole('dialog')).toHaveCount(0);
+
+		// The name takes the pill's first row at this size, and stays inside the pill.
+		await page.setViewportSize({ width: 320, height: 844 });
+		await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+		await expect(page.locator('html')).toHaveCSS('font-size', '32px');
+		await fits();
+		const outer = (await pill.boundingBox())!;
+		const name = (await pill.locator('[data-slot="product-brand-name"]').boundingBox())!;
+		expect(name.x).toBeGreaterThanOrEqual(outer.x);
+		expect(name.x + name.width).toBeLessThanOrEqual(outer.x + outer.width);
 	});
