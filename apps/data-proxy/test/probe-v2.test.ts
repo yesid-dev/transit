@@ -15,7 +15,7 @@ import {
   probeWebHealth,
   probeWebPages,
   SITE_NAMES,
-  sitemapAdmissionCost,
+  SITEMAP_INDEX_ADMISSION_COST,
 } from "../scripts/probe-v2.mjs";
 
 type ProbeFetch = typeof fetch;
@@ -1076,7 +1076,7 @@ test("cold promotion check with worst-case sitemap, recorded and first-day page 
     assert.equal(catalogRes.status, 200);
     const [policySitemap, policyPage] = await Promise.all([
       (async () => {
-        const gate = pacer.acquire(sitemapAdmissionCost(catalog.providers.length));
+        const gate = pacer.acquire(SITEMAP_INDEX_ADMISSION_COST);
         if (gate) await gate;
         return fetchFn("https://web.example/sitemap.xml");
       })(),
@@ -1131,10 +1131,7 @@ test("createPacer waits until idle for costs above burst, charges full cost with
   assert.equal(RECORDED_PAGE_ADMISSION_COST, 9);
   assert.equal(FIRST_DAY_PAGE_ADMISSION_COST, 10);
   assert.equal(CITY_SITEMAP_ADMISSION_COST, 2);
-  assert.equal(sitemapAdmissionCost(45), 1);
-  assert.equal(sitemapAdmissionCost(61), 1);
-  assert.equal(sitemapAdmissionCost(120), 1);
-  assert.throws(() => sitemapAdmissionCost(-1), RangeError);
+  assert.equal(SITEMAP_INDEX_ADMISSION_COST, 1);
 
   let clock = 100_000;
   const wait = async (ms: number) => {

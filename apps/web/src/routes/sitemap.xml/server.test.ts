@@ -93,18 +93,17 @@ describe('sitemap.xml', () => {
 		},
 	);
 
-	it('keeps full-catalog proxy calls within sitemapAdmissionCost', async () => {
+	it('reads no more than the release check pays for the index', async () => {
 		const probeUrl = pathToFileURL(
 			resolve(process.cwd(), '../data-proxy/scripts/probe-v2.mjs'),
 		).href;
-		const { sitemapAdmissionCost } = (await import(/* @vite-ignore */ probeUrl)) as {
-			sitemapAdmissionCost: (cityCount: number) => number;
+		const { SITEMAP_INDEX_ADMISSION_COST } = (await import(/* @vite-ignore */ probeUrl)) as {
+			SITEMAP_INDEX_ADMISSION_COST: number;
 		};
 		const response = await GET(event());
 		expect(response.status).toBe(200);
 		const proxyCalls =
 			engine.getCityCatalog.mock.calls.length + engine.getScheduleEdition.mock.calls.length;
-		expect(proxyCalls).toBe(1);
-		expect(proxyCalls).toBeLessThanOrEqual(sitemapAdmissionCost(catalog.providers.length));
+		expect(proxyCalls).toBe(SITEMAP_INDEX_ADMISSION_COST);
 	});
 });

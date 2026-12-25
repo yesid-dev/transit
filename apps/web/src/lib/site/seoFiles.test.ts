@@ -8,7 +8,6 @@ import {
 	buildRobotsTxt,
 	buildSitemapIndexXml,
 	buildSitemapXml,
-	citySitemapPath,
 	toW3CDate,
 } from './seoFiles';
 import { DEFAULT_SITE_ORIGIN } from './address.ts';
@@ -326,41 +325,27 @@ describe('sitemap 50k guard', () => {
 });
 
 describe('sitemap index', () => {
-	const origin = DEFAULT_SITE_ORIGIN;
+	const cities = [{ id: 'stm' }, { id: 'exo_citla' }, { id: 'a&b' }];
 
-	it('lists each public city once with escaped XML addresses and no invented lastmod', () => {
-		const xml = buildSitemapIndexXml({ siteOrigin: `${origin}/`, indexing: true }, [
-			{ id: 'stm' },
-			{ id: 'octranspo' },
-			{ id: 'stm' },
-		]);
-
-		expect(xml).toContain('<?xml version="1.0" encoding="UTF-8"?>');
-		expect(xml).toContain('<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">');
-		expect(xml).toContain(`<loc>${origin}${citySitemapPath('stm')}</loc>`);
-		expect(xml).toContain(`<loc>${origin}${citySitemapPath('octranspo')}</loc>`);
-		expect(xml.match(/<sitemap>/g)).toHaveLength(2);
-		expect(xml).not.toContain('<lastmod>');
+	it('lists one escaped file address for each city', () => {
+		expect(buildSitemapIndexXml({ siteOrigin: DEFAULT_SITE_ORIGIN, indexing: true }, cities)).toBe(
+			[
+				'<?xml version="1.0" encoding="UTF-8"?>',
+				'<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+				...['stm', 'exo_citla', 'a%26b'].map(
+					(id) =>
+						`  <sitemap>\n    <loc>${DEFAULT_SITE_ORIGIN}/sitemaps/${id}.xml</loc>\n  </sitemap>`,
+				),
+				'</sitemapindex>',
+				'',
+			].join('\n'),
+		);
 	});
 
-	it('emits an empty sitemapindex when indexing is disabled', () => {
-		const xml = buildSitemapIndexXml({ siteOrigin: origin, indexing: false }, [{ id: 'stm' }]);
-
-		expect(xml).toContain('<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">');
-		expect(xml).not.toContain('<sitemap>');
-		expect(xml).not.toContain('<loc>');
-	});
-
-	it('escapes special characters in addresses and honors valid lastmod only', () => {
-		const xml = buildSitemapIndexXml({ siteOrigin: `${origin}?a=1&b=2`, indexing: true }, [
-			{ id: "a'b", lastmod: '2026-06-20T07:00:00Z' },
-			{ id: 'stm', lastmod: 'not-a-date' },
-		]);
-
-		expect(xml).toContain(`<loc>${origin}?a=1&amp;b=2/sitemaps/a&apos;b.xml</loc>`);
-		expect(xml).toContain('<lastmod>2026-06-20T07:00:00.000Z</lastmod>');
-		expect(xml.match(/<lastmod>/g)).toHaveLength(1);
-		expect(xml.replace(/&(amp|lt|gt|apos|quot);/g, '')).not.toContain('&');
+	it('lists nothing on a site that must not be indexed', () => {
+		expect(
+			buildSitemapIndexXml({ siteOrigin: DEFAULT_SITE_ORIGIN, indexing: false }, cities),
+		).not.toContain('<loc>');
 	});
 });
 

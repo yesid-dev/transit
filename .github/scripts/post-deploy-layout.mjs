@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { setupFailureDetails } from "./layout-setup-result.mjs";
 import { deployTarget, liveSha } from "./deploy-scope.mjs";
 import {
+  CITY_SITEMAP_ADMISSION_COST,
   FIRST_DAY_PAGE_ADMISSION_COST,
   RECORDED_PAGE_ADMISSION_COST,
   WEB_ORIGIN as CANONICAL_ORIGIN,
@@ -12,7 +13,7 @@ import {
   probeV2,
   probeWebHealth,
   probeWebPages,
-  sitemapAdmissionCost,
+  SITEMAP_INDEX_ADMISSION_COST,
 } from "../../apps/data-proxy/scripts/probe-v2.mjs";
 
 // A promotion deploys a named commit from a run started on the main tip.
@@ -184,13 +185,12 @@ export async function verifySitePolicy(target, fetcher = fetch, { pacer } = {}) 
     ? FIRST_DAY_PAGE_ADMISSION_COST
     : RECORDED_PAGE_ADMISSION_COST;
   // Explicit city selection makes this independent of the runner's location.
-  // Queue the indexable sitemap ahead of the page and smoke reads so the large single burst
-  // pays its debt before any small requests follow it.
   const query = `?provider=${city}`;
-  const [sitemap, page, robots] = await Promise.all([
-    indexable
-      ? pace(pacer, sitemapAdmissionCost(providers.length), () => read(origin, "/sitemap.xml"))
-      : read(origin, "/sitemap.xml"),
+  const readSitemap = (path, cost) =>
+    indexable ? pace(pacer, cost, () => read(origin, path)) : read(origin, path);
+  const [sitemap, citySitemap, page, robots] = await Promise.all([
+    readSitemap("/sitemap.xml", SITEMAP_INDEX_ADMISSION_COST),
+    readSitemap(`/sitemaps/${city}.xml`, CITY_SITEMAP_ADMISSION_COST),
     pace(pacer, pageCost, () => read(origin, `/${query}`)),
     read(origin, "/robots.txt"),
   ]);
@@ -208,9 +208,15 @@ export async function verifySitePolicy(target, fetcher = fetch, { pacer } = {}) 
   if (/static\.cloudflareinsights\.com\/beacon|\/cdn-cgi\/rum/i.test(html))
     throw new Error("Cloudflare Web Analytics beacon found on Transit");
 
-  if (!robots.ok || !sitemap.ok || !robots.body.includes("Allow: /") ||
+  const cityFiles = providers.map(({ id }) => `<loc>${CANONICAL_ORIGIN}/sitemaps/${id}.xml</loc>`);
+  const indexRight = indexable
+    ? sitemap.body.includes("<sitemapindex") && cityFiles.length > 0 &&
+      cityFiles.every((entry) => sitemap.body.includes(entry))
+    : !sitemap.body.includes("<loc>");
+  const homeListed = citySitemap.body.includes(`<loc>${CANONICAL_ORIGIN}/</loc>`);
+  if (!robots.ok || !sitemap.ok || !citySitemap.ok || !robots.body.includes("Allow: /") ||
       robots.body.includes(`Sitemap: ${CANONICAL_ORIGIN}/sitemap.xml`) !== indexable ||
-      sitemap.body.includes(`<loc>${CANONICAL_ORIGIN}/</loc>`) !== indexable)
+      !indexRight || homeListed !== indexable || (!indexable && citySitemap.body.includes("<loc>")))
     throw new Error("Unexpected Transit robots or sitemap policy");
 
   // An empty object cannot pass the relay's event schema or reach Plausible.
