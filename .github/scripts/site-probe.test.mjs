@@ -155,7 +155,7 @@ test("failure to deliver the alert is a failing probe, never a green result", as
   );
 });
 
-test("39-city scheduled probe rotates 5 historical cities and retry stays inside 85/60s and the 5-minute job budget", async () => {
+test("39-city scheduled probe rotates 5 historical cities and retry stays inside 80/60s and the 5-minute job budget", async () => {
   let clock = Date.parse("2026-12-07T13:04:00Z");
   const startClock = clock;
   const admissions = [];
@@ -271,6 +271,6 @@ test("39-city scheduled probe rotates 5 historical cities and retry stays inside
   assert.match(alerts[0][3], /v2 city-20 fresh live failed \(stale\)/);
   assert.equal(downloadsSeen.size, 5);
   assert.equal(recordSeen.size, 5);
-  assert.ok(maxWindowAdmissions <= 85, `Expected <= 85 admissions per 60 s, got ${maxWindowAdmissions}`);
-  assert.ok(clock - startClock < 150_000, `Expected retry run < 150 s, got ${clock - startClock} ms`);
+  assert.ok(maxWindowAdmissions <= 80, `Expected <= 80 admissions per 60 s, got ${maxWindowAdmissions}`);
+  assert.ok(clock - startClock < 160_000, `Expected retry run < 160 s, got ${clock - startClock} ms`);
 });

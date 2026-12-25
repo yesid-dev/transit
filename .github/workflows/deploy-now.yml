@@ -224,9 +224,7 @@ jobs:
         if: steps.deploy.outputs.deployed == 'true'
         env:
           TRANSIT_SOURCE_SHA: ${{ steps.candidate.outputs.sha }}
-        run: |
-          node "$RUNNER_TEMP/transit-web-checks/.github/scripts/post-deploy-layout.mjs" policy
-          node "$RUNNER_TEMP/transit-web-checks/.github/scripts/post-deploy-layout.mjs" smoke
+        run: node "$RUNNER_TEMP/transit-web-checks/.github/scripts/post-deploy-layout.mjs" policy-smoke
 
       - name: Alert immediately on failed promotion verification
         if: ${{ always() && steps.deploy.outputs.deployed == 'true' && (steps.identity.outcome != 'success' || steps.smoke.outcome != 'success') }}

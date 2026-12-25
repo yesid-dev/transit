@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import catalog from '../../../e2e/providers.json';
 import { DEFAULT_SITE_ORIGIN } from '#lib/site/address.ts';
@@ -77,5 +79,19 @@ describe('sitemap.xml', () => {
 		expect(xml).toContain('<loc>' + origin + '/vehicles</loc>');
 		expect(xml).not.toContain('/lines/');
 		expect(engine.getScheduleEdition).not.toHaveBeenCalled();
+	});
+
+	it('keeps full-catalog proxy calls within sitemapAdmissionCost', async () => {
+		const probeUrl = pathToFileURL(
+			resolve(process.cwd(), '../data-proxy/scripts/probe-v2.mjs'),
+		).href;
+		const { sitemapAdmissionCost } = (await import(/* @vite-ignore */ probeUrl)) as {
+			sitemapAdmissionCost: (cityCount: number) => number;
+		};
+		const response = await GET(event());
+		expect(response.status).toBe(200);
+		const proxyCalls =
+			engine.getCityCatalog.mock.calls.length + engine.getScheduleEdition.mock.calls.length;
+		expect(proxyCalls).toBeLessThanOrEqual(sitemapAdmissionCost(catalog.providers.length));
 	});
 });

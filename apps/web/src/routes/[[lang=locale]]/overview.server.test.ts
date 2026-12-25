@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { READY_WAIT_MS } from '#lib/server/readyAnswers.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
@@ -198,4 +200,92 @@ it('returns the page shell before a client navigation has a schedule or engine a
 	]);
 	expect(result?.record?.punctuality).toBe(waiting);
 	expect(result?.record?.totals).toBeInstanceOf(Promise);
+});
+
+it('keeps Overview SSR question counts within the probe pacer admission costs', async () => {
+	const probeUrl = pathToFileURL(resolve(process.cwd(), '../data-proxy/scripts/probe-v2.mjs')).href;
+	const { FIRST_DAY_PAGE_ADMISSION_COST, RECORDED_PAGE_ADMISSION_COST } = (await import(
+		/* @vite-ignore */ probeUrl
+	)) as {
+		FIRST_DAY_PAGE_ADMISSION_COST: number;
+		RECORDED_PAGE_ADMISSION_COST: number;
+	};
+	expect(RECORDED_PAGE_ADMISSION_COST).toBeTypeOf('number');
+	expect(FIRST_DAY_PAGE_ADMISSION_COST).toBeTypeOf('number');
+	const edition: ScheduleEdition = {
+		date: '2026-11-14',
+		routes: [{ id: '1', short: '1', type: 3 }],
+		stops: [{ id: 'S1', name: 'A', lat: 45.5, lon: -73.6, routes: ['1'] }],
+	};
+	const emptyAnswer = Promise.resolve({ kind: 'unreachable' as const });
+	const countPageQuestions = () =>
+		engine.getMeasure.mock.calls.length +
+		engine.getRanking.mock.calls.length +
+		engine.getRecordAnswer.mock.calls.length +
+		engine.getScheduleEdition.mock.calls.length;
+
+	// Recorded city: root layout worst case is /v2/cities (1) + /schedule-index (1)
+	// + optional /data-health for source_date_required (1) = 3, plus +page.server.ts reads.
+	vi.clearAllMocks();
+	engine.getMeasure.mockReturnValue(emptyAnswer);
+	engine.getRanking.mockReturnValue(emptyAnswer);
+	engine.getRecordAnswer.mockReturnValue(emptyAnswer);
+	const recordedUrl = new URL('https://example.test/?provider=fixture');
+	await load({
+		url: recordedUrl,
+		request: layoutRequest(new Request(recordedUrl), edition),
+		parent: async () => ({
+			providerId: 'fixture',
+			provider: {
+				id: 'fixture',
+				timezone: 'UTC',
+				record_through: '2026-11-14',
+				labels: { en: { city: 'Example', operator: 'Example' } },
+				inputs: { vehicle_positions: true },
+				download_licence: { source_date_required: true },
+			},
+			lang: 'en',
+			schedule: null,
+			routeTypes: [3],
+		}),
+	} as unknown as Parameters<typeof load>[0]);
+	const recordedPageCalls = countPageQuestions();
+	expect(recordedPageCalls).toBeGreaterThan(0);
+	expect(3 + recordedPageCalls).toBeLessThanOrEqual(RECORDED_PAGE_ADMISSION_COST);
+
+	// First-day city (record_through: null, redirect: follow): hop 1 starts /v2/cities +
+	// /schedule-index before 307 to frameMode=live (2); hop 2 can repeat both on a cold isolate (2)
+	// and runs +page.server.ts Record reads once record_from <= yesterday before the first build.
+	vi.useFakeTimers();
+	try {
+		vi.setSystemTime(new Date('2026-11-15T12:00:00Z'));
+		vi.clearAllMocks();
+		engine.getMeasure.mockReturnValue(emptyAnswer);
+		engine.getRanking.mockReturnValue(emptyAnswer);
+		engine.getRecordAnswer.mockReturnValue(emptyAnswer);
+		const dayTwoUrl = new URL('https://example.test/?provider=fixture&frameMode=live');
+		await load({
+			url: dayTwoUrl,
+			request: layoutRequest(new Request(dayTwoUrl), edition),
+			parent: async () => ({
+				providerId: 'fixture',
+				provider: {
+					id: 'fixture',
+					timezone: 'UTC',
+					record_from: '2026-11-14',
+					record_through: null,
+					labels: { en: { city: 'Example', operator: 'Example' } },
+					inputs: { vehicle_positions: true },
+				},
+				lang: 'en',
+				schedule: null,
+				routeTypes: [3],
+			}),
+		} as unknown as Parameters<typeof load>[0]);
+		const dayTwoPageCalls = countPageQuestions();
+		expect(dayTwoPageCalls).toBeGreaterThan(0);
+		expect(4 + dayTwoPageCalls).toBeLessThanOrEqual(FIRST_DAY_PAGE_ADMISSION_COST);
+	} finally {
+		vi.useRealTimers();
+	}
 });

@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  FIRST_DAY_PAGE_ADMISSION_COST,
+  PACE_BURST,
+  PACE_INTERVAL_MS,
+  PACE_WINDOW_LIMIT,
+  PACE_WINDOW_MS,
+  RECORDED_PAGE_ADMISSION_COST,
   RECORD_ROTATION_COUNT,
   ROTATION_WINDOW_MS,
   createPacer,
@@ -8,6 +14,7 @@ import {
   probeWebHealth,
   probeWebPages,
   SITE_NAMES,
+  sitemapAdmissionCost,
 } from "../scripts/probe-v2.mjs";
 
 type ProbeFetch = typeof fetch;
@@ -213,6 +220,7 @@ test("scheduled monitoring does not accept most cities blaming their source at o
     dataOrigin: "https://data.example",
     requireFresh: true,
     now: () => now,
+    wait: async () => {},
     fetchFn: async (url) => {
       const [, , id, answer] = new URL(url instanceof Request ? url.url : url).pathname.split("/");
       if (id === "cities") {
@@ -352,6 +360,7 @@ test("web pages probe loads the default recorded-day city and first live first-d
       fetchFn: okFetch,
       dataOrigin: "https://data.example",
       webOrigin: "https://web.example",
+      wait: async () => {},
     }),
     [],
   );
@@ -383,6 +392,7 @@ test("web pages probe loads the default recorded-day city and first live first-d
     const failures = await probeWebPages({
       dataOrigin: "https://data.example",
       webOrigin: "https://web.example",
+      wait: async () => {},
       fetchFn: async (url, init) => {
         const target = new URL(url instanceof Request ? url.url : url);
         if (target.origin === "https://data.example") return Response.json(catalog);
@@ -400,6 +410,7 @@ test("web pages probe loads the default recorded-day city and first live first-d
     await probeWebPages({
       dataOrigin: "https://data.example",
       webOrigin: "https://web.example",
+      wait: async () => {},
       fetchFn: async (url) => {
         const target = new URL(url instanceof Request ? url.url : url);
         if (target.origin === "https://data.example") {
@@ -923,4 +934,213 @@ test("scheduled probe rotation covers all 39 cities across 10 runs while keeping
     "v2 city-30 dated downloads failed (shape)",
     "v2 city-30 Record answer failed (shape)",
   ]);
+});
+
+test("cold promotion check with worst-case sitemap, recorded and first-day page costs stays under 100/60s at 39 and 61 cities", async () => {
+  for (const [recordedCount, withFirstDay] of [
+    [39, false],
+    [39, true],
+    [61, false],
+    [61, true],
+  ] as const) {
+    let clock = Date.parse(captured) + 20_000;
+    const wait = async (ms: number) => {
+      // Match real timers: let microtasks released at the current timestamp start before advancing clock.
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      clock += ms;
+    };
+    const base = manyCitiesCatalog(recordedCount);
+    const catalog = {
+      default_provider: base.default_provider,
+      providers: withFirstDay
+        ? [
+            ...base.providers,
+            {
+              id: "first-day",
+              inputs: { vehicle_positions: true, trip_updates: true },
+              basemap_v2_url: "/v2/first-day/basemap/city.pmtiles",
+              record_from: "2026-11-25",
+              record_through: null,
+              download_licence: {},
+            },
+          ]
+        : base.providers,
+    };
+    const admissions: number[] = [];
+    let maxWindowAdmissions = 0;
+
+    const admit = (count: number): Response | null => {
+      const windowStart = clock - 60_000;
+      while (admissions.length > 0 && (admissions[0] ?? 0) < windowStart) {
+        admissions.shift();
+      }
+      for (let i = 0; i < count; i += 1) {
+        if (admissions.length >= 100) {
+          return Response.json(
+            { message: "question limit exceeded" },
+            { status: 503, headers: { "retry-after": "60" } },
+          );
+        }
+        admissions.push(clock);
+        maxWindowAdmissions = Math.max(maxWindowAdmissions, admissions.length);
+      }
+      return null;
+    };
+
+    const fetchFn: ProbeFetch = async (url) => {
+      const target = new URL(url instanceof Request ? url.url : url);
+      if (target.origin === "https://web.example") {
+        if (target.pathname === "/sitemap.xml") {
+          // Production /sitemap.xml reads /v2/cities (1) + /schedule-index for every city.
+          const denied = admit(1 + catalog.providers.length);
+          if (denied) return denied;
+          return new Response("<urlset><loc>https://web.example/</loc></urlset>", {
+            status: 200,
+            headers: { "content-type": "application/xml; charset=utf-8" },
+          });
+        }
+        const provider = target.searchParams.get("provider");
+        // Worst-case cold Overview SSR costs:
+        // - Recorded city with source_date_required: cities (1) + schedule-index (1) + data-health (1) + 6 Record = 9.
+        // - First-day city (redirect: follow, record_from <= yesterday): hop 1 (2) + hop 2 (2 + 6 Record) = 10.
+        const denied = admit(provider === "first-day" ? 10 : 9);
+        if (denied) return denied;
+        return new Response("<!doctype html><html><head><title>Transit</title></head><body></body></html>", {
+          status: 200,
+          headers: { "content-type": "text/html; charset=utf-8" },
+        });
+      }
+      if (target.pathname === "/api/v1/kpis") {
+        const denied = admit(1);
+        return denied ?? Response.json({});
+      }
+      if (target.pathname === "/v2/cities") {
+        const denied = admit(1);
+        return denied ?? Response.json(catalog);
+      }
+      const [, , id, endpoint] = target.pathname.split("/");
+      assert.ok(id, `Expected city in ${target.pathname}`);
+      if (endpoint === "basemap") {
+        return new Response("PMTiles", {
+          status: 206,
+          headers: { "content-range": "bytes 0-6/1234", "x-transit-source": "clean" },
+        });
+      }
+      const denied = admit(1);
+      if (denied) return denied;
+      const freshFeed = {
+        ...feed,
+        captured_at: new Date(clock - 10_000).toISOString(),
+      };
+      if (endpoint === "live") {
+        return Response.json({
+          version: 2,
+          city: id,
+          feeds: {
+            vehicle_positions: { ...freshFeed, family: "vehicle_positions" },
+            trip_updates: { ...freshFeed, family: "trip_updates" },
+          },
+        });
+      }
+      if (endpoint === "live-trips") {
+        return Response.json({ version: 2, city: id, feed: freshFeed, trip_updates: [] });
+      }
+      if (endpoint === "download") {
+        return Response.json({ city: id, service_date: day, status: "complete", files: [{}] });
+      }
+      if (endpoint === "data-health") {
+        return Response.json({ city: id, from: day, to: day, days: [{ service_date: day }] });
+      }
+      assert.fail(`Unexpected endpoint ${target.pathname}`);
+    };
+
+    const pacer = createPacer({ now: () => clock, wait });
+    // Model the production indexing check ahead of smoke on the same IP:
+    // /v2/cities (1), then indexable /sitemap.xml (1 + N) ahead of the default Overview page (9).
+    const gateCities = pacer.acquire(1);
+    if (gateCities) await gateCities;
+    const catalogRes = await fetchFn("https://data.example/v2/cities");
+    assert.equal(catalogRes.status, 200);
+    const [policySitemap, policyPage] = await Promise.all([
+      (async () => {
+        const gate = pacer.acquire(sitemapAdmissionCost(catalog.providers.length));
+        if (gate) await gate;
+        return fetchFn("https://web.example/sitemap.xml");
+      })(),
+      (async () => {
+        const gate = pacer.acquire(RECORDED_PAGE_ADMISSION_COST);
+        if (gate) await gate;
+        return fetchFn("https://web.example/?provider=city-01");
+      })(),
+    ]);
+    assert.equal(policySitemap.status, 200);
+    assert.equal(policyPage.status, 200);
+    // Retired host /api/v1/kpis is answered by transit-data-proxy and bills 1 admission on a cold miss.
+    const gateKpis = pacer.acquire(1);
+    if (gateKpis) await gateKpis;
+    const policyKpis = await fetchFn("https://data.example/api/v1/kpis");
+    assert.equal(policyKpis.status, 200);
+
+    const [v2Failures, pageFailures] = await Promise.all([
+      probeV2({
+        fetchFn,
+        dataOrigin: "https://data.example",
+        now: () => clock,
+        wait,
+        pacer,
+      }),
+      probeWebPages({
+        fetchFn,
+        dataOrigin: "https://data.example",
+        webOrigin: "https://web.example",
+        now: () => clock,
+        wait,
+        pacer,
+      }),
+    ]);
+
+    const label = `${recordedCount} recorded + ${withFirstDay ? 1 : 0} first-day`;
+    assert.deepEqual(v2Failures, [], label);
+    assert.deepEqual(pageFailures, [], label);
+    assert.ok(
+      maxWindowAdmissions <= PACE_WINDOW_LIMIT,
+      `${label}: expected <= ${PACE_WINDOW_LIMIT} admissions per 60 s, got ${maxWindowAdmissions}`,
+    );
+  }
+});
+
+test("createPacer waits until idle for costs above burst, charges full cost without clamping, and accepts large city counts", async () => {
+  assert.equal(PACE_WINDOW_LIMIT, PACE_BURST + Math.floor(PACE_WINDOW_MS / PACE_INTERVAL_MS));
+  assert.equal(RECORDED_PAGE_ADMISSION_COST, 9);
+  assert.equal(FIRST_DAY_PAGE_ADMISSION_COST, 10);
+  assert.equal(sitemapAdmissionCost(39), 40);
+  assert.equal(sitemapAdmissionCost(80), 81);
+  assert.equal(sitemapAdmissionCost(120), 121);
+  assert.throws(() => sitemapAdmissionCost(-1), RangeError);
+
+  let clock = 100_000;
+  const wait = async (ms: number) => {
+    clock += ms;
+  };
+  const pacer = createPacer({ now: () => clock, wait });
+
+  // A 1-unit catalog read leaves nextSlot 1 interval ahead; a cost > burst waits until idle.
+  assert.equal(pacer.acquire(1), undefined);
+  await pacer.acquire(sitemapAdmissionCost(80));
+  assert.equal(clock, 100_000 + PACE_INTERVAL_MS);
+
+  // Full cost (81) was charged to nextSlot, so the next unit waits 81 - (burst - 1) intervals.
+  await pacer.acquire(1);
+  assert.equal(clock, 100_000 + PACE_INTERVAL_MS + (81 - (PACE_BURST - 1)) * PACE_INTERVAL_MS);
+
+  // Valid counts above 80 or 100 never throw a RangeError in the pacer.
+  await pacer.acquire(sitemapAdmissionCost(120));
+  assert.equal(
+    clock,
+    100_000 + PACE_INTERVAL_MS + (81 + 1) * PACE_INTERVAL_MS,
+  );
+
+  for (const invalid of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.throws(() => pacer.acquire(invalid), RangeError);
+  }
 });
