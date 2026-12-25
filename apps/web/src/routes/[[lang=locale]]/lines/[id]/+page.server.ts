@@ -124,7 +124,6 @@ export const load: PageServerLoad = async (event) => {
 		{
 			confirming,
 			seed: { id, name: name.label },
-			knownLine,
 			outsideCurrentTimetable,
 			scheduleOnly,
 			directionHeadsigns: directionHeadsigns(riderDirections),
