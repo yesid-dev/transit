@@ -9,7 +9,8 @@ answers how reliable lines, stops and whole networks have been, in English and
 French. When an agency does not publish a value, transitstats.ca shows it as
 unknown or not measured instead of estimating it.
 
-<!-- The line about AI goes here, once the owner has chosen it. -->
+AI built most of the code. I made the decisions. Happy to explain, and the code
+is open, so feel free to poke around.
 
 Live at [transitstats.ca](https://transitstats.ca).
 

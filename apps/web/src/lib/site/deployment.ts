@@ -11,6 +11,9 @@ export const PRODUCT_NAME = 'transitstats.ca';
 /** What the first site was called. Its method pages stay online as an archive. */
 export const FIRST_SITE_NAME = 'Transit';
 
+/** This site's code. The visitor counter recognizes the address and counts a click on it. */
+export const REPOSITORY_URL = 'https://github.com/yesid-dev/transit';
+
 /** The forms of the name that surfaces need beside running text. */
 export const DEPLOYMENT_IDENTITY = {
 	name: PRODUCT_NAME,

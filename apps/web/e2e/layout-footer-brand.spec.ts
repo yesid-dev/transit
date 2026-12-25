@@ -3,6 +3,7 @@ import { test } from './layout-test';
 import { doubleText, focusRing, minimumTargetSize } from './layout-helpers';
 import { localizeHref } from '../src/lib/i18n/routing';
 import { announcement } from '../src/lib/site/announcement';
+import { REPOSITORY_URL } from '../src/lib/site/deployment';
 
 // The footer's brand cell is narrower than the brand row at 200% text and on tablets, where the
 // cell is about 200px wide and the row needs 239px. The cluster therefore answers to its own
@@ -268,6 +269,15 @@ for (const brandCase of cases)
 			expect(link.box.height, `${name} target`).toBeGreaterThanOrEqual(minimumTargetSize);
 			expect(link.box.width, `${name} target`).toBeGreaterThanOrEqual(minimumTargetSize);
 		}
+		// The line under the brand wraps inside the same column.
+		const note = page.getByTestId('footer').locator('[data-slot="ai-note"]');
+		await expect(note.getByRole('link')).toHaveAttribute('href', REPOSITORY_URL);
+		const noteBox = (await note.boundingBox())!;
+		expect(noteBox.x, 'note inside column').toBeGreaterThanOrEqual(measured.cell.left - 1);
+		expect(noteBox.x + noteBox.width, 'note inside column').toBeLessThanOrEqual(
+			measured.cell.right + 1,
+		);
+		expect(await note.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
 		expect(measured.scrollX).toBe(0);
 		expect(measured.footer.left).toBeGreaterThanOrEqual(0);
 		expect(measured.footer.right).toBeLessThanOrEqual(measured.viewportWidth + 0.5);

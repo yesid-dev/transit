@@ -96,7 +96,7 @@
 	} from '#lib/content/nav.ts';
 	import { searchQueryState } from '#lib/search/transitSearch.ts';
 	import type { LayoutData } from './$types';
-	import { PRODUCT_NAME } from '#lib/site/deployment.ts';
+	import { PRODUCT_NAME, REPOSITORY_URL } from '#lib/site/deployment.ts';
 
 	const navigation = createNavigationLifecycle({
 		beforeNavigate,
@@ -568,7 +568,11 @@
 				>
 					{#snippet brand()}
 						<BrandCluster productHref={localizeHref('/', locale, data.providerId)} />
-						<!-- The line about AI goes here, once the owner has chosen it. -->
+						<p class="mt-2 text-xs text-pretty text-muted-foreground" data-slot="ai-note">
+							{footerWords.aiNote.before}<a class="text-primary underline" href={REPOSITORY_URL}
+								>{footerWords.aiNote.link}</a
+							>{footerWords.aiNote.after}
+						</p>
 						{#if !legalRoute}
 							<p class="mt-2 text-xs text-muted-foreground">
 								{#if footerAttribution}

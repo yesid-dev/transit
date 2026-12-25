@@ -1,5 +1,5 @@
 import { defineCopy, type Locale } from '#lib/i18n/copy.ts';
-import { PRODUCT_NAME } from '#lib/site/deployment.ts';
+import { PRODUCT_NAME, REPOSITORY_URL } from '#lib/site/deployment.ts';
 
 export type RoadmapState = 'done' | 'in-progress' | 'next';
 
@@ -293,5 +293,5 @@ export const ROADMAP_ENTRIES: readonly RoadmapEntry[] = [
 
 export const roadmapLinks = {
 	contact: { en: 'https://yesid.dev/contact', fr: 'https://yesid.dev/fr/contact' },
-	code: 'https://github.com/yesid-dev/transit',
+	code: REPOSITORY_URL,
 } as const;
