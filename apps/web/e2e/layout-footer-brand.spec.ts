@@ -4,10 +4,11 @@ import { doubleText, focusRing, minimumTargetSize } from './layout-helpers';
 import { localizeHref } from '../src/lib/i18n/routing';
 import { announcement } from '../src/lib/site/announcement';
 
-// The footer's brand cell is narrower than the brand row at 200% text: at 320px the cell is
-// 224px wide and the house mark plus the product name measure 256px before any gap. The cluster
-// therefore has to answer to its own column, not the viewport: it stacks at narrow columns and
-// keeps today's row, fonts and gaps at desktop width.
+// The footer's brand cell is narrower than the brand row at 200% text and on tablets, where the
+// cell is about 200px wide and the row needs 239px. The cluster therefore answers to its own
+// column, not the viewport: it stacks at narrow columns and keeps its row, fonts and gaps at
+// desktop width. At 200% text on a phone the product name alone is wider than the cell, so its
+// size stops where the word fits.
 
 type Provider = 'stm' | 'octranspo';
 type Locale = 'en' | 'fr';
@@ -28,7 +29,9 @@ for (const route of ['/privacy', '/'] as const)
 			for (const width of [320, 360] as const)
 				for (const scale of [100, 200] as const)
 					cases.push({ route, provider, locale, width, scale });
-// The desktop row, once per provider and locale at the ordinary viewport and text size.
+// A tablet's narrow column, and the desktop row, at the ordinary text size.
+for (const locale of ['en', 'fr'] as const)
+	cases.push({ route: '/privacy', provider: 'stm', locale, width: 768, scale: 100 });
 for (const provider of ['stm', 'octranspo'] as const)
 	for (const locale of ['en', 'fr'] as const)
 		cases.push({ route: '/', provider, locale, width: 1280, scale: 100 });
@@ -221,7 +224,16 @@ for (const brandCase of cases)
 		expect(houseLink!.rel).toBe('noopener noreferrer');
 		expect(productLink!.href).toBe(localizeHref('/', locale, provider));
 		expect(houseLink!.fontSize, 'house font').toBe(scale === 200 ? '36px' : '18px');
-		expect(productLink!.fontSize, 'product font').toBe(scale === 200 ? '48px' : '24px');
+		const productFont = Number.parseFloat(productLink!.fontSize);
+		if (scale === 100) expect(productFont, 'product font').toBe(24);
+		else {
+			// As large as 200% text asks for, up to the width of the column.
+			expect(productFont, 'product font').toBeCloseTo(
+				Math.min(48, measured.wrapper.width / 7.5),
+				0,
+			);
+			expect(productFont, 'product font').toBeGreaterThan(24);
+		}
 		expect([houseLink!.box.height, productLink!.box.height], 'link heights').toEqual(
 			scale === 200 ? [56, 64] : [44, 44],
 		);
@@ -253,7 +265,7 @@ for (const brandCase of cases)
 		expect(measured.footer.left).toBeGreaterThanOrEqual(0);
 		expect(measured.footer.right).toBeLessThanOrEqual(measured.viewportWidth + 0.5);
 
-		const stacked = scale === 200;
+		const stacked = scale === 200 || width === 768;
 		if (stacked) {
 			// 200% text in a phone column: stacked in reading order, start aligned.
 			expect(productLink!.box.top, 'product below house').toBeGreaterThanOrEqual(
