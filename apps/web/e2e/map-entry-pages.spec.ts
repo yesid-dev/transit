@@ -4,6 +4,7 @@ import { mapEntryCopy } from '../src/lib/features/mapEntry/mapEntry.copy';
 import { PUBLISHED_LOCALES } from '../src/lib/i18n/config';
 import { localizeHref } from '../src/lib/i18n/routing';
 import { captureFixture, captureUrl, captureVehicle, installStopCapture } from './capture-fixture';
+import { waitForFrameRailLayout } from './frame-controls';
 
 test.use({ bypassCSP: true });
 test.beforeEach(async ({ browserName, page }, info) => {
@@ -156,6 +157,7 @@ for (const locale of PUBLISHED_LOCALES)
 			]) {
 				await page.setViewportSize({ width: width!, height: 900 });
 				await page.evaluate((text) => (document.documentElement.style.fontSize = `${text}%`), text);
+				await waitForFrameRailLayout(page);
 				const cut = await sentence.evaluate((node) => ({
 					sentence: node.scrollHeight > node.clientHeight || node.scrollWidth > node.clientWidth,
 					page: document.documentElement.scrollWidth > document.documentElement.clientWidth,
@@ -213,6 +215,8 @@ test('a card keeps its height whatever its title, its sentence and its picture',
 					},
 					[density, text],
 				);
+				// Until the page's columns follow the window, a narrow card shares its row with one of them.
+				await waitForFrameRailLayout(page);
 				for (const line of [line24, named]) {
 					const title = t.on.live(t.line.name(line));
 					const plain = await heightWith(title, t.line.live);
@@ -238,6 +242,7 @@ test('a long stop name is cut before the card grows, never its figure', async ({
 		const measured = [];
 		for (const width of [360, 390, 1440]) {
 			await page.setViewportSize({ width, height: 900 });
+			await waitForFrameRailLayout(page);
 			measured.push((await boxOf(page)).height);
 		}
 		return measured;
@@ -253,6 +258,7 @@ test('a long stop name is cut before the card grows, never its figure', async ({
 	expect(await heights()).toEqual(before);
 	for (const width of [360, 390]) {
 		await page.setViewportSize({ width, height: 900 });
+		await waitForFrameRailLayout(page);
 		const shown = await sentence.evaluate((node) => {
 			const box = node.getBoundingClientRect();
 			const lines = [...node.querySelector('strong')!.getClientRects()];
