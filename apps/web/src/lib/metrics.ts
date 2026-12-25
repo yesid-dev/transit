@@ -67,7 +67,7 @@ export const METRIC_SUMMARIES: Readonly<
 	},
 	weakStops: {
 		anchor: 'weak-stops',
-		name: { fr: 'Arrêts les plus en retard', en: 'Weak stops' },
+		name: { fr: 'Arrêts les plus en retard', en: 'Most-delayed stops' },
 		oneLiner: {
 			fr: 'Les arrêts d’une ligne où les prévisions de retard sont les moins favorables, selon la période affichée.',
 			en: 'Stops on a line with less favorable delay predictions, for the displayed period.',

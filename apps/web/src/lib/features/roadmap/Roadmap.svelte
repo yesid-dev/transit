@@ -11,7 +11,6 @@
 		ROADMAP_STATES,
 		roadmapCopy,
 		roadmapEntries,
-		roadmapEntryDescription,
 		roadmapTitle,
 		roadmapLinks,
 		type RoadmapScreen,
@@ -52,7 +51,7 @@
 								<li id={entry.id}>
 									{#if index > 0}<Separator decorative />{/if}
 									<h3>{entry.title[locale]}</h3>
-									<p>{roadmapEntryDescription(entry, locale, provider)}</p>
+									<p>{entry.description[locale]}</p>
 									{#if entry.screens}
 										<ul class="screens" role="list" aria-label={copy.screensLabel}>
 											{#each entry.screens.map(screenLink) as link (link.href)}

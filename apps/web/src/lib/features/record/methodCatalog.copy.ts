@@ -1,7 +1,5 @@
 import type { RecordState } from './recordStates';
 import { FIRST_SITE_NAME, PRODUCT_NAME } from '#lib/site/deployment.ts';
-import { usesNeutralLabels } from '#lib/providers/neutralLabels.ts';
-import type { Locale } from '#lib/i18n/index.ts';
 
 export const methodReferenceStates = [
 	'no_live_data',
@@ -70,7 +68,7 @@ export const methodCopy = {
 				calculation:
 					'Share rankings compute a 95% Wilson score interval from the sample size (or an effective sample size weighted by scheduled duration for service hours, and by vehicle time for occupancy). Delay and corridor percentiles use half the histogram bin width around the estimate (±7 s for 15-s delay bins and ±2 s for 5-s corridor bins).',
 				ordering:
-					'Worst-first share rankings sort by the cautious end of the 95% Wilson interval (the upper end for on-time and delivered shares, the lower end for early, late, cancelled, missing, bunched and full shares), while displaying the exact observed share on the row. Ties break by larger sample size, then entity ID. Excess wait, reporting-gap rates and total vehicle-minutes lost show no uncertainty range.',
+					'Share rankings sort by the cautious end of the 95% Wilson interval (the upper end for on-time and delivered shares, the lower end for early, late, cancelled, missing, bunched and full shares), while displaying the exact observed share on the row. Ties break by larger sample size, then entity ID. Excess wait, reporting-gap rates and total vehicle-minutes lost show no uncertainty range.',
 				caveat:
 					'Stop arrivals on the same trip, intervals from the same vehicle and trips on the same vehicle can be correlated; treat the 95% Wilson interval as a guide rather than an exact probability guarantee.',
 			},
@@ -288,11 +286,3 @@ export const methodCopy = {
 		},
 	},
 } as const;
-
-const NEUTRAL_RANGE_ORDERING_EN =
-	'Share rankings sort by the cautious end of the 95% Wilson interval (the upper end for on-time and delivered shares, the lower end for early, late, cancelled, missing, bunched and full shares), while displaying the exact observed share on the row. Ties break by larger sample size, then entity ID. Excess wait, reporting-gap rates and total vehicle-minutes lost show no uncertainty range.';
-
-export function methodRangeOrdering(locale: Locale, providerId?: string | null): string {
-	if (locale === 'en' && usesNeutralLabels(providerId)) return NEUTRAL_RANGE_ORDERING_EN;
-	return methodCopy[locale].range.dataUsers.ordering;
-}

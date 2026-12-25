@@ -5,4 +5,4 @@
 	let { data }: { data: PageData } = $props();
 </script>
 
-<MetricsExplainer sqlHtml={data.sqlHtml} providerId={data.providerId} />
+<MetricsExplainer sqlHtml={data.sqlHtml} />

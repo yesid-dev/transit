@@ -5,7 +5,7 @@
 	import { DetailFrame, ReadingFrame } from '@yesid/ui/layout';
 	import { CollapsibleSection, SectionsToggle, type TocEntry } from '@yesid/ui/brand';
 	import { sectionsToggleCopy } from '#lib/components/shared/sectionsToggle.copy.ts';
-	import { METRIC_CLUSTER_ORDER, metricsForProvider } from './metrics.content';
+	import { METRICS, METRIC_CLUSTER_ORDER } from './metrics.content';
 	import { metricsCopy } from './metrics.copy';
 	import MetricBody, { type MetricSqlHtml } from './MetricBody.svelte';
 	import { historyDepthCopy } from './historyDepth.copy';
@@ -13,11 +13,10 @@
 
 	const localizeHref = getLocalizeHref();
 
-	let { sqlHtml, providerId }: { sqlHtml?: MetricSqlHtml; providerId?: string } = $props();
+	let { sqlHtml }: { sqlHtml?: MetricSqlHtml } = $props();
 
 	const locale: Locale = getLocale();
 	const t = $derived(metricsCopy[locale]);
-	const metrics = $derived(metricsForProvider(providerId));
 
 	const LACUNES_ANCHOR = 'structural-gaps';
 
@@ -27,7 +26,7 @@
 		METRIC_CLUSTER_ORDER.map((cluster) => ({
 			cluster,
 			label: t.clusters[cluster],
-			entries: metrics.filter((m) => m.cluster === cluster),
+			entries: METRICS.filter((m) => m.cluster === cluster),
 		})).filter((g) => g.entries.length > 0),
 	);
 

@@ -10,7 +10,7 @@ import {
 import NavPill from '#lib/components/shell/__fixtures__/NavPillHarness.svelte';
 import { parseCityId } from '#lib/engine/cityId.ts';
 import { recordPeekReading } from '#lib/features/map/recordMap.ts';
-import { metricsForProvider } from '#lib/features/metrics/metrics.content.ts';
+import { METRICS } from '#lib/features/metrics/metrics.content.ts';
 import Rankings from '#lib/features/rankings/Rankings.svelte';
 import {
 	neutralRankingCardTitle,
@@ -20,8 +20,8 @@ import {
 	rankingTitle,
 	reporting,
 } from '#lib/features/rankings/rankingSelection.ts';
-import { methodRangeOrdering } from '#lib/features/record/methodCatalog.copy.ts';
-import { ROADMAP_ENTRIES, roadmapEntryDescription } from '#lib/features/roadmap/roadmap.copy.ts';
+import { methodCopy } from '#lib/features/record/methodCatalog.copy.ts';
+import { ROADMAP_ENTRIES } from '#lib/features/roadmap/roadmap.copy.ts';
 import { navPillCopy } from '#lib/i18n/messages.ts';
 import { sitePages } from '#lib/search/sitePages.ts';
 import { resolveRouteSeo } from '#lib/seo/routeSeo.ts';
@@ -191,16 +191,20 @@ describe('no banned words appear for STO or RTL across any ranking surface', () 
 						);
 					}
 				}
+				expect(recordPeekReading('stops', '48,0\u00a0%', 'fr', false, true)).toBe(
+					'Plus forte part en retard en vue\u00a0: 48,0\u00a0%',
+				);
+				expect(recordPeekReading('clear-run', '4,6 min', 'fr', false, true)).toBe(
+					'Le plus de temps perdu en vue\u00a0: 4,6 min',
+				);
 
 				for (const entry of ROADMAP_ENTRIES) {
-					expect(roadmapEntryDescription(entry, locale, providerId)).not.toMatch(
-						BANNED_RANKING_WORDS,
-					);
+					expect(entry.description[locale]).not.toMatch(BANNED_RANKING_WORDS);
 				}
 
-				expect(methodRangeOrdering(locale, providerId)).not.toMatch(BANNED_RANKING_WORDS);
+				expect(methodCopy[locale].range.dataUsers.ordering).not.toMatch(BANNED_RANKING_WORDS);
 
-				for (const metric of metricsForProvider(providerId)) {
+				for (const metric of METRICS) {
 					const fields = [
 						metric.name[locale],
 						metric.oneLiner[locale],
@@ -324,15 +328,6 @@ describe('other networks keep their existing labels', () => {
 			);
 			expect(recordPeekReading('stops', '57,1\u00a0%', 'fr', false, false)).toBe(
 				'Pire arrêt en vue\u00a0: 57,1\u00a0% en retard',
-			);
-			expect(methodRangeOrdering('en', providerId)).toContain('Worst-first share rankings');
-			const rankingsRoadmap = ROADMAP_ENTRIES.find((e) => e.id === 'rankings')!;
-			expect(roadmapEntryDescription(rankingsRoadmap, 'en', providerId)).toContain('do worst');
-			expect(roadmapEntryDescription(rankingsRoadmap, 'fr', providerId)).toContain(
-				'les moins fiables',
-			);
-			expect(metricsForProvider(providerId).find((m) => m.key === 'weakStops')?.name.en).toBe(
-				'Weak stops',
 			);
 
 			const view = render(Rankings, {

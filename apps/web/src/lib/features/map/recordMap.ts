@@ -584,7 +584,7 @@ export function recordPeekReading(
 		case 'stops':
 			if (neutral) {
 				return fr
-					? `Arrêt le plus en retard${inView}${colon}${reading}`
+					? `Plus forte part en retard${inView}${colon}${reading}`
 					: `Highest late share${inView}${colon}${reading}`;
 			}
 			return fr
@@ -599,7 +599,7 @@ export function recordPeekReading(
 		default:
 			if (neutral) {
 				return fr
-					? `Plus de temps perdu${inView}${colon}${reading}`
+					? `Le plus de temps perdu${inView}${colon}${reading}`
 					: `Most time lost${inView}${colon}${reading}`;
 			}
 			return fr
