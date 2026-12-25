@@ -185,7 +185,7 @@ test('starts a slow Stop document without noindex and with its canonical link', 
 		// Nothing is known yet, so the page itself tells no crawler to drop it. (This host is never
 		// indexable, so the layout's own "noindex,nofollow" is always here.)
 		expect(head).not.toContain('content="noindex"');
-		expect(head).toContain('rel="canonical" href="https://transit.yesid.dev/stop/unknown-entity');
+		expect(head).toContain(`rel="canonical" href="${DEFAULT_SITE_ORIGIN}/stop/unknown-entity`);
 	} finally {
 		await fixture.dispose();
 	}
