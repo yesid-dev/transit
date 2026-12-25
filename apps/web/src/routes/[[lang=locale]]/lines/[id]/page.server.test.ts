@@ -15,6 +15,9 @@ vi.mock('#lib/providers/repositories/static.ts', () => ({
 import { render, waitFor } from '@testing-library/svelte';
 import LineScheduleCard from '#lib/features/lines/LineScheduleCard.svelte';
 import { plannedInterval, towardReading } from '#lib/site/presenter.ts';
+import { READY_WAIT_MS } from '#lib/server/readyAnswers.ts';
+import { rememberRequestEdition } from '#lib/server/timetable.ts';
+import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 import { load } from './+page.server';
 
 function event(id = '24'): Parameters<typeof load>[0] {
@@ -61,30 +64,91 @@ describe('Line Record and Schedule on transit1', () => {
 		});
 	});
 
+	it('draws the page at once for a line nothing has confirmed yet, and waits for it', async () => {
+		harness.getRecordAnswer.mockResolvedValueOnce({ kind: 'unreachable' });
+		const data = await load(framed('', 'unconfirmed'));
+		expect(data).toMatchObject({
+			seed: { id: 'unconfirmed' },
+			confirming: { from: '2026-11-08', to: '2026-11-14', identity: expect.any(Promise) },
+		});
+		await expect(data?.confirming?.identity).resolves.toEqual({ kind: 'busy' });
+		await data?.record?.sections[0]?.answer;
+		// Its readings wait for the line: only its identity was asked.
+		expect(harness.getRecordAnswer).toHaveBeenCalledOnce();
+	});
+
 	it.each([
-		['en', 'Transit could not load this line right now.'],
-		['fr', 'Transit n’a pas pu charger cette ligne pour le moment.'],
-	] as const)(
-		'marks an unconfirmed line as temporarily unavailable (%s)',
-		async (lang, message) => {
-			harness.getRecordAnswer.mockResolvedValueOnce({ kind: 'unreachable' });
-			const request = event('unconfirmed');
+		['no complete day to ask about', { record_from: '2099-01-01', record_through: null }, null],
+		[
+			'only days below their coverage floor',
+			{ record_from: '2026-11-01', record_through: '2026-11-15' },
+			{ days_included: [], days_excluded_low_coverage: ['2026-11-15'], days_pending: [] },
+		],
+	])(
+		'answers 404 for a line outside the timetable of a city with %s',
+		async (_, record, evidence) => {
+			const request = event('9999');
 			const boot = await request.parent();
-			Object.assign(request, {
-				params: { id: 'unconfirmed', ...(lang === 'fr' ? { lang } : {}) },
-				parent: async () => ({ ...boot, lang }),
-			});
+			const provider = { ...boot.provider, ...record };
+			Object.assign(request, { parent: async () => ({ ...boot, provider }) });
+			if (evidence)
+				harness.getRecordAnswer.mockResolvedValueOnce({
+					kind: 'answer',
+					answer: { form: 'series', cells: [], evidence },
+				});
 			await expect(load(request)).rejects.toMatchObject({
-				status: 503,
-				body: { code: 'TEMPORARILY_UNAVAILABLE', message },
+				status: 404,
+				body: { code: 'LINE_NOT_FOUND' },
 			});
+			expect(harness.getRecordAnswer).toHaveBeenCalledTimes(evidence ? 1 : 0);
 		},
 	);
+
+	it.each(['record', 'live'])(
+		'draws the %s page when the city’s timetable has not been read',
+		async (mode) => {
+			const request = framed('&frameMode=' + mode);
+			const boot = await request.parent();
+			const late = Promise.withResolvers<ScheduleEdition | null>();
+			Object.assign(request, { parent: async () => ({ ...boot, schedule: null }) });
+			rememberRequestEdition(request.request, null, () => late.promise);
+			vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+			const loading = load(request);
+			await vi.advanceTimersByTimeAsync(1500 + READY_WAIT_MS);
+			const data = await loading;
+			vi.useRealTimers();
+			expect(data).toMatchObject({ seed: { id: '24' }, outsideCurrentTimetable: false });
+			late.resolve({
+				date: '2026-11-14',
+				routes: [{ id: '24', short: '24', long: 'Sherbrooke', type: 3 }],
+				stops: [],
+			});
+			// The browser loads the page again, now with the line's names and stops.
+			await expect(data?.confirming?.identity).resolves.toEqual({
+				kind: 'answer',
+				answer: { state: 'available', refresh: true },
+			});
+			expect(await data?.capture).toBeNull();
+			expect(harness.getRecordAnswer).not.toHaveBeenCalled();
+			expect(request.fetch).not.toHaveBeenCalled();
+		},
+	);
+
+	it('asks the readings of a line the Record confirms when the timetable never comes', async () => {
+		harness.getRecordAnswer.mockResolvedValueOnce(archive([{ key: { line: '24' } }]));
+		const request = framed();
+		const boot = await request.parent();
+		Object.assign(request, { parent: async () => ({ ...boot, schedule: null }) });
+		const data = await load(request);
+		expect(data?.confirming).toBeUndefined();
+		expect(data?.record?.sections[0]?.answer).toEqual({ kind: 'unconfigured' });
+	});
+
 	const dates = 'recordFrom=2026-11-08&recordTo=2026-11-14';
-	function framed(query = '') {
-		const request = event('24');
+	function framed(query = '', id = '24') {
+		const request = event(id);
 		Object.assign(request, {
-			url: new URL('https://transit1.yesid.dev/lines/24?' + dates + query),
+			url: new URL(`https://transit1.yesid.dev/lines/${id}?${dates}${query}`),
 		});
 		return request;
 	}

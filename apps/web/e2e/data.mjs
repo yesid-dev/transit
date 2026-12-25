@@ -148,6 +148,12 @@ const stopSearchTrials = new Map();
 const fixtureHolds = new Set();
 const registeredScheduleLines = new Set();
 
+// A web server keeps a city's timetable once it has read it, so a test of a first request takes a
+// city no test has opened before. The 'cold-city' catalogue lists them all.
+const COLD_CITIES = 300;
+let coldCitiesTaken = 0;
+const isColdCity = (city) => /^cold_\d+$/.test(city);
+
 // A Record question carries the hold its test named (x-transit-fixture-hold); only that test's
 // questions wait, whatever other tests ask for the same dates.
 function activeTestHold(request, question, group) {
@@ -189,6 +195,12 @@ const server = createServer((request, response) => {
 		else if (request.method === 'DELETE') registeredScheduleLines.delete(line);
 		else return response.writeHead(405).end();
 		return response.writeHead(204).end();
+	}
+	if (request.method === 'POST' && url.pathname === '/__cold-city') {
+		if (coldCitiesTaken === COLD_CITIES) return response.writeHead(410).end();
+		return response
+			.writeHead(200, { 'content-type': 'application/json' })
+			.end(JSON.stringify(`cold_${coldCitiesTaken++}`));
 	}
 	const download = /^\/v2\/([a-z0-9_-]+)\/download$/.exec(url.pathname);
 	if (download) {
@@ -283,14 +295,23 @@ const server = createServer((request, response) => {
 	if (url.pathname === '/v2/cities' && !url.search) {
 		const { default_provider, providers } = JSON.parse(files['/v1/providers.json']);
 		const scope = request.headers['x-transit-fixture-scope'];
+		const [first] = providers;
+		const cities =
+			scope === 'cold-city'
+				? [
+						...providers,
+						...Array.from({ length: COLD_CITIES }, (_, n) => ({ ...first, id: `cold_${n}` })),
+					]
+				: providers;
+		const source = (id) => (isColdCity(id) ? first.id : id);
 		response.writeHead(200, { 'content-type': 'application/json' }).end(
 			JSON.stringify({
 				default_provider,
 				cleaning_version: 12,
 				providers: [
-					...providers.map((provider) => ({
+					...cities.map((provider) => ({
 						...provider,
-						attribution: JSON.parse(files[`/v1/${provider.id}/manifest.json`]).attribution,
+						attribution: JSON.parse(files[`/v1/${source(provider.id)}/manifest.json`]).attribution,
 						timezone: 'America/Toronto',
 						...(scope === 'record-yesterday' || scope === 'first-day'
 							? { record_through: '2026-11-25' }
@@ -298,8 +319,8 @@ const server = createServer((request, response) => {
 								? { record_through: '2026-11-23' }
 								: {}),
 						download_licence: {
-							attribution: sourceCredits[provider.id],
-							source: declaredSources[provider.id],
+							attribution: sourceCredits[source(provider.id)],
+							source: declaredSources[source(provider.id)],
 						},
 						bounds: provider.max_bounds,
 						...(provider.id === 'octranspo'
@@ -363,7 +384,7 @@ const server = createServer((request, response) => {
 	const live = /^\/v2\/([a-z0-9_-]+)\/(live|live-trips)$/.exec(url.pathname);
 	if (live) {
 		const [, city] = live;
-		if (!['stm', 'octranspo', 'first_day'].includes(city)) {
+		if (!['stm', 'octranspo', 'first_day'].includes(city) && !isColdCity(city)) {
 			response.writeHead(404).end();
 			return;
 		}
@@ -725,6 +746,8 @@ const server = createServer((request, response) => {
 		}
 
 		const scheduleHold = request.headers['x-transit-fixture-schedule-hold'];
+		if (kind === 'schedule-index' && scheduleHold?.endsWith(':refused'))
+			return response.writeHead(502).end();
 		const heldBy =
 			kind === 'schedule-index' && fixtureHolds.has(scheduleHold) ? scheduleHold : undefined;
 		response.writeHead(200, { 'content-type': 'application/json' });

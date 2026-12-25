@@ -291,7 +291,8 @@
 		title: headTitle === headSiteName ? headTitle : `${headTitle} · ${headSiteName}`,
 		description: headDescription,
 		siteName: headSiteName,
-		canonical: isErrorStatus ? undefined : headHref(locale),
+		// Without the city list the address would name the default city's line or stop as this one.
+		canonical: isErrorStatus || data.discoveryError ? undefined : headHref(locale),
 		alternates: [
 			...SUPPORTED_LOCALES.map((lang) => ({ hreflang: lang, href: headHref(lang) })),
 			{ hreflang: 'x-default', href: headHref(DEFAULT_LOCALE) },

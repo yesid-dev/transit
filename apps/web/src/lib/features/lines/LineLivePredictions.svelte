@@ -30,6 +30,7 @@
 		headsigns,
 		seed,
 		refreshed,
+		waiting,
 		now,
 		locale,
 		timeZone,
@@ -41,6 +42,8 @@
 		headsigns: Readonly<Record<number, string>>;
 		seed: Awaitable<CaptureTripReport | null>;
 		refreshed: boolean;
+		/** The capture is on its way, and the clock that places a prediction comes with it. */
+		waiting: boolean;
 		now: number;
 		locale: Locale;
 		timeZone: string;
@@ -146,6 +149,7 @@
 	</RecordCard>
 {/snippet}
 
-<LiveTripReport {city} kind="line" id={line} {seed} {now} {refreshed} children={readings}>
+<LiveTripReport {city} kind="line" id={line} {seed} {now} {refreshed}>
 	{#snippet pending()}{@render readings(null, true)}{/snippet}
+	{#snippet children(report)}{@render readings(waiting ? null : report, waiting)}{/snippet}
 </LiveTripReport>

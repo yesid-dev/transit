@@ -8,7 +8,6 @@ import {
 } from './engine.ts';
 import { alertDetailsAllowed } from '#lib/features/alerts/alertDetailsAllowed.ts';
 import { readingFilter, type Complete } from './readingFilter.ts';
-import type { EntityIdentity } from './entityIdentity.ts';
 
 export const stopRecordQueries = {
 	punctuality: { measure: 'punctuality' },
@@ -36,7 +35,8 @@ function readStopRecord(
 	scope: EnginePeriod,
 	stop: StopId,
 	only?: ReadonlySet<string>,
-	identity?: Promise<EntityIdentity>,
+	/** Settles true once this page may draw the stop; until then no question reaches the engine. */
+	confirmed?: Promise<boolean>,
 ) {
 	const { from, to, city } = scope;
 	const include = readingFilter(only);
@@ -44,10 +44,8 @@ function readStopRecord(
 	const read = (query: RecordQuery, order?: RecordOrder) =>
 		order ? getRecordAnswer(query, scope, order) : getRecordAnswer(query, scope);
 	const ask = (query: RecordQuery, order?: RecordOrder) =>
-		identity
-			? identity.then((state) =>
-					state === 'available' ? read(query, order) : ({ kind: 'unreachable' } as const),
-				)
+		confirmed
+			? confirmed.then((shown) => (shown ? read(query, order) : ({ kind: 'unreachable' } as const)))
 			: read(query, order);
 	// The engine already computes both delay percentiles alongside the three bands.
 	const punctuality =
@@ -108,13 +106,13 @@ export function loadStopRecord(
 	scope: EnginePeriod,
 	stop: StopId,
 	only?: undefined,
-	identity?: Promise<EntityIdentity>,
+	confirmed?: Promise<boolean>,
 ): StopRecord;
 export function loadStopRecord(
 	scope: EnginePeriod,
 	stop: StopId,
 	only?: ReadonlySet<string>,
-	identity?: Promise<EntityIdentity>,
+	confirmed?: Promise<boolean>,
 ) {
-	return readStopRecord(scope, stop, only, identity);
+	return readStopRecord(scope, stop, only, confirmed);
 }

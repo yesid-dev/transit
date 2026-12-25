@@ -249,11 +249,15 @@
 	const lentControls = $derived(surfaceControls.filter((entry) => entry.owner === routeId));
 	const surfaceSummary = $derived(lentControls.at(-1)?.summary?.());
 	setContext(frameSurfaceRailContext, registerSurfaceControls);
-	let controlsExtension = $state.raw<FrameControlsExtension>();
+	let lentExtension = $state.raw<{ extension: FrameControlsExtension; owner?: string | null }>();
+	const controlsExtension = $derived(
+		lentExtension?.owner === routeId ? lentExtension?.extension : undefined,
+	);
 	setContext(FrameControlsExtensionContext, (extension: FrameControlsExtension) => {
-		controlsExtension = extension;
+		const entry = { extension, owner: untrack(() => routeId) };
+		lentExtension = entry;
 		return () => {
-			if (controlsExtension === extension) controlsExtension = undefined;
+			if (lentExtension === entry) lentExtension = undefined;
 		};
 	});
 

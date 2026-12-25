@@ -1,0 +1,224 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test, type Page } from '@playwright/test';
+
+test.use({ bypassCSP: true });
+test.beforeEach(async ({ page }, info) => {
+	test.skip(!['phone', 'desktop'].includes(info.project.name), 'one phone and one desktop width');
+	await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, (route) => route.abort());
+});
+
+const data = `http://127.0.0.1:${process.env.TRANSIT_E2E_DATA_PORT ?? '4318'}`;
+const dates = 'recordFrom=2026-11-08&recordTo=2026-11-14';
+const errorPage = (page: Page) => page.locator('[data-slot="error-page"]');
+/** Where the title and the answer stand: they stay there when the page fills in. */
+const places = (page: Page) =>
+	page.evaluate(() =>
+		['h1', '[data-slot="screen-answer"]'].map((selector) => {
+			const { x, y } = document.querySelector(selector)!.getBoundingClientRect();
+			return [Math.round(x), Math.round(y)];
+		}),
+	);
+const waitingState = (page: Page) =>
+	page.getByRole('main').locator('[data-slot="record-pending-words"]').first();
+const noindex = (page: Page) => page.locator('meta[name="robots"][content="noindex"]');
+
+/** A city whose timetable the web server has never read: its first reading is held or refused. */
+async function coldCity(page: Page, answer: 'held' | 'refused') {
+	const city: string = await (
+		await page.request.post(`${data}/__cold-city`, { failOnStatusCode: true })
+	).json();
+	const fixture = `schedule:${randomUUID()}${answer === 'refused' ? ':refused' : ''}`;
+	const hold = new URLSearchParams({ fixture });
+	await page.request.post(`${data}/__overview/hold?${hold}`, { failOnStatusCode: true });
+	const headers = {
+		'x-transit-fixture-scope': 'cold-city',
+		'x-transit-fixture-schedule-hold': fixture,
+	};
+	await page.setExtraHTTPHeaders(headers);
+	return {
+		city,
+		headers,
+		release: () => page.request.post(`${data}/__overview/release?${hold}`),
+	};
+}
+
+const subjects = [
+	{
+		path: '/lines/24',
+		waiting: ['Line 24', 'Ligne 24'],
+		arrived: 'Sherbrooke',
+		content: '#punctuality',
+	},
+	{
+		path: '/stop/S1',
+		waiting: ['Stop S1', 'Arrêt S1'],
+		arrived: null,
+		content: '#punctuality',
+	},
+] as const;
+
+for (const locale of ['en', 'fr'] as const) {
+	const fr = locale === 'fr';
+	const prefix = fr ? '/fr' : '';
+	for (const { path, waiting, arrived, content } of subjects) {
+		test(`${locale} ${path} opens before its city's timetable arrives, then fills in`, async ({
+			page,
+		}) => {
+			const pageErrors: Error[] = [];
+			page.on('pageerror', (error) => pageErrors.push(error));
+			const cold = await coldCity(page, 'held');
+			const heading = page.getByRole('heading', { level: 1 });
+			let before: number[][];
+			try {
+				const response = await page.goto(
+					`${prefix}${path}?provider=${cold.city}&frameMode=record&${dates}`,
+					{ waitUntil: 'commit' },
+				);
+				expect(response?.status()).toBe(200);
+				await expect(heading).toHaveText(waiting[fr ? 1 : 0]);
+				await expect(page).toHaveTitle(new RegExp(waiting[fr ? 1 : 0]));
+				await expect(waitingState(page)).toBeVisible();
+				await expect(noindex(page)).toHaveCount(0);
+				await expect(errorPage(page)).toHaveCount(0);
+				await expect(page.locator('html[data-hydrated]')).toBeAttached();
+				await page.evaluate(() => document.fonts.ready);
+				before = await places(page);
+			} finally {
+				await cold.release();
+			}
+			await expect(page.locator(content).first()).toBeVisible();
+			if (arrived) await expect(heading).toContainText(arrived);
+			else await expect(heading).not.toHaveText(waiting[fr ? 1 : 0]);
+			expect(await places(page)).toEqual(before);
+			await expect(noindex(page)).toHaveCount(0);
+			await expect(errorPage(page)).toHaveCount(0);
+			expect(pageErrors).toEqual([]);
+		});
+	}
+
+	const lost = fr ? 'a 502 page' : 'no connection';
+	test(`${locale} a page that cannot be loaded again says so in place: ${lost}`, async ({
+		page,
+	}) => {
+		const cold = await coldCity(page, 'held');
+		try {
+			await page.goto(`${prefix}/lines/24?provider=${cold.city}&frameMode=record&${dates}`, {
+				waitUntil: 'commit',
+			});
+			await expect(page.locator('html[data-hydrated]')).toBeAttached();
+			await page.route('**/__data.json*', (route) =>
+				fr
+					? route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>Bad gateway</h1>' })
+					: route.abort('internetdisconnected'),
+			);
+		} finally {
+			await cold.release();
+		}
+		await expect(
+			page.getByText(
+				fr
+					? 'Transit n’a pas pu charger cette ligne pour le moment.'
+					: 'Transit could not load this line right now.',
+			),
+		).toBeVisible();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(fr ? 'Ligne 24' : 'Line 24');
+		await expect(errorPage(page)).toHaveCount(0);
+		await expect(noindex(page)).toHaveCount(1);
+
+		await page.unroute('**/__data.json*');
+		await page.getByRole('button', { name: fr ? 'Réessayer' : 'Try again' }).click();
+		await expect(page.locator('#punctuality')).toBeVisible();
+		await expect(errorPage(page)).toHaveCount(0);
+		await expect(noindex(page)).toHaveCount(0);
+	});
+
+	test(`${locale} without scripts the page says it could not load, with a way to ask again`, async ({
+		page,
+	}) => {
+		const cold = await coldCity(page, 'refused');
+		const address = `${prefix}/lines/unknown-entity?provider=${cold.city}&frameMode=record&${dates}`;
+		// Chromium keeps <noscript> closed even with scripts turned off by the test, so read what is sent.
+		const response = await page.request.get(address, { headers: cold.headers });
+		expect(response.status()).toBe(200);
+		const [, plain] = (await response.text()).match(/<noscript>(<p>.*?<\/p>)<\/noscript>/s) ?? [];
+		expect(plain).toContain(
+			fr
+				? 'Transit n’a pas pu charger cette ligne pour le moment.'
+				: 'Transit could not load this line right now.',
+		);
+		expect(plain).toContain(`href="${address.replaceAll('&', '&amp;')}"`);
+		expect(plain).toContain(fr ? 'Réessayer' : 'Try again');
+	});
+
+	test(`${locale} a line the Record holds is drawn even when its timetable never comes`, async ({
+		page,
+	}) => {
+		const cold = await coldCity(page, 'refused');
+		const response = await page.goto(
+			`${prefix}/lines/24?provider=${cold.city}&frameMode=record&${dates}`,
+		);
+		expect(response?.status()).toBe(200);
+		await expect(page.locator('#punctuality')).toBeVisible();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(fr ? 'Ligne 24' : 'Line 24');
+		await expect(noindex(page)).toHaveCount(0);
+		await expect(errorPage(page)).toHaveCount(0);
+	});
+
+	for (const [path, heading, sentence] of [
+		[
+			'/lines/unknown-entity',
+			fr ? 'Ligne unknown-entity' : 'Line unknown-entity',
+			fr
+				? 'Transit n’a pas pu charger cette ligne pour le moment.'
+				: 'Transit could not load this line right now.',
+		],
+		[
+			'/stop/57135',
+			fr ? 'Arrêt 57135' : 'Stop 57135',
+			fr
+				? 'Transit n’a pas pu charger cet arrêt pour le moment.'
+				: 'Transit could not load this stop right now.',
+		],
+	] as const) {
+		test(`${locale} ${path} says so in place when no answer comes, with one Try again`, async ({
+			page,
+		}) => {
+			const cold = await coldCity(page, 'refused');
+			const asked: string[] = [];
+			page.on('request', (request) => {
+				const url = new URL(request.url());
+				if (url.pathname === '/api/record-recovery')
+					asked.push(url.searchParams.get('readings') ?? '');
+			});
+			await page.clock.install();
+			const response = await page.goto(
+				`${prefix}${path}?provider=${cold.city}&frameMode=record&${dates}`,
+			);
+			expect(response?.status()).toBe(200);
+			await expect(page.locator('html[data-hydrated]')).toBeAttached();
+			await expect(page.getByRole('heading', { level: 1 })).toHaveText(heading);
+			await expect(page.getByRole('main').locator('[data-record-busy]')).toBeVisible();
+
+			// The screen's usual steps: about 5 s after the first answer, then 15 s.
+			for (const step of [5_001, 15_001]) {
+				const answered = page.waitForResponse(
+					(res) => new URL(res.url()).pathname === '/api/record-recovery',
+				);
+				await expect(page.getByText(sentence)).toHaveCount(0);
+				await page.clock.fastForward(step);
+				expect((await answered).ok()).toBe(true);
+			}
+			await expect(page.getByText(sentence)).toBeVisible();
+			const retry = page.getByRole('button', { name: fr ? 'Réessayer' : 'Try again' });
+			await expect(retry).toHaveCount(1);
+			await expect(page.getByRole('heading', { level: 1 })).toHaveText(heading);
+			await expect(errorPage(page)).toHaveCount(0);
+			await expect(noindex(page)).toHaveCount(1);
+			expect(asked).toEqual(['identity', 'identity']);
+
+			await retry.click();
+			await expect.poll(() => asked.length).toBe(3);
+			await expect(errorPage(page)).toHaveCount(0);
+		});
+	}
+}

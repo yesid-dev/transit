@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { RoutePlate, SectionHeading } from '@yesid/ui/brand';
+	import { Skeleton } from '@yesid/ui/skeleton';
 	import { recordPeriodNoticeReader } from '#lib/site/recordPeriodNoticeContext.ts';
 	import { dayOneRecordNoticeReader } from '#lib/site/dayOneRecordContext.ts';
 	import DayOneRecordCard from './DayOneRecordCard.svelte';
@@ -12,6 +13,7 @@
 		plate,
 		stopCode,
 		back,
+		awaits,
 		compact = false,
 		dot = true,
 	}: {
@@ -24,10 +26,13 @@
 		stopCode?: string;
 		/** The parent listing, shown as a breadcrumb before the plate on the title row. */
 		back?: { href: string; label: string; compactLabel?: string };
+		/** The number and the subtitle are still on their way: their places are held. */
+		awaits?: 'plate' | 'stopCode';
 		compact?: boolean;
 		/** The brand dot after the title. A line, stop, vehicle or departure has none. */
 		dot?: boolean;
 	} = $props();
+	const coded = $derived(Boolean(plate || stopCode || awaits));
 	const readNotice = recordPeriodNoticeReader();
 	const notice = $derived(readNotice());
 	const readDayOne = dayOneRecordNoticeReader();
@@ -45,7 +50,7 @@
 	<div
 		class="title-row"
 		class:has-back={Boolean(back)}
-		class:has-code={Boolean(plate || stopCode)}
+		class:has-code={coded}
 		data-slot="screen-title-row"
 	>
 		<!-- Spaces between the parts keep the row's text readable as one line: "All lines / 51 Line 51". -->
@@ -68,7 +73,16 @@
 		{#if plate}<span class="route-code" aria-hidden="true"
 				><RoutePlate code={plate} size="lg" /></span
 			>{/if}
-		<hgroup class="screen-heading-group" class:detail-heading={plate || stopCode}>
+		{#if awaits}
+			<span class="awaited {awaits === 'plate' ? 'route-code' : 'stop-code'}" aria-hidden="true">
+				<!-- A two-figure number gives the block its size. -->
+				<span class="invisible">
+					{#if awaits === 'plate'}<RoutePlate code="00" size="lg" />{:else}00{/if}
+				</span>
+				<Skeleton class="absolute inset-0" />
+			</span>
+		{/if}
+		<hgroup class="screen-heading-group" class:detail-heading={coded}>
 			<!-- flush: the kit's title sits on Transit's subtitle; the kit wraps long title words itself. -->
 			<SectionHeading
 				{id}
@@ -81,7 +95,10 @@
 			/>
 			{#if subtitle}<p class="screen-subtitle text-muted-foreground" class:invisible={hideSubtitle}>
 					{subtitle}
-				</p>{/if}
+				</p>{:else if awaits}<!-- The placeholder is a block, which a paragraph cannot hold. -->
+				<div class="screen-subtitle" aria-hidden="true">
+					<Skeleton class="inline-block h-4 w-48 max-w-full align-middle" />
+				</div>{/if}
 		</hgroup>
 	</div>
 	<!-- A row of its own under the title: a nowrap title row never squeezes the title to fit it. -->
@@ -121,6 +138,12 @@
 		color: var(--foreground);
 		font: 700 var(--text-heading)/1.25 var(--font-mono);
 		font-variant-numeric: tabular-nums;
+	}
+	.awaited {
+		position: relative;
+	}
+	.stop-code.awaited {
+		border-color: transparent;
 	}
 	.route-code,
 	.stop-code,
