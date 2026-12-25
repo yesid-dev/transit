@@ -187,7 +187,7 @@
 		<div data-screen-intro>{@render heading()}</div>
 		<div id="stop-detail-departures" class="stop-live-answer" data-slot="screen-answer">
 			{#if waiting}
-				<RecordPending {locale} live shape={{ shape: 'answer', actions: false }} />
+				<RecordPending {locale} liveAnswer shape={{ shape: 'answer', actions: false }} />
 			{:else if readings?.count}
 				<RecordAnswer
 					{locale}
@@ -238,8 +238,7 @@
 			     only while it waits, never around a short settled list. -->
 				<RecordCard
 					{title}
-					reserve={predictionsShape}
-					reserveFor={trips ?? capture}
+					reserve={waiting ? predictionsShape : undefined}
 					interactive={!!readings?.rows.some(({ line }) => line !== null) ||
 						(readings?.rows.length ?? 0) > predictionPageSize}
 				>

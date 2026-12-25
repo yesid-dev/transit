@@ -853,7 +853,7 @@
 		--figure: calc(clamp(2.25rem, var(--text-display), 2.875rem) * 1.5);
 		min-block-size: calc(var(--figure) + 2.25rem);
 	}
-	@media (width >= 36rem) {
+	@media (width >= 40rem) {
 		.live-answer {
 			min-block-size: var(--figure);
 		}

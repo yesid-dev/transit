@@ -352,33 +352,36 @@ test('a line’s card is in the first HTML of a cold visit, and stays for every 
 	}
 });
 
-test('a Live page keeps the card it was sent, in its place, on every frame', async ({ page }) => {
-	await page.addInitScript(() => {
-		const cards = new Set<Element>();
-		const watch = { cards: 0, frames: 0, without: 0, tops: [] as number[] };
-		Object.assign(window, { watch });
-		const look = () => {
-			const found = [...document.querySelectorAll('[data-slot="map-entry"]')];
-			for (const card of found) cards.add(card);
-			watch.cards = cards.size;
-			return found;
-		};
-		new MutationObserver(() => {
-			if (!look().length && cards.size) watch.without += 1;
-		}).observe(document, { childList: true, subtree: true });
-		requestAnimationFrame(function frame() {
-			const boxes = look().map((card) => card.getBoundingClientRect());
-			const drawn = boxes.find(({ width, height }) => width > 0 && height > 0);
-			if (cards.size) watch.frames += 1;
-			if (cards.size && !drawn) watch.without += 1;
-			const top = drawn && Math.round(drawn.top + scrollY);
-			if (top !== undefined && top !== watch.tops.at(-1)) watch.tops.push(top);
-			requestAnimationFrame(frame);
+// 600 is under 40rem, where an answer's figure still stands above its sentence.
+for (const width of [390, 600, 768, 1024, 1440])
+	test(`a Live page keeps the card it was sent, in its place, on every frame at ${width}px`, async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width, height: 900 });
+		await page.addInitScript(() => {
+			const cards = new Set<Element>();
+			const watch = { cards: 0, frames: 0, without: 0, tops: [] as number[] };
+			Object.assign(window, { watch });
+			const look = () => {
+				const found = [...document.querySelectorAll('[data-slot="map-entry"]')];
+				for (const card of found) cards.add(card);
+				watch.cards = cards.size;
+				return found;
+			};
+			new MutationObserver(() => {
+				if (!look().length && cards.size) watch.without += 1;
+			}).observe(document, { childList: true, subtree: true });
+			requestAnimationFrame(function frame() {
+				const boxes = look().map((card) => card.getBoundingClientRect());
+				const drawn = boxes.find(({ width, height }) => width > 0 && height > 0);
+				if (cards.size) watch.frames += 1;
+				if (cards.size && !drawn) watch.without += 1;
+				const top = drawn && Math.round(drawn.top + scrollY);
+				if (top !== undefined && top !== watch.tops.at(-1)) watch.tops.push(top);
+				requestAnimationFrame(frame);
+			});
 		});
-	});
-	for (const width of [390, 768, 1024, 1440])
 		for (const path of ['/lines/9003', '/lines/24', '/stop/S1', '/departure/24-0-0700']) {
-			await page.setViewportSize({ width, height: 900 });
 			await page.goto(`${path}?provider=stm&frameMode=live`, { waitUntil: 'commit' });
 			await settled(page);
 			await expect(page.getByRole('main').locator('[data-record-pending]')).toHaveCount(0);
@@ -386,12 +389,11 @@ test('a Live page keeps the card it was sent, in its place, on every frame', asy
 				await new Promise(requestAnimationFrame);
 				return Reflect.get(window, 'watch');
 			});
-			const where = `${path} at ${width}px`;
-			expect(watch, where).toEqual({ cards: 1, without: 0 });
-			expect(frames, where).toBeGreaterThan(0);
-			expect(tops, `${where}: every place the card was in`).toHaveLength(1);
+			expect(watch, path).toEqual({ cards: 1, without: 0 });
+			expect(frames, path).toBeGreaterThan(0);
+			expect(tops, `${path}: every place the card was in`).toHaveLength(1);
 		}
-});
+	});
 
 test('a departure opens the same live map as its line, without the dates of its record', async ({
 	page,
