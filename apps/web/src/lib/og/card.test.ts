@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ogFontFiles } from '@yesid/seo-kit/og/files';
 import { OG_CTA_TONES, buildOgCardSvg, type OgCard } from './card';
 import { createOgCardRenderer } from './render';
+import { DEPLOYMENT_IDENTITY } from '#lib/site/deployment.ts';
 import { Resvg } from '@resvg/resvg-js';
 
 const ORANGE = '#E07800';
@@ -66,6 +67,12 @@ describe('share card', () => {
 		expect(action).toContain(`data-cta="1" fill="${OG_CTA_TONES.action}"`);
 		expect(conversion).toContain('Book a call');
 		expect(conversion).toContain(`data-cta="1" fill="${OG_CTA_TONES.conversion}"`);
+	});
+
+	it('signs a card with the product wordmark and an orange dot', () => {
+		const signature = (mark: string) => `>${mark}<tspan fill="${ORANGE}">.</tspan></text>`;
+		expect(renderer.svg(card())).toContain(signature(DEPLOYMENT_IDENTITY.wordmark));
+		expect(renderer.svg(card({ wordmark: 'r&d' }))).toContain(signature('r&amp;d'));
 	});
 
 	it('escapes copy that would break the SVG', () => {

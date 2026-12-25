@@ -4,6 +4,7 @@
 
 import { OG_PALETTE } from '@yesid/seo-kit/og';
 import tokens from '@yesid/tokens/tokens.json';
+import { DEPLOYMENT_IDENTITY } from '#lib/site/deployment.ts';
 
 export const OG_CARD_WIDTH = 1200;
 export const OG_CARD_HEIGHT = 630;
@@ -40,7 +41,7 @@ export interface OgCard {
 	subtitle?: string;
 	cta: string;
 	ctaTone: OgCtaTone;
-	/** The product's mark, drawn before an orange dot. */
+	/** The mark drawn before an orange dot; the product's own when left out. */
 	wordmark?: string;
 	art?: OgCardArt;
 }
@@ -352,7 +353,7 @@ export function buildOgCardSvg(card: OgCard, measure: MeasureText): string {
 	${card.hostname ? domainSvg(card.hostname) : ''}
 	${titleSvg(title, mark, top, measure)}
 	${subtitle ? subtitleSvg(subtitle, top + title.height + BLOCK_GAP) : ''}
-	${card.wordmark ? wordmarkSvg(card.wordmark) : ''}
+	${wordmarkSvg(card.wordmark ?? DEPLOYMENT_IDENTITY.wordmark)}
 	${ctaSvg(card.cta, card.ctaTone, measure)}
 </svg>`;
 }
