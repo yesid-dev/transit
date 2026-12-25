@@ -69,6 +69,15 @@ test('dark Daily report and How we measure print with readable ink and no site c
 		await expect(page.getByTestId('footer')).toBeHidden();
 		await expect(main.getByRole('button', { name: 'Cite', exact: true })).toBeHidden();
 		await expect(main.getByRole('heading', { level: 1 })).toBeVisible();
+		// Switching to print starts the kit's colour fades; read colours once they have ended.
+		await page.evaluate(async () => {
+			await Promise.allSettled(
+				document
+					.getAnimations()
+					.filter((animation) => animation instanceof CSSTransition)
+					.map((animation) => animation.finished),
+			);
+		});
 		const ink = await main.evaluate((node) => getComputedStyle(node).color);
 		expect(ink).toBe('rgb(19, 25, 35)');
 		const card = await page

@@ -24,6 +24,8 @@ for (const scheme of ['light', 'dark'] as const) {
 			await page.addInitScript((theme) => {
 				localStorage.setItem('theme', theme);
 				const state = window as OverlayProbe;
+				// The overlay clears only a canvas with content, so its first paint comes without a clear.
+				state.vehiclePaints = [];
 				const clear = CanvasRenderingContext2D.prototype.clearRect;
 				CanvasRenderingContext2D.prototype.clearRect = function (...args) {
 					if (this.canvas.dataset.slot === 'vehicle-overlay') state.vehiclePaints = [];
@@ -156,7 +158,8 @@ test('an on-time vehicle mark repaints with the on-time status colour in the fir
 	await page.addInitScript(() => {
 		localStorage.setItem('theme', 'dark');
 		const state = window as FrameProbe;
-		state.vehicleFrames = [];
+		// The first paint comes without a clear, so its frame is open from the start.
+		state.vehicleFrames = [[]];
 		const clear = CanvasRenderingContext2D.prototype.clearRect;
 		CanvasRenderingContext2D.prototype.clearRect = function (...args) {
 			if (this.canvas.dataset.slot === 'vehicle-overlay') state.vehicleFrames!.push([]);
