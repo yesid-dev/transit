@@ -99,20 +99,14 @@ it('stops the whole confirmation 20 s after the request started', async () => {
 	}
 });
 
-it.each([
-	['city_list', { cityKnown: false, timetable: false }],
-	['timetable', { cityKnown: true, timetable: false }],
-	['record', { cityKnown: true, timetable: true }],
-])('logs what a waiting page waits for: %s', (reason, known) => {
+it('logs what a waiting page waits for, and names only lines and stops', () => {
 	const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
-	logPending(line, scope.city, known);
-	expect(log).toHaveBeenCalledExactlyOnceWith({
-		event: 'detail_page_pending',
-		city: 'demo',
-		kind: 'line',
-		id: '41',
-		reason,
-	});
+	logPending(line, scope.city, 'timetable');
+	logPending({ kind: 'vehicle' }, scope.city, 'record');
+	expect(log.mock.calls).toEqual([
+		[{ event: 'detail_page_pending', city: 'demo', kind: 'line', id: '41', reason: 'timetable' }],
+		[{ event: 'detail_page_pending', city: 'demo', kind: 'vehicle', reason: 'record' }],
+	]);
 	log.mockRestore();
 });
 

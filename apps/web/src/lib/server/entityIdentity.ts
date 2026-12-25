@@ -102,10 +102,17 @@ export async function archivedIdentity<K extends keyof ArchivedEntityIdMap>(
 		if (label) onLabel?.(label);
 		return 'available';
 	}
-	if (result.lastGood || result.cacheStale) return 'unconfirmed';
+	return absentFrom(result, result.answer.evidence);
+}
+
+/** What a Record answer that does not list the ID says about it. */
+export function absentFrom(
+	{ lastGood, cacheStale }: { lastGood?: true; cacheStale?: true },
+	{ days_included, days_pending }: { days_included: string[]; days_pending?: string[] },
+): EntityIdentity {
+	if (lastGood || cacheStale) return 'unconfirmed';
 	// Days still being prepared may hold the ID. Only when the answer says none are left to come will
 	// a Record that includes no day (each one below its coverage floor) never confirm it.
-	const { days_included, days_pending } = result.answer.evidence;
 	return days_included.length || days_pending?.length === 0 ? 'missing' : 'unconfirmed';
 }
 

@@ -82,10 +82,11 @@ export const load: PageServerLoad = async (event) => {
 	const confirming = subject?.state === 'pending' ? subject.confirming : undefined;
 	const confirmed = confirming && confirmedHere(confirming.identity);
 	if (confirming)
-		logPending({ kind: 'line', id }, providerId, {
-			cityKnown: provider !== null,
-			timetable: schedule !== null,
-		});
+		logPending(
+			{ kind: 'line', id },
+			providerId,
+			provider === null ? 'city_list' : schedule ? 'record' : 'timetable',
+		);
 	/** A live reading, asked once the page may draw it. */
 	const live = <T>(ask: () => Promise<T>) =>
 		streamed(

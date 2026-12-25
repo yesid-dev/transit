@@ -19,7 +19,7 @@
 	import RecordGroup from './RecordGroup.svelte';
 	import RecordPending from './RecordPending.svelte';
 	import RecordScreen from './RecordScreen.svelte';
-	import ScreenTitle from './ScreenTitle.svelte';
+
 	import { getRecordRetry } from './recordPatience.ts';
 	import { recoverReadings } from './recordRecovery.svelte.ts';
 
@@ -34,20 +34,27 @@
 		city,
 		confirming,
 		heading,
+		tight = true,
 		view: mode,
 		waiting,
+		parameters,
 		children,
 	}: {
 		kind: ConfirmedDetail;
 		id: string;
 		city: CityId;
 		confirming: Ready<Confirming>;
-		heading: Omit<ComponentProps<typeof ScreenTitle>, 'dot'>;
+		/** The page's own title block. */
+		heading: Snippet;
+		/** On a wide screen the answer sits close under the title, as the page itself sets it. */
+		tight?: boolean;
 		view: 'live' | 'record';
 		/** What the page itself draws at its top while it waits, so nothing moves when it comes. */
 		waiting: Pick<ComponentProps<typeof RecordPending>, 'shape' | 'live' | 'liveAnswer'>;
-		/** The page itself, drawn once its subject is confirmed. */
-		children: Snippet;
+		/** The page's own address parameters, when they name the subject too. */
+		parameters?: string;
+		/** The page itself, drawn once confirmed. A page without one is always loaded again. */
+		children?: Snippet;
 	} = $props();
 
 	/** The server stops at 20 s; a stream still silent then was cut, and is asked again. */
@@ -73,7 +80,7 @@
 	const asked = $derived({ ...confirming, identity: limited(confirming.identity) });
 	const readings = recoverReadings(
 		() => asked,
-		({ from, to }) => ({ screen: kind, city, id, from, to }),
+		({ from, to }) => ({ screen: kind, city, id, from, to, page: parameters }),
 		// The cards of the page drawn inside ask with the page's own direction, days and hours.
 		false,
 	);
@@ -94,7 +101,9 @@
 		isSettled(identity) ? identity : arrived?.from === identity ? arrived.result : null,
 	);
 
-	const subject = $derived([city, kind, id, mode, confirming.from, confirming.to].join('/'));
+	const subject = $derived(
+		[city, kind, id, parameters, mode, confirming.from, confirming.to].join('/'),
+	);
 	let refreshes = 0;
 	/** The answer whose page could not be loaded again: it ends in the sentence, not in a wait. */
 	let gaveUp = $state.raw<IdentityReading>();
@@ -154,12 +163,14 @@
 
 <svelte:head>
 	<!-- Only an answer keeps a page out of an index: a crawler that met a cold server must not drop
-	     a real page because it was still waiting. -->
-	{#if view === 'missing' || view === 'unavailable'}<meta name="robots" content="noindex" />{/if}
+	     a real page because it was still waiting. A trip's address is never indexed at all. -->
+	{#if (view === 'missing' || view === 'unavailable') && kind !== 'trip'}
+		<meta name="robots" content="noindex" />
+	{/if}
 </svelte:head>
 
 {#if view === 'available'}
-	{@render children()}
+	{@render children?.()}
 {:else if view === 'missing'}
 	<ErrorPage
 		status={404}
@@ -178,9 +189,11 @@
 			<!-- Waiting for a turn is still waiting: the shell keeps the rail and the footer's place. -->
 			<div data-slot="screen-content" data-record-pending={view === 'unavailable' ? undefined : ''}>
 				<RecordGroup class="gap-(--space-card-gap) py-(--space-card-gap)">
-					<div data-screen-intro class="min-[1280px]:-mb-4">
-						<ScreenTitle {...heading} dot={false} />
-					</div>
+					{#if tight}
+						<div data-screen-intro class="min-[1280px]:-mb-4">{@render heading()}</div>
+					{:else}
+						{@render heading()}
+					{/if}
 					<div data-slot="screen-answer">
 						{#if view === 'unavailable'}
 							<RecordAnswer {locale} value={null} state="unknown" sentence={unavailable} />

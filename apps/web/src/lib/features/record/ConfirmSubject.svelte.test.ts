@@ -42,7 +42,7 @@ function subject(identity: Promise<IdentityReading>): Props {
 		id: '41',
 		city: parseCityId('demo'),
 		confirming: { from: '2026-11-08', to: '2026-11-14', identity },
-		heading: { title: 'Line 41' },
+		heading: createRawSnippet(() => ({ render: () => '<h1>Line 41</h1>' })),
 		view: 'record',
 		waiting: { shape: 'answer' },
 		children: createRawSnippet(() => ({ render: () => '<p>The page itself</p>' })),

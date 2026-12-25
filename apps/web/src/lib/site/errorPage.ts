@@ -61,6 +61,18 @@ export const detailUnavailableCopy = {
 		en: 'Transit could not load this stop right now.',
 		fr: 'Transit n’a pas pu charger cet arrêt pour le moment.',
 	},
+	departure: {
+		en: 'Transit could not load this departure right now.',
+		fr: 'Transit n’a pas pu charger ce départ pour le moment.',
+	},
+	vehicle: {
+		en: 'Transit could not load this vehicle right now.',
+		fr: 'Transit n’a pas pu charger ce véhicule pour le moment.',
+	},
+	trip: {
+		en: 'Transit could not load this trip right now.',
+		fr: 'Transit n’a pas pu charger ce trajet pour le moment.',
+	},
 } as const;
 
 export type ConfirmedDetail = keyof typeof detailUnavailableCopy;
@@ -72,6 +84,12 @@ export function detailMissingCopy(kind: ConfirmedDetail, locale: Locale) {
 			return detailNotFoundCopy.LINE_NOT_FOUND[locale];
 		case 'stop':
 			return errorPageCopy[locale].stopNotFound;
+		case 'departure':
+			return detailNotFoundCopy.DEPARTURE_NOT_FOUND[locale];
+		case 'vehicle':
+			return detailNotFoundCopy.VEHICLE_NOT_FOUND[locale];
+		case 'trip':
+			return errorPageCopy[locale].tripUnavailable;
 	}
 }
 

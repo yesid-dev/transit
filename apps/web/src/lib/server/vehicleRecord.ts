@@ -169,6 +169,17 @@ export function loadVehiclePage(
 	};
 }
 
+/** The same page before its vehicle is confirmed: nothing has been asked yet. */
+export function waitingVehiclePage(
+	url: URL,
+	city: CityId,
+	clock: FrameClock,
+	id: VehicleId,
+): ReturnType<typeof loadVehiclePage> {
+	const { mode, period } = parseAnswerFrameState(url.searchParams, clock);
+	return { mode, period, city, id, sections: [], days: null, lineBenchmark: null, lastSeen: null };
+}
+
 export function vehicleCsv(
 	url: URL,
 	request: Request,

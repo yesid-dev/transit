@@ -96,6 +96,79 @@ for (const locale of ['en', 'fr'] as const) {
 		});
 	}
 
+	for (const [path, title, card] of [
+		[
+			'/departure/24-0-0700',
+			fr ? /^Ligne 24, départ de 7\sh/u : 'Line 24, 07:00 departure',
+			fr ? 'Arrêt par arrêt' : 'Stop by stop',
+		],
+		[
+			'/vehicle/40067',
+			fr ? /^Véhicule/ : /^Vehicle/,
+			fr ? 'Interruptions de signalement' : 'Stopped reporting',
+		],
+	] as const) {
+		test(`${locale} ${path} opens before the Record says it exists, then fills in`, async ({
+			page,
+		}) => {
+			const fixture = `detail:${randomUUID()}:identity`;
+			const hold = new URLSearchParams({ fixture });
+			await page.request.post(`${data}/__overview/hold?${hold}`, { failOnStatusCode: true });
+			await page.setExtraHTTPHeaders({ 'x-transit-fixture-hold': fixture });
+			const heading = page.getByRole('heading', { level: 1 });
+			let before: number[][];
+			try {
+				const response = await page.goto(
+					`${prefix}${path}?provider=stm&frameMode=record&${dates}`,
+					{ waitUntil: 'commit' },
+				);
+				expect(response?.status()).toBe(200);
+				await expect(heading).toHaveText(title);
+				await expect(waitingState(page)).toBeVisible();
+				await expect(noindex(page)).toHaveCount(0);
+				await expect(errorPage(page)).toHaveCount(0);
+				await expect(page.locator('html[data-hydrated]')).toBeAttached();
+				await page.evaluate(() => document.fonts.ready);
+				before = await places(page);
+			} finally {
+				await page.request.post(`${data}/__overview/release?${hold}`);
+			}
+			await expect(page.getByRole('article', { name: card })).toBeVisible();
+			// A vehicle's subtitle grows when its usual line is known, on a warm server too, so only its
+			// title is compared.
+			const compared = path.startsWith('/vehicle/') ? 1 : 2;
+			expect((await places(page)).slice(0, compared)).toEqual(before.slice(0, compared));
+			await expect(noindex(page)).toHaveCount(0);
+			await expect(errorPage(page)).toHaveCount(0);
+		});
+	}
+
+	test(`${locale} a trip waits for late live feeds and says so in place`, async ({ page }) => {
+		await page.clock.install();
+		const response = await page.goto(`${prefix}/trip/unavailable-trip?provider=stm`);
+		expect(response?.status()).toBe(200);
+		await expect(page.locator('html[data-hydrated]')).toBeAttached();
+		const heading = page.getByRole('heading', { level: 1 });
+		await expect(heading).toHaveText(fr ? 'Trajet unavailable-trip' : 'Trip unavailable-trip');
+		for (const step of [5_001, 15_001]) {
+			const answered = page.waitForResponse(
+				(res) => new URL(res.url()).pathname === '/api/record-recovery',
+			);
+			await page.clock.fastForward(step);
+			expect((await answered).ok()).toBe(true);
+		}
+		await expect(
+			page.getByText(
+				fr
+					? 'Transit n’a pas pu charger ce trajet pour le moment.'
+					: 'Transit could not load this trip right now.',
+			),
+		).toBeVisible();
+		await expect(page.getByRole('button', { name: fr ? 'Réessayer' : 'Try again' })).toHaveCount(1);
+		await expect(errorPage(page)).toHaveCount(0);
+		await expect(page.locator('meta[name="robots"]')).toHaveCount(1);
+	});
+
 	const lost = fr ? 'a 502 page' : 'no connection';
 	test(`${locale} a page that cannot be loaded again says so in place: ${lost}`, async ({
 		page,

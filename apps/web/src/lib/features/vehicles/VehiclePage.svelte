@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Ready } from '#lib/site/ready.ts';
+	import ConfirmSubject from '#lib/features/record/ConfirmSubject.svelte';
 	import RecordScreen from '#lib/features/record/RecordScreen.svelte';
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
 	import { page } from '$app/state';
@@ -21,6 +22,7 @@
 	import { pinnedRecordUrl } from '#lib/features/record/recordScreen.ts';
 	import type { Manifest } from '#lib/schemas/index.ts';
 	import type { PublicCity } from '#lib/schemas/providers.ts';
+	import type { Confirming } from '#lib/server/lateIdentity.ts';
 	import VehicleLive from './VehicleLive.svelte';
 	import { vehicleHref } from './vehicleLinks.ts';
 	import { vehicleHeading, vehicleLines } from './vehicleText.ts';
@@ -33,6 +35,7 @@
 			provider: PublicCity | null;
 			seoTitle: string;
 			vehicleLabel?: string;
+			confirming?: Ready<Confirming>;
 		};
 	} = $props();
 	const locale = getLocale();
@@ -92,6 +95,8 @@
 		</p>{/if}
 {/snippet}
 
+{#snippet waitingTitle()}{@render heading(operator)}{/snippet}
+
 {#snippet recordTitle()}
 	{#await Promise.all([lineAnswer, serviceAnswer])}
 		{@render heading(operator)}
@@ -124,76 +129,89 @@
 	)}
 {/snippet}
 
-<Surface>
-	<RecordScreen>
-		{#if data.id}
-			<div class="min-w-0">
-				{#if data.mode === 'live' && !notTrackedLive && data.v1}
-					{#key data.city}
-						<VehicleLive
-							manifest={data.v1.manifest}
-							timeZone={data.provider?.timezone ?? data.v1.manifest.tz ?? 'UTC'}
-							id={data.id}
-							{locale}
-							url={pinned}
-							city={data.city}
-							{operator}
-							agency={cityAgency(data.provider)}
-							unpublished={data.provider?.unpublished_vehicle_fields}
-							{recordHref}
-							lastSeen={data.lastSeen}
-							titleBlock={liveTitle}
-						/>
-					{/key}
-				{:else}
-					<div class="min-w-0" data-slot="screen-content">
-						{#if data.mode === 'record'}
-							<VehicleDetailRecord
-								{data}
+{#if data.confirming && data.id}
+	<ConfirmSubject
+		kind="vehicle"
+		id={data.id}
+		city={data.city}
+		confirming={data.confirming}
+		view={data.mode}
+		waiting={{ shape: 'answer', live: data.mode === 'live' }}
+		tight={false}
+		heading={waitingTitle}
+	/>
+{:else}
+	<Surface>
+		<RecordScreen>
+			{#if data.id}
+				<div class="min-w-0">
+					{#if data.mode === 'live' && !notTrackedLive && data.v1}
+						{#key data.city}
+							<VehicleLive
+								manifest={data.v1.manifest}
+								timeZone={data.provider?.timezone ?? data.v1.manifest.tz ?? 'UTC'}
+								id={data.id}
 								{locale}
-								{title}
 								url={pinned}
-								trackingDisabled={notTrackedLive}
-								titleBlock={recordTitle}
+								city={data.city}
 								{operator}
+								agency={cityAgency(data.provider)}
+								unpublished={data.provider?.unpublished_vehicle_fields}
+								{recordHref}
+								lastSeen={data.lastSeen}
+								titleBlock={liveTitle}
 							/>
-						{:else}
-							<RecordGroup>
-								{@render heading(operator)}
-								<div data-slot="screen-answer">
-									<RecordAnswer
-										value={null}
-										state={notTrackedLive ? 'not_tracked' : 'no_live_data'}
-										{locale}
-										sentence={notTrackedLive
-											? untrackedVehiclesText(data.provider, locale)
-											: t(
-													'Live reports are temporarily unavailable.',
-													'Les signalements en direct sont temporairement indisponibles.',
-												)}
-									/>
-								</div>
-								<a
-									class="inline-flex min-h-11 items-center justify-self-start text-primary underline"
-									href={recordHref}
-								>
-									{t(
-										'This vehicle’s record for the chosen dates',
-										'Bilan de ce véhicule pour les dates choisies',
-									)}
-								</a>
-							</RecordGroup>
-							<RecordGroup>
-								<AboutLiveFigures
+						{/key}
+					{:else}
+						<div class="min-w-0" data-slot="screen-content">
+							{#if data.mode === 'record'}
+								<VehicleDetailRecord
+									{data}
 									{locale}
+									{title}
+									url={pinned}
+									trackingDisabled={notTrackedLive}
+									titleBlock={recordTitle}
 									{operator}
-									healthLink={vehicleHref('/status', pinned, locale, data.city)}
 								/>
-							</RecordGroup>
-						{/if}
-					</div>
-				{/if}
-			</div>
-		{/if}
-	</RecordScreen>
-</Surface>
+							{:else}
+								<RecordGroup>
+									{@render heading(operator)}
+									<div data-slot="screen-answer">
+										<RecordAnswer
+											value={null}
+											state={notTrackedLive ? 'not_tracked' : 'no_live_data'}
+											{locale}
+											sentence={notTrackedLive
+												? untrackedVehiclesText(data.provider, locale)
+												: t(
+														'Live reports are temporarily unavailable.',
+														'Les signalements en direct sont temporairement indisponibles.',
+													)}
+										/>
+									</div>
+									<a
+										class="inline-flex min-h-11 items-center justify-self-start text-primary underline"
+										href={recordHref}
+									>
+										{t(
+											'This vehicle’s record for the chosen dates',
+											'Bilan de ce véhicule pour les dates choisies',
+										)}
+									</a>
+								</RecordGroup>
+								<RecordGroup>
+									<AboutLiveFigures
+										{locale}
+										{operator}
+										healthLink={vehicleHref('/status', pinned, locale, data.city)}
+									/>
+								</RecordGroup>
+							{/if}
+						</div>
+					{/if}
+				</div>
+			{/if}
+		</RecordScreen>
+	</Surface>
+{/if}

@@ -1,6 +1,7 @@
 import type { CityId, LineId, StopId } from '../../../../../contracts/v2.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 import type { DateWindow } from '#lib/record/window.ts';
+import type { ConfirmedDetail } from '#lib/site/errorPage.ts';
 import type { FrameClock } from '#lib/site/frameState.ts';
 import type { EngineResult } from './engine.ts';
 import { archivedIdentity, type EntityIdentity, type IdentityScope } from './entityIdentity.ts';
@@ -54,8 +55,9 @@ export async function listedIdentity(
 		cityKnown?: boolean;
 	},
 ): Promise<IdentityReading> {
+	if (!cityKnown) return cityReading(late);
 	const arrived = current ? null : ((await late) ?? null);
-	if (!cityKnown) return arrived ? identityReading('available', true) : { kind: 'busy' };
+
 	const edition = current ?? arrived;
 	const listed = entity.kind === 'line' ? edition?.routes : edition?.stops;
 	const state = listed?.some(({ id }) => id === entity.id)
@@ -96,12 +98,25 @@ export async function confirmInBudget(
  * pages answer 200, so nothing else in the log says that a visitor met a cold or busy server.
  */
 export function logPending(
-	{ kind, id }: Listed,
+	subject: Listed | { kind: ConfirmedDetail },
 	city: CityId,
-	{ cityKnown, timetable }: { cityKnown: boolean; timetable: boolean },
+	waitsFor: 'city_list' | 'timetable' | 'record' | 'live',
 ): void {
-	const reason = !cityKnown ? 'city_list' : timetable ? 'record' : 'timetable';
-	console.warn({ event: 'detail_page_pending', city, kind, id, reason });
+	console.warn({ event: 'detail_page_pending', city, ...subject, reason: waitsFor });
+}
+
+/** Has the browser load the page again once its subject is confirmed. A missing one needs nothing. */
+export function reloading(reading: IdentityReading): IdentityReading {
+	return reading.kind === 'answer' && reading.answer.state === 'available'
+		? { ...reading, answer: { ...reading.answer, refresh: true } }
+		: reading;
+}
+
+/** A page without its city list cannot be drawn: it waits for the list, whatever its subject. */
+export async function cityReading(
+	late?: Promise<ScheduleEdition | null>,
+): Promise<IdentityReading> {
+	return (await late) ? identityReading('available', true) : { kind: 'busy' };
 }
 
 /** Whether the page being served may draw its subject, once its reading settles. */

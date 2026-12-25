@@ -9,7 +9,7 @@ import {
 	type RecordQuery,
 } from './engine.ts';
 import { cityQuestion } from './engineQuestion.ts';
-import { captureTripScopeSchema } from '#lib/live/captureSnapshot.ts';
+import { captureTripScopeSchema, fetchCaptureTripScope } from '#lib/live/captureSnapshot.ts';
 import type { DepartureIdentity } from '#lib/features/record/departureIdentity.ts';
 import type { Locale } from '#lib/i18n/copy.ts';
 import { sortAgencyMessages } from '#lib/site/agencyMessages.ts';
@@ -17,6 +17,7 @@ import { groupAlertCards, recordAlertCards } from '#lib/features/alerts/alertCar
 import { readingFilter } from './readingFilter.ts';
 import { dailyQuestions, type DailySection } from './screenQuestions.ts';
 import {
+	absentFrom,
 	archivePeriod,
 	validTripId,
 	type CityId,
@@ -25,6 +26,9 @@ import {
 	type TripId,
 } from './entityIdentity.ts';
 import type { FrameClock } from '#lib/site/frameState.ts';
+import type { PublicCity } from '#lib/schemas/providers.ts';
+import { identityReading, type IdentityReading } from './lateIdentity.ts';
+import { captureFeedHealth } from '#lib/live/feedHealth.ts';
 export { dailyQuery, type DailySection } from './screenQuestions.ts';
 
 const departure = {
@@ -46,7 +50,8 @@ export async function identifyDeparture(
 	scope: IdentityScope,
 ): Promise<EntityIdentity> {
 	const period = archivePeriod(clock, scope);
-	if (!period) return 'unconfirmed';
+	// A city whose catalog reports no complete day has no published Record that could hold it.
+	if (!period) return clock.noPublishedRecord === true ? 'missing' : 'unconfirmed';
 	const result = await getRecordAnswer(
 		{
 			path: '/measure',
@@ -61,9 +66,49 @@ export async function identifyDeparture(
 		)
 	)
 		return 'available';
-	if (result.lastGood || result.cacheStale || !result.answer.evidence.days_included.length)
-		return 'unconfirmed';
-	return 'missing';
+	return absentFrom(result, result.answer.evidence);
+}
+
+/**
+ * Whether a departure can be shown: the Record holds it, or in Live the trip its address names is
+ * reported for it. A departure known only by its trip ("/departure/trip") needs a current feed.
+ */
+export async function departureReading(
+	asked: {
+		identity: DepartureIdentity | null;
+		trip: string | null;
+		live: boolean;
+		provider: Pick<PublicCity, 'inputs'> | null | undefined;
+	},
+	clock: FrameClock,
+	scope: IdentityScope,
+	signal: AbortSignal,
+	fetcher: typeof fetch,
+): Promise<IdentityReading> {
+	const { identity, trip, live, provider } = asked;
+	if (identity) {
+		const state = await identifyDeparture(identity, clock, scope);
+		// Only a departure the Record does not hold needs the live feed to vouch for it.
+		const reported =
+			state === 'missing' &&
+			live &&
+			trip !== null &&
+			(await publishedDepartureTrip(scope.city, trip, identity, scope.visitorIp));
+		return identityReading(reported ? 'available' : state);
+	}
+	if (!live || !validTripId(trip) || provider?.inputs.trip_updates === false)
+		return identityReading('missing');
+	const report = await fetchCaptureTripScope(
+		scope.city,
+		{ kind: 'trip', id: trip },
+		signal,
+		fetcher,
+	).catch(() => null);
+	if (!report || captureFeedHealth(report.feed, Date.now()).state !== 'live')
+		return identityReading('unconfirmed');
+	return identityReading(
+		report.trip_updates.some(({ trip_id }) => trip_id === trip) ? 'available' : 'missing',
+	);
 }
 
 export function departureQuery(section: string, identity: DepartureIdentity): RecordQuery | null {

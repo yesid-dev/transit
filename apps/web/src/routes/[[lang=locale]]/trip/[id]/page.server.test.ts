@@ -8,10 +8,18 @@ vi.mock('#lib/server/engine.ts', () => ({ query }));
 const now = '2026-11-27T15:00:00Z';
 const trip = { trip_id: '123', route_id: '24', start_time: '10:00:00', direction_id: 0 };
 
+const setHeaders = vi.fn();
 function loadTrip({
 	lang = 'en',
 	discoveryError = false,
-}: { lang?: 'en' | 'fr'; discoveryError?: boolean } = {}) {
+	known = !discoveryError,
+	inputs = { trip_updates: true, vehicle_positions: false },
+}: {
+	lang?: 'en' | 'fr';
+	discoveryError?: boolean;
+	known?: boolean;
+	inputs?: { trip_updates: boolean; vehicle_positions: boolean };
+} = {}) {
 	const url = new URL(`https://transit.yesid.dev${lang === 'fr' ? '/fr' : ''}/trip/123`);
 	return load({
 		params: { id: '123', ...(lang === 'fr' ? { lang } : {}) },
@@ -19,18 +27,17 @@ function loadTrip({
 			providerId: 'stm',
 			lang,
 			discoveryError,
-			provider: discoveryError
-				? null
-				: { inputs: { trip_updates: true, vehicle_positions: false } },
+			provider: known ? { inputs } : null,
 		}),
 		url,
 		request: new Request(url),
-		setHeaders: vi.fn(),
+		setHeaders,
 	} as unknown as Parameters<typeof load>[0]);
 }
 
 beforeEach(() => {
 	query.mockReset();
+	setHeaders.mockReset();
 	vi.useFakeTimers({ toFake: ['Date'] });
 	vi.setSystemTime(new Date(now));
 });
@@ -49,11 +56,11 @@ function tripFeed(overrides: Partial<CaptureFeed> = {}): CaptureFeed {
 }
 
 it.each([
-	['never captured', { captured_at: null }, [], 'no_live_data', 503],
-	['future capture', { captured_at: '2026-11-27T15:10:00Z' }, [trip], 'unknown', 503],
-	['stale empty', { captured_at: '2026-11-27T14:55:00Z' }, [], 'stale', 503],
-	['stale match', { captured_at: '2026-11-27T14:55:00Z' }, [trip], 'stale', 503],
-	['current unread', { captured_at: now, read_failed: true }, [trip], 'refresh_unavailable', 503],
+	['never captured', { captured_at: null }, [], 'no_live_data', 200],
+	['future capture', { captured_at: '2026-11-27T15:10:00Z' }, [trip], 'unknown', 200],
+	['stale empty', { captured_at: '2026-11-27T14:55:00Z' }, [], 'stale', 200],
+	['stale match', { captured_at: '2026-11-27T14:55:00Z' }, [trip], 'stale', 200],
+	['current unread', { captured_at: now, read_failed: true }, [trip], 'refresh_unavailable', 200],
 	['current empty', { captured_at: now }, [], 'live', 404],
 	['current cancellation', { captured_at: now }, [{ ...trip, relationship: 3 }], 'live', 404],
 	['current match', { captured_at: now }, [trip], 'live', 307],
@@ -70,27 +77,87 @@ it.each([
 				feed,
 			},
 		});
-		await expect(loadTrip()).rejects.toMatchObject(
-			status === 503
-				? {
-						status,
-						body: {
-							code: 'TEMPORARILY_UNAVAILABLE',
-							message: 'Transit could not load this trip right now.',
-						},
-					}
-				: { status },
-		);
+		if (status !== 200) return expect(loadTrip()).rejects.toMatchObject({ status });
+		// Not known yet: the page is drawn and waits, it does not fail.
+		const data = await loadTrip();
+		expect(data).toMatchObject({ id: '123', confirming: { from: '2026-11-27' } });
+		await expect(data?.confirming.identity).resolves.toEqual({ kind: 'busy' });
 	},
 );
 
-it.each([
-	['en', 'Transit could not load this trip right now.'],
-	['fr', 'Transit n’a pas pu charger ce trajet pour le moment.'],
-] as const)('marks a discovery failure as temporarily unavailable (%s)', async (lang, message) => {
-	await expect(loadTrip({ lang, discoveryError: true })).rejects.toMatchObject({
-		status: 503,
-		body: { code: 'TEMPORARILY_UNAVAILABLE', message },
+it('waits for the city list instead of failing, and sets the cache header once', async () => {
+	const data = await loadTrip({ discoveryError: true });
+	await expect(data?.confirming.identity).resolves.toEqual({ kind: 'busy' });
+	expect(query).not.toHaveBeenCalled();
+	// The layout set it already: setting it twice would throw.
+	expect(setHeaders).not.toHaveBeenCalled();
+});
+
+it('finds a trip with the last good city list when its refresh failed', async () => {
+	query.mockResolvedValueOnce({
+		kind: 'answer',
+		answer: { city: 'stm', trip_updates: [trip], feed: tripFeed() },
+	});
+	await expect(loadTrip({ discoveryError: true, known: true })).rejects.toMatchObject({
+		status: 307,
+		location: expect.stringContaining('/departure/24-0-1000'),
+	});
+});
+
+it('opens the reports of a trip the feed names without its timetable key', async () => {
+	query.mockResolvedValueOnce({
+		kind: 'answer',
+		answer: {
+			city: 'stm',
+			trip_updates: [{ ...trip, start_time: null, direction_id: null }],
+			feed: tripFeed(),
+		},
+	});
+	await expect(loadTrip()).rejects.toMatchObject({
+		status: 307,
+		location: expect.stringMatching(/\/departure\/trip\?.*trip=123/),
+	});
+});
+
+it('answers 404 at once when the city publishes no live feed to ask', async () => {
+	await expect(
+		loadTrip({ inputs: { trip_updates: false, vehicle_positions: false } }),
+	).rejects.toMatchObject({ status: 404, body: { code: 'TRIP_UNAVAILABLE' } });
+	expect(query).not.toHaveBeenCalled();
+});
+
+it('sends its first byte after 1.5 s and stops waiting after 20 s, whatever the feeds do', async () => {
+	vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'] });
+	query.mockReturnValue(new Promise(() => {}));
+	const loaded = vi.fn();
+	const loading = Promise.resolve(loadTrip());
+	void loading.then(loaded);
+	await vi.advanceTimersByTimeAsync(1_501);
+	expect(loaded).toHaveBeenCalledOnce();
+	const settled = vi.fn();
+	void (await loading)?.confirming.identity.then(settled);
+	await vi.advanceTimersByTimeAsync(18_500);
+	expect(settled).toHaveBeenCalledExactlyOnceWith({ kind: 'busy' });
+});
+
+it('has the browser load the address again when slow feeds find the trip', async () => {
+	vi.useFakeTimers({
+		toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'],
+		now: new Date(now),
+	});
+	const slow = Promise.withResolvers<unknown>();
+	query.mockReturnValueOnce(slow.promise);
+	const loading = loadTrip();
+	await vi.advanceTimersByTimeAsync(1500);
+	const data = await loading;
+	vi.setSystemTime(new Date(now));
+	slow.resolve({
+		kind: 'answer',
+		answer: { city: 'stm', trip_updates: [trip], feed: tripFeed() },
+	});
+	await expect(data?.confirming.identity).resolves.toEqual({
+		kind: 'answer',
+		answer: { state: 'available', refresh: true },
 	});
 });
 

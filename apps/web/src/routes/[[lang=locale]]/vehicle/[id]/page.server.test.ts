@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
+import { READY_WAIT_MS } from '#lib/server/readyAnswers.ts';
 import { load } from './+page.server';
 
 const getRecordAnswer = vi.hoisted(() => vi.fn());
@@ -8,12 +9,14 @@ vi.mock('#lib/server/engine.ts', () => ({
 	getCachedVehicleIndex,
 }));
 
+const setHeaders = vi.fn();
 function loadVehicle(id: string, lang: 'en' | 'fr' = 'en') {
 	const url = new URL('https://transit.yesid.dev/vehicle/' + id + '?frameMode=live');
 	return load({
 		params: { id, ...(lang === 'fr' ? { lang } : {}) },
 		url,
 		request: new Request(url),
+		setHeaders,
 		parent: async () => ({
 			providerId: 'stm',
 			lang,
@@ -23,6 +26,7 @@ function loadVehicle(id: string, lang: 'en' | 'fr' = 'en') {
 }
 
 beforeEach(() => {
+	setHeaders.mockReset();
 	getRecordAnswer.mockReset();
 	getCachedVehicleIndex.mockReset();
 	getCachedVehicleIndex.mockResolvedValue({ kind: 'unconfigured' });
@@ -81,15 +85,57 @@ it('treats a blank vehicle label as missing when building the SEO title', async 
 });
 
 it.each([
-	['en', 'Transit could not load this vehicle right now.'],
-	['fr', 'Transit n’a pas pu charger ce véhicule pour le moment.'],
-] as const)(
-	'marks an unconfirmed vehicle as temporarily unavailable (%s)',
-	async (lang, message) => {
-		getRecordAnswer.mockResolvedValueOnce({ kind: 'unreachable' });
-		await expect(loadVehicle('40061', lang)).rejects.toMatchObject({
-			status: 503,
-			body: { code: 'TEMPORARILY_UNAVAILABLE', message },
-		});
-	},
-);
+	['en', 'Vehicle 40061'],
+	['fr', 'Véhicule 40061'],
+] as const)('draws the page at once for a vehicle not confirmed yet (%s)', async (lang, title) => {
+	getRecordAnswer.mockResolvedValueOnce({ kind: 'unreachable' });
+	const data = await loadVehicle('40061', lang);
+	expect(data).toMatchObject({
+		id: '40061',
+		seoTitle: title,
+		sections: [],
+		lastSeen: null,
+		confirming: { identity: expect.any(Promise) },
+	});
+	await expect(data?.confirming?.identity).resolves.toEqual({ kind: 'busy' });
+	// Only its identity was asked, and no edge keeps a page that is still waiting.
+	expect(getRecordAnswer).toHaveBeenCalledOnce();
+	expect(setHeaders).toHaveBeenCalledExactlyOnceWith({ 'cache-control': 'no-store' });
+});
+
+it('sends its first byte after 1.5 s and stops waiting after 20 s, whatever the archive does', async () => {
+	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+	getRecordAnswer.mockReturnValueOnce(new Promise(() => {}));
+	const loaded = vi.fn();
+	const loading = Promise.resolve(loadVehicle('retired'));
+	void loading.then(loaded);
+	await vi.advanceTimersByTimeAsync(1_501);
+	expect(loaded).toHaveBeenCalledOnce();
+	const settled = vi.fn();
+	void (await loading)?.confirming?.identity.then(settled);
+	await vi.advanceTimersByTimeAsync(18_500);
+	expect(settled).toHaveBeenCalledExactlyOnceWith({ kind: 'busy' });
+	vi.useRealTimers();
+});
+
+it('has the browser load the page again when a slow archive holds the vehicle', async () => {
+	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+	const slow = Promise.withResolvers<unknown>();
+	getRecordAnswer.mockReturnValueOnce(slow.promise);
+	const loading = loadVehicle('retired');
+	await vi.advanceTimersByTimeAsync(1500 + READY_WAIT_MS);
+	const data = await loading;
+	vi.useRealTimers();
+	slow.resolve({
+		kind: 'answer',
+		answer: {
+			form: 'series',
+			cells: [{ key: { vehicle: 'retired' } }],
+			evidence: { days_included: ['2026-11-15'] },
+		},
+	});
+	await expect(data?.confirming?.identity).resolves.toEqual({
+		kind: 'answer',
+		answer: { state: 'available', refresh: true },
+	});
+});

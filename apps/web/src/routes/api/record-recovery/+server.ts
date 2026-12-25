@@ -13,6 +13,7 @@ import {
 	validCityId,
 	validLineId,
 	validStopId,
+	validTripId,
 	validVehicleId,
 } from '#lib/server/entityIdentity.ts';
 
@@ -28,14 +29,17 @@ function parseScreenTarget(screen: RecoveryScreen | undefined, id: string): Scre
 		case 'vehicle':
 			return validVehicleId(id) ? { screen, id } : null;
 		case 'departure':
-			return id.length <= 300 && departureFromKey(id) ? { screen, id } : null;
+			// "trip" is a departure known only by the trip its address names.
+			return id.length <= 300 && (id === 'trip' || departureFromKey(id)) ? { screen, id } : null;
+		case 'trip':
+			return validTripId(id) ? { screen, id } : null;
 		default:
 			return id === '' ? { screen, id } : null;
 	}
 }
 
 /** Asks one screen's missing readings again, with the cut of the page that asked first. */
-export const GET: RequestHandler = async ({ request, url }) => {
+export const GET: RequestHandler = async ({ request, url, fetch }) => {
 	const { searchParams } = url;
 	const screen = recoveryScreens.find((name) => name === searchParams.get('screen'));
 	const city = searchParams.get('city') ?? '';
@@ -62,6 +66,7 @@ export const GET: RequestHandler = async ({ request, url }) => {
 			page: new URLSearchParams(page),
 			lang: searchParams.get('lang') === 'fr' ? 'fr' : 'en',
 			request,
+			fetch,
 		},
 		new Set(paths.map(readingName)),
 	);
