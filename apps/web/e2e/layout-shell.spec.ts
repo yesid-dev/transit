@@ -21,6 +21,17 @@ async function pillFits(pill: Locator) {
 	);
 }
 
+// The header's brand is the product name alone, on one line. The markup holds no house mark, no
+// divider beside the name and no link to yesid.dev, hidden or not.
+async function productNameAlone(pill: Locator) {
+	const brand = pill.locator('[data-slot="product-brand"]');
+	const name = brand.locator('[data-slot="product-brand-name"]');
+	await expect(name).toBeVisible();
+	await singleLine(name);
+	await expect(brand.locator('*')).toHaveCount(1);
+	await expect(pill.locator('a[href*="yesid.dev"]')).toHaveCount(0);
+}
+
 async function singleLine(label: Locator) {
 	expect(
 		await label.evaluate((element) => {
@@ -70,26 +81,21 @@ for (const [surface, path] of [
 				Math.max(...centers) - Math.min(...centers),
 				`${path} at ${width}px`,
 			).toBeLessThanOrEqual(1);
-			// "yesid. | Transit |": no brand word touches a divider, at the 320px floor too.
-			const gaps = await pill.evaluate((element) => {
-				const parts = [
-					'[data-slot="wordmark"]',
-					'.product-brand-divider',
-					'[data-slot="product-brand-name"]',
-				].map((selector) => element.querySelector(selector)!.getBoundingClientRect());
+			await productNameAlone(pill);
+			// "Transit |": the name does not touch the divider after it, at the 320px floor too.
+			const gap = await pill.evaluate((element) => {
+				const name = element
+					.querySelector('[data-slot="product-brand-name"]')!
+					.getBoundingClientRect();
 				const next = [...element.querySelectorAll('.nav-divider')]
 					.map((divider) => divider.getBoundingClientRect())
-					.find((box) => box.width > 0 && box.left >= parts[2]!.right);
-				return [
-					parts[1]!.left - parts[0]!.right,
-					parts[2]!.left - parts[1]!.right,
-					...(next ? [next.left - parts[2]!.right] : []),
-				];
+					.find((box) => box.width > 0 && box.left >= name.right);
+				return next ? next.left - name.right : null;
 			});
-			for (const gap of gaps)
-				expect(gap, `${path} brand gaps at ${width}px`).toBeGreaterThanOrEqual(
-					width < 340 ? 1.5 : 3.5,
-				);
+			expect(gap, `${path} divider after the name at ${width}px`).not.toBeNull();
+			expect(gap!, `${path} gap after the name at ${width}px`).toBeGreaterThanOrEqual(
+				width < 340 ? 1.5 : 3.5,
+			);
 		}
 		await info.attach('navbar-navigation', {
 			body: JSON.stringify(navigation),
@@ -128,7 +134,7 @@ async function menuLayout(page: Page) {
 
 // The owner also asked for uniform optical space on both sides of every navbar `|`. Measure the
 // visual ink-box edges (text glyphs, SVG icons, or bordered inputs) rather than 44px hit targets,
-// covering ProductBrand's divider, every .nav-divider, and .nav-network::before.
+// covering every .nav-divider and .nav-network::before.
 async function pillDividerGaps(page: Page) {
 	return page.evaluate(() => {
 		const isHidden = (element: Element | null): boolean => {
@@ -199,7 +205,7 @@ async function pillDividerGaps(page: Page) {
 					const children = Array.from(element.children);
 					if (step === 'previous') children.reverse();
 					for (const child of children) {
-						if (child.matches('.nav-divider, .product-brand-divider')) continue;
+						if (child.matches('.nav-divider')) continue;
 						const candidate = boundary(child, step);
 						if (candidate) return candidate;
 					}
@@ -211,7 +217,7 @@ async function pillDividerGaps(page: Page) {
 			const children = Array.from(element.children);
 			if (step === 'previous') children.reverse();
 			for (const child of children) {
-				if (child.matches('.nav-divider, .product-brand-divider')) continue;
+				if (child.matches('.nav-divider')) continue;
 				const candidate = boundary(child, step);
 				if (candidate) return candidate;
 			}
@@ -236,18 +242,14 @@ async function pillDividerGaps(page: Page) {
 			adjacentIconRight: boolean;
 		}> = [];
 
-		for (const divider of [...pill.querySelectorAll('.nav-divider, .product-brand-divider')].filter(
-			shown,
-		)) {
+		for (const divider of [...pill.querySelectorAll('.nav-divider')].filter(shown)) {
 			const box = divider.getBoundingClientRect();
 			const parent = divider.parentElement!;
 			const before = neighbour(divider, 'previous') ?? neighbour(parent, 'previous');
 			const after = neighbour(divider, 'next') ?? neighbour(parent, 'next');
 			const beforeInk = before ? inkBox(before) : null;
 			const afterInk = after ? inkBox(after) : null;
-			const splitSpace = divider.classList.contains('product-brand-divider')
-				? parseFloat(getComputedStyle(parent).columnGap) || 0
-				: parseFloat(getComputedStyle(divider).marginLeft) || 0;
+			const splitSpace = parseFloat(getComputedStyle(divider).marginLeft) || 0;
 			entries.push({
 				label: divider.className,
 				left: beforeInk ? box.left - beforeInk.right : null,
@@ -301,7 +303,7 @@ for (const locale of ['en', 'fr'] as const)
 			await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
 			const pill = page.getByTestId('nav-pill');
 			await pillFits(pill);
-			await singleLine(pill.locator('[data-slot="product-brand-name"]'));
+			await productNameAlone(pill);
 
 			if (width >= 1024) {
 				// The kit places the city visually before moving its DOM node into desktop Tab order.
@@ -352,11 +354,8 @@ for (const locale of ['en', 'fr'] as const)
 			if (width < 1024) {
 				const search = pill.getByRole('button', { name: copy.searchAria.all, exact: true });
 				await targetFits(search, page);
-				// An icon button, as on yesid.dev: the brand keeps "yesid. | Transit" beside it.
+				// An icon button, as on yesid.dev: it leaves the product name its room.
 				await expect(search).toHaveText('');
-				await expect(
-					pill.locator('[data-slot="product-brand"] a[data-slot="wordmark"]'),
-				).toBeVisible();
 			} else if (width < 1280) {
 				// Beside the page links the search is the icon button that opens the sheet.
 				const search = pill.getByRole('button', { name: copy.searchAria.all, exact: true });
@@ -391,7 +390,7 @@ for (const locale of ['en', 'fr'] as const)
 				width,
 			);
 			await pillFits(pill);
-			await singleLine(pill.locator('[data-slot="product-brand-name"]'));
+			await productNameAlone(pill);
 			await expect(refresh).toHaveCount(0);
 			await expect(
 				pill.getByRole('button', { name: copy.searchAria.all, exact: true }),
@@ -406,4 +405,37 @@ for (const locale of ['en', 'fr'] as const)
 			);
 			await expect(page.getByTestId('footer').getByText(/^(SYSTEM|SYSTÈME)/)).toHaveCount(0);
 		}
+	});
+
+for (const locale of ['en', 'fr'] as const)
+	test(`${locale} the product name stands alone at 600px, with the phone menu open and at 200% text`, async ({
+		page,
+	}) => {
+		await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, (route) => route.abort());
+		await page.setViewportSize({ width: 600, height: 844 });
+		await page.goto(localizeHref('/privacy?provider=stm', locale));
+		await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
+		const pill = page.getByTestId('nav-pill');
+		const fits = async () => {
+			await pillFits(pill);
+			await productNameAlone(pill);
+		};
+		await fits();
+
+		await page.setViewportSize({ width: 390, height: 844 });
+		await pill.getByTestId('nav-menu-toggle').click();
+		await expect(page.getByRole('dialog', { name: navPillCopy[locale].menu })).toBeVisible();
+		await fits();
+		await page.keyboard.press('Escape');
+		await expect(page.getByRole('dialog')).toHaveCount(0);
+
+		// The name takes the pill's first row at this size, and stays inside the pill.
+		await page.setViewportSize({ width: 320, height: 844 });
+		await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+		await expect(page.locator('html')).toHaveCSS('font-size', '32px');
+		await fits();
+		const outer = (await pill.boundingBox())!;
+		const name = (await pill.locator('[data-slot="product-brand-name"]').boundingBox())!;
+		expect(name.x).toBeGreaterThanOrEqual(outer.x);
+		expect(name.x + name.width).toBeLessThanOrEqual(outer.x + outer.width);
 	});

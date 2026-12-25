@@ -234,15 +234,18 @@ describe.each([
 });
 
 it.each([
-	['en', 'yesid. (opens in a new tab)', '/?provider=stm'],
-	['fr', 'yesid. (nouvel onglet)', '/fr?provider=stm'],
-] as const)('reads "yesid. | Transit" in the %s header', (locale, houseName, home) => {
+	['en', '/?provider=stm'],
+	['fr', '/fr?provider=stm'],
+] as const)('shows the product name alone in the %s header', (locale, home) => {
 	const view = render(NavPill, { props: { locale, providerId: 'stm' } });
 	const nav = view.getByRole('navigation', { name: navPillCopy[locale].nav });
-	const house = within(nav).getByRole('link', { name: houseName });
-	expect(house).toHaveAttribute('href', 'https://yesid.dev');
-	expect(house).toHaveAttribute('target', '_blank');
-	expect(within(nav).getByRole('link', { name: 'transitstats.ca' })).toHaveAttribute('href', home);
+	const name = within(nav).getByRole('link', { name: 'transitstats.ca' });
+	expect(name).toHaveAttribute('href', home);
+	expect(name).toHaveTextContent(/^transitstats\.ca$/);
+	expect(name).not.toHaveAttribute('aria-label');
+	// Not even hidden: the markup itself holds no house link and no divider beside the name.
+	expect(name.closest('[data-slot="product-brand"]')!.querySelectorAll('*')).toHaveLength(1);
+	expect(nav.closest('header')!.querySelector('a[href*="yesid.dev"]')).toBeNull();
 });
 
 it.each([
