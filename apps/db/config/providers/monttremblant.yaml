@@ -22,30 +22,30 @@ stage: capturing
 capture_enabled: true
 clean_days_from: "2026-12-19"
 licence:
-  name: Public GTFS data of the City of Mont-Tremblant (Bus Mont-Tremblant)
+  name: City of Mont-Tremblant public GTFS data (Bus Mont-Tremblant)
   terms_url: https://www.villedemont-tremblant.qc.ca/citoyens/transport/bus-mont-tremblant
   review: accepted
 download_licence:
   checked_on: "2026-12-24"
   name:
-    en: "Public GTFS data of the City of Mont-Tremblant (Bus Mont-Tremblant)"
+    en: "City of Mont-Tremblant public GTFS data (Bus Mont-Tremblant)"
     fr: "Données GTFS publiques de la Ville de Mont-Tremblant (Bus Mont-Tremblant)"
   attribution:
-    en: "Data from the City of Mont-Tremblant (Bus Mont-Tremblant), made public via Zenbus."
-    fr: "Données de la Ville de Mont-Tremblant (Bus Mont-Tremblant), rendues publiques sur Zenbus."
+    en: "Data from the City of Mont-Tremblant (Bus Mont-Tremblant), published via Zenbus."
+    fr: "Données de la Ville de Mont-Tremblant (Bus Mont-Tremblant), publiées sur Zenbus."
   url:
     en: https://www.villedemont-tremblant.qc.ca/citoyens/transport/bus-mont-tremblant
     fr: https://www.villedemont-tremblant.qc.ca/citoyens/transport/bus-mont-tremblant
   limits:
-    en: "The City of Mont-Tremblant makes its GTFS data available to the public and confirmed in writing that no permission is needed to use it. It names no licence. The data is provided as is, without warranty, and official marks and logos are excluded."
-    fr: "La Ville de Mont-Tremblant met ses données GTFS à la disposition du public et a confirmé par écrit qu’aucune autorisation n’est nécessaire pour les utiliser. Elle ne nomme aucune licence. Les données sont fournies telles quelles, sans garantie, et les marques et logos officiels sont exclus."
+    en: "The City of Mont-Tremblant makes its GTFS data available to the public and confirmed in writing that no permission is needed to use it. No licence is specified. The data is provided as is, without warranty, and official marks and logos are excluded."
+    fr: "La Ville de Mont-Tremblant met ses données GTFS à la disposition du public et a confirmé par écrit qu’aucune autorisation n’est nécessaire pour les utiliser. Aucune licence n’est indiquée. Les données sont fournies telles quelles, sans garantie, et les marques et logos officiels sont exclus."
   non_endorsement:
     en: "transitstats.ca is independent of Transport en commun de Mont-Tremblant and the City of Mont-Tremblant. Neither sponsors nor endorses transitstats.ca."
     fr: "transitstats.ca est indépendant du Transport en commun de Mont-Tremblant et de la Ville de Mont-Tremblant. Aucun de ces organismes ne commandite ni n’approuve transitstats.ca."
   source: {en: "Transport en commun de Mont-Tremblant (Bus Mont-Tremblant)", fr: "du Transport en commun de Mont-Tremblant (Bus Mont-Tremblant)"}
 attribution:
-  en: Data from the City of Mont-Tremblant (Bus Mont-Tremblant), made public via Zenbus.
-  fr: Données de la Ville de Mont-Tremblant (Bus Mont-Tremblant), rendues publiques sur Zenbus.
+  en: Data from the City of Mont-Tremblant (Bus Mont-Tremblant), published via Zenbus.
+  fr: Données de la Ville de Mont-Tremblant (Bus Mont-Tremblant), publiées sur Zenbus.
 reading_population: vehicle_evidence
 max_gap_seconds: 180
 
