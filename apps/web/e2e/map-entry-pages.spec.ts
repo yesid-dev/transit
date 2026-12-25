@@ -79,6 +79,22 @@ async function settled(page: Page) {
 	await expect(page.locator('[data-slot="screen-answer"] [data-slot="answer-lead"]')).toBeVisible();
 }
 
+/**
+ * A box on the page, found and measured in one step. `locator.boundingBox()` takes two, and a Live
+ * page puts its own card in the place of the server's as it wakes: the one found can be gone when it
+ * is measured.
+ */
+async function boxOf(page: Page, selector = '[data-slot="map-entry"]') {
+	const box = await page.evaluate((selector) => {
+		const node = document.querySelector(selector);
+		if (!node) return null;
+		const { x, y, width, height } = node.getBoundingClientRect();
+		return { x, y, width, height };
+	}, selector);
+	if (!box?.height) throw new Error(`Nothing is laid out for ${selector}`);
+	return box;
+}
+
 for (const locale of PUBLISHED_LOCALES)
 	for (const { path, view, fact, opens, draws } of cards)
 		test(`${locale}: ${path} opens the ${view} map from one card`, async ({ page }) => {
@@ -216,7 +232,7 @@ test('a long stop name is cut before the card grows, never its figure', async ({
 		const measured = [];
 		for (const width of [360, 390, 1440]) {
 			await page.setViewportSize({ width, height: 900 });
-			measured.push((await card.boundingBox())!.height);
+			measured.push((await boxOf(page)).height);
 		}
 		return measured;
 	};
@@ -256,7 +272,7 @@ test('a picture that fails after the first paint moves nothing', async ({ page }
 	await page.goto('/lines/24?provider=stm&frameMode=live');
 	await settled(page);
 	const card = page.locator('[data-slot="map-entry"]');
-	const boxes = async () => [await card.boundingBox(), await card.locator('a').boundingBox()];
+	const boxes = async () => [await boxOf(page), await boxOf(page, '[data-slot="map-entry"] a')];
 	await expect(card.locator('img')).toHaveCount(2);
 	const before = await boxes();
 	fail();
@@ -277,7 +293,7 @@ test('a line’s card is in the first HTML of a cold visit, and stays for every 
 		return () => request.post(`${host}/release?fixture=${fixture}`);
 	};
 	const card = page.locator('[data-slot="map-entry"]');
-	const height = async () => (await card.boundingBox())!.height;
+	const height = async () => (await boxOf(page)).height;
 	const waiting = page.locator('#punctuality [data-record-pending]');
 	const t = mapEntryCopy.en.line;
 
@@ -285,20 +301,22 @@ test('a line’s card is in the first HTML of a cold visit, and stays for every 
 		['/lines/9003', 'live', t.live],
 		['/lines/24', 'record', 'Most late arrivals: 12.0% at B9 Atwater'],
 	] as const) {
+		// The page's readings and its entry scripts both wait, so the first card is the server's own.
 		const release = await hold();
-		// No script runs on the streamed page before its readings are let go.
-		const script = '**/_app/immutable/**';
-		await page.route(script, (route) => route.abort());
+		let wake = () => {};
+		const awake = new Promise<void>((resolve) => (wake = resolve));
+		const entry = '**/_app/immutable/entry/*.js';
+		await page.route(entry, (route) => awake.then(() => route.fallback()));
 		await page.goto(`${path}?provider=stm&frameMode=${view}`, { waitUntil: 'commit' });
 		await expect(card.locator('.line')).toHaveText(t[view]);
-		await page.unroute(script);
-		await release();
-
-		const later = await hold();
-		await page.goto(`${path}?provider=stm&frameMode=${view}`, { waitUntil: 'commit' });
-		await expect(card.locator('.line')).toHaveText(t[view]);
+		// Its styles are in by the first paint.
+		await page.waitForFunction(() => performance.getEntriesByName('first-contentful-paint').length);
+		await expect(page.locator('html')).not.toHaveAttribute('data-hydrated');
 		const [first, before] = [await card.elementHandle(), await height()];
-		await later();
+		wake();
+		await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
+		expect(await height()).toBe(before);
+		await release();
 		await settled(page);
 		await expect(card.locator('.line')).toHaveText(reading);
 		expect(await height()).toBe(before);
