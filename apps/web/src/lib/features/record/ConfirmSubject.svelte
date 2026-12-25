@@ -1,8 +1,12 @@
 <script lang="ts">
-	import { onDestroy, untrack, type ComponentProps, type Snippet } from 'svelte';
+	import { getContext, onDestroy, untrack, type ComponentProps, type Snippet } from 'svelte';
 	import { browser } from '$app/env';
 	import { navigating, page } from '$app/state';
 	import { ErrorPage, Surface } from '@yesid/ui/layout';
+	import {
+		missingSubjectContext,
+		type RegisterMissingSubject,
+	} from '#lib/components/shell/shellContext.ts';
 	import { getLocale, localizeHref } from '#lib/i18n/index.ts';
 	import type { CityId } from '#lib/engine/cityId.ts';
 	import type { Confirming, IdentityReading } from '#lib/server/lateIdentity.ts';
@@ -178,8 +182,10 @@
 	const missing = $derived(
 		view === 'missing' && kind !== 'trip' ? detailMissingCopy(kind, locale) : null,
 	);
-	// The layout reads the title once more after the loaded page has no subject left to confirm.
+	// The layout reads both once more after the loaded page has no subject left to confirm.
 	usePageTitle(() => (confirming && missing ? `404 · ${missing.heading}` : null));
+	const registerMissing = getContext<RegisterMissingSubject | undefined>(missingSubjectContext);
+	$effect(() => registerMissing?.(() => Boolean(confirming && missing)));
 	const unavailable = $derived(detailUnavailableCopy[kind][locale]);
 </script>
 
