@@ -1,7 +1,9 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import { Card } from '@yesid/ui/card';
 	import { mapCredit } from '#lib/features/map/mapCredit.ts';
 	import { trackMapOpen } from '#lib/site/analytics.ts';
+	import { mapCardSeen } from './mapCardSeen.ts';
 	import type { MapEntry, MapEntryDrawing } from './mapEntry.ts';
 	import type { MapEntryFact } from './mapEntryFacts.ts';
 	import MapEntryPicture from './MapEntryPicture.svelte';
@@ -40,6 +42,10 @@
 	const figure = $derived(fact?.number?.replaceAll(' ', '\u00a0'));
 	const gap = $derived(!fact?.words || fact.words.startsWith(',') ? '' : ' ');
 
+	const address = $derived(`${page.url.pathname}?${page.data.providerId ?? ''}`);
+	const view = $derived(entry.door.view);
+	const placement = $derived(entry.placement);
+
 	function open(event: MouseEvent) {
 		// A middle click opens a new tab and sends auxclick; so does a right click, which opens nothing.
 		if (event.type === 'auxclick' && event.button !== 1) return;
@@ -47,7 +53,11 @@
 	}
 </script>
 
-<div class="map-entry print:hidden" data-slot="map-entry">
+<div
+	class="map-entry print:hidden"
+	data-slot="map-entry"
+	{@attach mapCardSeen({ address, view, placement })}
+>
 	<Card interactive textSize="inherit" class="gap-0 py-0">
 		<div class="layout" class:pictured={entry.picture} class:named={entry.subject !== 'network'}>
 			<div class="text">

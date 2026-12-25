@@ -6,7 +6,14 @@ const { createAnalytics, trackEvent } = vi.hoisted(() => {
 });
 vi.mock('@yesid/analytics/client', () => ({ createAnalytics }));
 
-const { measuredHost, startAnalytics, outboundEvent, trackMapOpen } = await import('./analytics');
+const {
+	ANALYTICS_EVENTS,
+	measuredHost,
+	startAnalytics,
+	outboundEvent,
+	trackMapCard,
+	trackMapOpen,
+} = await import('./analytics');
 
 afterEach(() => {
 	vi.unstubAllGlobals();
@@ -94,10 +101,22 @@ describe('startAnalytics', () => {
 	);
 });
 
-it('names the map a card opened and the kind of page the card was on', () => {
+it('names the map a card showed or opened and the kind of page the card was on', () => {
+	expect(ANALYTICS_EVENTS).toEqual(
+		expect.arrayContaining([
+			'Map Card Live',
+			'Map Card Record',
+			'Map Open Live',
+			'Map Open Record',
+		]),
+	);
+	trackMapCard('live', 'overview');
+	trackMapCard('record', 'line');
 	trackMapOpen('live', 'overview');
 	trackMapOpen('record', 'line');
 	expect(trackEvent.mock.calls).toEqual([
+		['Map Card Live', { placement: 'overview' }],
+		['Map Card Record', { placement: 'line' }],
 		['Map Open Live', { placement: 'overview' }],
 		['Map Open Record', { placement: 'line' }],
 	]);

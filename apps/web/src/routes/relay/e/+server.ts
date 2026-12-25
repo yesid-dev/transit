@@ -19,10 +19,14 @@ import type { RequestHandler } from './$types';
 export const prerender = false;
 
 const eventNames = new Set<string>(['pageview', 'theme_switch', ...ANALYTICS_EVENTS]);
+/** Passive view counts that must not keep a visit from counting as a bounce. */
+const nonInteractive = new Set<string>(['Map Card Live', 'Map Card Record']);
 /** The events that carry a place, and the places each can name. */
 const placements = new Map<string, readonly string[]>([
 	['Portfolio Click', LINK_PLACEMENTS],
 	['Repo Click', LINK_PLACEMENTS],
+	['Map Card Live', MAP_ENTRY_PLACEMENTS],
+	['Map Card Record', MAP_ENTRY_PLACEMENTS],
 	['Map Open Live', MAP_ENTRY_PLACEMENTS],
 	['Map Open Record', MAP_ENTRY_PLACEMENTS],
 ]);
@@ -92,6 +96,7 @@ function transitEvent(input: unknown, site: URL) {
 		u: sanitizeAnalyticsUrl(page),
 		r: sentBy ? `${sentBy.origin}/` : null,
 		p: props,
+		...(nonInteractive.has(n) ? { interactive: false } : {}),
 	};
 }
 

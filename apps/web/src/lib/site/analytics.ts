@@ -12,6 +12,8 @@ export const ANALYTICS_EVENTS = [
 	'Nearby Stop',
 	'Portfolio Click',
 	'Repo Click',
+	'Map Card Live',
+	'Map Card Record',
 	'Map Open Live',
 	'Map Open Record',
 	'404',
@@ -68,6 +70,11 @@ let pending: [AnalyticsEvent, AnalyticsEventProps | undefined][] = [];
 export function trackEvent(name: AnalyticsEvent, props?: AnalyticsEventProps): void {
 	if (analytics) analytics.trackEvent(name, props);
 	else pending = [...pending, [name, props]];
+}
+
+/** A map entry card seen on screen: which map it leads to and the kind of page it was on. */
+export function trackMapCard(view: 'live' | 'record', placement: MapEntryPlacement): void {
+	trackEvent(view === 'live' ? 'Map Card Live' : 'Map Card Record', { placement });
 }
 
 /** A click on a map entry card: which map it opened and the kind of page it was on. */

@@ -106,7 +106,11 @@ test('one page load and one client-side navigation each send exactly one pagevie
 	]);
 	for (const payload of payloads.filter(({ n }) => !n.startsWith('__e2e-drain'))) {
 		expect(payload.d).toBe(host);
-		expect(payload.p).toEqual({ locale: 'en', theme: 'dark', provider: 'stm' });
+		expect(payload.p).toEqual(
+			payload.n === 'Map Card Record'
+				? { locale: 'en', theme: 'dark', provider: 'stm', placement: 'overview' }
+				: { locale: 'en', theme: 'dark', provider: 'stm' },
+		);
 		const url = new URL(payload.u);
 		expect(['', '?utm_source=e2e']).toContain(url.search);
 		expect(url.hash).toBe('');
@@ -164,6 +168,54 @@ test('a portfolio link click is a custom event', async ({ page, context }) => {
 	await expect
 		.poll(() => payloads.find(({ n }) => n === 'Portfolio Click')?.p)
 		.toEqual({ locale: 'en', theme: 'dark', provider: 'stm', placement: 'footer' });
+});
+
+test('seeing and opening the Overview map card sends one seen event and one tap event', async ({
+	page,
+}) => {
+	const payloads = await capturePlausible(page);
+	await captureBeacon(page);
+	const context = { locale: 'en', theme: 'dark', provider: 'stm', placement: 'overview' };
+	const sent = (name: string) => payloads.filter(({ n }) => n === name);
+
+	await page.goto(`http://${host}:${port}/?provider=stm&frameMode=record`);
+	await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
+	const card = page.locator('[data-slot="map-entry"]');
+	await card.scrollIntoViewIfNeeded();
+	await expect.poll(() => sent('Map Card Record').map(({ p }) => p)).toEqual([context]);
+
+	await card.getByRole('link').click();
+	await expect(page).toHaveURL(/\/map\?.*frameMode=record/);
+	await expect.poll(() => sent('Map Open Record').map(({ p }) => p)).toEqual([context]);
+	await drain(page, payloads, '__e2e-drain-overview-card__');
+	expect(sent('Map Card Record')).toHaveLength(1);
+	expect(sent('Map Open Record')).toHaveLength(1);
+	expect(sent('Map Card Record')[0]!.d).toBe(host);
+	expect(new URL(sent('Map Card Record')[0]!.u).pathname).toBe('/');
+});
+
+test('seeing and opening a line page map card sends one seen event and one tap event', async ({
+	page,
+}) => {
+	const payloads = await capturePlausible(page);
+	await captureBeacon(page);
+	const context = { locale: 'en', theme: 'dark', provider: 'stm', placement: 'line' };
+	const sent = (name: string) => payloads.filter(({ n }) => n === name);
+
+	await page.goto(`http://${host}:${port}/lines/24?provider=stm&frameMode=live`);
+	await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
+	const card = page.locator('[data-slot="map-entry"]');
+	await card.scrollIntoViewIfNeeded();
+	await expect.poll(() => sent('Map Card Live').map(({ p }) => p)).toEqual([context]);
+
+	await card.getByRole('link').click();
+	await expect(page).toHaveURL(/\/map\?.*frameMode=live/);
+	await expect.poll(() => sent('Map Open Live').map(({ p }) => p)).toEqual([context]);
+	await drain(page, payloads, '__e2e-drain-line-card__');
+	expect(sent('Map Card Live')).toHaveLength(1);
+	expect(sent('Map Open Live')).toHaveLength(1);
+	expect(sent('Map Card Live')[0]!.d).toBe(host);
+	expect(new URL(sent('Map Card Live')[0]!.u).pathname).toBe('/lines/24');
 });
 
 test('opening a map from the Overview strip names the map and the page', async ({ page }) => {
