@@ -8,7 +8,7 @@
 	interface HeaderBrandProps {
 		/** The name as drawn, with the dot that takes the brand orange. */
 		mark: string;
-		/** The name as read aloud, where the drawn dot stands for a space. */
+		/** The name as read aloud and as text, where the drawn dot stands for a space. */
 		label: string;
 		href: string;
 		class?: ClassValue;
@@ -23,6 +23,6 @@
 		{href}
 		aria-label={label}
 		class="inline-flex min-h-(--size-tap-min) min-w-(--size-tap-min) items-center rounded-sm font-heading font-bold tracking-[-0.01em] text-foreground transition-colors hover:text-primary motion-reduce:transition-none"
-		data-slot="product-brand-name"><ProductMark {mark} /></a
+		data-slot="product-brand-name"><ProductMark {mark} spaced /></a
 	>
 </span>

@@ -29,7 +29,13 @@ async function productNameAlone(pill: Locator) {
 	await expect(name).toBeVisible();
 	await singleLine(name);
 	await expect(name).toHaveAccessibleName('Transit Stats');
-	await expect(name).toHaveText('Transit.Stats');
+	await expect(name).toHaveText('Transit Stats');
+	// The space between the words is drawn as a dot.
+	expect(
+		await name
+			.locator('[data-slot="product-mark-dot"]')
+			.evaluate((dot) => getComputedStyle(dot, '::before').content),
+	).toBe('"."');
 	await expect(brand.locator('> *')).toHaveCount(1);
 	await expect(pill.locator('a[href*="yesid.dev"]')).toHaveCount(0);
 }
@@ -50,7 +56,7 @@ test('the header name has the brand orange in its dot and in its keyboard focus 
 	expect(
 		await name
 			.locator('[data-slot="product-mark-dot"]')
-			.evaluate((dot) => getComputedStyle(dot).color),
+			.evaluate((dot) => getComputedStyle(dot, '::before').color),
 	).toBe(orange);
 	// A key press first: the browser then shows the ring on what takes focus.
 	await page.keyboard.press('Tab');

@@ -241,10 +241,11 @@ it.each([
 	const nav = view.getByRole('navigation', { name: navPillCopy[locale].nav });
 	const name = within(nav).getByRole('link', { name: 'Transit Stats' });
 	expect(name).toHaveAttribute('href', home);
-	// Drawn with an orange dot between the words; read aloud, the dot is the space it stands for.
-	expect(name.textContent).toBe('Transit.Stats');
+	// Drawn with an orange dot between the words. In the text, as read aloud, the dot is a space, so
+	// the visible words are the link's name.
+	expect(name.textContent).toBe('Transit Stats');
 	const dot = name.querySelector('[data-slot="product-mark-dot"]')!;
-	expect(dot.textContent).toBe('.');
+	expect(dot.textContent).toBe('');
 	expect(dot).toHaveClass('text-primary');
 	expect(name.querySelector('[data-slot="product-mark"]')).toHaveAttribute('aria-hidden', 'true');
 	// Not even hidden: the markup itself holds no house link and no divider beside the name.

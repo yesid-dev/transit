@@ -14,5 +14,6 @@ it('draws both marks with the same orange dot and reads the product as one word'
 	const dot = product.querySelector('[data-slot="product-mark-dot"]')!;
 	const house = view.container.querySelector('[data-slot="wordmark"]')!;
 	expect(dot.textContent).toBe('.');
-	expect(dot.className).toBe(house.querySelector('[data-slot="wordmark-dot"]')!.className);
+	for (const orange of [dot, house.querySelector('[data-slot="wordmark-dot"]')!])
+		expect(orange).toHaveClass('text-primary');
 });
