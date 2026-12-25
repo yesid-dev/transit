@@ -133,8 +133,9 @@
 </script>
 
 <svelte:head>
-	<!-- An address nobody has confirmed must never be indexed as a good page. -->
-	{#if view !== 'available'}<meta name="robots" content="noindex" />{/if}
+	<!-- Only an answer keeps a page out of an index: a crawler that met a cold server must not drop
+	     a real page because it was still waiting. -->
+	{#if view === 'missing' || view === 'unavailable'}<meta name="robots" content="noindex" />{/if}
 </svelte:head>
 
 {#if view === 'available'}

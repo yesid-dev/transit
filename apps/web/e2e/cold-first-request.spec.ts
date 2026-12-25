@@ -64,7 +64,7 @@ for (const locale of ['en', 'fr'] as const) {
 				expect(response?.status()).toBe(200);
 				await expect(heading).toHaveText(waiting[fr ? 1 : 0]);
 				await expect(page.getByRole('main').locator('[data-record-pending]')).toBeVisible();
-				await expect(noindex(page)).toHaveCount(1);
+				await expect(noindex(page)).toHaveCount(0);
 				await expect(errorPage(page)).toHaveCount(0);
 				await expect(page.locator('html[data-hydrated]')).toBeAttached();
 			} finally {

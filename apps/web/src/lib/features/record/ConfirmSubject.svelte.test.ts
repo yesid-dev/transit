@@ -54,7 +54,8 @@ it('keeps the title and the waiting state until the subject is confirmed', async
 	const { container } = render(ConfirmSubjectHarness, subject(identity.promise));
 	expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Line 41');
 	expect(container.querySelector('[data-record-pending]')).toBeInTheDocument();
-	expect(noindex()).toBeInTheDocument();
+	// Still waiting is not an answer: a crawler must not drop a real page for it.
+	expect(noindex()).toBeNull();
 	expect(screen.queryByText('The page itself')).toBeNull();
 
 	identity.resolve(available());
@@ -111,6 +112,7 @@ it.each([
 			readings: 'identity',
 		});
 		expect(screen.queryByText(sentence)).toBeNull();
+		expect(noindex()).toBeNull();
 		await vi.advanceTimersByTimeAsync(15_000);
 		expect(fetcher).toHaveBeenCalledTimes(2);
 		expect(screen.getByText(sentence)).toBeInTheDocument();
@@ -123,6 +125,7 @@ it.each([
 		await vi.advanceTimersByTimeAsync(1);
 		expect(refreshAll).toHaveBeenCalledTimes(1);
 		expect(screen.queryByText(sentence)).toBeNull();
+		expect(noindex()).toBeNull();
 	},
 );
 
