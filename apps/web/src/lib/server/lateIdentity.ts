@@ -15,6 +15,8 @@ export interface KnownIdentity {
 	state: 'available' | 'missing';
 	/** The page was built without something that has arrived since: the browser loads it again. */
 	refresh?: true;
+	/** What could answer is known to be long late: asking again in a few seconds cannot help. */
+	late?: true;
 }
 
 /**

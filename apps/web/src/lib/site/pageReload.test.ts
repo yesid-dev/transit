@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { reloadPage } from './pageReload.ts';
 
-const { refreshAll } = vi.hoisted(() => ({ refreshAll: vi.fn<() => Promise<void>>() }));
-vi.mock('$app/navigation', () => ({ refreshAll }));
+const { refreshAll, preloadCode } = vi.hoisted(() => ({
+	refreshAll: vi.fn<() => Promise<void>>(),
+	preloadCode: vi.fn<(id: string) => Promise<void>>(),
+}));
+vi.mock('$app/navigation', () => ({ refreshAll, preloadCode }));
+vi.mock('$app/paths', () => ({ match: async (url: URL) => ({ id: url.pathname, params: {} }) }));
 
 const href = 'https://transit.test/fr/lines/24?provider=stm&frameMode=record#late';
 const address =
@@ -16,6 +20,7 @@ let received: string | undefined;
 
 beforeEach(() => {
 	received = undefined;
+	preloadCode.mockReset().mockResolvedValue();
 	network.mockReset();
 	vi.stubGlobal('fetch', network);
 	refreshAll.mockReset().mockImplementation(async () => {
@@ -107,9 +112,68 @@ it('gives up on a silent server after 20 s', async () => {
 	expect(refreshAll).not.toHaveBeenCalled();
 });
 
+const moved = JSON.stringify({
+	type: 'redirect',
+	status: 308,
+	location: '/fr/lines/25?provider=stm',
+});
+const target =
+	'https://transit.test/fr/lines/25/__data.json?provider=stm&x-sveltekit-invalidated=11';
+const answers = (byAddress: Record<string, () => Promise<Response>>) =>
+	network.mockImplementation((input) => byAddress[String(input)]!());
+
+it('checks the page a redirect leads to before it moves, and asks for it once', async () => {
+	answers({
+		[address]: async () => new Response(moved),
+		[target]: async () => new Response(loaded),
+	});
+	const seen: string[] = [];
+	refreshAll.mockImplementation(async () => {
+		for (const next of [address, target]) seen.push(await (await fetch(next)).text());
+	});
+	await expect(reloadPage(href, wanted)).resolves.toBe(true);
+	expect(seen).toEqual([moved, loaded]);
+	expect(network).toHaveBeenCalledTimes(2);
+	expect(preloadCode).toHaveBeenCalledExactlyOnceWith('/fr/lines/25');
+});
+
+it.each([
+	['cannot be reached', () => Promise.reject(new TypeError('Failed to fetch'))],
+	['answers 502', async () => new Response('<html>', { status: 502 })],
+	[
+		'leads back in a circle',
+		async () =>
+			new Response(
+				JSON.stringify({
+					type: 'redirect',
+					location: '/fr/lines/24?provider=stm&frameMode=record',
+				}),
+			),
+	],
+])('stays on its page when the page it leads to %s', async (_, answer) => {
+	answers({ [address]: async () => new Response(moved), [target]: answer });
+	await expect(reloadPage(href, wanted)).resolves.toBe(false);
+	expect(refreshAll).not.toHaveBeenCalled();
+	expect(network).toHaveBeenCalledTimes(2);
+	expect(globalThis.fetch).toBe(network);
+});
+
+it('stays on its page when the code of the next one cannot be loaded', async () => {
+	answers({
+		[address]: async () => new Response(moved),
+		[target]: async () => new Response(loaded),
+	});
+	preloadCode.mockRejectedValue(new TypeError('Failed to fetch dynamically imported module'));
+	await expect(reloadPage(href, wanted)).resolves.toBe(false);
+	expect(refreshAll).not.toHaveBeenCalled();
+});
+
 it.each([
 	['a missing page', page([{ type: 'data' }, { type: 'error', error: { status: 404 } }])],
-	['a page that moved', JSON.stringify({ type: 'redirect', location: '/lines/24' })],
+	[
+		'an address on another site',
+		JSON.stringify({ type: 'redirect', location: 'https://elsewhere.test/lines/24' }),
+	],
 ])('still hands over %s, which is an answer', async (_, body) => {
 	network.mockResolvedValueOnce(new Response(body));
 	await expect(reloadPage(href, wanted)).resolves.toBe(true);

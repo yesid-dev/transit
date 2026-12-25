@@ -1,7 +1,10 @@
-import { refreshAll } from '$app/navigation';
+import { preloadCode, refreshAll } from '$app/navigation';
+import { match } from '$app/paths';
 
 /** Long enough for a cold server's first answer. Past it the visitor is told. */
 const ANSWER_LIMIT_MS = 20_000;
+/** A trip leads to its departure, and an old address to the current one. More is a loop. */
+const HOP_LIMIT = 5;
 /** What SvelteKit asks for when it loads the root layout and the page again. */
 const LAYOUT_AND_PAGE = '11';
 
@@ -40,6 +43,8 @@ async function firstLine(body: ReadableStream<Uint8Array>): Promise<string> {
 
 interface PageAnswer {
 	type?: string;
+	/** Where a redirect leads. */
+	location?: string;
 	nodes?: ({ type?: string; error?: { status?: number } } | null)[];
 }
 
@@ -52,31 +57,79 @@ function drawable({ type, nodes }: PageAnswer): boolean {
 	);
 }
 
-async function startsAsPage(body: ReadableStream<Uint8Array>): Promise<boolean> {
+/** What the start of an answer says, or null when it is not a page that can be drawn. */
+async function startOf(body: ReadableStream<Uint8Array>): Promise<PageAnswer | null> {
 	try {
-		return drawable(JSON.parse(await firstLine(body)) as PageAnswer);
+		const answer = JSON.parse(await firstLine(body)) as PageAnswer;
+		return drawable(answer) ? answer : null;
 	} catch {
-		return false;
+		return null;
 	}
 }
 
 /** The page's data, already known to be usable; null when offline, cut, late, refused or not data. */
-async function usableAnswer(address: string): Promise<Response | null> {
-	const cut = new AbortController();
-	const limit = setTimeout(() => cut.abort(), ANSWER_LIMIT_MS);
+async function usableAnswer(address: string, signal: AbortSignal) {
 	try {
-		const response = await fetch(address, { signal: cut.signal });
+		const response = await fetch(address, { signal });
 		if (!response.ok || !response.body) {
 			drop(response.body);
 			return null;
 		}
 		const [read, kept] = response.body.tee();
-		if (await startsAsPage(read))
-			return new Response(kept, { status: response.status, headers: response.headers });
+		const start = await startOf(read);
+		if (start)
+			return {
+				start,
+				response: new Response(kept, { status: response.status, headers: response.headers }),
+			};
 		drop(kept);
 		return null;
 	} catch {
 		return null;
+	}
+}
+
+type Answers = Map<string, Response>;
+function dropAll(answers: Answers): void {
+	for (const { body } of answers.values()) drop(body);
+}
+
+/** Whether the code of the page at this address is here, so that opening it needs no connection. */
+async function codeLoaded(url: URL): Promise<boolean> {
+	try {
+		const route = await match(url);
+		if (route) await preloadCode(route.id);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * The page's data by its address, and that of each page it redirects to on this site: SvelteKit
+ * follows a redirect with a request of its own, which must not fail either. Null when any of them
+ * is not usable.
+ */
+async function checkedAnswers(href: string): Promise<Answers | null> {
+	const cut = new AbortController();
+	const limit = setTimeout(() => cut.abort(), ANSWER_LIMIT_MS);
+	const answers: Answers = new Map();
+	try {
+		let next: URL | null = new URL(href);
+		while (next) {
+			const address = dataAddress(next.href);
+			const looped = answers.has(address) || answers.size === HOP_LIMIT;
+			const answer = looped ? null : await usableAnswer(address, cut.signal);
+			if (answer) answers.set(address, answer.response);
+			if (!answer || (answers.size > 1 && !(await codeLoaded(next)))) {
+				dropAll(answers);
+				return null;
+			}
+			const { location } = answer.start;
+			const target: URL | null = location === undefined ? null : new URL(location, next);
+			next = target?.origin === next.origin ? target : null;
+		}
+		return answers;
 	} finally {
 		clearTimeout(limit);
 	}
@@ -89,27 +142,27 @@ async function usableAnswer(address: string): Promise<Response | null> {
  * Returns false, with the page untouched, when there was no usable answer.
  */
 export async function reloadPage(href: string, stillWanted: () => boolean): Promise<boolean> {
-	const address = dataAddress(href);
-	let answer = await usableAnswer(address);
-	if (!answer || !stillWanted()) {
-		drop(answer?.body);
+	const answers = await checkedAnswers(href);
+	if (!answers) return false;
+	if (!stillWanted()) {
+		dropAll(answers);
 		return false;
 	}
 	const network = globalThis.fetch;
 	const handOver: typeof fetch = (input, init) => {
-		const url = new URL(input instanceof Request ? input.url : input, address);
+		const url = new URL(input instanceof Request ? input.url : input, href);
 		url.hash = '';
-		if (!answer || url.href !== address) return network.call(globalThis, input, init);
-		const response = answer;
-		answer = null;
-		return Promise.resolve(response);
+		const answer = answers.get(url.href);
+		if (!answer) return network.call(globalThis, input, init);
+		answers.delete(url.href);
+		return Promise.resolve(answer);
 	};
 	globalThis.fetch = handOver;
 	try {
 		await refreshAll();
 	} finally {
 		if (globalThis.fetch === handOver) globalThis.fetch = network;
-		drop(answer?.body);
+		dropAll(answers);
 	}
 	return true;
 }

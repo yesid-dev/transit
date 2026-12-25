@@ -65,7 +65,7 @@ const jumpToAsk = (page: Page, asked: string[], times: number, step: number) =>
 		})
 		.toBeGreaterThanOrEqual(times);
 /** The screen's usual steps: about 5 s after the first answer, then 15 s. */
-const steps = [5_001, 15_001];
+const steps = [5_001, 15_001] as const;
 
 const subjects = [
 	{
@@ -227,6 +227,94 @@ for (const locale of ['en', 'fr'] as const) {
 		await expect(page.locator('#punctuality')).toBeVisible();
 		await expect(errorPage(page)).toHaveCount(0);
 		await expect(noindex(page)).toHaveCount(0);
+	});
+
+	test(`${locale} an old departure address moves only once the new one can be loaded`, async ({
+		page,
+	}) => {
+		const fixture = `detail:${randomUUID()}:identity`;
+		const hold = new URLSearchParams({ fixture });
+		await page.request.post(`${data}/__overview/hold?${hold}`, { failOnStatusCode: true });
+		await page.setExtraHTTPHeaders({ 'x-transit-fixture-hold': fixture });
+		const old = `${prefix}/departure/${encodeURIComponent('["24",0,"07:00:00"]')}`;
+		const current = `${prefix}/departure/24-0-0700`;
+		const at = () => new URL(page.url()).pathname;
+		const loads: string[] = [];
+		page.on('request', (request) => {
+			const { pathname } = new URL(request.url());
+			if (pathname.endsWith('/__data.json')) loads.push(decodeURIComponent(pathname));
+		});
+
+		try {
+			const response = await page.goto(`${old}?provider=stm&frameMode=record&${dates}`, {
+				waitUntil: 'commit',
+			});
+			expect(response?.status()).toBe(200);
+			await expect(page.locator('html[data-hydrated]')).toBeAttached();
+			await page.route(`**${current}/__data.json*`, (route) => route.abort('internetdisconnected'));
+		} finally {
+			await page.request.post(`${data}/__overview/release?${hold}`);
+		}
+		await expect(
+			page.getByText(
+				fr
+					? 'Transit n’a pas pu charger ce départ pour le moment.'
+					: 'Transit could not load this departure right now.',
+			),
+		).toBeVisible();
+		await expect(errorPage(page)).toHaveCount(0);
+		expect(decodeURIComponent(at())).toBe(decodeURIComponent(old));
+		loads.length = 0;
+		await page.unroute(`**${current}/__data.json*`);
+		await page.getByRole('button', { name: fr ? 'Réessayer' : 'Try again' }).click();
+		await expect(
+			page.getByRole('article', { name: fr ? 'Arrêt par arrêt' : 'Stop by stop' }),
+		).toBeVisible();
+		await expect.poll(at).toBe(current);
+		// SvelteKit used the checked answers: nothing was asked a second time without a check.
+		expect(loads).toEqual([old, current].map((path) => `${decodeURIComponent(path)}/__data.json`));
+		await expect(errorPage(page)).toHaveCount(0);
+	});
+
+	test(`${locale} a trip opens its vehicle only once that page can be loaded`, async ({ page }) => {
+		const asked = listenToAsks(page);
+		await page.clock.install();
+		const vehicle = `${prefix}/vehicle/40067`;
+		// The feeds find the trip on a later ask, and its address then leads to the vehicle.
+		await page.route('**/api/record-recovery*', (route) =>
+			route.fulfill({
+				json: { identity: { kind: 'answer', answer: { state: 'available', refresh: true } } },
+			}),
+		);
+		await page.route('**/trip/unavailable-trip/__data.json*', (route) =>
+			route.fulfill({
+				json: {
+					type: 'redirect',
+					status: 307,
+					location: `${vehicle}?provider=stm&frameMode=record&${dates}`,
+				},
+			}),
+		);
+		await page.route(`**${vehicle}/__data.json*`, (route) =>
+			route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>Bad gateway</h1>' }),
+		);
+		await page.goto(`${prefix}/trip/unavailable-trip?provider=stm`);
+		await expect(page.locator('html[data-hydrated]')).toBeAttached();
+		await jumpToAsk(page, asked, 1, steps[0]);
+		await expect(
+			page.getByText(
+				fr
+					? 'Transit n’a pas pu charger ce trajet pour le moment.'
+					: 'Transit could not load this trip right now.',
+			),
+		).toBeVisible();
+		await expect(errorPage(page)).toHaveCount(0);
+
+		await page.unroute(`**${vehicle}/__data.json*`);
+		await page.getByRole('button', { name: fr ? 'Réessayer' : 'Try again' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(fr ? /^Véhicule/ : /^Vehicle/);
+		expect(new URL(page.url()).pathname).toBe(vehicle);
+		await expect(errorPage(page)).toHaveCount(0);
 	});
 
 	test(`${locale} without scripts the page says it could not load, with a way to ask again`, async ({

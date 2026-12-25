@@ -150,7 +150,7 @@
 			else giveUp();
 		}
 		untrack(() => {
-			if (refreshes < REFRESH_LIMIT) void refresh();
+			if (!answered.answer.late && refreshes < REFRESH_LIMIT) void refresh();
 			else giveUp();
 		});
 		return () => {
@@ -169,7 +169,8 @@
 	$effect(() => {
 		if (view !== 'unavailable') return;
 		// The page itself answered 200, so nothing else tells us that a visitor ended here.
-		const name = gaveUp === result ? 'detail_page_reload_failed' : 'detail_page_unanswered';
+		const reloaded = result?.kind === 'answer' && !result.answer.late;
+		const name = reloaded ? 'detail_page_reload_failed' : 'detail_page_unanswered';
 		untrack(() => reportClientError({ kind: 'app', name, route: page.route.id, city }));
 	});
 	const missing = $derived(detailMissingCopy(kind, locale));

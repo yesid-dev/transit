@@ -162,6 +162,30 @@ it('loads the page again when the visitor stayed after all, once the last click 
 	expect(reportClientError).not.toHaveBeenCalled();
 });
 
+it('says so at once when what could answer is known to be hours late', async () => {
+	const late: IdentityReading = {
+		kind: 'answer',
+		answer: { state: 'available', refresh: true, late: true },
+	};
+	const { rerender } = render(ConfirmSubjectHarness, subject(Promise.resolve(late)));
+	await vi.advanceTimersByTimeAsync(1);
+	expect(screen.getByText('Transit could not load this line right now.')).toBeInTheDocument();
+	expect(reloadPage).not.toHaveBeenCalled();
+	expect(reportClientError).toHaveBeenCalledExactlyOnceWith(
+		expect.objectContaining({ name: 'detail_page_unanswered' }),
+	);
+	screen.getByRole('button', { name: 'Try again' }).click();
+	await vi.advanceTimersByTimeAsync(1);
+	expect(reloadPage).toHaveBeenCalledTimes(1);
+	expect(screen.queryByText('Transit could not load this line right now.')).toBeNull();
+	// Still late: it says so again, with its Try again.
+	await rerender(subject(Promise.resolve({ ...late })));
+	await vi.advanceTimersByTimeAsync(1);
+	expect(screen.getByText('Transit could not load this line right now.')).toBeInTheDocument();
+	expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1);
+	expect(reloadPage).toHaveBeenCalledTimes(1);
+});
+
 it('leaves no timer behind once it has its answer or is gone', async () => {
 	const { unmount } = render(ConfirmSubjectHarness, subject(new Promise(() => {})));
 	await vi.advanceTimersByTimeAsync(3_001);

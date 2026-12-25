@@ -12,14 +12,20 @@ import { query, type EngineResult } from './engine.ts';
 import { cityQuestion } from './engineQuestion.ts';
 import type { IdentityReading } from './lateIdentity.ts';
 
+/** A feed this late does not catch up in the 20 s a page would wait for it. */
+const LONG_LATE_S = 10 * 60;
+
 export type FoundTrip =
 	| { kind: 'vehicle'; id: string }
 	| { kind: 'reported'; trip: CaptureTripReport['trip_updates'][number] }
 	/** An ended trip names its line when any live row still carries it, even a stale one. */
 	| { kind: 'ended'; line: string | null | undefined }
 	| { kind: 'unknown' }
-	/** The live feeds are late, busy or out of reach: a moment later they may know the trip. */
-	| { kind: 'unconfirmed' };
+	/**
+	 * The live feeds are late, busy or out of reach: a moment later they may know the trip, unless
+	 * the one that decides is already known to be long late.
+	 */
+	| { kind: 'unconfirmed'; late?: boolean };
 
 function currentAnswer<T extends { city: string }>(result: EngineResult<T> | null, city: string) {
 	return result?.kind === 'answer' &&
@@ -48,13 +54,8 @@ export async function findTrip(
 	const location = currentAnswer(positions, city);
 	const feed = location ? captureFamily(location, 'vehicle_positions') : undefined;
 	const captured = feed?.captured_at;
-	let located = false;
-	if (
-		location &&
-		captured &&
-		captureFeedHealth(feed, now, { publishedAt: location.published_at }).state === 'live'
-	) {
-		located = true;
+	const located = captureFeedHealth(feed, now, { publishedAt: location?.published_at });
+	if (location && captured && located.state === 'live') {
 		const vehicle = location.vehicle_positions?.find(
 			(row) =>
 				row.trip_id === id &&
@@ -66,17 +67,23 @@ export async function findTrip(
 		if (vehicle) return { kind: 'vehicle', id: vehicle.vehicle_id ?? vehicle.id };
 	}
 	const updates = currentAnswer(trips, city);
-	const reported =
-		updates?.feed.family === 'trip_updates' &&
-		captureFeedHealth(updates.feed, now).state === 'live';
-	const trip = reported ? updates.trip_updates.find((row) => row.trip_id === id) : undefined;
+	const reported = captureFeedHealth(
+		updates?.feed.family === 'trip_updates' ? updates.feed : undefined,
+		now,
+	);
+	const trip =
+		reported.state === 'live' ? updates?.trip_updates.find((row) => row.trip_id === id) : undefined;
 	// GTFS-Realtime trip relationships CANCELED and DELETED.
 	if (trip?.relationship === 3 || trip?.relationship === 7)
 		return { kind: 'ended', line: trip.route_id };
 	if (trip) return { kind: 'reported', trip };
 	// Every feed the city publishes has to answer before a trip in none of them is called gone.
-	if ((vehicle_positions && !trip_updates && !located) || (trip_updates && !reported))
-		return { kind: 'unconfirmed' };
+	const deciding = trip_updates ? reported : located;
+	if ((vehicle_positions || trip_updates) && deciding.state !== 'live')
+		return {
+			kind: 'unconfirmed',
+			late: deciding.state === 'stale' && (deciding.age?.seconds ?? 0) > LONG_LATE_S,
+		};
 	// A trip seen earlier in the live positions ended; an ID never seen may be a typo.
 	const last =
 		positions?.kind === 'answer' && positions.answer.city === city
@@ -87,7 +94,9 @@ export async function findTrip(
 
 /** A trip's address always leads elsewhere: once found, or known to be gone, it is loaded again. */
 export function tripReading(found: FoundTrip): IdentityReading {
-	return found.kind === 'unconfirmed'
-		? { kind: 'busy' }
-		: { kind: 'answer', answer: { state: 'available', refresh: true } };
+	if (found.kind !== 'unconfirmed')
+		return { kind: 'answer', answer: { state: 'available', refresh: true } };
+	return found.late
+		? { kind: 'answer', answer: { state: 'available', refresh: true, late: true } }
+		: { kind: 'busy' };
 }

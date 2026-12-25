@@ -85,6 +85,29 @@ it.each([
 	},
 );
 
+it.each([
+	['trip reports', { trip_updates: true, vehicle_positions: false }, 'trip_updates'],
+	['positions', { trip_updates: false, vehicle_positions: true }, 'vehicle_positions'],
+] as const)('does not wait for %s already known to be hours late', async (_, inputs, family) => {
+	const captured_at = '2026-11-27T12:00:00Z';
+	query.mockResolvedValueOnce({
+		kind: 'answer',
+		answer: {
+			city: 'stm',
+			published_at: captured_at,
+			feeds: [tripFeed({ family, captured_at })],
+			feed: tripFeed({ family, captured_at }),
+			trip_updates: [],
+			vehicle_positions: [],
+		},
+	});
+	const data = await loadTrip({ inputs });
+	await expect(data?.confirming.identity).resolves.toEqual({
+		kind: 'answer',
+		answer: { state: 'available', refresh: true, late: true },
+	});
+});
+
 it('waits for the city list instead of failing, and sets the cache header once', async () => {
 	const data = await loadTrip({ discoveryError: true });
 	await expect(data?.confirming.identity).resolves.toEqual({ kind: 'busy' });
