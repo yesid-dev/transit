@@ -188,7 +188,7 @@
 				destination:
 					row.toward === null ? null : display.directionLabel(row.toward, headsigns, locale),
 				nextStop:
-					row.stop && stopNames[row.stop]
+					row.stop && Object.hasOwn(stopNames, row.stop) && stopNames[row.stop]
 						? {
 								name: stopDisplayName(display.readName(stopNames[row.stop] ?? '', locale)),
 								href: stopHref(row.stop),

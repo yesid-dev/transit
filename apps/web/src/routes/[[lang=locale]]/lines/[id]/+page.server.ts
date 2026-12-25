@@ -100,7 +100,10 @@ export const load: PageServerLoad = async (event) => {
 		patterns,
 	});
 	const name = directory.name(id);
-	const directions = schedule?.route_directions?.[id];
+	const directions =
+		schedule?.route_directions && Object.hasOwn(schedule.route_directions, id)
+			? schedule.route_directions[id]
+			: undefined;
 	const riderDirections = directions?.map((direction) => ({
 		...direction,
 		headsign: directory.headsign(id, direction.headsign),

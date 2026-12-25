@@ -80,7 +80,7 @@ export function parseFrameTimeBand(params: URLSearchParams): FrameTimeBand | und
 		if (!raw) continue;
 		const exact = FRAME_TIME_BANDS.find((band) => band === raw);
 		if (exact) return exact;
-		const alias = HOUR_BAND_ALIASES[raw];
+		const alias = Object.hasOwn(HOUR_BAND_ALIASES, raw) ? HOUR_BAND_ALIASES[raw] : undefined;
 		if (alias) return alias;
 	}
 	return undefined;

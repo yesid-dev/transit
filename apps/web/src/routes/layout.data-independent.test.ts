@@ -53,6 +53,7 @@ const harness = vi.hoisted(() => {
 	const onNavigateCallbacks: Array<(navigation: unknown) => unknown> = [];
 	const afterNavigateCallbacks: Array<(navigation: unknown) => unknown> = [];
 	const runViewTransition = vi.fn(async () => {});
+	const updated = { current: false };
 	return {
 		setPath: (_pathname: string) => {},
 		shallowUrl: (_pathname: string) => {},
@@ -60,6 +61,7 @@ const harness = vi.hoisted(() => {
 		onNavigateCallbacks,
 		afterNavigateCallbacks,
 		runViewTransition,
+		updated,
 	};
 });
 
@@ -92,7 +94,7 @@ vi.mock('$app/state', async () => {
 		window.history.replaceState({}, '', pathname);
 		page.update((current) => ({ ...current, state: { ...current.state } }));
 	};
-	return { page: page.page, updated: { current: false }, navigating: writable(null) };
+	return { page: page.page, updated: harness.updated, navigating: writable(null) };
 });
 
 vi.mock('$app/navigation', () => ({
@@ -175,8 +177,8 @@ vi.mock('#lib/stores/index.ts', () => ({
 	motionMode: { current: 'raw', isSmooth: false, toggle: vi.fn() },
 }));
 vi.mock('#lib/pwa/register.ts', () => ({ registerServiceWorker: vi.fn() }));
-vi.mock('#lib/pwa/appVersion.ts', () => ({
-	decideFreshnessReload: () => ({ reload: false, href: null }),
+vi.mock('#lib/pwa/appVersion.ts', async (importOriginal) => ({
+	...(await importOriginal<typeof import('#lib/pwa/appVersion.ts')>()),
 }));
 vi.mock('#lib/site/vitals.ts', () => ({ startVitals: () => vi.fn() }));
 vi.mock('@yesid/motion/utils/viewTransition', () => ({
@@ -236,6 +238,7 @@ function renderRoot(
 	harness.onNavigateCallbacks.length = 0;
 	harness.afterNavigateCallbacks.length = 0;
 	harness.runViewTransition.mockClear();
+	harness.updated.current = false;
 	harness.setPath(pathname);
 	const data = {
 		lang,
@@ -365,6 +368,108 @@ describe('root layout data-independent legal routes', () => {
 		expect(cancel).toHaveBeenCalledOnce();
 		expect(assign).toHaveBeenCalledWith(href);
 		assign.mockRestore();
+	});
+
+	it('reloads in beforeNavigate on a new deploy even when site storage is blocked or the same address is clicked again', () => {
+		renderWithoutV1('/lines', 'en');
+		harness.updated.current = true;
+		const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {});
+		const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+		const originalStorage = Object.getOwnPropertyDescriptor(window, 'sessionStorage');
+		Object.defineProperty(window, 'sessionStorage', {
+			configurable: true,
+			get() {
+				throw new DOMException('storage blocked', 'SecurityError');
+			},
+		});
+		try {
+			const href = 'https://transit.yesid.dev/lines/24';
+			const firstCancel = vi.fn();
+			harness.beforeNavigateCallbacks.at(-1)?.({
+				willUnload: false,
+				to: { url: new URL(href) },
+				cancel: firstCancel,
+			});
+			expect(firstCancel).toHaveBeenCalledOnce();
+			expect(assign).toHaveBeenCalledExactlyOnceWith(href);
+
+			// Clicking the same link again within 60 s (e.g. after Back from bfcache) still reloads.
+			const secondCancel = vi.fn();
+			harness.beforeNavigateCallbacks.at(-1)?.({
+				willUnload: false,
+				to: { url: new URL(href) },
+				cancel: secondCancel,
+			});
+			expect(secondCancel).toHaveBeenCalledOnce();
+			expect(assign).toHaveBeenCalledTimes(2);
+			expect(reload).not.toHaveBeenCalled();
+		} finally {
+			if (originalStorage) Object.defineProperty(window, 'sessionStorage', originalStorage);
+			assign.mockRestore();
+			reload.mockRestore();
+		}
+	});
+
+	it('reloads via location.reload in onNavigate for a fragment destination and fails closed when storage is blocked', async () => {
+		renderWithoutV1('/lines', 'en');
+		harness.updated.current = true;
+		const destination = new URL('/metrics#about-transit', window.location.origin);
+		window.history.replaceState(
+			{ sveltekit: 'old' },
+			'',
+			destination.pathname + destination.search + destination.hash,
+		);
+		const replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {});
+		const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+		const replaceState = vi.spyOn(window.history, 'replaceState');
+		try {
+			const pending = harness.onNavigateCallbacks.at(-1)?.({
+				from: { url: new URL('/lines', window.location.origin) },
+				to: { url: destination },
+				willUnload: false,
+				type: 'link',
+				complete: Promise.resolve(),
+			});
+			expect(pending).toBeInstanceOf(Promise);
+			const settled = vi.fn();
+			void (pending as Promise<unknown>).then(settled, settled);
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			expect(settled).not.toHaveBeenCalled();
+			expect(replaceState).toHaveBeenCalledWith(null, '', destination.href);
+			expect(reload).toHaveBeenCalledOnce();
+			expect(replace).not.toHaveBeenCalled();
+			expect(harness.runViewTransition).not.toHaveBeenCalled();
+
+			// Blocked storage fails closed in onNavigate instead of throwing.
+			reload.mockClear();
+			const originalStorage = Object.getOwnPropertyDescriptor(window, 'sessionStorage');
+			Object.defineProperty(window, 'sessionStorage', {
+				configurable: true,
+				get() {
+					throw new DOMException('storage blocked', 'SecurityError');
+				},
+			});
+			try {
+				const fallbackNav = {
+					from: { url: new URL('/lines', window.location.origin) },
+					to: { url: new URL('/stops', window.location.origin) },
+					willUnload: false,
+					type: 'link',
+					complete: Promise.resolve(),
+				};
+				await expect(harness.onNavigateCallbacks.at(-1)?.(fallbackNav)).resolves.toBeUndefined();
+				expect(reload).not.toHaveBeenCalled();
+				expect(harness.runViewTransition).toHaveBeenCalledOnce();
+			} finally {
+				if (originalStorage) Object.defineProperty(window, 'sessionStorage', originalStorage);
+			}
+		} finally {
+			window.history.replaceState({}, '', '/');
+			replace.mockRestore();
+			reload.mockRestore();
+			replaceState.mockRestore();
+			window.sessionStorage.removeItem('transit:version-reload');
+		}
 	});
 
 	it('activates the top route progress bar on page/filter transitions and clears it after navigation', async () => {

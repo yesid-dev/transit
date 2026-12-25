@@ -5,6 +5,7 @@ import { clock } from '@yesid/ui/state';
 import { reportClientError } from '#lib/site/clientReport.ts';
 import { errorName } from '#lib/site/errorName.ts';
 import { pageDataFetch } from '#lib/site/pageDataFetch.ts';
+import { navigateDocument } from '#lib/pwa/appVersion.ts';
 import { configureTransitUi } from '#lib/ui/configure.ts';
 import { dataRefresh } from '#lib/stores/index.ts';
 import { preciseServerClock } from '#lib/live/preciseClock.ts';
@@ -13,6 +14,34 @@ import { configureV1Runtime } from '#lib/live/runtime.ts';
 const IMMUTABLE_FRAME = /\/_app\/immutable\/[\w./-]{1,120}\.js:\d{1,7}:\d{1,7}/;
 const ROUTE_TEMPLATE =
 	/^\/\[\[lang=locale\]\](?:\/(?:[a-z]{1,24}(?:-[a-z]{1,24}){0,3}|\[[a-z]{1,24}\])){0,6}$/;
+const MODULE_LOAD_FAILURE =
+	/dynamically imported module|error loading module|importing a module script failed|unable to preload css/iu;
+const CHUNK_RELOAD_KEY = 'transit:load-failed-reload';
+const CHUNK_RELOAD_WINDOW_MS = 60_000;
+
+function isModuleLoadError(error: unknown): boolean {
+	return error instanceof Error && MODULE_LOAD_FAILURE.test(error.message);
+}
+
+function claimChunkReload(href: string): boolean {
+	try {
+		if (typeof sessionStorage === 'undefined') return false;
+		const raw = sessionStorage.getItem(CHUNK_RELOAD_KEY);
+		const last = raw ? (JSON.parse(raw) as { url?: unknown; at?: unknown }) : null;
+		const now = Date.now();
+		if (
+			last?.url === href &&
+			typeof last.at === 'number' &&
+			now - last.at < CHUNK_RELOAD_WINDOW_MS
+		) {
+			return false;
+		}
+		sessionStorage.setItem(CHUNK_RELOAD_KEY, JSON.stringify({ url: href, at: now }));
+		return true;
+	} catch {
+		return false;
+	}
+}
 
 function errorWhere(error: unknown): string | null {
 	if (!(error instanceof Error) || typeof error.stack !== 'string') return null;
@@ -25,25 +54,37 @@ function safeRouteTemplate(id: string | null | undefined): string | null {
 	return typeof id === 'string' && ROUTE_TEMPLATE.test(id) ? id : null;
 }
 
-// SvelteKit 3.1.1 calls handleError for failed tap preloads without setting navigating.to
-// and without drawing an error page. Pages that rewrite their own query via shallow routing
-// differ from event.url in search params, so compare pathnames instead of full keys.
+function pageKey(url: { pathname: string; search?: string }): string {
+	return url.pathname + (url.search ?? '');
+}
+
+// SvelteKit 3.1.1 calls handleError for failed preloads and abandoned navigations without
+// drawing an error page. Count a failure as seen when its full path+query key matches
+// page.url, window.location, or navigating.to.url, or on a popstate navigation whose
+// pathname matches (covering Back to a shallow-rewritten address).
 function isUncommittedNavigation(url: URL): boolean {
-	if (navigating.to) return navigating.to.url.pathname !== url.pathname;
-	if (page.url.pathname === url.pathname) return false;
+	const key = pageKey(url);
+	if (pageKey(page.url) === key) return false;
+	if (navigating.to) {
+		if (pageKey(navigating.to.url) === key) return false;
+		if (navigating.type === 'popstate' && navigating.to.url.pathname === url.pathname) return false;
+	}
 	if (typeof window === 'undefined' || typeof window.location?.pathname !== 'string') return false;
-	return window.location.pathname !== url.pathname;
+	return pageKey(window.location) !== key;
 }
 
 function errorRoute(event: { route: { id: string | null }; url: URL }): string | null {
 	const direct = safeRouteTemplate(event.route.id);
 	if (direct) return direct;
-	if (navigating.to) {
-		return navigating.to.url.pathname === event.url.pathname
-			? safeRouteTemplate(navigating.to.route.id)
-			: null;
+	const key = pageKey(event.url);
+	if (
+		navigating.to &&
+		(pageKey(navigating.to.url) === key ||
+			(navigating.type === 'popstate' && navigating.to.url.pathname === event.url.pathname))
+	) {
+		return safeRouteTemplate(navigating.to.route.id);
 	}
-	if (page.url.pathname === event.url.pathname) {
+	if (pageKey(page.url) === key) {
 		return safeRouteTemplate(page.route.id);
 	}
 	return null;
@@ -51,11 +92,19 @@ function errorRoute(event: { route: { id: string | null }; url: URL }): string |
 
 export const init: ClientInit = () => {
 	window.fetch = pageDataFetch(window.fetch.bind(window), window.location.origin, {
-		onRetry: (error) => {
+		onRetry: (cause) => {
+			if (cause instanceof Response) {
+				reportClientError({
+					kind: 'retry',
+					status: cause.status,
+					name: 'page_data_platform_error',
+				});
+				return;
+			}
 			reportClientError({
 				kind: 'retry',
 				name:
-					error instanceof SyntaxError ? 'page_data_malformed_body' : 'page_data_lost_connection',
+					cause instanceof SyntaxError ? 'page_data_malformed_body' : 'page_data_lost_connection',
 			});
 		},
 		onServerError: (status) => {
@@ -73,11 +122,42 @@ export const init: ClientInit = () => {
 export const handleError: HandleClientError = ({ kind, error, event }) => {
 	if (kind !== 'unknown' && error.status < 500) return;
 	if (isUncommittedNavigation(event.url)) return;
+	const route = errorRoute(event);
+	const where = errorWhere(error);
+	if (kind === 'unknown' && isModuleLoadError(error)) {
+		if (typeof document !== 'undefined' && document.documentElement?.dataset?.reloading === '1') {
+			return new Promise<never>(() => {});
+		}
+		if (
+			typeof window !== 'undefined' &&
+			typeof window.location?.assign === 'function' &&
+			typeof window.location?.reload === 'function' &&
+			event.url.origin === window.location.origin &&
+			claimChunkReload(event.url.href)
+		) {
+			reportClientError({
+				kind: 'retry',
+				name: 'page_chunk_reload',
+				route,
+				where,
+			});
+			navigateDocument(event.url.href, 'assign');
+			return new Promise<never>(() => {});
+		}
+		reportClientError({
+			kind: 'unknown',
+			status: 500,
+			name: 'page_chunk_load_failed',
+			route,
+			where,
+		});
+		return;
+	}
 	reportClientError({
 		kind,
 		status: kind === 'unknown' ? 500 : error.status,
 		name: errorName(error),
-		route: errorRoute(event),
-		where: errorWhere(error),
+		route,
+		where,
 	});
 };

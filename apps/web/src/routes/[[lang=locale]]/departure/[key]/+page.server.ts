@@ -164,7 +164,11 @@ export const load: PageServerLoad = async (event) => {
 			mapPicture:
 				identity && mode === 'live' ? subjectPicture(provider, schedule?.stops ?? []) : null,
 			headsigns: directionHeadsigns(
-				identity ? schedule?.route_directions?.[identity.line] : undefined,
+				identity &&
+					schedule?.route_directions &&
+					Object.hasOwn(schedule.route_directions, identity.line)
+					? schedule.route_directions[identity.line]
+					: undefined,
 			),
 			stopNames: Object.fromEntries(
 				(schedule?.stops ?? [])

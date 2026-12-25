@@ -134,7 +134,11 @@ export const staticPort = {
 		const route = routesById.get(routeId);
 		if (!route) return null;
 		// Geometry belongs to the map's shape reader, not to a route file.
-		const directions = (edition.route_directions?.[route.id] ?? []).map((entry) => {
+		const rawDirections =
+			(edition.route_directions && Object.hasOwn(edition.route_directions, route.id)
+				? edition.route_directions[route.id]
+				: undefined) ?? [];
+		const directions = rawDirections.map((entry) => {
 			const { shape: _shape, ...direction } = entry as typeof entry & { shape?: unknown };
 			return {
 				...direction,

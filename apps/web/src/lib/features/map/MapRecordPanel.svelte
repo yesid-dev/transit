@@ -438,7 +438,9 @@
 				{#if nearbyStops.length > 0}
 					<ul>
 						{#each nearbyStops as stop (stop.id)}
-							{@const reading = session.nearbyRecordValues[stop.id]}
+							{@const reading = Object.hasOwn(session.nearbyRecordValues, stop.id)
+								? session.nearbyRecordValues[stop.id]
+								: undefined}
 							{@const dist = distanceReading(stop.distanceM, locale)}
 							{@const linesDetail = nearbyDetails.get(stop.id)}
 							<MapPanelRow

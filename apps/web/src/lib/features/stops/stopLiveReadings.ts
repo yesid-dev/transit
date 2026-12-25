@@ -47,7 +47,8 @@ export function riderToward(
 ): string | null {
 	const toward = row.toward?.trim();
 	if (!toward) return null;
-	const pattern = row.line ? patterns?.[row.line] : undefined;
+	const pattern =
+		row.line && patterns && Object.hasOwn(patterns, row.line) ? patterns[row.line] : undefined;
 	const sign = pattern
 		? riderHeadsign(toward, pattern)
 		: display.directory.headsign(row.line, toward);

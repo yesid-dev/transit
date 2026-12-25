@@ -337,11 +337,15 @@ export function createMapReportState(dependencies: MapReportStateDependencies): 
 
 	function headsign(row: Pick<MapReportRow, 'routeId' | 'directionId'>): string | null {
 		if (!row.routeId || row.directionId == null) return null;
+		const routeDirections = dependencies.routeDirections();
+		const dirs =
+			routeDirections && Object.hasOwn(routeDirections, row.routeId)
+				? routeDirections[row.routeId]
+				: undefined;
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local dedup set
 		const names = new Set(
-			dependencies
-				.routeDirections()
-				?.[row.routeId]?.filter((direction) => direction.dir === row.directionId)
+			dirs
+				?.filter((direction) => direction.dir === row.directionId)
 				.map((direction) => direction.headsign)
 				.filter(Boolean),
 		);
