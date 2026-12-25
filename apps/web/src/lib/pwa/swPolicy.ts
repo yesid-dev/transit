@@ -2,6 +2,10 @@ export const DATA_PATH_PREFIX = '/data/';
 
 export const KILL_FLAG_PATH = '/sw-kill.json';
 
+const MAP_POSTER_PATH_PREFIX = '/map/basemap-';
+const MAP_GLYPHS_PATH_PREFIX = '/map/glyphs/';
+const SHARE_CARD_PATH_PREFIX = '/og/';
+
 export interface KillFlag {
 	disabled?: boolean;
 }
@@ -77,6 +81,22 @@ export function shouldKill(flag: KillFlag | null | undefined): boolean {
 
 export function cacheNameFor(version: string): string {
 	return `transit-shell-${version}`;
+}
+
+export function precacheStaticFiles(assetUrls: readonly string[], origin: string): string[] {
+	return assetUrls.filter((file) => {
+		try {
+			const path = new URL(file, origin).pathname;
+			return (
+				path !== '/offline.html' &&
+				!path.startsWith(MAP_POSTER_PATH_PREFIX) &&
+				!path.startsWith(MAP_GLYPHS_PATH_PREFIX) &&
+				!path.startsWith(SHARE_CARD_PATH_PREFIX)
+			);
+		} catch {
+			return false;
+		}
+	});
 }
 
 export function precachePathnames(

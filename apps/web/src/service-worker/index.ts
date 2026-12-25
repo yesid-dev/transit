@@ -10,6 +10,7 @@ import {
 	isShellAsset,
 	parseKillFlag,
 	precachePathnames,
+	precacheStaticFiles,
 	shouldIntercept,
 	shouldKill,
 	type KillFlag,
@@ -23,17 +24,10 @@ const CACHE = cacheNameFor(version);
 // The asset host serves offline.html at /offline and redirects the .html path to it.
 const OFFLINE_PATH = '/offline';
 
-const MAP_POSTER_PATH_PREFIX = '/map/basemap-';
-const STATIC_FILES = assets
-	.map(({ path }) => `/${path}`)
-	.filter((file) => {
-		const path = new URL(file, ORIGIN).pathname;
-		return (
-			path !== '/offline.html' &&
-			!path.startsWith(MAP_POSTER_PATH_PREFIX) &&
-			!path.startsWith('/map/glyphs/')
-		);
-	});
+const STATIC_FILES = precacheStaticFiles(
+	assets.map(({ path }) => `/${path}`),
+	ORIGIN,
+);
 
 const FONT_FILES = immutable
 	.map(({ path }) => `/${path}`)

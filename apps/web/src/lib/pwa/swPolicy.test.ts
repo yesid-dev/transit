@@ -1,3 +1,6 @@
+import { readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
 	cacheNameFor,
@@ -8,6 +11,7 @@ import {
 	isShellAsset,
 	KILL_FLAG_PATH,
 	precachePathnames,
+	precacheStaticFiles,
 	shouldHandle,
 	shouldIntercept,
 	shouldKill,
@@ -248,5 +252,126 @@ describe('precachePathnames', () => {
 		const set = precachePathnames(['://://bad', '/ok.js'], ORIGIN, '/offline.html');
 		expect(set.has('/ok.js')).toBe(true);
 		expect(set.has('/offline.html')).toBe(true);
+	});
+});
+
+function walkStaticFiles(dir: string, prefix = ''): { url: string; fullPath: string }[] {
+	const files: { url: string; fullPath: string }[] = [];
+	for (const entry of readdirSync(dir, { withFileTypes: true })) {
+		const fullPath = join(dir, entry.name);
+		const url = `${prefix}/${entry.name}`;
+		if (entry.isDirectory()) {
+			files.push(...walkStaticFiles(fullPath, url));
+		} else if (entry.isFile()) {
+			files.push({ url, fullPath });
+		}
+	}
+	return files;
+}
+
+describe('precacheStaticFiles', () => {
+	const MAX_STATIC_PRECACHE_BYTES = 1_000_000;
+
+	it('leaves share cards, map posters, map glyphs and offline.html out while keeping icons, offline and fonts', () => {
+		const staticCandidates = [
+			'/favicon.svg',
+			'/favicon.ico',
+			'/apple-touch-icon.png',
+			'/apple-touch-icon-180.png',
+			'/fonts/inter.woff2',
+			'/offline.html',
+			'/map/basemap-montreal-dark-mobile-20260812.avif',
+			'/map/basemap-ottawa-posters.json',
+			'/map/glyphs/028c18f/Noto Sans Regular/0-255.pbf',
+			'/og/en.png',
+			'/og/home/stm.en.png',
+			'/og/pages/map.fr.png',
+			'/og/manifest.json',
+		];
+
+		const selected = precacheStaticFiles(staticCandidates, ORIGIN);
+		const precache = precachePathnames(
+			[...selected, '/_app/immutable/assets/inter-latin-wght-normal.abc123.woff2'],
+			ORIGIN,
+			'/offline',
+		);
+
+		expect(precache.has('/favicon.svg')).toBe(true);
+		expect(precache.has('/favicon.ico')).toBe(true);
+		expect(precache.has('/apple-touch-icon.png')).toBe(true);
+		expect(precache.has('/apple-touch-icon-180.png')).toBe(true);
+		expect(precache.has('/fonts/inter.woff2')).toBe(true);
+		expect(precache.has('/_app/immutable/assets/inter-latin-wght-normal.abc123.woff2')).toBe(true);
+		expect(precache.has('/offline')).toBe(true);
+
+		expect(precache.has('/offline.html')).toBe(false);
+		expect(precache.has('/map/basemap-montreal-dark-mobile-20260812.avif')).toBe(false);
+		expect(precache.has('/map/basemap-ottawa-posters.json')).toBe(false);
+		expect(precache.has('/map/glyphs/028c18f/Noto Sans Regular/0-255.pbf')).toBe(false);
+		expect(precache.has('/og/en.png')).toBe(false);
+		expect(precache.has('/og/home/stm.en.png')).toBe(false);
+		expect(precache.has('/og/pages/map.fr.png')).toBe(false);
+		expect(precache.has('/og/manifest.json')).toBe(false);
+	});
+
+	it('leaves page requests for /og/ share cards on the network', () => {
+		const selected = precacheStaticFiles(['/favicon.svg', '/og/home/stm.en.png'], ORIGIN);
+		const precache = precachePathnames(selected, ORIGIN, '/offline');
+		const cardUrl = u('/og/home/stm.en.png?v=0123456789abcdef');
+		const req = {
+			method: 'GET',
+			mode: 'no-cors',
+			headers: {
+				get: (name: string) => (name.toLowerCase() === 'accept' ? 'image/png,*/*' : null),
+			},
+		};
+
+		expect(isShellAsset(cardUrl, precache)).toBe(false);
+		expect(shouldIntercept(req, cardUrl, ORIGIN, precache)).toBe(false);
+	});
+
+	it('skips unparseable static URLs without throwing', () => {
+		expect(precacheStaticFiles(['http://[::1', '/favicon.svg'], ORIGIN)).toEqual(['/favicon.svg']);
+	});
+
+	it('excludes /og/ and map assets from the real apps/web/static tree while keeping shell icons', () => {
+		const staticDir = fileURLToPath(new URL('../../../static', import.meta.url));
+		const realFiles = walkStaticFiles(staticDir);
+		const selected = precacheStaticFiles(
+			realFiles.map((file) => file.url),
+			ORIGIN,
+		);
+
+		expect(selected).toContain('/favicon.svg');
+		expect(selected).toContain('/favicon.ico');
+		expect(selected).toContain('/apple-touch-icon.png');
+		expect(selected).toContain('/apple-touch-icon-180.png');
+		expect(selected.filter((path) => path.startsWith('/og/'))).toEqual([]);
+		expect(selected.filter((path) => path.startsWith('/map/basemap-'))).toEqual([]);
+		expect(selected.filter((path) => path.startsWith('/map/glyphs/'))).toEqual([]);
+		expect(selected).not.toContain('/offline.html');
+	});
+
+	it('keeps the real apps/web/static install payload under 1 MB', () => {
+		const staticDir = fileURLToPath(new URL('../../../static', import.meta.url));
+		const realFiles = walkStaticFiles(staticDir);
+		const byUrl = new Map(realFiles.map((file) => [file.url, file.fullPath]));
+		const selected = precacheStaticFiles(
+			realFiles.map((file) => file.url),
+			ORIGIN,
+		);
+
+		const offlineFile = byUrl.get('/offline.html');
+		expect(offlineFile).toBeDefined();
+		const totalBytes = [...selected, '/offline.html'].reduce((sum, url) => {
+			const fullPath = byUrl.get(url);
+			if (!fullPath) throw new Error(`Missing static file on disk for ${url}`);
+			return sum + statSync(fullPath).size;
+		}, 0);
+
+		expect(
+			totalBytes,
+			`Real static install precache is ${totalBytes} bytes across ${selected.length + 1} files (ceiling: ${MAX_STATIC_PRECACHE_BYTES})`,
+		).toBeLessThanOrEqual(MAX_STATIC_PRECACHE_BYTES);
 	});
 });
