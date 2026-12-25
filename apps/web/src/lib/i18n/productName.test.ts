@@ -1,25 +1,47 @@
 import { readFileSync, readdirSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { parse } from 'svelte/compiler';
 import { describe, expect, it } from 'vitest';
 import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 
-/** The one module that spells the name. */
-const brandModule = 'lib/site/deployment.ts';
+/*
+ * Fails when copy spells the product name instead of reading PRODUCT_NAME.
+ *
+ * Scanned: every string in the TypeScript, JavaScript, Svelte and JSON files of src, the page
+ * template, and the script that draws the share cards.
+ *
+ * Not scanned, on purpose:
+ * - lower-case "transit". It is the ordinary word, and a value in code (`gap: 'transit'`).
+ *   card.test.ts checks the lower-case wordmark of the share cards.
+ * - static/offline.html. A static file cannot read the constant, so a rename edits it by hand.
+ * - The other scripts, whose messages only operators read, and comments, tests and fixtures.
+ * - Text the Engine and the data proxy send. Those apps hold their own copy.
+ */
 
-/** "Transit" as the ordinary noun: public transport in general, not this product. */
+/** The one module that spells the name. */
+const brandModule = 'src/lib/site/deployment.ts';
+const shareCards = 'scripts/build-og.ts';
+
+/**
+ * "Transit" as the ordinary noun: public transport in general, not this product. No rule can tell
+ * it from the name where a capital starts the text, so each case is listed here.
+ */
 const ordinaryNouns = [
-	'lib/components/map/MapStage.svelte: Transit map',
-	'lib/i18n/messages.ts: Transit network',
-	'lib/site/frameRoutes.ts: Transit network overview',
+	'src/lib/components/map/MapStage.svelte: Transit map',
+	'src/lib/i18n/messages.ts: Transit network',
+	'src/lib/site/frameRoutes.ts: Transit network overview',
 ];
 
 // Tests and fixtures quote rendered text and made-up agency names ("New City Transit").
-const testOnly = /(?:^|\/)(?:tests|__fixtures__)\/|\.test\.ts$|fixture/i;
+const testOnly = /\/(?:tests|__fixtures__)\/|\.(?:test|fixture)\.ts$/;
 
-/** The first name of the product and its current one, each as a whole word. */
-const namesProduct = new RegExp(`(?<![\\p{L}\\d])(?:Transit|${PRODUCT_NAME})(?![\\p{L}\\d])`, 'u');
+/** The product's first name and its current one, in prose or in capitals, each as a whole word. */
+const spellings = ['Transit', PRODUCT_NAME]
+	.flatMap((name) => [name, name.toUpperCase()])
+	.map((name) => name.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'));
+const namesProduct = new RegExp(`(?<![\\p{L}\\d_])(?:${spellings.join('|')})(?![\\p{L}\\d_])`, 'u');
 
 /** Every string in TypeScript source, with a template's fixed parts read one by one. */
 function scriptStrings(source: string): string[] {
@@ -46,7 +68,7 @@ function componentStrings(source: string): string[] {
 		const { type, value, data } = node as { type?: string; value?: unknown; data?: unknown };
 		if (type === 'Comment') return;
 		if (type === 'Literal' && typeof value === 'string') found.push(value);
-		if (type === 'Text' && typeof data === 'string') found.push(data.trim());
+		if (type === 'Text' && typeof data === 'string') found.push(data);
 		if (type === 'TemplateElement') found.push((value as { cooked: string }).cooked);
 		Object.values(node).forEach(visit);
 	};
@@ -55,18 +77,20 @@ function componentStrings(source: string): string[] {
 	return found;
 }
 
-const productStrings = (path: string, source: string) =>
-	(path.endsWith('.svelte') ? componentStrings(source) : scriptStrings(source)).filter((text) =>
-		namesProduct.test(text),
-	);
+function productStrings(path: string, source: string): string[] {
+	const strings = path.endsWith('.svelte')
+		? componentStrings(source)
+		: scriptStrings(path.endsWith('.json') ? `(${source})` : source);
+	return strings.filter((text) => namesProduct.test(text)).map((text) => text.trim());
+}
 
-const root = fileURLToPath(new URL('../../', import.meta.url));
-const read = (path: string) => readFileSync(root + path, 'utf8');
-const files = readdirSync(root, { recursive: true, withFileTypes: true })
-	.filter((entry) => entry.isFile() && /\.(?:ts|js|svelte)$/.test(entry.name))
-	.map((entry) => `${entry.parentPath}/${entry.name}`.slice(root.length).replaceAll('\\', '/'))
+const root = fileURLToPath(new URL('../../../', import.meta.url));
+const read = (path: string) => readFileSync(join(root, path), 'utf8');
+const files = readdirSync(join(root, 'src'), { recursive: true, withFileTypes: true })
+	.filter((entry) => entry.isFile() && /\.(?:[cm]?[jt]s|svelte|json)$/.test(entry.name))
+	.map((entry) => relative(root, join(entry.parentPath, entry.name)).replaceAll('\\', '/'))
 	.filter((path) => path !== brandModule && !testOnly.test(path))
-	.sort();
+	.concat(shareCards);
 const literals = files.flatMap((path) =>
 	productStrings(path, read(path)).map((text) => `${path}: ${text}`),
 );
@@ -74,13 +98,28 @@ const literals = files.flatMap((path) =>
 describe('the product name', () => {
 	it('is written in the brand module only', () => {
 		expect(
-			literals,
-			`Copy names the product with \${PRODUCT_NAME} from ${brandModule}, never with a literal.`,
-		).toEqual(ordinaryNouns);
+			literals.filter((literal) => !ordinaryNouns.includes(literal)),
+			`Name the product with \${PRODUCT_NAME} from ${brandModule}. If "Transit" means public transport here, add the text to ordinaryNouns.`,
+		).toEqual([]);
+		expect(
+			ordinaryNouns.filter((noun) => !literals.includes(noun)),
+			'Delete the ordinary nouns that no file holds any more.',
+		).toEqual([]);
 	});
 
 	it('reaches the page template through a placeholder', () => {
-		expect(read('app.html')).not.toMatch(namesProduct);
+		expect(read('src/app.html')).not.toMatch(namesProduct);
+	});
+
+	it('covers the files where a visitor-facing literal can sit', () => {
+		expect(files).toEqual(
+			expect.arrayContaining([
+				'src/hooks.server.ts',
+				'src/routes/+error.svelte',
+				'src/lib/features/record/methodNames.json',
+				'scripts/build-og.ts',
+			]),
+		);
 	});
 
 	it('is found in every place a string can sit, and not in comments', () => {
@@ -95,15 +134,27 @@ describe('the product name', () => {
 		<p>Source: Transit.</p>`;
 		expect(productStrings('Example.svelte', component)).toEqual([
 			'Transit has no record',
-			' · Transit',
+			'· Transit',
 			'· Transit',
 			'Transit',
 			'About Transit',
-			' de Transit',
+			'de Transit',
 			'Source: Transit.',
 		]);
 		expect(
-			productStrings('example.ts', "/** Transit */ export const t = ['Transit’s', 'transit'];"),
-		).toEqual(['Transit’s']);
+			productStrings('example.ts', "/** Transit */ export const t = ['Transit’s', 'TRANSIT'];"),
+		).toEqual(['Transit’s', 'TRANSIT']);
+		expect(productStrings('example.json', '{ "label": "About Transit" }')).toEqual([
+			'About Transit',
+		]);
+	});
+
+	it('leaves the ordinary word and code values alone', () => {
+		expect(
+			productStrings(
+				'example.ts',
+				"export const t = ['Public transit agencies publish timetables.', 'transit', 'TRANSIT_E2E_PORT', 'transit.yesid.dev'];",
+			),
+		).toEqual([]);
 	});
 });
