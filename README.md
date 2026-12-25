@@ -1,15 +1,15 @@
-# Transit
+# transitstats.ca
 
 [![web](https://github.com/yesid-dev/transit/actions/workflows/web.yml/badge.svg?branch=main)](https://github.com/yesid-dev/transit/actions/workflows/web.yml)
 
-Transit is an independent public record of Canadian transit service, for every
-agency declared in [apps/db/config/providers](apps/db/config/providers). It keeps
+transitstats.ca is an independent public record of Canadian transit service, for
+every agency declared in [apps/db/config/providers](apps/db/config/providers). It keeps
 the agencies' GTFS and GTFS-Realtime feeds, shows what is running now, and
 answers how reliable lines, stops and whole networks have been, in English and
-French. When an agency does not publish a value, Transit shows it as unknown or
-not measured instead of estimating it.
+French. When an agency does not publish a value, transitstats.ca shows it as
+unknown or not measured instead of estimating it.
 
-Live at [transit.yesid.dev](https://transit.yesid.dev).
+Live at [transitstats.ca](https://transitstats.ca).
 
 ## Architecture
 
@@ -50,7 +50,7 @@ Design tokens, motion and shared UI come from the one
 | | Website | Public data | Changes when |
 | --- | --- | --- | --- |
 | Staging | [transit1.yesid.dev](https://transit1.yesid.dev) | `data1.yesid.dev` | a change merges to `main` |
-| Production | [transit.yesid.dev](https://transit.yesid.dev) | `data.yesid.dev` | a maintainer promotes a commit staging has served |
+| Production | [transitstats.ca](https://transitstats.ca) | `data.yesid.dev` | a maintainer promotes a commit staging has served |
 
 Both sites share one Engine, live publisher and clean storage. Those are released
 separately, never by a merge.
@@ -114,5 +114,5 @@ the served host.
 ## License
 
 Source code is licensed under the [MIT License](LICENSE). Agency data, map
-data, fonts and third-party notices are listed in [NOTICE](NOTICE). Transit is
-not affiliated with any transit agency.
+data, fonts and third-party notices are listed in [NOTICE](NOTICE).
+transitstats.ca is not affiliated with any transit agency.
