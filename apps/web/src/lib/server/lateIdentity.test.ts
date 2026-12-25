@@ -99,6 +99,21 @@ it('stops the whole confirmation 20 s after the request started', async () => {
 	}
 });
 
+it.each(['41 or 1=1', 'a@b.ca', '<b>41</b>', '4'.repeat(33)])(
+	'keeps an ID that is not short and plain out of the log: %j',
+	(id) => {
+		const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		logPending({ kind: 'line', id: lineIdSchema().parse(id) }, scope.city, 'record');
+		expect(log).toHaveBeenCalledExactlyOnceWith({
+			event: 'detail_page_pending',
+			city: 'demo',
+			kind: 'line',
+			reason: 'record',
+		});
+		log.mockRestore();
+	},
+);
+
 it('logs what a waiting page waits for, and names only lines and stops', () => {
 	const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
 	logPending(line, scope.city, 'timetable');

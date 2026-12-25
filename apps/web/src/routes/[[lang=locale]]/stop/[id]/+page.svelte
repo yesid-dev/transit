@@ -121,7 +121,7 @@
 		confirming={data.confirming}
 		view={data.frameLive ? 'live' : 'record'}
 		waiting={data.frameLive
-			? { shape: 'reading', live: true }
+			? { shape: { shape: 'answer', actions: false }, liveAnswer: true }
 			: { shape: { shape: 'answer', comparison: true } }}
 	>
 		{#snippet heading()}

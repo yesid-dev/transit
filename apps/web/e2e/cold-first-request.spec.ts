@@ -29,7 +29,9 @@ async function coldCity(page: Page, answer: 'held' | 'refused') {
 	).json();
 	const fixture = `schedule:${randomUUID()}${answer === 'refused' ? ':refused' : ''}`;
 	const hold = new URLSearchParams({ fixture });
-	await page.request.post(`${data}/__overview/hold?${hold}`, { failOnStatusCode: true });
+	// A refused reading is answered at once, so it leaves nothing held behind.
+	if (answer === 'held')
+		await page.request.post(`${data}/__overview/hold?${hold}`, { failOnStatusCode: true });
 	const headers = {
 		'x-transit-fixture-scope': 'cold-city',
 		'x-transit-fixture-schedule-hold': fixture,
@@ -41,6 +43,29 @@ async function coldCity(page: Page, answer: 'held' | 'refused') {
 		release: () => page.request.post(`${data}/__overview/release?${hold}`),
 	};
 }
+
+/** What the page asks again, listened to before it opens: its first ask can come at any time. */
+function listenToAsks(page: Page) {
+	const asked: string[] = [];
+	page.on('request', (request) => {
+		const url = new URL(request.url());
+		if (url.pathname === '/api/record-recovery') asked.push(url.searchParams.get('readings') ?? '');
+	});
+	return asked;
+}
+/**
+ * Jumps the page's clock until it has asked so many times. The page sets its next timer only once it
+ * has read the last answer, so a jump that comes too early is made again.
+ */
+const jumpToAsk = (page: Page, asked: string[], times: number, step: number) =>
+	expect
+		.poll(async () => {
+			if (asked.length < times) await page.clock.fastForward(step);
+			return asked.length;
+		})
+		.toBeGreaterThanOrEqual(times);
+/** The screen's usual steps: about 5 s after the first answer, then 15 s. */
+const steps = [5_001, 15_001];
 
 const subjects = [
 	{
@@ -144,19 +169,14 @@ for (const locale of ['en', 'fr'] as const) {
 	}
 
 	test(`${locale} a trip waits for late live feeds and says so in place`, async ({ page }) => {
+		const asked = listenToAsks(page);
 		await page.clock.install();
 		const response = await page.goto(`${prefix}/trip/unavailable-trip?provider=stm`);
 		expect(response?.status()).toBe(200);
 		await expect(page.locator('html[data-hydrated]')).toBeAttached();
 		const heading = page.getByRole('heading', { level: 1 });
 		await expect(heading).toHaveText(fr ? 'Trajet unavailable-trip' : 'Trip unavailable-trip');
-		for (const step of [5_001, 15_001]) {
-			const answered = page.waitForResponse(
-				(res) => new URL(res.url()).pathname === '/api/record-recovery',
-			);
-			await page.clock.fastForward(step);
-			expect((await answered).ok()).toBe(true);
-		}
+		for (const [index, step] of steps.entries()) await jumpToAsk(page, asked, index + 1, step);
 		await expect(
 			page.getByText(
 				fr
@@ -195,6 +215,10 @@ for (const locale of ['en', 'fr'] as const) {
 			),
 		).toBeVisible();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(fr ? 'Ligne 24' : 'Line 24');
+		// Nothing is on its way any more, so nothing looks as if it were.
+		await expect(
+			page.getByRole('main').locator('[data-slot="skeleton"]').filter({ visible: true }),
+		).toHaveCount(0);
 		await expect(errorPage(page)).toHaveCount(0);
 		await expect(noindex(page)).toHaveCount(1);
 
@@ -257,12 +281,7 @@ for (const locale of ['en', 'fr'] as const) {
 			page,
 		}) => {
 			const cold = await coldCity(page, 'refused');
-			const asked: string[] = [];
-			page.on('request', (request) => {
-				const url = new URL(request.url());
-				if (url.pathname === '/api/record-recovery')
-					asked.push(url.searchParams.get('readings') ?? '');
-			});
+			const asked = listenToAsks(page);
 			await page.clock.install();
 			const response = await page.goto(
 				`${prefix}${path}?provider=${cold.city}&frameMode=record&${dates}`,
@@ -272,14 +291,9 @@ for (const locale of ['en', 'fr'] as const) {
 			await expect(page.getByRole('heading', { level: 1 })).toHaveText(heading);
 			await expect(page.getByRole('main').locator('[data-record-busy]')).toBeVisible();
 
-			// The screen's usual steps: about 5 s after the first answer, then 15 s.
-			for (const step of [5_001, 15_001]) {
-				const answered = page.waitForResponse(
-					(res) => new URL(res.url()).pathname === '/api/record-recovery',
-				);
+			for (const [index, step] of steps.entries()) {
 				await expect(page.getByText(sentence)).toHaveCount(0);
-				await page.clock.fastForward(step);
-				expect((await answered).ok()).toBe(true);
+				await jumpToAsk(page, asked, index + 1, step);
 			}
 			await expect(page.getByText(sentence)).toBeVisible();
 			const retry = page.getByRole('button', { name: fr ? 'Réessayer' : 'Try again' });

@@ -6,8 +6,12 @@ import { parseCityId } from '#lib/engine/cityId.ts';
 import ConfirmSubjectCutHarness from './ConfirmSubjectCutHarness.svelte';
 import ConfirmSubjectHarness from './ConfirmSubjectHarness.svelte';
 
-const { language, reloadPage, navigating, reportClientError } = vi.hoisted(() => ({
-	navigating: { complete: null as Promise<void> | null },
+const { language, reloadPage, navigating, page, reportClientError } = vi.hoisted(() => ({
+	navigating: { to: null as { url: URL } | null, complete: null as Promise<void> | null },
+	page: {
+		url: new URL('https://transit.test/lines/41?provider=demo'),
+		route: { id: '/[[lang=locale]]/lines/[id]' },
+	},
 	reportClientError: vi.fn(),
 	language: { value: 'en' as 'en' | 'fr' },
 	reloadPage: vi.fn<(href: string, stillWanted: () => boolean) => Promise<boolean>>(),
@@ -19,10 +23,7 @@ vi.mock('#lib/i18n/index.ts', async (importOriginal) => ({
 vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn() }));
 vi.mock('$app/state', () => ({
 	navigating,
-	page: {
-		url: new URL('https://transit.test/lines/41?provider=demo'),
-		route: { id: '/[[lang=locale]]/lines/[id]' },
-	},
+	page,
 }));
 vi.mock('#lib/site/pageReload.ts', () => ({ reloadPage }));
 vi.mock('#lib/site/clientReport.ts', () => ({ reportClientError }));
@@ -55,7 +56,8 @@ beforeEach(() => {
 	vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
 	vi.stubGlobal('fetch', fetcher);
 	fetcher.mockReset().mockImplementation(async () => Response.json({}));
-	navigating.complete = null;
+	navigating.to = navigating.complete = null;
+	page.url = new URL('https://transit.test/lines/41?provider=demo');
 	reportClientError.mockReset();
 	reloadPage.mockReset().mockReturnValue(new Promise(() => {}));
 });
@@ -122,6 +124,41 @@ it('shows no failure to a visitor who is leaving while the page reloads', async 
 	unmount();
 	leaving.resolve();
 	await vi.advanceTimersByTimeAsync(1);
+	expect(reportClientError).not.toHaveBeenCalled();
+});
+
+it('drops its reload once the visitor is on the way elsewhere or the address has changed', async () => {
+	render(ConfirmSubjectHarness, subject(Promise.resolve(available(true))));
+	await vi.advanceTimersByTimeAsync(1);
+	const [href, stillWanted] = reloadPage.mock.lastCall!;
+	expect(href).toBe('https://transit.test/lines/41?provider=demo');
+	expect(stillWanted()).toBe(true);
+	navigating.to = { url: new URL('https://transit.test/lines') };
+	expect(stillWanted()).toBe(false);
+	navigating.to = null;
+	page.url = new URL('https://transit.test/lines/41?provider=demo&direction=1');
+	expect(stillWanted()).toBe(false);
+});
+
+it('loads the page again when the visitor stayed after all, once the last click is over', async () => {
+	const [first, second] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+	reloadPage.mockImplementationOnce(async () => {
+		navigating.to = { url: new URL('https://transit.test/lines') };
+		navigating.complete = first.promise;
+		return false;
+	});
+	render(ConfirmSubjectHarness, subject(Promise.resolve(available(true))));
+	await vi.advanceTimersByTimeAsync(1);
+	// A second click replaces the first, which ends as aborted.
+	navigating.complete = second.promise;
+	first.reject(new Error('navigation aborted'));
+	await vi.advanceTimersByTimeAsync(1);
+	expect(reloadPage).toHaveBeenCalledTimes(1);
+	navigating.to = navigating.complete = null;
+	second.reject(new Error('navigation cancelled'));
+	await vi.advanceTimersByTimeAsync(1);
+	expect(reloadPage).toHaveBeenCalledTimes(2);
+	expect(screen.queryByText('Transit could not load this line right now.')).toBeNull();
 	expect(reportClientError).not.toHaveBeenCalled();
 });
 

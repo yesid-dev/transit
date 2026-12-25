@@ -97,6 +97,29 @@ it('starts its own read once an earlier request left one that never settles', as
 	expect(asked('/cities')).toHaveLength(2);
 });
 
+it('ignores an old read that settles after a newer one', async () => {
+	const [oldCities, oldSchedule] = [Promise.withResolvers(), Promise.withResolvers()];
+	let cities: Promise<unknown> = oldCities.promise;
+	let schedule: Promise<unknown> = oldSchedule.promise;
+	query.mockImplementation(({ path }) => (path === '/cities' ? cities : schedule));
+	readTimetable(options);
+	await vi.advanceTimersByTimeAsync(20_000);
+	const newer = { ...edition, date: '2026-11-23' };
+	cities = Promise.resolve(answer(catalog));
+	schedule = Promise.resolve(answer({ schedule: newer }));
+	const next = readTimetable(options);
+	await expect(next.loadCatalog()).resolves.toBe(catalog);
+	await expect(next.loadEdition(DEMO)).resolves.toBe(newer);
+
+	// The old list would drop the city, and the old timetable is a day behind.
+	oldCities.resolve(answer({ ...catalog, providers: [] }));
+	oldSchedule.resolve(answer({ schedule: edition }));
+	await vi.advanceTimersByTimeAsync(1);
+	const later = readTimetable(options);
+	await expect(later.loadCatalog()).resolves.toBe(catalog);
+	await expect(later.loadEdition(DEMO)).resolves.toBe(newer);
+});
+
 it('shares a timetable read until it is older than any answer may take', async () => {
 	let schedule: Promise<unknown> = new Promise(() => {});
 	query.mockImplementation(({ path }) =>

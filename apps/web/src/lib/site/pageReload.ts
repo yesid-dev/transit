@@ -9,9 +9,16 @@ const LAYOUT_AND_PAGE = '11';
 function dataAddress(href: string): string {
 	const url = new URL(href);
 	url.hash = '';
-	url.pathname = url.pathname.replace(/\/$/, '') + '/__data.json';
+	url.pathname = url.pathname.endsWith('.html')
+		? `${url.pathname}__data.json`
+		: `${url.pathname.replace(/\/$/, '')}/__data.json`;
 	url.searchParams.append('x-sveltekit-invalidated', LAYOUT_AND_PAGE);
 	return url.href;
+}
+
+/** Stops a download nobody will read. One that already broke has nothing left to stop. */
+function drop(stream: { cancel: () => Promise<void> } | null | undefined): void {
+	void stream?.cancel().catch(() => {});
 }
 
 /** The first line of a page's data says whether it can be drawn; the rest are its late readings. */
@@ -26,7 +33,7 @@ async function firstLine(body: ReadableStream<Uint8Array>): Promise<string> {
 		const end = text.indexOf('\n');
 		if (end < 0) continue;
 		// Settles only once the other copy of the stream is done too.
-		void reader.cancel();
+		drop(reader);
 		return text.slice(0, end);
 	}
 }
@@ -45,17 +52,28 @@ function drawable({ type, nodes }: PageAnswer): boolean {
 	);
 }
 
+async function startsAsPage(body: ReadableStream<Uint8Array>): Promise<boolean> {
+	try {
+		return drawable(JSON.parse(await firstLine(body)) as PageAnswer);
+	} catch {
+		return false;
+	}
+}
+
 /** The page's data, already known to be usable; null when offline, cut, late, refused or not data. */
 async function usableAnswer(address: string): Promise<Response | null> {
 	const cut = new AbortController();
 	const limit = setTimeout(() => cut.abort(), ANSWER_LIMIT_MS);
 	try {
 		const response = await fetch(address, { signal: cut.signal });
-		if (!response.ok || !response.body) return null;
+		if (!response.ok || !response.body) {
+			drop(response.body);
+			return null;
+		}
 		const [read, kept] = response.body.tee();
-		if (drawable(JSON.parse(await firstLine(read)) as PageAnswer))
+		if (await startsAsPage(read))
 			return new Response(kept, { status: response.status, headers: response.headers });
-		void kept.cancel();
+		drop(kept);
 		return null;
 	} catch {
 		return null;
@@ -74,7 +92,7 @@ export async function reloadPage(href: string, stillWanted: () => boolean): Prom
 	const address = dataAddress(href);
 	let answer = await usableAnswer(address);
 	if (!answer || !stillWanted()) {
-		void answer?.body?.cancel();
+		drop(answer?.body);
 		return false;
 	}
 	const network = globalThis.fetch;
@@ -91,7 +109,7 @@ export async function reloadPage(href: string, stillWanted: () => boolean): Prom
 		await refreshAll();
 	} finally {
 		if (globalThis.fetch === handOver) globalThis.fetch = network;
-		void answer?.body?.cancel();
+		drop(answer?.body);
 	}
 	return true;
 }

@@ -70,6 +70,29 @@ it.each([
 	expect(globalThis.fetch).toBe(network);
 });
 
+it.each([
+	['is not data', '<!doctype html>\n', wanted],
+	['is no longer wanted', `${loaded}\n`, () => false],
+])('stops the download when the answer %s', async (_, start, stillWanted) => {
+	const cancel = vi.fn();
+	const body = new ReadableStream<Uint8Array>({
+		start: (controller) => controller.enqueue(new TextEncoder().encode(start)),
+		cancel,
+	});
+	network.mockResolvedValueOnce(new Response(body));
+	await expect(reloadPage(href, stillWanted)).resolves.toBe(false);
+	await vi.waitFor(() => expect(cancel).toHaveBeenCalledOnce());
+});
+
+it('asks for the data of an address that ends in .html as SvelteKit does', async () => {
+	network.mockResolvedValue(new Response(null, { status: 502 }));
+	await reloadPage('https://transit.test/lines/24.html', wanted);
+	expect(network).toHaveBeenCalledExactlyOnceWith(
+		'https://transit.test/lines/24.html__data.json?x-sveltekit-invalidated=11',
+		expect.anything(),
+	);
+});
+
 it('gives up on a silent server after 20 s', async () => {
 	vi.useFakeTimers();
 	network.mockImplementationOnce(

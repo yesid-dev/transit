@@ -93,6 +93,9 @@ export async function confirmInBudget(
 	return { state: 'pending', confirming: { from, to, identity: streamed(identity) } };
 }
 
+/** An ID comes from the address, so only a short plain one is written to the log. */
+const PLAIN_ID = /^[a-z\d-]{1,32}$/iu;
+
 /**
  * One log line for each page drawn before its subject was confirmed, and what it waited for. These
  * pages answer 200, so nothing else in the log says that a visitor met a cold or busy server.
@@ -102,7 +105,9 @@ export function logPending(
 	city: CityId,
 	waitsFor: 'city_list' | 'timetable' | 'record' | 'live',
 ): void {
-	console.warn({ event: 'detail_page_pending', city, ...subject, reason: waitsFor });
+	const { kind } = subject;
+	const id = 'id' in subject && PLAIN_ID.test(subject.id) ? { id: subject.id } : {};
+	console.warn({ event: 'detail_page_pending', city, kind, ...id, reason: waitsFor });
 }
 
 /** Has the browser load the page again once its subject is confirmed. A missing one needs nothing. */

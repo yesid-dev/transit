@@ -101,6 +101,15 @@
 		isSettled(identity) ? identity : arrived?.from === identity ? arrived.result : null,
 	);
 
+	/** Settles once the visitor has stopped going elsewhere: a second click replaces the first. */
+	async function arrival() {
+		let waited: Promise<void> | null = null;
+		while (navigating.complete && navigating.complete !== waited) {
+			waited = navigating.complete;
+			await waited.catch(() => {});
+		}
+	}
+
 	const subject = $derived(
 		[city, kind, id, parameters, mode, confirming.from, confirming.to].join('/'),
 	);
@@ -128,11 +137,17 @@
 		}
 		async function refresh() {
 			refreshes += 1;
-			await reloadPage(page.url.href, () => current);
+			const { href } = page.url;
+			// Never draw this page over the one the visitor is opening, or under a changed address.
+			const here = () => current && !navigating.to && page.url.href === href;
+			await reloadPage(href, here);
+			const left = !here();
 			// A visitor on the way to another page must not see this one fail behind them.
-			await navigating.complete?.catch(() => {});
+			await arrival();
 			// A new answer ends this effect; without one the page would wait for nothing.
-			if (current) giveUp();
+			if (!current) return;
+			if (left && refreshes < REFRESH_LIMIT) void refresh();
+			else giveUp();
 		}
 		untrack(() => {
 			if (refreshes < REFRESH_LIMIT) void refresh();
@@ -187,7 +202,11 @@
 	<Surface>
 		<RecordScreen>
 			<!-- Waiting for a turn is still waiting: the shell keeps the rail and the footer's place. -->
-			<div data-slot="screen-content" data-record-pending={view === 'unavailable' ? undefined : ''}>
+			<div
+				data-slot="screen-content"
+				data-record-pending={view === 'unavailable' ? undefined : ''}
+				class:ended={view === 'unavailable'}
+			>
 				<RecordGroup class="gap-(--space-card-gap) py-(--space-card-gap)">
 					{#if tight}
 						<div data-screen-intro class="min-[1280px]:-mb-4">{@render heading()}</div>
@@ -225,6 +244,10 @@
 {/if}
 
 <style>
+	/* Nothing is on its way any more: the title's placeholders keep their room, so nothing moves. */
+	.ended :global([data-slot='skeleton']) {
+		visibility: hidden;
+	}
 	@media (scripting: none) {
 		.scripted {
 			display: none;
