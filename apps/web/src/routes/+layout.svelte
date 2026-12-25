@@ -560,19 +560,16 @@
 						>
 					</p>
 				{/snippet}
+				<!-- The kit draws its tagline after the brand and has no place below it. A visitor reads what
+				     the site is before who wrote its code, so the brand snippet draws both, in that order. -->
 				<SiteFooter
 					edge="hazard"
-					tagline={footerWords.tagline}
+					tagline=""
 					groups={footerGroups}
 					statusStart={legalRoute ? legalStatus : undefined}
 				>
 					{#snippet brand()}
 						<BrandCluster productHref={localizeHref('/', locale, data.providerId)} />
-						<p class="mt-2 text-xs text-pretty text-muted-foreground" data-slot="ai-note">
-							{footerWords.aiNote.before}<a class="text-primary underline" href={REPOSITORY_URL}
-								>{footerWords.aiNote.link}</a
-							>{footerWords.aiNote.after}
-						</p>
 						{#if !legalRoute}
 							<p class="mt-2 text-xs text-muted-foreground">
 								{#if footerAttribution}
@@ -598,6 +595,14 @@
 								>
 							</p>
 						{/if}
+						<p class="mt-2 text-xs text-muted-foreground" data-slot="footer-tagline">
+							{footerWords.tagline}
+						</p>
+						<p class="mt-2 text-xs text-pretty text-muted-foreground" data-slot="ai-note">
+							{footerWords.aiNote.before}<a class="text-primary underline" href={REPOSITORY_URL}
+								>{footerWords.aiNote.link}</a
+							>{footerWords.aiNote.after}
+						</p>
 					{/snippet}
 				</SiteFooter>
 			{/if}
@@ -606,6 +611,10 @@
 </SiteRoot>
 
 <style>
+	/* The kit's own tagline is empty here, and its margin with it. */
+	:global([data-slot='footer'] .footer-brand > span:empty) {
+		display: none;
+	}
 	/* The map camera uses viewport coordinates independently of the reading frame. */
 	.map-flow {
 		position: fixed;

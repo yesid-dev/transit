@@ -55,6 +55,14 @@ it.each([
 		expect(footer.querySelector('[data-slot="ai-note"]')!.textContent!.trim()).toBe(
 			before + link + after,
 		);
+		// A visitor reads what the site is first, and the kit's own tagline stays empty.
+		const lines = [...footer.querySelectorAll('.footer-brand > p, .footer-brand > span:empty')];
+		expect(lines.slice(-3).map((line) => line.getAttribute('data-slot'))).toEqual([
+			'footer-tagline',
+			'ai-note',
+			null,
+		]);
+		expect(within(footer).getAllByText(footerCopy[locale].tagline)).toHaveLength(1);
 		const links = footer.querySelectorAll<HTMLAnchorElement>('a[href*="github.com"]');
 		expect([...links].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
 			[link, REPOSITORY_URL],
