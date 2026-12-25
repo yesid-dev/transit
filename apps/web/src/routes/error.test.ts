@@ -44,7 +44,7 @@ describe('error route', () => {
 		);
 		expect(screen.queryByTestId('terminal-line')).not.toBeInTheDocument();
 		expect(container.querySelectorAll('[data-testid="hazard-tape"]')).toHaveLength(1);
-		expect(document.title).toBe('404 · This page does not exist · Transit');
+		expect(document.title).toBe('404 · This page does not exist · transitstats.ca');
 		// The layout owns robots; the built-page spec verifies the single noindex tag.
 		expect(document.head.querySelector('meta[name="robots"]')).toBeNull();
 	});
@@ -88,7 +88,7 @@ describe('error route', () => {
 		expect(screen.getByTestId('construction-scene')).toBeInTheDocument();
 		expect(screen.queryByTestId('error-label')).not.toBeInTheDocument();
 		expect(screen.queryByTestId('terminal-line')).not.toBeInTheDocument();
-		expect(document.title).toBe(`404 · ${heading} · Transit`);
+		expect(document.title).toBe(`404 · ${heading} · transitstats.ca`);
 	});
 
 	it.each([
@@ -108,22 +108,22 @@ describe('error route', () => {
 		[
 			'en',
 			'/stop/57135?provider=stm',
-			'Transit could not load this stop right now.',
+			'transitstats.ca could not load this stop right now.',
 			'Try again in a moment.',
 			'Try again',
 			'Back to the overview',
 			'/',
-			'503 · Temporarily unavailable · Transit',
+			'503 · Temporarily unavailable · transitstats.ca',
 		],
 		[
 			'fr',
 			'/fr/stop/57135?provider=stm',
-			'Transit n’a pas pu charger cet arrêt pour le moment.',
+			'transitstats.ca n’a pas pu charger cet arrêt pour le moment.',
 			'Réessayez dans un instant.',
 			'Réessayer',
 			'Retour à l’aperçu',
 			'/fr',
-			'503 · Temporairement indisponible · Transit',
+			'503 · Temporairement indisponible · transitstats.ca',
 		],
 	] as const)(
 		'draws the load’s own sentence and no out-of-service sign for a temporarily unavailable page (%s)',

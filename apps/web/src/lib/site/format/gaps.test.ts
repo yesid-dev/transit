@@ -47,7 +47,7 @@ describe('a service date Transit cannot show', () => {
 	it.each(dayReasons)('%s is Transit’s gap on Fleet supply and Blocks', (reason) => {
 		for (const locale of ['en', 'fr'] as const) {
 			const fleet = formatFleetSupplyReason(reason, locale, agency);
-			expect(fleet).toMatch(/Transit/u);
+			expect(fleet).toMatch(/transitstats\.ca/u);
 			expect(fleet).not.toMatch(jargon);
 			expect(formatBlocksReason(reason, locale, agency)).toBe(fleet);
 		}
@@ -66,23 +66,23 @@ describe('a service date Transit cannot show', () => {
 				},
 				locale,
 			);
-			expect(status).toMatch(/Transit/u);
+			expect(status).toMatch(/transitstats\.ca/u);
 			expect(status).not.toMatch(jargon);
 		}
 	});
 
 	it('says Transit has no blocks for the date, apart from an agency that publishes none', () => {
 		expect(formatBlocksReason('requires_v13', 'en', agency)).toBe(
-			'Transit has no blocks for this service date. Look up a vehicle shift by vehicle number or line instead.',
+			'transitstats.ca has no blocks for this service date. Look up a vehicle shift by vehicle number or line instead.',
 		);
 		expect(formatBlockTrackingBanner('not_tracked', 'fr', agency)).toBe(
-			'Transit n’a aucun bloc de service pour cette date de service. Les quarts des véhicules sont affichés à la place.',
+			'transitstats.ca n’a aucun bloc de service pour cette date de service. Les quarts des véhicules sont affichés à la place.',
 		);
 	});
 
 	it('keeps vehicle positions Transit did not receive as Transit’s gap', () => {
 		expect(formatFleetSupplyReason('capture_gap', 'en', agency)).toBe(
-			'Transit did not receive vehicle positions for enough of this service date to measure it.',
+			'transitstats.ca did not receive vehicle positions for enough of this service date to measure it.',
 		);
 	});
 });

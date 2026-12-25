@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { csvText } from '../../tests/csv.ts';
 import { scalarCell, spreadsheetCsv } from './spreadsheetCsv.ts';
 
-const source = 'STM open data, CC BY 4.0, computed by Transit';
+const source = 'STM open data, CC BY 4.0, computed by transitstats.ca';
 const licence = 'https://creativecommons.org/licenses/by/4.0/';
 
 async function write(chunks: (string | Uint8Array)[], lang: 'en' | 'fr' = 'en') {

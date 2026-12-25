@@ -247,8 +247,7 @@ export const ROADMAP_ENTRIES: readonly RoadmapEntry[] = [
 			fr: 'Dit à qui revient chaque lacune',
 		},
 		description: {
-			// name-grammar
-			en: `When live data is late or missing, ${PRODUCT_NAME} says why: the agency published data that could not be read, its feed did not answer, or ${PRODUCT_NAME} itself fell behind. Each agency’s feeds are also checked every day against the open standard.`,
+			en: `When live data is late or missing, ${PRODUCT_NAME} says why: the agency published data that could not be read, its feed did not answer, or ${PRODUCT_NAME} fell behind. Each agency’s feeds are also checked every day against the open standard.`,
 			fr: `Quand des données en direct sont en retard ou absentes, ${PRODUCT_NAME} dit pourquoi\u00a0: la société de transport a publié des données illisibles, son flux n’a pas répondu, ou ${PRODUCT_NAME} a pris du retard. Les flux de chaque société sont aussi vérifiés chaque jour par rapport à la norme ouverte.`,
 		},
 		screens: ['map', 'status'],
@@ -270,10 +269,8 @@ export const ROADMAP_ENTRIES: readonly RoadmapEntry[] = [
 		id: 'steadier',
 		state: 'in-progress',
 		title: {
-			// name-grammar
-			en: `A steadier ${PRODUCT_NAME}`,
-			// name-grammar
-			fr: `Un ${PRODUCT_NAME} plus solide`,
+			en: 'A steadier site',
+			fr: 'Un site plus solide',
 		},
 		description: {
 			en: `Riders now read ${PRODUCT_NAME} every day, so new work is tried on a preview site first and reaches this one only once it has been checked. We are also tidying the code so that each number is computed in one place.`,

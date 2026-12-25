@@ -34,7 +34,7 @@ it('dates each run of low-coverage days after the days without readings', () => 
 		days_excluded_low_coverage: ['2026-11-13', '2026-11-12', '2026-11-16'],
 	};
 	expect(recordMapGapNotes(gaps, 'en')).toEqual([
-		'Transit has no saved live readings for 20 November 2026.',
+		'transitstats.ca has no saved live readings for 20 November 2026.',
 		'12 to 13 November 2026: 2 days excluded (under 25% of scheduled stops observed).',
 		'16 November 2026: 1 day excluded (under 25% of scheduled stops observed).',
 	]);

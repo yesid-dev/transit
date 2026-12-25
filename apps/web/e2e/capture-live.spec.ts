@@ -155,7 +155,7 @@ test('Live alerts display capture evidence and distinguish unsupported coverage'
 		await expect(about).toContainText(
 			fr
 				? 'Les avis en vigueur en ce moment, dans les dernières données reçues.'
-				: 'Notices in effect at this moment, in the data Transit last received.',
+				: 'Notices in effect at this moment, in the data transitstats.ca last received.',
 		);
 		await expect(about).toContainText(fr ? 'Quand un avis compte' : 'How a notice counts');
 		await expect(about).toContainText(

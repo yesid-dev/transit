@@ -14,8 +14,8 @@ const OUT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../static/og')
 
 const renderer = createOgCardRenderer(ogFontFiles);
 const card = (path: string, locale: 'en' | 'fr', title?: string) => ({
-	eyebrow: DEPLOYMENT_IDENTITY.name.toUpperCase(),
-	hostname: 'transit.yesid.dev',
+	eyebrow: DEPLOYMENT_IDENTITY.name,
+	hostname: DEPLOYMENT_IDENTITY.name,
 	title: title ?? resolveCardTitle(path, locale),
 	subtitle: shareCopy(path, locale).support,
 	cta: shareCopy(path, locale).cta,

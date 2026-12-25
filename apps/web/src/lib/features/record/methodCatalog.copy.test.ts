@@ -20,10 +20,10 @@ it.each([
 });
 
 it.each([
-	['en', 'About Transit', 'Who publishes it', 'Seen an error?', 'Email contact@yesid.dev'],
+	['en', 'About transitstats.ca', 'Who publishes it', 'Seen an error?', 'Email contact@yesid.dev'],
 	[
 		'fr',
-		'À propos de Transit',
+		'À propos de transitstats.ca',
 		'Qui le publie',
 		'Vous avez vu une erreur\u00a0?',
 		'Écrire à contact@yesid.dev',

@@ -176,8 +176,8 @@ function answerWith(body: unknown) {
 }
 
 it.each([
-	['en', 'Transit has no archived timetable for 13 to 15 October 2026.'],
-	['fr', 'Transit n’a pas d’horaire archivé pour la période du 13 au 15 octobre 2026.'],
+	['en', 'transitstats.ca has no archived timetable for 13 to 15 October 2026.'],
+	['fr', 'transitstats.ca n’a pas d’horaire archivé pour la période du 13 au 15 octobre 2026.'],
 ] as const)(
 	'shows a dated archive gap once when the October selection has no readings (%s)',
 	async (locale, note) => {

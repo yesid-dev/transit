@@ -1,4 +1,5 @@
 import { intl, type Locale } from '#lib/i18n/copy.ts';
+import { PRODUCT_NAME } from '../deployment.ts';
 import { presenterCopy } from '../presenter.copy.ts';
 
 export function searchCount(value: number, locale: Locale): string {
@@ -194,15 +195,19 @@ export function cityList(cities: readonly string[], locale: Locale): string | nu
 	return names.length ? new Intl.ListFormat(locale).format(names) : null;
 }
 
-/** A sentence's first letter in capitals, as when generated text opens it. */
-export function sentenceStart(text: string): string {
-	return text.charAt(0).toLocaleUpperCase() + text.slice(1);
+/**
+ * A sentence's first letter in capitals, as when generated text opens it. The product's name is an
+ * address and keeps its lower case.
+ */
+export function sentenceStart(text: string, locale?: Locale): string {
+	if (text.startsWith(PRODUCT_NAME)) return text;
+	return text.charAt(0).toLocaleUpperCase(locale) + text.slice(1);
 }
 
 /** The muted second line of a phone row: the secondary facts as one sentence, no labels. */
 export function rowSentence(parts: readonly (string | null | undefined | false)[], locale: Locale) {
 	const text = parts.filter(Boolean).join(', ');
-	return text ? text.charAt(0).toLocaleUpperCase(locale) + text.slice(1) : null;
+	return text ? sentenceStart(text, locale) : null;
 }
 
 export function showAllStops(count: number, locale: Locale) {

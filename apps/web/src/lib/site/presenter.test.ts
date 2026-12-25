@@ -57,6 +57,7 @@ import {
 	rankingComparison,
 	recordStamp,
 	rowSentence,
+	sentenceStart,
 	roomOnBoardUnavailable,
 	scheduledClock,
 	serviceTime,
@@ -76,11 +77,11 @@ import { livePause } from '#lib/live/livePause.ts';
 it.each([
 	['en', false, 'Example Transit does not publish room on board.'],
 	['fr', false, 'Example Transit ne publie pas la place à bord.'],
-	['en', true, 'Transit did not record room on board for Example Transit on these dates.'],
+	['en', true, 'transitstats.ca did not record room on board for Example Transit on these dates.'],
 	[
 		'fr',
 		true,
-		'Transit n’a pas relevé la place à bord des véhicules d’Example Transit à ces dates.',
+		'transitstats.ca n’a pas relevé la place à bord des véhicules d’Example Transit à ces dates.',
 	],
 	['en', undefined, 'Room-on-board data is unavailable for these dates.'],
 	['fr', undefined, 'Les données sur la place à bord sont indisponibles à ces dates.'],
@@ -576,8 +577,8 @@ it.each([
 );
 
 it.each([
-	['en', 'Transit · 24 · Sherbrooke. 19 to 25 Nov 2026. https://t.test/lines/24'],
-	['fr', 'Transit · 24 · Sherbrooke. Du 19 au 25 nov. 2026. https://t.test/lines/24'],
+	['en', 'transitstats.ca · 24 · Sherbrooke. 19 to 25 Nov 2026. https://t.test/lines/24'],
+	['fr', 'transitstats.ca · 24 · Sherbrooke. Du 19 au 25 nov. 2026. https://t.test/lines/24'],
 ] as const)('opens a %s citation sentence with a capital, even on a date', (locale, text) => {
 	const period = { from: '2026-11-19', to: '2026-11-25' };
 	expect(citeDates(period, locale)).toBe(
@@ -622,6 +623,10 @@ it.each([
 			),
 		).toBe(line);
 		expect(rowSentence([null, undefined], locale)).toBeNull();
+		expect(rowSentence(['transitstats.ca did not track this', 'late'], locale)).toBe(
+			'transitstats.ca did not track this, late',
+		);
+		expect(sentenceStart('étape', locale)).toBe('Étape');
 		expect(daysInService(7, 7, locale)).toBe(days);
 		expect(deliveryFacts(3, 1, locale)).toBe(delivery);
 		const labels = countLabels(

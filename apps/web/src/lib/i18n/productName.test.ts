@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { parse } from 'svelte/compiler';
 import { describe, expect, it } from 'vitest';
-import { PRODUCT_NAME } from '#lib/site/deployment.ts';
+import { FIRST_SITE_NAME, PRODUCT_NAME } from '#lib/site/deployment.ts';
 
 /*
  * Fails when copy spells the product name instead of reading PRODUCT_NAME.
@@ -15,7 +15,8 @@ import { PRODUCT_NAME } from '#lib/site/deployment.ts';
  * Not scanned, on purpose:
  * - lower-case "transit". It is the ordinary word, and a value in code (`gap: 'transit'`).
  *   card.test.ts checks the lower-case wordmark of the share cards.
- * - static/offline.html. A static file cannot read the constant, so a rename edits it by hand.
+ * - static/offline.html. A static file cannot read the constant; offlinePage.test.ts checks it.
+ * - The name inside an address (`https://transitstats.ca/roadmap`), which is the site's origin.
  * - The other scripts, whose messages only operators read, and comments, tests and fixtures.
  * - Text the Engine and the data proxy send. Those apps hold their own copy.
  */
@@ -37,11 +38,18 @@ const ordinaryNouns = [
 // Tests and fixtures quote rendered text and made-up agency names ("New City Transit").
 const testOnly = /\/(?:tests|__fixtures__)\/|\.(?:test|fixture)\.ts$/;
 
-/** The product's first name and its current one, in prose or in capitals, each as a whole word. */
-const spellings = ['Transit', PRODUCT_NAME]
-	.flatMap((name) => [name, name.toUpperCase()])
-	.map((name) => name.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'));
-const namesProduct = new RegExp(`(?<![\\p{L}\\d_])(?:${spellings.join('|')})(?![\\p{L}\\d_])`, 'u');
+/** The first site's name in prose or in capitals, and today's name in any case, as whole words. */
+const spellings = [
+	FIRST_SITE_NAME,
+	FIRST_SITE_NAME.toUpperCase(),
+	PRODUCT_NAME,
+	PRODUCT_NAME.toUpperCase(),
+	PRODUCT_NAME.charAt(0).toUpperCase() + PRODUCT_NAME.slice(1),
+].map((name) => name.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'));
+const namesProduct = new RegExp(
+	`(?<![\\p{L}\\d_/@.])(?:${spellings.join('|')})(?![\\p{L}\\d_])`,
+	'u',
+);
 
 /** Every string in TypeScript source, with a template's fixed parts read one by one. */
 function scriptStrings(source: string): string[] {
@@ -142,8 +150,11 @@ describe('the product name', () => {
 			'Source: Transit.',
 		]);
 		expect(
-			productStrings('example.ts', "/** Transit */ export const t = ['Transit’s', 'TRANSIT'];"),
-		).toEqual(['Transit’s', 'TRANSIT']);
+			productStrings(
+				'example.ts',
+				"/** Transit */ export const t = ['Transit’s', 'TRANSIT', 'By transitstats.ca.', 'Transitstats.ca'];",
+			),
+		).toEqual(['Transit’s', 'TRANSIT', 'By transitstats.ca.', 'Transitstats.ca']);
 		expect(productStrings('example.json', '{ "label": "About Transit" }')).toEqual([
 			'About Transit',
 		]);
@@ -153,7 +164,7 @@ describe('the product name', () => {
 		expect(
 			productStrings(
 				'example.ts',
-				"export const t = ['Public transit agencies publish timetables.', 'transit', 'TRANSIT_E2E_PORT', 'transit.yesid.dev'];",
+				"export const t = ['Public transit agencies publish timetables.', 'transit', 'TRANSIT_E2E_PORT', 'transit.yesid.dev', 'https://transitstats.ca/roadmap', 'contact@transitstats.ca'];",
 			),
 		).toEqual([]);
 	});

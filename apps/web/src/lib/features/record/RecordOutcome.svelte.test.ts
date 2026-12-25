@@ -18,7 +18,7 @@ const gapAnswer = (state: string): EngineResult<Day> => ({
 });
 const dayOne = {
 	title: 'No full day recorded yet',
-	text: 'Transit has started receiving data.',
+	text: 'transitstats.ca has started receiving data.',
 	live: null,
 };
 

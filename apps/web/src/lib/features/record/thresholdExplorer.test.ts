@@ -194,8 +194,10 @@ describe('thresholdExplorer', () => {
 			'60 of 125 stops (recorded + cancelled)',
 		);
 		expect(formatThresholdRatio(60, 100, 'en', false)).toBe('60 of 100 stop arrivals');
-		expect(formatDeltaPoints(0, 'en')).toBe('Same as Transit standard');
-		expect(formatDeltaPoints(-4.2, 'en')).toBe('-4.2 percentage points vs. Transit standard');
+		expect(formatDeltaPoints(0, 'en')).toBe('Same as the transitstats.ca standard');
+		expect(formatDeltaPoints(-4.2, 'en')).toBe(
+			'-4.2 percentage points vs. the transitstats.ca standard',
+		);
 		expect(formatDeltaPoints(3.5, 'fr')).toContain('+3,5');
 	});
 });

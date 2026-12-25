@@ -171,9 +171,8 @@ export function formatDeltaPoints(deltaPoints: number, locale: Locale): string {
 	if (rounded === 0) {
 		return choose(
 			locale,
-			// name-grammar
-			`Same as ${PRODUCT_NAME} standard`,
-			`Identique au standard ${PRODUCT_NAME}`,
+			`Same as the ${PRODUCT_NAME} standard`,
+			`Identique au standard de ${PRODUCT_NAME}`,
 		);
 	}
 	const formatted = intl
@@ -185,9 +184,8 @@ export function formatDeltaPoints(deltaPoints: number, locale: Locale): string {
 		.format(rounded);
 	return choose(
 		locale,
-		// name-grammar
-		`${formatted} percentage points vs. ${PRODUCT_NAME} standard`,
-		`${formatted}\u00a0points de pourcentage par rapport au standard ${PRODUCT_NAME}`,
+		`${formatted} percentage points vs. the ${PRODUCT_NAME} standard`,
+		`${formatted}\u00a0points de pourcentage par rapport au standard de ${PRODUCT_NAME}`,
 	);
 }
 

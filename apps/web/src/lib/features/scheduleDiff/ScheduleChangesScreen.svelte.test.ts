@@ -250,7 +250,7 @@ describe('ScheduleChangesScreen', () => {
 
 		expect(view.getByText('OC Transpo, Ottawa')).toBeTruthy();
 		expect(view.getByText('Comparaison indisponible')).toBeTruthy();
-		expect(view.getByText(/aucun bilan de Transit/i)).toBeTruthy();
+		expect(view.getByText(/aucun bilan de transitstats\.ca/i)).toBeTruthy();
 	});
 
 	it.each([

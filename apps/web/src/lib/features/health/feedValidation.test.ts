@@ -111,7 +111,7 @@ describe('the feed audit wording', () => {
 	});
 
 	it.each([
-		['no_schedule_edition', 'Transit has no timetable file to check for this date.'],
+		['no_schedule_edition', 'transitstats.ca has no timetable file to check for this date.'],
 		['no_recent_polls', 'No file received in the last 24 hours was available to check.'],
 		['skipped', 'This part of the audit was not run.'],
 		['validator_timeout', 'The validator ran out of time before it finished.'],
@@ -128,8 +128,8 @@ describe('the feed audit wording', () => {
 	it.each([
 		[
 			'validator_out_of_memory_6144m',
-			'Transit’s checker ran out of memory on these files. This is a limit on Transit’s side, not a fault in the feed.',
-			'Le vérificateur de Transit a manqué de mémoire avec ces fichiers. C’est une limite de Transit, pas un défaut du flux.',
+			'The checker ran out of memory on these files. This is a limit of transitstats.ca, not a fault in the feed.',
+			'Le vérificateur de transitstats.ca a manqué de mémoire avec ces fichiers. C’est une limite de transitstats.ca, pas un défaut du flux.',
 		],
 		[
 			'validator_rejected_input: MissingRequiredFieldException: missing required field: wkt',

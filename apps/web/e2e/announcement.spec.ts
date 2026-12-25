@@ -11,8 +11,16 @@ test.beforeEach(async ({ page }) => {
 });
 
 for (const [prefix, message, closeLabel] of [
-	['', "A new Transit is on the way. See what's changing", 'Close this announcement'],
-	['/fr', "Un nouveau Transit s'en vient. Voyez ce qui change", 'Fermer cette annonce'],
+	[
+		'',
+		"A new version of transitstats.ca is on the way. See what's changing",
+		'Close this announcement',
+	],
+	[
+		'/fr',
+		"Une nouvelle version de transitstats.ca s'en vient. Voyez ce qui change",
+		'Fermer cette annonce',
+	],
 ] as const) {
 	test(`${prefix || 'en'}: a first visit has a localized Roadmap announcement`, async ({
 		page,

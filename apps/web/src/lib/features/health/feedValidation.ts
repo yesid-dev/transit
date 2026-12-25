@@ -57,8 +57,7 @@ const REASON_FAMILIES: [prefix: string, copy: Copy][] = [
 	[
 		'validator_out_of_memory',
 		{
-			// name-grammar
-			en: `${PRODUCT_NAME}’s checker ran out of memory on these files. This is a limit on ${PRODUCT_NAME}’s side, not a fault in the feed.`,
+			en: `The checker ran out of memory on these files. This is a limit of ${PRODUCT_NAME}, not a fault in the feed.`,
 			fr: `Le vérificateur de ${PRODUCT_NAME} a manqué de mémoire avec ces fichiers. C’est une limite de ${PRODUCT_NAME}, pas un défaut du flux.`,
 		},
 	],

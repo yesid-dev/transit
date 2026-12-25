@@ -1,12 +1,15 @@
 /**
- * The product's name as visitors read it. Pages, titles, citations, legal text and share cards all
- * take it from here, so a rename is this one line. A `// name-grammar` comment marks each sentence
- * that a new name needs reworded.
+ * The product's name as visitors read it. It is the site's address, so it stays in lower case
+ * everywhere, also where it opens a sentence. Pages, titles, citations, legal text and share cards
+ * all take it from here.
  *
  * Keep this module plain TypeScript, with no SvelteKit or Svelte import: Playwright specs, the
  * share-card generator and the Engine's warm-up script load it outside the app.
  */
-export const PRODUCT_NAME = 'Transit';
+export const PRODUCT_NAME = 'transitstats.ca';
+
+/** What the first site was called. Its method pages stay online as an archive. */
+export const FIRST_SITE_NAME = 'Transit';
 
 /** The forms of the name that surfaces need beside running text. */
 export const DEPLOYMENT_IDENTITY = {
@@ -14,5 +17,5 @@ export const DEPLOYMENT_IDENTITY = {
 	/** The label under an installed app's icon. */
 	shortName: PRODUCT_NAME,
 	/** The mark on the share cards, drawn before an orange dot. */
-	wordmark: PRODUCT_NAME.toLowerCase(),
+	wordmark: PRODUCT_NAME,
 } as const;

@@ -4,14 +4,12 @@ export const announcement = {
 	enabled: false,
 	id: 'roadmap-2',
 	en: {
-		// name-grammar
-		message: `A new ${PRODUCT_NAME} is on the way. See what's changing`,
+		message: `A new version of ${PRODUCT_NAME} is on the way. See what's changing`,
 		href: '/roadmap',
 		closeLabel: 'Close this announcement',
 	},
 	fr: {
-		// name-grammar
-		message: `Un nouveau ${PRODUCT_NAME} s’en vient. Voyez ce qui change`,
+		message: `Une nouvelle version de ${PRODUCT_NAME} s’en vient. Voyez ce qui change`,
 		href: '/fr/roadmap',
 		closeLabel: 'Fermer cette annonce',
 	},

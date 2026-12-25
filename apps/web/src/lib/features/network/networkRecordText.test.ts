@@ -64,7 +64,7 @@ it('shows per-feed results, counts and too-few and untracked states', () => {
 	expect(networkRows(data, 'en')).toEqual([
 		['Trip updates', '80.0%', '20 / 25'],
 		['Vehicle positions', 'Too few to judge', '3 / 5'],
-		['Service alerts', 'Transit did not track this', ''],
+		['Service alerts', 'transitstats.ca did not track this', ''],
 	]);
 	expect(networkRows(data, 'en', false)[2]).toEqual(['Service alerts', 'Not published', '']);
 });

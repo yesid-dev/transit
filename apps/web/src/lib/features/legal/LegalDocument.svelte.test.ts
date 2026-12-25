@@ -142,19 +142,19 @@ describe('LegalDocument', () => {
 
 	it('binds both localized documents to the actual publication date, written as the app writes dates', () => {
 		expect(LEGAL_EFFECTIVE_DATES).toEqual({
-			privacy: '2026-12-24',
-			terms: '2026-12-05',
-			accessibility: '2026-11-28',
+			privacy: '2026-12-25',
+			terms: '2026-12-25',
+			accessibility: '2026-12-25',
 		});
-		expect(legalDocument('en', 'privacy').effectiveDate).toBe('24 December 2026');
-		expect(legalDocument('en', 'terms').effectiveDate).toBe('5 December 2026');
-		expect(legalDocument('fr', 'privacy').effectiveDate).toBe('24 décembre 2026');
-		expect(legalDocument('fr', 'terms').effectiveDate).toBe('5 décembre 2026');
+		expect(legalDocument('en', 'privacy').effectiveDate).toBe('25 December 2026');
+		expect(legalDocument('en', 'terms').effectiveDate).toBe('25 December 2026');
+		expect(legalDocument('fr', 'privacy').effectiveDate).toBe('25 décembre 2026');
+		expect(legalDocument('fr', 'terms').effectiveDate).toBe('25 décembre 2026');
 	});
 
 	it.each([
-		['en', 'Pause live updates', 'until you press Enter', '28 November 2026'],
-		['fr', 'Suspendre les mises à jour', 'avant la touche Entrée', '28 novembre 2026'],
+		['en', 'Pause live updates', 'until you press Enter', '25 December 2026'],
+		['fr', 'Suspendre les mises à jour', 'avant la touche Entrée', '25 décembre 2026'],
 	] as const)(
 		'names the live pause and the city picker on the %s Accessibility page',
 		(locale, pause, picker, date) => {
@@ -209,13 +209,13 @@ describe('LegalDocument', () => {
 		// Both policies cover browser error and retry reports without visitor input.
 		expect(en).toContain('When a page fails in your browser or retries a lost page-data request');
 		expect(en).toContain(
-			'when present, the status, the route pattern and a position in Transit’s own script file',
+			'when present, the status, the route pattern and a position in the site’s own script file',
 		);
 		expect(fr).toContain(
 			'Lorsqu’une page échoue dans votre navigateur ou redemande des données de page perdues',
 		);
 		expect(fr).toContain(
-			'le cas échéant, le statut, le modèle de route et une position dans le fichier script de Transit',
+			'le cas échéant, le statut, le modèle de route et une position dans le fichier script de transitstats.ca',
 		);
 	});
 

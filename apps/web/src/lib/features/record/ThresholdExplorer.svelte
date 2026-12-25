@@ -276,9 +276,8 @@
 								onclick={resetToStandard}
 							>
 								{t(
-									// name-grammar
-									`Reset to ${PRODUCT_NAME} standard (-1 to +5 min)`,
-									`Revenir au standard ${PRODUCT_NAME} (-1 à +5 min)`,
+									`Reset to the ${PRODUCT_NAME} standard (-1 to +5 min)`,
+									`Revenir au standard de ${PRODUCT_NAME} (-1 à +5 min)`,
 								)}
 							</Button>
 						</div>

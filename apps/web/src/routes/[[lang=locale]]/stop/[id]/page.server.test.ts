@@ -213,7 +213,7 @@ describe('Stop capture and Record loading', () => {
 			status: 503,
 			body: {
 				code: 'TEMPORARILY_UNAVAILABLE',
-				message: 'Transit could not load this stop right now.',
+				message: 'transitstats.ca could not load this stop right now.',
 			},
 		});
 	});

@@ -242,7 +242,7 @@ it.each([
 	const house = within(nav).getByRole('link', { name: houseName });
 	expect(house).toHaveAttribute('href', 'https://yesid.dev');
 	expect(house).toHaveAttribute('target', '_blank');
-	expect(within(nav).getByRole('link', { name: 'Transit' })).toHaveAttribute('href', home);
+	expect(within(nav).getByRole('link', { name: 'transitstats.ca' })).toHaveAttribute('href', home);
 });
 
 it.each([

@@ -4,7 +4,7 @@ import { PRODUCT_NAME } from '../deployment.ts';
 
 /**
  * Whose gap it is. A value the agency does not publish names that agency ("… does not publish
- * …"); a value Transit did not collect says "Transit". "Does not publish" needs the provider
+ * …"); a value this site did not collect names the site. "Does not publish" needs the provider
  * declaration or an Engine reason: rows or notices that lack a value do not say whose gap it is,
  * so their sentence states only what is known. Screens ask here for the sentence instead of
  * writing their own, so every gap reads the same and French agency grammar is applied once.
@@ -192,24 +192,20 @@ const serviceDateGaps = {
 	},
 	file_missing: {
 		sentence: [
-			// name-grammar
-			`${PRODUCT_NAME}’s record for this service date is missing a file.`,
+			`The ${PRODUCT_NAME} record for this service date is missing a file.`,
 			`Il manque un fichier au bilan de ${PRODUCT_NAME} pour cette date de service.`,
 		],
-		// name-grammar
 		short: [
-			`a file is missing from ${PRODUCT_NAME}’s record`,
+			`a file is missing from the ${PRODUCT_NAME} record`,
 			`fichier manquant au bilan de ${PRODUCT_NAME}`,
 		],
 	},
 	size_mismatch: {
 		sentence: [
-			// name-grammar
-			`${PRODUCT_NAME}’s record for this service date is incomplete.`,
+			`The ${PRODUCT_NAME} record for this service date is incomplete.`,
 			`Le bilan de ${PRODUCT_NAME} pour cette date de service est incomplet.`,
 		],
-		// name-grammar
-		short: [`${PRODUCT_NAME}’s record is incomplete`, `bilan de ${PRODUCT_NAME} incomplet`],
+		short: [`the ${PRODUCT_NAME} record is incomplete`, `bilan de ${PRODUCT_NAME} incomplet`],
 	},
 	no_raw_captures: {
 		sentence: [

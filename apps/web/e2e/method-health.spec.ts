@@ -502,7 +502,7 @@ test('Data health opens the agency figures from a previously copied Network link
 	);
 	expect(csvText(await csv.body())).toBe(
 		'Measure ID,Measure,Value,Data source and licence,Licence URL\r\n' +
-			'poll_success,Successful receptions,2026-11-11,"STM open data, computed by Transit",\r\n',
+			'poll_success,Successful receptions,2026-11-11,"STM open data, computed by transitstats.ca",\r\n',
 	);
 });
 
@@ -721,13 +721,13 @@ for (const width of [390, 1024, 1440]) {
 				? [
 						'Présent',
 						'Manquant (Fichier manquant)',
-						'Non mesuré (Transit n’a reçu aucune donnée source)',
+						'Non mesuré (transitstats.ca n’a reçu aucune donnée source)',
 						'Non mesuré (Aucune édition de l’horaire)',
 					]
 				: [
 						'Present',
 						'Missing (File missing)',
-						'Not measured (Transit received no source data)',
+						'Not measured (transitstats.ca received no source data)',
 						'Not measured (No schedule edition)',
 					]) {
 				await expect(table.getByRole('cell', { name: state, exact: true }).first()).toBeAttached();

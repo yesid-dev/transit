@@ -1,6 +1,6 @@
 // Static invitations remain true when feeds are stale or unavailable.
 import type { Locale } from '../i18n/config';
-import { PRODUCT_NAME } from '#lib/site/deployment.ts';
+import { FIRST_SITE_NAME, PRODUCT_NAME } from '#lib/site/deployment.ts';
 export const SHARE_COPY = {
 	'/': {
 		en: {
@@ -84,13 +84,11 @@ export const SHARE_COPY = {
 	},
 	'/metrics/archive': {
 		en: {
-			// name-grammar: the archived first site was called Transit
-			support: `Definitions and sources from the first ${PRODUCT_NAME} site through November 2026`,
+			support: `Definitions and sources from the first ${FIRST_SITE_NAME} site through November 2026`,
 			cta: 'Read the archive',
 		},
 		fr: {
-			// name-grammar: the archived first site was called Transit
-			support: `Définitions et sources du premier site ${PRODUCT_NAME}, jusqu’en novembre 2026`,
+			support: `Définitions et sources du premier site ${FIRST_SITE_NAME}, jusqu’en novembre 2026`,
 			cta: 'Lire les archives',
 		},
 	},
@@ -187,7 +185,7 @@ export const SHARE_COPY = {
 	},
 	'/terms': {
 		en: {
-			support: `${PRODUCT_NAME} site and public data terms of use`,
+			support: `Terms of use for ${PRODUCT_NAME} and its public data`,
 			cta: 'Read the terms',
 		},
 		fr: {
@@ -197,7 +195,7 @@ export const SHARE_COPY = {
 	},
 	'/accessibility': {
 		en: {
-			support: `${PRODUCT_NAME} accessibility goals and known limitations`,
+			support: 'Accessibility goals and known limitations',
 			cta: 'Read the statement',
 		},
 		fr: {

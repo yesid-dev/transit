@@ -32,7 +32,7 @@ export function citationSource(
 	};
 }
 
-/** "<Agency> open data, <licence>, computed by Transit": the source as one CSV cell. */
+/** "<Agency> open data, <licence>, computed by transitstats.ca": the source as one CSV cell. */
 export function citationSourceText(
 	{ agency, licence, publicFeedOnly }: CitationSource,
 	locale: Locale,
@@ -48,7 +48,7 @@ export function citationSourceText(
 		: `${agency.name} open data${licensed}, computed by ${PRODUCT_NAME}`;
 }
 
-/** "Source: <Agency> open data, <licence>, computed by Transit." */
+/** "Source: <Agency> open data, <licence>, computed by transitstats.ca." */
 export function citationSourceSentence(source: CitationSource, locale: Locale) {
 	const text = citationSourceText(source, locale);
 	return locale === 'fr'
@@ -56,7 +56,7 @@ export function citationSourceSentence(source: CitationSource, locale: Locale) {
 		: `Source: ${text}.`;
 }
 
-/** How every citation begins: who published it and what it covers, "Transit · <subject>." */
+/** How every citation begins: who published it and what it covers, "transitstats.ca · <subject>." */
 export function citePrefix(subject: string) {
 	return `${PRODUCT_NAME} · ${subject}.`;
 }
@@ -97,7 +97,7 @@ export function pageCitation(
 }
 
 /**
- * Consistent section or figure citation using the shared `Transit · <subject>.` prefix.
+ * Consistent section or figure citation using the shared `transitstats.ca · <subject>.` prefix.
  */
 export function recordCitation({
 	subject,

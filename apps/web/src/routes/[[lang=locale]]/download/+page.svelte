@@ -583,8 +583,7 @@
 							<div class="grid min-w-0 grid-cols-1 gap-2">
 								<p>
 									{t(
-										// name-grammar
-										`The live map, reliability record and data health remain public for this network. ${PRODUCT_NAME}’s downloadable Parquet archive and Frozen DuckLake catalog cover networks with confirmed open-data licences.`,
+										`The live map, reliability record and data health remain public for this network. The downloadable Parquet archive and the Frozen DuckLake catalog cover networks with confirmed open-data licences.`,
 										`La carte en direct, le bilan de fiabilité et la santé des données demeurent publics pour ce réseau. L’archive Parquet téléchargeable et le catalogue DuckLake figé de ${PRODUCT_NAME} couvrent les réseaux disposant d’une licence de données ouvertes confirmée.`,
 									)}
 								</p>

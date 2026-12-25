@@ -77,7 +77,7 @@ describe('URL-scoped home sharing', () => {
 		'/stop/5?provider=octranspo',
 	])('keeps %s neutral despite the selected provider', (path) => {
 		const head = resolveRouteSeo(path, 'en', ottawa);
-		expect(head.siteName).toBe('Transit');
+		expect(head.siteName).toBe('transitstats.ca');
 		expect(head.title + head.description).not.toMatch(/OC Transpo|Ottawa/);
 		expect(head.description).not.toMatch(/service alerts/i);
 		expect(resolveRouteSeo(path, 'fr', ottawa).description).not.toMatch(/\bavis\b/i);
@@ -86,7 +86,7 @@ describe('URL-scoped home sharing', () => {
 	it('uses validated provider wording only on an explicitly scoped home URL', () => {
 		expect(resolveRouteSeo('/?provider=octranspo', 'en', ottawa)).toMatchObject({
 			title: 'OC Transpo network overview',
-			siteName: 'Transit',
+			siteName: 'transitstats.ca',
 			providerId: 'octranspo',
 		});
 		expect(resolveRouteSeo('/fr?provider=stm', 'fr', STM_IDENTITY).title).toBe('Vue du réseau STM');
@@ -108,7 +108,7 @@ describe('URL-scoped home sharing', () => {
 		'/?provider=octranspo&provider=octranspo',
 	])('rejects unvalidated or ambiguous home sharing at %s', (path) => {
 		const head = resolveRouteSeo(path, 'en', ottawa);
-		expect(head.siteName).toBe('Transit');
+		expect(head.siteName).toBe('transitstats.ca');
 		expect(head.providerId).toBeUndefined();
 		expect(head.description).not.toContain('Ottawa');
 	});

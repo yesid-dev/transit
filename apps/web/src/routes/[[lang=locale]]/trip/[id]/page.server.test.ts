@@ -76,7 +76,7 @@ it.each([
 						status,
 						body: {
 							code: 'TEMPORARILY_UNAVAILABLE',
-							message: 'Transit could not load this trip right now.',
+							message: 'transitstats.ca could not load this trip right now.',
 						},
 					}
 				: { status },
@@ -85,8 +85,8 @@ it.each([
 );
 
 it.each([
-	['en', 'Transit could not load this trip right now.'],
-	['fr', 'Transit n’a pas pu charger ce trajet pour le moment.'],
+	['en', 'transitstats.ca could not load this trip right now.'],
+	['fr', 'transitstats.ca n’a pas pu charger ce trajet pour le moment.'],
 ] as const)('marks a discovery failure as temporarily unavailable (%s)', async (lang, message) => {
 	await expect(loadTrip({ lang, discoveryError: true })).rejects.toMatchObject({
 		status: 503,

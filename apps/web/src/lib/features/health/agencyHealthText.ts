@@ -16,6 +16,7 @@ import {
 	vehicleHours,
 	recordPercent,
 	recordRatio,
+	sentenceStart,
 } from '#lib/site/presenter.ts';
 import { noticeTotal, publishedAlertEffect, unstatedEffect } from '../alerts/alertCards.ts';
 import { feedLabels, networkRows } from '../network/networkRecordText.ts';
@@ -638,7 +639,7 @@ export function collectionGapRows(answer: ScorecardAnswer, locale: Locale) {
 		return {
 			id: day,
 			label: compactServiceDay(day, locale),
-			reason: reason.charAt(0).toUpperCase() + reason.slice(1),
+			reason: sentenceStart(reason, locale),
 		};
 	});
 }

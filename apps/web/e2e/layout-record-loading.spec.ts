@@ -38,8 +38,8 @@ for (const locale of ['en', 'fr'] as const)
 					await expect(
 						message.getByText(
 							locale === 'fr'
-								? 'Non suivi\u00a0: Transit n’a aucune archive des avis de la STM pour ces dates.'
-								: 'Not tracked: Transit has no record of STM’s notices for these dates.',
+								? 'Non suivi\u00a0: transitstats.ca n’a aucune archive des avis de la STM pour ces dates.'
+								: 'Not tracked: transitstats.ca has no record of STM’s notices for these dates.',
 						),
 					).toHaveCount(0);
 					const before = await frame();
@@ -56,8 +56,8 @@ for (const locale of ['en', 'fr'] as const)
 					await expect(
 						message.getByText(
 							locale === 'fr'
-								? 'Non suivi\u00a0: Transit n’a aucune archive des avis de la STM pour ces dates.'
-								: 'Not tracked: Transit has no record of STM’s notices for these dates.',
+								? 'Non suivi\u00a0: transitstats.ca n’a aucune archive des avis de la STM pour ces dates.'
+								: 'Not tracked: transitstats.ca has no record of STM’s notices for these dates.',
 						),
 					).toBeVisible();
 					await waitForFrameClearance(page);

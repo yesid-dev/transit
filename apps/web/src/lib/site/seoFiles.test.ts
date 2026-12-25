@@ -143,7 +143,7 @@ describe('SEO static files', () => {
 			indexing: true,
 		});
 
-		expect(llms).toContain('# Transit');
+		expect(llms).toContain('# transitstats.ca');
 		expect(llms).toContain('https://transit.yesid.dev/search');
 		expect(llms).toContain('https://transit.yesid.dev/blocks');
 		expect(llms).toContain('https://transit.yesid.dev/schedule-changes');

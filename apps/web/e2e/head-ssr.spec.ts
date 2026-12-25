@@ -112,10 +112,10 @@ for (const locale of ['en', 'fr'] as const) {
 				head.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)?.[1] ?? '{}',
 			)['@graph'];
 			expect(graph.find((node: { '@type': string }) => node['@type'] === 'Organization').name).toBe(
-				'Transit',
+				'transitstats.ca',
 			);
 			const website = graph.find((node: { '@type': string }) => node['@type'] === 'WebSite');
-			expect(website.name).toBe('Transit');
+			expect(website.name).toBe('transitstats.ca');
 			const search = new URL(website.potentialAction.target.urlTemplate.replace('{query}', 'bus'));
 			expect(search.pathname).toBe(`${locale === 'en' ? '' : '/fr'}/search`);
 			expect(search.searchParams.get('provider')).toBe(
@@ -135,7 +135,7 @@ for (const locale of ['en', 'fr'] as const) {
 		expect(response.ok()).toBe(true);
 		const html = await response.text();
 		const head = html.slice(0, html.indexOf('</head>'));
-		expect(head).toContain(`<title>${title} · Transit</title>`);
+		expect(head).toContain(`<title>${title} · transitstats.ca</title>`);
 		expect(head).toContain(`rel="canonical" href="https://transit.yesid.dev${path}"`);
 		expect(head.includes('<script data-announcement-id=')).toBe(announcement.enabled);
 		expect(html.includes('data-slot="announcement-banner"')).toBe(announcement.enabled);
@@ -343,9 +343,9 @@ for (const locale of ['en', 'fr'] as const) {
 				expect(response.ok()).toBe(true);
 				const html = await response.text();
 				const head = html.slice(0, html.indexOf('</head>'));
-				expect(head.match(/<title>(.*?)<\/title>/s)?.[1]).toBe(title + ' · Transit');
+				expect(head.match(/<title>(.*?)<\/title>/s)?.[1]).toBe(title + ' · transitstats.ca');
 				expect(head.match(/<meta property="og:title" content="([^"]*)"/)?.[1]).toBe(
-					title + ' · Transit',
+					title + ' · transitstats.ca',
 				);
 			}
 		},

@@ -220,7 +220,7 @@ it('answers 404 for a departure absent from the archive and 503 for an unavailab
 		status: 503,
 		body: {
 			code: 'TEMPORARILY_UNAVAILABLE',
-			message: 'Transit n’a pas pu charger ce départ pour le moment.',
+			message: 'transitstats.ca n’a pas pu charger ce départ pour le moment.',
 		},
 	});
 });
@@ -279,7 +279,7 @@ it.each([
 				status: expected,
 				body: {
 					code: 'TEMPORARILY_UNAVAILABLE',
-					message: 'Transit n’a pas pu charger ce départ pour le moment.',
+					message: 'transitstats.ca n’a pas pu charger ce départ pour le moment.',
 				},
 			});
 		}
