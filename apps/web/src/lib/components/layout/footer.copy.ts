@@ -10,7 +10,7 @@ export const footerCopy = defineCopy({
 			before:
 				'L’IA a écrit la majeure partie du code. Les décisions, c’est moi qui les ai prises. Ça me fait plaisir d’expliquer, et ',
 			link: 'le code est ouvert',
-			after: ', alors n’hésitez pas à fouiller dedans.',
+			after: ', alors n’hésitez pas à fouiller un peu.',
 		},
 		navAria: 'Pied de page',
 		exploreLabel: 'Explorer',
