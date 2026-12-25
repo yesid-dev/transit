@@ -1083,9 +1083,7 @@ jobs:
         id: smoke
         if: steps.deploy.outputs.deployed == 'true'
         working-directory: ${{ github.workspace }}
-        run: |
-          node .github/scripts/post-deploy-layout.mjs policy
-          node .github/scripts/post-deploy-layout.mjs smoke
+        run: node .github/scripts/post-deploy-layout.mjs policy-smoke
 
       # deploy-now.yml promotes only builds published here: verified, served and checked on staging.
       - name: Publish the staging-verified build for promotion

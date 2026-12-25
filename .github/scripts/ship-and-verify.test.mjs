@@ -98,8 +98,7 @@ test("a successful deploy receipt survives failed verification and controls repo
   assert.match(job("preview"), /id: upload\n\s+if: steps.preview_ready.outputs.ready == 'true'/);
   assert.match(job("preview"), /Build \(adapter-cloudflare\)[\s\S]*?PUBLIC_INDEXING: "false"\n\s+run: bun run build/);
   assert.match(deploy, /TRANSIT_WAIT_FOR_DOMAIN: .*steps.locked_scope.outputs.bootstrap == 'true' \|\| steps.locked_scope.outputs.recovery == 'true'/);
-  assert.match(deploy, /post-deploy-layout.mjs policy/);
-  assert.match(deploy, /post-deploy-layout.mjs smoke/);
+  assert.match(deploy, /post-deploy-layout.mjs policy-smoke/);
   assert.match(deploy, /&& printf 'deployed=true\\n'/);
   for (const name of ["post-deploy-layout", "post-deploy-result"]) {
     assert.match(

@@ -6,22 +6,45 @@ export const WEB_ORIGIN = "https://transitstats.ca";
 
 const REQUEST_TIMEOUT_MS = 15_000;
 const MIN_RETRY_RESPONSE_MARGIN_MS = 1_000;
-// Stay under QUESTION_LIMIT (100 admissions / 60 s per visitor IP): 15 burst + floor(60_000 / 850)
-// = at most 85 admitted requests in any 60 s window, leaving margin for adjacent page checks.
-export const PACE_BURST = 15;
+export const PACE_WINDOW_MS = 60_000;
+// Stay under QUESTION_LIMIT (100 admissions / 60 s per visitor IP): 10 burst + floor(60_000 / 850)
+// = at most 80 admitted requests in any 60 s window, leaving 20 admissions (17 s at 850 ms/req)
+// for SSR/sitemap latency compression and Cloudflare rate-limiter window alignment.
+export const PACE_BURST = 10;
 export const PACE_INTERVAL_MS = 850;
+export const PACE_WINDOW_LIMIT = PACE_BURST + Math.floor(PACE_WINDOW_MS / PACE_INTERVAL_MS);
+// Worst-case cold Overview SSR admissions when nothing is kept:
+// - Recorded city: /v2/cities (1) + /schedule-index (1) + optional /data-health when
+//   source_date_required is true (1) + 6 Overview Record questions (screenQuestions.ts) = 9.
+// - First-day city (record_through: null, redirect: follow): hop 1 /v2/cities + speculative
+//   /schedule-index before 307 to frameMode=live (2), plus hop 2 /v2/cities + /schedule-index (2)
+//   and up to 6 Overview Record questions when record_from <= yesterday before the first build = 10.
 export const RECORDED_PAGE_ADMISSION_COST = 9;
-const FIRST_DAY_PAGE_ADMISSION_COST = 2;
+export const FIRST_DAY_PAGE_ADMISSION_COST = 10;
 const MAX_ADMITTED_CONCURRENCY = 20;
 const MAX_PMTILES_CONCURRENCY = 14;
 export const RECORD_ROTATION_COUNT = 5;
 export const ROTATION_WINDOW_MS = 15 * 60_000;
 
+/**
+ * Worst-case cold /sitemap.xml admissions on an indexable host (production):
+ * /v2/cities (1) plus one /schedule-index per public city (apps/web/src/routes/sitemap.xml/+server.ts).
+ * @param {number} cityCount
+ */
+export function sitemapAdmissionCost(cityCount) {
+  if (typeof cityCount !== "number" || !Number.isFinite(cityCount) || cityCount < 0) {
+    throw new RangeError(`Expected a non-negative finite city count, got ${cityCount}`);
+  }
+  return 1 + Math.ceil(cityCount);
+}
+
 /** @typedef {{ acquire: (cost?: number, options?: { priority?: boolean }) => Promise<void> | undefined }} RequestPacer */
 
 /**
  * Pace admitted requests so concurrent checks and back-to-back runs never trip QUESTION_LIMIT.
- * Returns undefined synchronously when burst capacity is ready, or a Promise when waiting is needed.
+ * Returns undefined synchronously when capacity is immediately available, or a Promise when waiting is needed.
+ * A cost within `burst` fits once `burst - cost` slots remain; a cost above `burst` waits until the
+ * pacer is idle and always charges its full cost to `nextSlot`, never clamped.
  * @param {{ burst?: number; intervalMs?: number; now?: () => number; wait?: (ms: number) => Promise<unknown> }} [options]
  * @returns {RequestPacer}
  */
@@ -36,13 +59,18 @@ export function createPacer({
   /** @type {Array<{ cost: number; resolve: () => void }>} */
   const queue = [];
 
+  function waitFor(cost, current) {
+    const headroom = Math.max(0, burst - cost);
+    return Math.max(0, Math.ceil(nextSlot - headroom * intervalMs - current));
+  }
+
   async function drain() {
     running = true;
     try {
       while (queue.length > 0) {
         const item = queue.shift();
         if (!item) break;
-        const waitMs = Math.max(0, Math.ceil(nextSlot - (burst - item.cost) * intervalMs - now()));
+        const waitMs = waitFor(item.cost, now());
         if (waitMs > 0) await wait(waitMs);
         const current = now();
         nextSlot = Math.max(nextSlot, current) + item.cost * intervalMs;
@@ -56,16 +84,19 @@ export function createPacer({
   return {
     /** @param {number} [cost] @param {{ priority?: boolean }} [options] */
     acquire(cost = 1, { priority = false } = {}) {
-      const clamped = Math.max(1, Math.min(burst, Math.ceil(cost)));
+      if (typeof cost !== "number" || !Number.isFinite(cost) || cost <= 0) {
+        throw new RangeError(`Pacer cost must be a positive finite number, got ${cost}`);
+      }
+      const units = Math.ceil(cost);
       if (!running && queue.length === 0) {
         const current = now();
-        if (nextSlot - (burst - clamped) * intervalMs <= current) {
-          nextSlot = Math.max(nextSlot, current) + clamped * intervalMs;
+        if (waitFor(units, current) === 0) {
+          nextSlot = Math.max(nextSlot, current) + units * intervalMs;
           return undefined;
         }
       }
       return new Promise((resolve) => {
-        const entry = { cost: clamped, resolve };
+        const entry = { cost: units, resolve };
         if (priority) queue.unshift(entry);
         else queue.push(entry);
         if (!running) void drain();

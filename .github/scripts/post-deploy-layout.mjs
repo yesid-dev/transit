@@ -5,33 +5,52 @@ import { resolve } from "node:path";
 import { setupFailureDetails } from "./layout-setup-result.mjs";
 import { deployTarget, liveSha } from "./deploy-scope.mjs";
 import {
+  FIRST_DAY_PAGE_ADMISSION_COST,
+  RECORDED_PAGE_ADMISSION_COST,
   WEB_ORIGIN as CANONICAL_ORIGIN,
   createPacer,
   probeV2,
   probeWebHealth,
   probeWebPages,
+  sitemapAdmissionCost,
 } from "../../apps/data-proxy/scripts/probe-v2.mjs";
 
 // A promotion deploys a named commit from a run started on the main tip.
 const sourceSha = (env) => env.TRANSIT_SOURCE_SHA || env.GITHUB_SHA;
 
+async function pace(pacer, cost, run) {
+  const gate = pacer?.acquire(cost);
+  if (gate) await gate;
+  return run();
+}
+
 /**
  * The public v2 contract, the deployed Worker's health and the pages of the default, a recorded
  * and a first-day city, read from the address of the Worker just deployed.
  */
-export async function smoke(target, sha, fetchFn = fetch, { now, wait } = {}) {
+export async function smoke(target, sha, fetchFn = fetch, { now, wait, pacer } = {}) {
   const { origin, service, dataOrigin } = deployTarget(target);
-  const pacer = createPacer({ now, wait });
+  const sharedPacer = pacer ?? createPacer({ now, wait });
   const failures = (
     await Promise.all([
-      probeV2({ fetchFn, dataOrigin, now, wait, pacer, historicalLimit: Number.POSITIVE_INFINITY }),
+      probeV2({ fetchFn, dataOrigin, now, wait, pacer: sharedPacer, historicalLimit: Number.POSITIVE_INFINITY }),
       probeWebHealth({ fetchFn, webOrigin: origin, commit: sha, service }),
-      probeWebPages({ fetchFn, dataOrigin, webOrigin: origin, now, wait, pacer }),
+      probeWebPages({ fetchFn, dataOrigin, webOrigin: origin, now, wait, pacer: sharedPacer }),
     ])
   )
     .flat()
     .filter(Boolean);
   if (failures.length) throw new Error(`Smoke failed on ${origin}: ${failures.join("; ")}`);
+}
+
+/**
+ * Run indexing policy checks and public v2/page smoke under one shared visitor pacer so
+ * production's cold /sitemap.xml and Overview SSR reads are accounted for before probeV2 starts.
+ */
+export async function verifyPolicyAndSmoke(target, sha, fetchFn = fetch, { now, wait } = {}) {
+  const pacer = createPacer({ now, wait });
+  await verifySitePolicy(target, fetchFn, { pacer });
+  await smoke(target, sha, fetchFn, { now, wait, pacer });
 }
 
 export const ROLLOUT_CONFIRMATIONS = 5;
@@ -139,7 +158,7 @@ export async function verifyMainAddress(
  * fails a healthy promotion. Production is indexable and relays analytics; staging is neither.
  * Production also answers on the retired address, which must send its pages to the main one.
  */
-export async function verifySitePolicy(target, fetcher = fetch) {
+export async function verifySitePolicy(target, fetcher = fetch, { pacer } = {}) {
   const { origin, dataOrigin, retiredOrigin } = deployTarget(target);
   const indexable = target === "production";
   const request = (base, path, options = {}) => fetcher(`${base}${path}`, {
@@ -149,16 +168,26 @@ export async function verifySitePolicy(target, fetcher = fetch) {
     // The public site challenges visitors outside Canada; Transit's own checks pass by this name.
     headers: { "user-agent": "Transit-site-probe", ...options.headers },
   });
-  const catalog = await request(dataOrigin, "/v2/cities");
-  const city = catalog.ok ? (await catalog.json())?.default_provider : null;
+  const catalog = await pace(pacer, 1, () => request(dataOrigin, "/v2/cities"));
+  const catalogBody = catalog.ok ? await catalog.json() : null;
+  const city = catalogBody?.default_provider ?? null;
   if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(city ?? ""))
     throw new Error("Cannot identify the default public city for the indexing check");
+  const providers = Array.isArray(catalogBody?.providers) ? catalogBody.providers : [];
+  const defaultProvider = providers.find((entry) => entry?.id === city);
+  const pageCost = defaultProvider && defaultProvider.record_through == null
+    ? FIRST_DAY_PAGE_ADMISSION_COST
+    : RECORDED_PAGE_ADMISSION_COST;
   // Explicit city selection makes this independent of the runner's location.
+  // Queue the indexable sitemap ahead of the page and smoke reads so the large single burst
+  // pays its debt before any small requests follow it.
   const query = `?provider=${city}`;
-  const [page, robots, sitemap] = await Promise.all([
-    request(origin, `/${query}`),
+  const [sitemap, page, robots] = await Promise.all([
+    indexable
+      ? pace(pacer, sitemapAdmissionCost(providers.length), () => request(origin, "/sitemap.xml"))
+      : request(origin, "/sitemap.xml"),
+    pace(pacer, pageCost, () => request(origin, `/${query}`)),
     request(origin, "/robots.txt"),
-    request(origin, "/sitemap.xml"),
   ]);
   if (!page.ok || !page.headers.get("content-type")?.includes("text/html"))
     throw new Error("Cannot read Transit HTML");
@@ -195,7 +224,8 @@ export async function verifySitePolicy(target, fetcher = fetch) {
   const path = `/${query}&ref=policy`;
   const [moved, kpis] = await Promise.all([
     request(retiredOrigin, path, { redirect: "manual" }),
-    request(retiredOrigin, "/api/v1/kpis", { redirect: "manual" }),
+    // /api/v1/kpis is answered by transit-data-proxy and bills 1 admission on a cold miss.
+    pace(pacer, 1, () => request(retiredOrigin, "/api/v1/kpis", { redirect: "manual" })),
   ]);
   const location = moved.headers.get("location");
   if (![301, 302].includes(moved.status) || location !== `${origin}${path}`)
@@ -301,6 +331,8 @@ if (
   else if (process.argv[2] === "policy") await verifySitePolicy(process.env.TRANSIT_DEPLOY_TARGET);
   else if (process.argv[2] === "smoke")
     await smoke(process.env.TRANSIT_DEPLOY_TARGET, sourceSha(process.env));
+  else if (process.argv[2] === "policy-smoke")
+    await verifyPolicyAndSmoke(process.env.TRANSIT_DEPLOY_TARGET, sourceSha(process.env));
   else if (process.argv[2] === "report") reportAttempt();
-  else throw new Error("Expected address, verify, policy, smoke, or report");
+  else throw new Error("Expected address, verify, policy, smoke, policy-smoke, or report");
 }
