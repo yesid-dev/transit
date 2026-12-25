@@ -10,16 +10,15 @@ import { waitForMapReady } from './map-frame-controls';
 const outside = /^https?:\/\/(?!127\.0\.0\.1[:/])/;
 const dates = 'recordFrom=2026-10-27&recordTo=2026-11-02';
 
-/** What the browser reported and asked for during one visit. */
+/** What the browser reported during one visit. */
 interface Visit {
 	readonly errors: string[];
-	refreshes: number;
 }
 
 const test = base.extend<{ visit: Visit }>({
 	visit: [
 		async ({ page }, use) => {
-			const visit: Visit = { errors: [], refreshes: 0 };
+			const visit: Visit = { errors: [] };
 			page.on('pageerror', (error) => visit.errors.push(error.message));
 			page.on('console', (message) => {
 				// The requests aborted below report themselves as failed.
@@ -27,12 +26,11 @@ const test = base.extend<{ visit: Visit }>({
 					visit.errors.push(message.text());
 			});
 			await page.route(outside, (route) => route.abort());
-			await page.route(captureUrl, (route) => {
-				visit.refreshes += 1;
-				return route.fulfill({
+			await page.route(captureUrl, (route) =>
+				route.fulfill({
 					json: layoutCapture(new URL(route.request().url()).searchParams.get('city')!),
-				});
-			});
+				}),
+			);
 			await use(visit);
 		},
 		{ auto: true },
@@ -152,9 +150,15 @@ test.describe('every Live view can be left', () => {
 			if (path === pathname && name !== 'its Record view') continue;
 			test(`${path} to ${name}`, async ({ page, visit }) => {
 				await page.clock.setFixedTime(epoch + 30_000);
-				await open(page, `${path}?${live}`);
+				let left = false;
+				// On a slow machine the first refresh can fall due before the click. It stays
+				// unanswered until then, so none is kept however long the page takes.
 				if (drawsCapture.some((start) => start === path))
-					expect(visit.refreshes, 'the click comes before the first refresh').toBe(0);
+					await page.route(captureUrl, async (route) => {
+						if (left) await route.fallback();
+					});
+				await open(page, `${path}?${live}`);
+				left = true;
 				await followLink(page, `${pathname}?${search}`);
 				// Here the path and the heading stay the same, so the checks below would also pass on
 				// the Live view that is being left. Only the Record view prints its dates.
