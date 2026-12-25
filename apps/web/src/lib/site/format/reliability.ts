@@ -114,8 +114,8 @@ export function rankingComparison(
 	if (!higher && !lower)
 		return locale === 'fr' ? 'Comme le réseau' : 'About the same as the network';
 	if (neutral) {
-		if (higher) return locale === 'fr' ? 'Au-dessus du réseau' : 'Above the network';
-		return locale === 'fr' ? 'En dessous du réseau' : 'Below the network';
+		if (higher) return locale === 'fr' ? 'Plus élevé que le réseau' : 'Higher than the network';
+		return locale === 'fr' ? 'Plus bas que le réseau' : 'Lower than the network';
 	}
 	if (higher === worseIsHigher)
 		return locale === 'fr' ? 'Moins bien que le réseau' : 'Worse than the network';

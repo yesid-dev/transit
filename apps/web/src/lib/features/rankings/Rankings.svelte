@@ -576,8 +576,8 @@
 	{@const higherSide = worseIsHigher(measure)}
 	{@const worse = neutral
 		? higherSide
-			? t('Above the network', 'Au-dessus du réseau')
-			: t('Below the network', 'En dessous du réseau')
+			? t('Higher than the network', 'Plus élevé que le réseau')
+			: t('Lower than the network', 'Plus bas que le réseau')
 		: t('Worse than the network', 'Moins bien que le réseau')}
 	{@const shown = rows.slice(0, 20)}
 	{@const firstPageWorse =
@@ -716,21 +716,21 @@
 						? higherSide
 							? rows.length > shown.length
 								? t(
-										`The first ${shown.length} are above the network as a whole.`,
-										`Les ${shown.length} premiers rangs dépassent le niveau du réseau.`,
+										`The first ${shown.length} have a higher figure than the network as a whole.`,
+										`Les ${shown.length} premiers rangs ont une valeur plus élevée que le réseau dans son ensemble.`,
 									)
 								: t(
-										'Every entry in this list is above the network as a whole.',
-										'Chaque entrée de cette liste dépasse le niveau du réseau.',
+										'Every entry in this list has a higher figure than the network as a whole.',
+										'Chaque entrée de cette liste a une valeur plus élevée que le réseau dans son ensemble.',
 									)
 							: rows.length > shown.length
 								? t(
-										`The first ${shown.length} are below the network as a whole.`,
-										`Les ${shown.length} premiers rangs sont sous le niveau du réseau.`,
+										`The first ${shown.length} have a lower figure than the network as a whole.`,
+										`Les ${shown.length} premiers rangs ont une valeur plus basse que le réseau dans son ensemble.`,
 									)
 								: t(
-										'Every entry in this list is below the network as a whole.',
-										'Chaque entrée de cette liste est sous le niveau du réseau.',
+										'Every entry in this list has a lower figure than the network as a whole.',
+										'Chaque entrée de cette liste a une valeur plus basse que le réseau dans son ensemble.',
 									)
 						: rows.length > shown.length
 							? t(

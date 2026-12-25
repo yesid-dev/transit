@@ -599,7 +599,7 @@ export function recordPeekReading(
 		default:
 			if (neutral) {
 				return fr
-					? `Le plus de temps perdu${inView}${colon}${reading}`
+					? `Plus grand temps perdu${inView}${colon}${reading}`
 					: `Most time lost${inView}${colon}${reading}`;
 			}
 			return fr

@@ -112,7 +112,7 @@ export const neutralRankingTitles: Readonly<
 		},
 		missing_trips: {
 			en: 'Departures missing most often',
-			fr: 'Départs le plus souvent manquants',
+			fr: 'Départs avec la plus forte part de trajets manquants',
 		},
 	},
 	vehicle: {

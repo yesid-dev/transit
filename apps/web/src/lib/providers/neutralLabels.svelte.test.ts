@@ -202,7 +202,7 @@ describe('no banned words appear for STO or RTL across any ranking surface', () 
 					'Plus forte part en retard en vue\u00a0: 48,0\u00a0%',
 				);
 				expect(recordPeekReading('clear-run', '4,6 min', 'fr', false, true)).toBe(
-					'Le plus de temps perdu en vue\u00a0: 4,6 min',
+					'Plus grand temps perdu en vue\u00a0: 4,6 min',
 				);
 
 				for (const entry of ROADMAP_ENTRIES) {
@@ -286,6 +286,18 @@ describe('no banned words appear for STO or RTL across any ranking surface', () 
 						view.container.textContent ?? '',
 						`${providerId}/${locale}/${kind}/${measure}`,
 					).not.toMatch(BANNED_RANKING_WORDS);
+					// Every sample row lies on one side of the network, so the list says so once, by the figure.
+					if (measure !== reporting) {
+						const side =
+							measure === 'on_time'
+								? { en: 'a lower figure', fr: 'une valeur plus basse' }
+								: { en: 'a higher figure', fr: 'une valeur plus élevée' };
+						expect(view.container).toHaveTextContent(
+							locale === 'fr'
+								? `Chaque entrée de cette liste a ${side.fr} que le réseau dans son ensemble.`
+								: `Every entry in this list has ${side.en} than the network as a whole.`,
+						);
+					}
 					view.unmount();
 				}
 			});
