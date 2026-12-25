@@ -40,6 +40,8 @@ export interface OgCard {
 	subtitle?: string;
 	cta: string;
 	ctaTone: OgCtaTone;
+	/** The product's mark, drawn before an orange dot. */
+	wordmark?: string;
 	art?: OgCardArt;
 }
 
@@ -311,11 +313,13 @@ function ctaSvg(label: string, tone: OgCtaTone, measure: MeasureText): string {
 	<path d="M${arrowStart.toFixed(1)} ${middle}H${arrowEnd.toFixed(1)}M${(arrowEnd - 11).toFixed(1)} ${middle - 11}L${arrowEnd.toFixed(1)} ${middle}L${(arrowEnd - 11).toFixed(1)} ${middle + 11}" fill="none" stroke="${INK}" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>`;
 }
 
-function wordmarkSvg(): string {
+function wordmarkSvg(wordmark: string): string {
 	return (
 		'<text x="80" y="532" font-family="Inter" font-weight="900" font-size="48" fill="' +
 		TEXT +
-		'">transit<tspan fill="' +
+		'">' +
+		escapeXml(wordmark) +
+		'<tspan fill="' +
 		ORANGE +
 		'">.</tspan></text>'
 	);
@@ -348,7 +352,7 @@ export function buildOgCardSvg(card: OgCard, measure: MeasureText): string {
 	${card.hostname ? domainSvg(card.hostname) : ''}
 	${titleSvg(title, mark, top, measure)}
 	${subtitle ? subtitleSvg(subtitle, top + title.height + BLOCK_GAP) : ''}
-	${wordmarkSvg()}
+	${card.wordmark ? wordmarkSvg(card.wordmark) : ''}
 	${ctaSvg(card.cta, card.ctaTone, measure)}
 </svg>`;
 }

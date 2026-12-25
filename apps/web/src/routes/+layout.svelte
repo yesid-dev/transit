@@ -96,6 +96,7 @@
 	} from '#lib/content/nav.ts';
 	import { searchQueryState } from '#lib/search/transitSearch.ts';
 	import type { LayoutData } from './$types';
+	import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 
 	const navigation = createNavigationLifecycle({
 		beforeNavigate,
@@ -251,16 +252,16 @@
 		),
 	);
 	const headDescription = $derived(isErrorStatus ? errorHead.description : seo.description);
-	const headSiteName = $derived(isErrorStatus ? 'Transit' : seoSiteName);
+	const headSiteName = $derived(isErrorStatus ? PRODUCT_NAME : seoSiteName);
 
 	const datasetCopy = $derived(resolveDatasetSeo(locale));
 	const jsonLd = $derived.by(() => {
 		if (isErrorStatus) return [];
 		const nodes: JsonLdNode[] = [
-			organizationJsonLd({ siteOrigin: siteConfig.siteOrigin, siteName: 'Transit' }),
+			organizationJsonLd({ siteOrigin: siteConfig.siteOrigin, siteName: PRODUCT_NAME }),
 			datasetJsonLd({
 				siteOrigin: siteConfig.siteOrigin,
-				siteName: 'Transit',
+				siteName: PRODUCT_NAME,
 				name: datasetCopy.name,
 				description: datasetCopy.description,
 				locale,
@@ -309,7 +310,7 @@
 		jsonLd: [
 			websiteJsonLd({
 				siteOrigin: siteConfig.siteOrigin,
-				siteName: 'Transit',
+				siteName: PRODUCT_NAME,
 				locale,
 				providerId: seo.providerId,
 			}),

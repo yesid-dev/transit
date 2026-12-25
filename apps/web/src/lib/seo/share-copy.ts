@@ -1,5 +1,6 @@
 // Static invitations remain true when feeds are stale or unavailable.
 import type { Locale } from '../i18n/config';
+import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 export const SHARE_COPY = {
 	'/': {
 		en: {
@@ -64,11 +65,11 @@ export const SHARE_COPY = {
 	'/search': {
 		en: {
 			support: 'Find the record of a line, a stop or a vehicle',
-			cta: 'Search Transit',
+			cta: `Search ${PRODUCT_NAME}`,
 		},
 		fr: {
 			support: 'Trouver le bilan d’une ligne, d’un arrêt ou d’un véhicule',
-			cta: 'Chercher dans Transit',
+			cta: `Chercher dans ${PRODUCT_NAME}`,
 		},
 	},
 	'/metrics': {
@@ -83,11 +84,11 @@ export const SHARE_COPY = {
 	},
 	'/metrics/archive': {
 		en: {
-			support: 'Definitions and sources from the first Transit site through November 2026',
+			support: `Definitions and sources from the first ${PRODUCT_NAME} site through November 2026`,
 			cta: 'Read the archive',
 		},
 		fr: {
-			support: 'Définitions et sources du premier site Transit, jusqu’en novembre 2026',
+			support: `Définitions et sources du premier site ${PRODUCT_NAME}, jusqu’en novembre 2026`,
 			cta: 'Lire les archives',
 		},
 	},
@@ -184,17 +185,17 @@ export const SHARE_COPY = {
 	},
 	'/terms': {
 		en: {
-			support: 'Transit site and public data terms of use',
+			support: `${PRODUCT_NAME} site and public data terms of use`,
 			cta: 'Read the terms',
 		},
 		fr: {
-			support: 'Conditions du site Transit et des données publiques',
+			support: `Conditions du site ${PRODUCT_NAME} et des données publiques`,
 			cta: 'Lire les conditions',
 		},
 	},
 	'/accessibility': {
 		en: {
-			support: 'Transit accessibility goals and known limitations',
+			support: `${PRODUCT_NAME} accessibility goals and known limitations`,
 			cta: 'Read the statement',
 		},
 		fr: {
@@ -204,11 +205,11 @@ export const SHARE_COPY = {
 	},
 	'/roadmap': {
 		en: {
-			support: 'What Transit does today and what comes next',
+			support: `What ${PRODUCT_NAME} does today and what comes next`,
 			cta: 'Read the roadmap',
 		},
 		fr: {
-			support: 'Ce que Transit fait aujourd’hui et ce qui suit',
+			support: `Ce que ${PRODUCT_NAME} fait aujourd’hui et ce qui suit`,
 			cta: 'Lire la feuille de route',
 		},
 	},

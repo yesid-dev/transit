@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { ProductBrand } from '@yesid/ui/brand';
 	import { YESID_HOUSE_LINK } from '#lib/content/nav.ts';
+	import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 
 	let { productHref }: { productHref: string } = $props();
 </script>
@@ -8,7 +9,7 @@
 <span class="footer-brand" data-testid="footer-brand">
 	<span class="footer-brand-layout">
 		<ProductBrand
-			product="Transit"
+			product={PRODUCT_NAME}
 			href={productHref}
 			houseHref={YESID_HOUSE_LINK.href}
 			houseExternal

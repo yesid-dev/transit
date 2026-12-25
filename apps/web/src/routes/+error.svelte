@@ -3,6 +3,7 @@
 	import { ErrorPage } from '@yesid/ui/layout';
 	import { getLocalizeHref, pathLocale, type Locale } from '#lib/i18n/index.ts';
 	import { detailNotFound, errorDocumentHead, errorPageCopy } from '#lib/site/errorPage.ts';
+	import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 	import { trackEvent } from '#lib/site/analytics.ts';
 
 	const localizeHref = getLocalizeHref();
@@ -107,7 +108,7 @@
 </script>
 
 <svelte:head>
-	<title>{documentHead.title} · Transit</title>
+	<title>{documentHead.title} · {PRODUCT_NAME}</title>
 </svelte:head>
 
 <div data-sveltekit-reload={is404 ? undefined : true}>

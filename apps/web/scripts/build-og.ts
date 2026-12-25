@@ -2,6 +2,7 @@ import { ogFontFiles } from '@yesid/seo-kit/og/files';
 import { createOgCardRenderer } from '../src/lib/og/render';
 import { resolveCardTitle } from '../src/lib/seo/routeSeo';
 import { SHARE_COPY, shareCopy } from '../src/lib/seo/share-copy';
+import { DEPLOYMENT_IDENTITY } from '../src/lib/site/deployment';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -13,12 +14,13 @@ const OUT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../static/og')
 
 const renderer = createOgCardRenderer(ogFontFiles);
 const card = (path: string, locale: 'en' | 'fr', title?: string) => ({
-	eyebrow: 'TRANSIT',
+	eyebrow: DEPLOYMENT_IDENTITY.name.toUpperCase(),
 	hostname: 'transit.yesid.dev',
 	title: title ?? resolveCardTitle(path, locale),
 	subtitle: shareCopy(path, locale).support,
 	cta: shareCopy(path, locale).cta,
 	ctaTone: 'action' as const,
+	wordmark: DEPLOYMENT_IDENTITY.wordmark,
 });
 
 const checkOnly = process.argv.includes('--check');

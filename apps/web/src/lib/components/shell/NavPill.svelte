@@ -53,6 +53,7 @@
 	import { v1Provider } from '#lib/providers/config.ts';
 	import { providerDisplayNames, publishedNetwork } from '#lib/site/providerDisplay.ts';
 	import { CITY_SEARCH_FROM, groupCityChoices } from '#lib/site/cityChoices.ts';
+	import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 
 	interface NavPillProps {
 		navigation: NavigationLifecycle;
@@ -293,7 +294,7 @@
 
 {#snippet brand()}
 	<ProductBrand
-		product="Transit"
+		product={PRODUCT_NAME}
 		href={home}
 		houseHref={YESID_HOUSE_LINK.href}
 		houseExternal

@@ -5,6 +5,7 @@ import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks'
 import { pathLocale } from '#lib/i18n/index.ts';
 import { readRequestLocation } from '#lib/providers/requestLocation.ts';
 import { canIndexSite, readPublicSiteConfig } from '#lib/site/config.ts';
+import { DEPLOYMENT_IDENTITY } from '#lib/site/deployment.ts';
 import { routeStreamsRecord } from '#lib/site/frameRoutes.ts';
 import { DOCUMENT_SECURITY_HEADERS } from '#lib/site/securityHeaders.ts';
 import { configureTransitUi } from '#lib/ui/configure.ts';
@@ -330,6 +331,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 				injectThemeBoot(
 					html
 						.replace('%lang%', lang)
+						.replace('%transit.shortName%', DEPLOYMENT_IDENTITY.shortName)
 						.replace('%transit.appVersion%', encodeURIComponent(version))
 						.replace('%transit.reloadBoot%', () => `<script>${reloadNotice}</script>`),
 				),
