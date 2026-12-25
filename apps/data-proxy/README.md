@@ -78,7 +78,7 @@ bun run test
 ## Legacy and compatibility routes
 
 - Legacy public data URLs (`/v1/*`, `/data/v1/*`, `/api/v1/*`) return HTTP 410
-  and point to Transit Downloads (`https://transit.yesid.dev/download`).
+  and point to Transit Downloads (`https://transitstats.ca/download`).
 - Declared basemap bookmarks redirect with HTTP 308 to their current PMTiles
   URLs under `/v2/{city}/basemap/`.
 - The brand site's exact `/api/v1/kpis` URL serves a pre-aggregated live summary

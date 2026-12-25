@@ -9,6 +9,7 @@ import {
 	buildSitemapXml,
 	toW3CDate,
 } from './seoFiles';
+import { DEFAULT_SITE_ORIGIN } from './address.ts';
 import { defined } from '../../tests/defined.ts';
 
 const SURFACES = [
@@ -40,17 +41,17 @@ const SURFACES = [
 describe('SEO static files', () => {
 	it('allows production indexing and points at the configured sitemap', () => {
 		const robots = buildRobotsTxt({
-			siteOrigin: 'https://transit.yesid.dev',
+			siteOrigin: DEFAULT_SITE_ORIGIN,
 			indexing: true,
 		});
 
 		expect(robots).toContain('Allow: /');
-		expect(robots).toContain('Sitemap: https://transit.yesid.dev/sitemap.xml');
+		expect(robots).toContain(`Sitemap: ${DEFAULT_SITE_ORIGIN}/sitemap.xml`);
 	});
 
 	it('disallows the /_kit gallery and the /api/ endpoints', () => {
 		const robots = buildRobotsTxt({
-			siteOrigin: 'https://transit.yesid.dev',
+			siteOrigin: DEFAULT_SITE_ORIGIN,
 			indexing: true,
 		});
 
@@ -61,7 +62,7 @@ describe('SEO static files', () => {
 
 	it('keeps search and SEO crawlers welcome under the wildcard allow group', () => {
 		const robots = buildRobotsTxt({
-			siteOrigin: 'https://transit.yesid.dev',
+			siteOrigin: DEFAULT_SITE_ORIGIN,
 			indexing: true,
 		});
 
@@ -101,7 +102,7 @@ describe('SEO static files', () => {
 	});
 
 	it('lists a <loc> for all static surfaces in both EN and FR', () => {
-		const origin = 'https://transit.yesid.dev';
+		const origin = DEFAULT_SITE_ORIGIN;
 		const sitemap = buildSitemapXml({ siteOrigin: origin, indexing: true });
 
 		for (const path of SURFACES) {
@@ -116,7 +117,7 @@ describe('SEO static files', () => {
 	});
 
 	it('carries hreflang alternates incl. x-default for every surface', () => {
-		const origin = 'https://transit.yesid.dev';
+		const origin = DEFAULT_SITE_ORIGIN;
 		const sitemap = buildSitemapXml({ siteOrigin: origin, indexing: true });
 
 		for (const path of SURFACES) {
@@ -129,7 +130,7 @@ describe('SEO static files', () => {
 	});
 
 	it('emits one <url> block per surface per locale', () => {
-		const entries = _sitemapEntries('https://transit.yesid.dev');
+		const entries = _sitemapEntries(DEFAULT_SITE_ORIGIN);
 		expect(entries).toHaveLength(SURFACES.length * 2);
 		for (const entry of entries) {
 			expect(entry).toContain('<loc>');
@@ -139,15 +140,15 @@ describe('SEO static files', () => {
 
 	it('generates llms.txt from navigation groups, diagnostic surfaces, and API endpoints', () => {
 		const llms = buildLlmsTxt({
-			siteOrigin: 'https://transit.yesid.dev',
+			siteOrigin: DEFAULT_SITE_ORIGIN,
 			indexing: true,
 		});
 
 		expect(llms).toContain('# Transit');
-		expect(llms).toContain('https://transit.yesid.dev/search');
-		expect(llms).toContain('https://transit.yesid.dev/blocks');
-		expect(llms).toContain('https://transit.yesid.dev/schedule-changes');
-		expect(llms).toContain('https://transit.yesid.dev/fleet-supply');
+		expect(llms).toContain(`${DEFAULT_SITE_ORIGIN}/search`);
+		expect(llms).toContain(`${DEFAULT_SITE_ORIGIN}/blocks`);
+		expect(llms).toContain(`${DEFAULT_SITE_ORIGIN}/schedule-changes`);
+		expect(llms).toContain(`${DEFAULT_SITE_ORIGIN}/fleet-supply`);
 		expect(llms).toContain('https://yesid.dev');
 		expect(llms).toContain('https://data.yesid.dev/v2/cities');
 		expect(llms).toContain('https://data.yesid.dev/v2/how-we-measure');
@@ -156,7 +157,7 @@ describe('SEO static files', () => {
 });
 
 describe('sitemap entity enumeration', () => {
-	const origin = 'https://transit.yesid.dev';
+	const origin = DEFAULT_SITE_ORIGIN;
 
 	it('preserves the validated provider in entity and locale destinations', () => {
 		const xml = buildSitemapXml(
@@ -175,17 +176,17 @@ describe('sitemap entity enumeration', () => {
 			{ routeIds: ['11', '747'] },
 		);
 
-		expect(sitemap).toContain('<loc>https://transit.yesid.dev/lines/11</loc>');
-		expect(sitemap).toContain('<loc>https://transit.yesid.dev/fr/lines/11</loc>');
-		expect(sitemap).toContain('<loc>https://transit.yesid.dev/lines/747</loc>');
-		expect(sitemap).toContain('<loc>https://transit.yesid.dev/fr/lines/747</loc>');
+		expect(sitemap).toContain(`<loc>${DEFAULT_SITE_ORIGIN}/lines/11</loc>`);
+		expect(sitemap).toContain(`<loc>${DEFAULT_SITE_ORIGIN}/fr/lines/11</loc>`);
+		expect(sitemap).toContain(`<loc>${DEFAULT_SITE_ORIGIN}/lines/747</loc>`);
+		expect(sitemap).toContain(`<loc>${DEFAULT_SITE_ORIGIN}/fr/lines/747</loc>`);
 	});
 
 	it('emits /stop/<id> and /fr/stop/<id> for every stop id, both locales', () => {
 		const sitemap = buildSitemapXml({ siteOrigin: origin, indexing: true }, { stopIds: ['10001'] });
 
-		expect(sitemap).toContain('<loc>https://transit.yesid.dev/stop/10001</loc>');
-		expect(sitemap).toContain('<loc>https://transit.yesid.dev/fr/stop/10001</loc>');
+		expect(sitemap).toContain(`<loc>${DEFAULT_SITE_ORIGIN}/stop/10001</loc>`);
+		expect(sitemap).toContain(`<loc>${DEFAULT_SITE_ORIGIN}/fr/stop/10001</loc>`);
 	});
 
 	it('counts static + routes + stops, each ×2 locales', () => {
@@ -202,13 +203,13 @@ describe('sitemap entity enumeration', () => {
 		const sitemap = buildSitemapXml({ siteOrigin: origin, indexing: true }, { routeIds: ['11'] });
 
 		expect(sitemap).toContain(
-			'<xhtml:link rel="alternate" hreflang="en" href="https://transit.yesid.dev/lines/11"/>',
+			`<xhtml:link rel="alternate" hreflang="en" href="${DEFAULT_SITE_ORIGIN}/lines/11"/>`,
 		);
 		expect(sitemap).toContain(
-			'<xhtml:link rel="alternate" hreflang="fr" href="https://transit.yesid.dev/fr/lines/11"/>',
+			`<xhtml:link rel="alternate" hreflang="fr" href="${DEFAULT_SITE_ORIGIN}/fr/lines/11"/>`,
 		);
 		expect(sitemap).toContain(
-			'<xhtml:link rel="alternate" hreflang="x-default" href="https://transit.yesid.dev/lines/11"/>',
+			`<xhtml:link rel="alternate" hreflang="x-default" href="${DEFAULT_SITE_ORIGIN}/lines/11"/>`,
 		);
 	});
 
@@ -234,11 +235,11 @@ describe('sitemap entity enumeration', () => {
 		const entries = _entitySitemapEntries(origin, '/lines/', [nasty]);
 		const en = defined(entries[0], 'the English entry');
 
-		expect(en).toContain(`<loc>https://transit.yesid.dev/lines/${escaped}</loc>`);
-		expect(en).toContain(`hreflang="en" href="https://transit.yesid.dev/lines/${escaped}"`);
-		expect(en).toContain(`hreflang="x-default" href="https://transit.yesid.dev/lines/${escaped}"`);
+		expect(en).toContain(`<loc>${DEFAULT_SITE_ORIGIN}/lines/${escaped}</loc>`);
+		expect(en).toContain(`hreflang="en" href="${DEFAULT_SITE_ORIGIN}/lines/${escaped}"`);
+		expect(en).toContain(`hreflang="x-default" href="${DEFAULT_SITE_ORIGIN}/lines/${escaped}"`);
 		const fr = entries[1];
-		expect(fr).toContain(`<loc>https://transit.yesid.dev/fr/lines/${escaped}</loc>`);
+		expect(fr).toContain(`<loc>${DEFAULT_SITE_ORIGIN}/fr/lines/${escaped}</loc>`);
 
 		expect(en.replace(/&(amp|lt|gt|apos|quot);/g, '')).not.toContain('&');
 	});
@@ -249,12 +250,12 @@ describe('sitemap entity enumeration', () => {
 		expect(locCount).toBe(SURFACES.length * 2);
 		expect(sitemap).not.toContain('/lines/');
 		expect(sitemap).not.toContain('/stop/');
-		expect(sitemap).toContain('<loc>https://transit.yesid.dev/</loc>');
+		expect(sitemap).toContain(`<loc>${DEFAULT_SITE_ORIGIN}/</loc>`);
 	});
 });
 
 describe('sitemap lastmod', () => {
-	const origin = 'https://transit.yesid.dev';
+	const origin = DEFAULT_SITE_ORIGIN;
 
 	it('stamps entity and static urls with a W3C lastmod when supplied', () => {
 		const sitemap = buildSitemapXml(
@@ -294,7 +295,7 @@ describe('sitemap lastmod', () => {
 });
 
 describe('sitemap 50k guard', () => {
-	const origin = 'https://transit.yesid.dev';
+	const origin = DEFAULT_SITE_ORIGIN;
 
 	it('keeps a single file under the 50k url cap', () => {
 		const overByStops = SITEMAP_URL_CAP / 2 + 100;
@@ -314,18 +315,18 @@ describe('sitemap 50k guard', () => {
 
 		const sitemap = buildSitemapXml({ siteOrigin: origin, indexing: true }, { routeIds, stopIds });
 
-		expect(sitemap).toContain('<loc>https://transit.yesid.dev/</loc>');
-		expect(sitemap).toContain('<loc>https://transit.yesid.dev/lines/11</loc>');
-		expect(sitemap).toContain('<loc>https://transit.yesid.dev/lines/747</loc>');
-		expect(sitemap).toContain('<loc>https://transit.yesid.dev/stop/s0</loc>');
-		expect(sitemap).not.toContain(`<loc>https://transit.yesid.dev/stop/s${overByStops - 1}</loc>`);
+		expect(sitemap).toContain(`<loc>${DEFAULT_SITE_ORIGIN}/</loc>`);
+		expect(sitemap).toContain(`<loc>${DEFAULT_SITE_ORIGIN}/lines/11</loc>`);
+		expect(sitemap).toContain(`<loc>${DEFAULT_SITE_ORIGIN}/lines/747</loc>`);
+		expect(sitemap).toContain(`<loc>${DEFAULT_SITE_ORIGIN}/stop/s0</loc>`);
+		expect(sitemap).not.toContain(`<loc>${DEFAULT_SITE_ORIGIN}/stop/s${overByStops - 1}</loc>`);
 	});
 });
 
 describe('llms.txt open data and live API index', () => {
 	it('documents Frozen DuckLake, Range Parquet files, missing-data, gps-integrity, and live-arrivals', () => {
 		const text = buildLlmsTxt({
-			siteOrigin: 'https://transit.yesid.dev',
+			siteOrigin: DEFAULT_SITE_ORIGIN,
 			indexing: true,
 		});
 		expect(text).toContain('https://data.yesid.dev/v2/open-data/catalog.json');
@@ -335,6 +336,6 @@ describe('llms.txt open data and live API index', () => {
 		expect(text).toContain('/missing-data');
 		expect(text).toContain('/gps-integrity');
 		expect(text).toContain('/live-arrivals');
-		expect(text).toContain('https://transit.yesid.dev/download#sql-explorer');
+		expect(text).toContain(`${DEFAULT_SITE_ORIGIN}/download#sql-explorer`);
 	});
 });

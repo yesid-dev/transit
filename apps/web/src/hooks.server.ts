@@ -1,10 +1,11 @@
 import { waitUntil } from 'cloudflare:workers';
 import { Duplex } from 'node:stream';
 import { constants, createGzip } from 'node:zlib';
+import type { RequestEvent } from '@sveltejs/kit';
 import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks';
 import { pathLocale } from '#lib/i18n/index.ts';
 import { readRequestLocation } from '#lib/providers/requestLocation.ts';
-import { canIndexSite, readPublicSiteConfig } from '#lib/site/config.ts';
+import { canIndexSite, readPublicSiteConfig, RETIRED_SITE_HOSTS } from '#lib/site/config.ts';
 import { routeStreamsRecord } from '#lib/site/frameRoutes.ts';
 import { DOCUMENT_SECURITY_HEADERS } from '#lib/site/securityHeaders.ts';
 import { configureTransitUi } from '#lib/ui/configure.ts';
@@ -44,7 +45,9 @@ export const handleError: HandleServerError = ({ kind, error, event }) => {
 };
 
 const HTML_EDGE_TTL_S = 30;
-const HTML_EDGE_CACHE_NAME = 'transit-html-v1';
+// One cache per build: a page names its build's scripts, address and indexing, so no other build
+// may serve it after a deploy or a rollback.
+const HTML_EDGE_CACHE_NAME = `transit-html-v1-${version}`;
 const HTML_EDGE_CACHE_CONTROL = `public, max-age=0, s-maxage=${HTML_EDGE_TTL_S}`;
 // Browsers revalidate every use (hooks.server.ts answers a matching ETag with 304) and may keep
 // the page in the back/forward cache, which `no-store` would forbid.
@@ -286,7 +289,36 @@ function applyDocumentHeaders(response: Response, url: URL): void {
 	}
 }
 
+/**
+ * A page asked for on a retired address moves to the same path and query on the configured site.
+ * Tabs opened there earlier still call their own origin for data, APIs and analytics, which a
+ * redirect to another origin would break, and deploy checks read /health without following one.
+ * Static files and the data proxy's older routes on that address never reach this hook.
+ */
+function retiredHostRedirect({
+	url,
+	request,
+	isDataRequest,
+}: Pick<RequestEvent, 'url' | 'request' | 'isDataRequest'>): Response | undefined {
+	if (!RETIRED_SITE_HOSTS.has(url.hostname)) return undefined;
+	const { siteOrigin } = readPublicSiteConfig();
+	if (new URL(siteOrigin).hostname === url.hostname) return undefined;
+	if ((request.method !== 'GET' && request.method !== 'HEAD') || isDataRequest) return undefined;
+	if (/^\/(?:api|relay)\/|^\/health$/.test(url.pathname)) return undefined;
+	const headers = new Headers({
+		location: `${siteOrigin}${url.pathname}${url.search}`,
+		'cache-control': 'no-store',
+	});
+	const hsts = DOCUMENT_SECURITY_HEADERS['Strict-Transport-Security'];
+	if (hsts && url.protocol === 'https:') headers.set('strict-transport-security', hsts);
+	// Temporary and never stored, so a rollback takes effect at once.
+	return new Response(null, { status: 302, headers });
+}
+
 export const handle: Handle = async ({ event, resolve }) => {
+	const moved = retiredHostRedirect(event);
+	if (moved) return moved;
+
 	event.locals.approximateLocation = readRequestLocation(event.request);
 	const streamedRecord = routeStreamsRecord(event.route.id, event.url);
 	const automaticSelection =

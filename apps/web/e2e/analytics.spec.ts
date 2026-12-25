@@ -3,10 +3,13 @@ import { expect, test, type Page } from '@playwright/test';
 import { navPillCopy } from '../src/lib/i18n/messages';
 import { SURFACE_NAV, YESID_HOUSE_LINK } from '../src/lib/content/nav';
 import { mapEntryCopy } from '../src/lib/features/mapEntry/mapEntry.copy';
+import { DEFAULT_SITE_ORIGIN } from '../src/lib/site/address';
 
-const { PUBLIC_PLAUSIBLE_DOMAIN: domain, PUBLIC_CF_BEACON_TOKEN: beaconToken } = JSON.parse(
+const { PUBLIC_PLAUSIBLE_DOMAIN: plausibleSite, PUBLIC_CF_BEACON_TOKEN: beaconToken } = JSON.parse(
 	readFileSync(new URL('./wrangler.json', import.meta.url), 'utf8'),
 ).vars;
+// The fixture Worker names no address of its own, so it stands in for the default one.
+const host = new URL(DEFAULT_SITE_ORIGIN).hostname;
 
 const port = process.env.TRANSIT_E2E_PORT ?? '4317';
 // Events go to Transit's own relay route, never straight to plausible.io.
@@ -52,11 +55,12 @@ test.beforeEach(async ({ page }) => {
 		directSends.push(route.request().url());
 		await route.abort();
 	});
-	await page.route(`http://${domain}:${port}/**`, async (route) => {
-		const url = new URL(route.request().url());
-		url.hostname = '127.0.0.1';
-		await route.continue({ url: url.toString() });
-	});
+	for (const name of [host, plausibleSite])
+		await page.route(`http://${name}:${port}/**`, async (route) => {
+			const url = new URL(route.request().url());
+			url.hostname = '127.0.0.1';
+			await route.continue({ url: url.toString() });
+		});
 	await page.addInitScript(() => {
 		Reflect.set(window, '__plausible', true);
 	});
@@ -80,7 +84,7 @@ test('one page load and one client-side navigation each send exactly one pagevie
 }) => {
 	const payloads = await capturePlausible(page);
 	const beacon = await captureBeacon(page);
-	await page.goto(`http://${domain}:${port}/?utm_source=e2e&q=12+Main+St`);
+	await page.goto(`http://${host}:${port}/?utm_source=e2e&q=12+Main+St`);
 	await expect.poll(() => payloads.filter(({ n }) => n === 'pageview').length).toBe(1);
 	await expect
 		.poll(() => beacon.map((url) => url.searchParams.get('token')))
@@ -97,11 +101,11 @@ test('one page load and one client-side navigation each send exactly one pagevie
 	await drain(page, payloads, '__e2e-drain-navigation__');
 	const pageviews = payloads.filter(({ n }) => n === 'pageview');
 	expect(pageviews.map(({ at }) => at)).toEqual([
-		`http://${domain}:${port}${RELAY_PATH}`,
-		`http://${domain}:${port}${RELAY_PATH}`,
+		`http://${host}:${port}${RELAY_PATH}`,
+		`http://${host}:${port}${RELAY_PATH}`,
 	]);
 	for (const payload of payloads.filter(({ n }) => !n.startsWith('__e2e-drain'))) {
-		expect(payload.d).toBe(domain);
+		expect(payload.d).toBe(host);
 		expect(payload.p).toEqual({ locale: 'en', theme: 'dark', provider: 'stm' });
 		const url = new URL(payload.u);
 		expect(['', '?utm_source=e2e']).toContain(url.search);
@@ -131,7 +135,7 @@ test('uses an edge-injected Cloudflare beacon without adding a second script', a
 		});
 		observer.observe(document, { childList: true, subtree: true });
 	});
-	await page.goto(`http://${domain}:${port}/privacy`);
+	await page.goto(`http://${host}:${port}/privacy`);
 	await expect.poll(() => payloads.some(({ n }) => n === 'pageview')).toBe(true);
 	await expect.poll(() => beacon.length).toBe(1);
 	await expect(
@@ -146,7 +150,7 @@ test('a portfolio link click is a custom event', async ({ page, context }) => {
 		route.fulfill({ status: 200, contentType: 'text/html', body: '' }),
 	);
 	// On the homepage, scrolling into the footer reveals the construction strip and moves the link.
-	await page.goto(`http://${domain}:${port}/privacy?provider=stm`);
+	await page.goto(`http://${host}:${port}/privacy?provider=stm`);
 	await expect.poll(() => payloads.filter(({ n }) => n === 'pageview').length).toBe(1);
 	const popup = context.waitForEvent('page');
 	await page
@@ -165,7 +169,7 @@ test('a portfolio link click is a custom event', async ({ page, context }) => {
 test('opening a map from the Overview strip names the map and the page', async ({ page }) => {
 	const payloads = await capturePlausible(page);
 	await captureBeacon(page);
-	const overview = `http://${domain}:${port}/?provider=stm&frameMode=`;
+	const overview = `http://${host}:${port}/?provider=stm&frameMode=`;
 	const context = { locale: 'en', theme: 'dark', provider: 'stm', placement: 'overview' };
 	const sent = (name: string) => payloads.filter(({ n }) => n === name);
 
@@ -199,7 +203,7 @@ test('opening a map from a stop, a line or a departure names the page it was on'
 		['/departure/24-0-0700', 'Live', 'departure'],
 	] as const) {
 		const query = `?provider=stm&frameMode=${view.toLowerCase()}`;
-		await page.goto(`http://${domain}:${port}${path}${query}`);
+		await page.goto(`http://${host}:${port}${path}${query}`);
 		await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
 		await page.locator('[data-slot="map-entry"]').getByRole('link').click();
 		await expect(page).toHaveURL(/\/map\?/);
@@ -213,7 +217,7 @@ test('opening a map from a stop, a line or a departure names the page it was on'
 test('opening a map from the Network page names the map and placement', async ({ page }) => {
 	const payloads = await capturePlausible(page);
 	await captureBeacon(page);
-	const network = `http://${domain}:${port}/network?provider=stm&frameMode=`;
+	const network = `http://${host}:${port}/network?provider=stm&frameMode=`;
 	const context = { locale: 'en', theme: 'dark', provider: 'stm', placement: 'network' };
 	const sent = (name: string) => payloads.filter(({ n }) => n === name);
 
@@ -237,7 +241,7 @@ test('toggling the theme sends one theme_switch event and updates subsequent pag
 }) => {
 	const payloads = await capturePlausible(page);
 	await captureBeacon(page);
-	await page.goto(`http://${domain}:${port}/privacy?provider=stm`);
+	await page.goto(`http://${host}:${port}/privacy?provider=stm`);
 	await expect.poll(() => payloads.filter(({ n }) => n === 'pageview').length).toBe(1);
 	await drain(page, payloads, '__e2e-drain-theme-init__');
 	expect(payloads.filter(({ n }) => n === 'theme_switch')).toHaveLength(0);
@@ -256,7 +260,7 @@ test('toggling the theme sends one theme_switch event and updates subsequent pag
 test('a missing page sends a 404 event with only its path', async ({ page }) => {
 	const payloads = await capturePlausible(page);
 	await captureBeacon(page);
-	await page.goto(`http://${domain}:${port}/no-such-page?q=12+Main+St`);
+	await page.goto(`http://${host}:${port}/no-such-page?q=12+Main+St`);
 	await expect
 		.poll(() => payloads.map(({ n }) => n))
 		.toEqual(expect.arrayContaining(['pageview', '404']));
@@ -266,19 +270,23 @@ test('a missing page sends a 404 event with only its path', async ({ page }) => 
 	expect(payloads.filter(({ n }) => n === '404')).toHaveLength(1);
 });
 
-test('the local host sends nothing', async ({ page }) => {
-	const payloads = await capturePlausible(page);
-	const beacon = await captureBeacon(page);
-	await page.goto(`http://127.0.0.1:${port}/?utm_source=e2e&q=12+Main+St`);
-	const menu = await openMenu(page);
-	await menu
-		.getByRole('link', {
-			name: SURFACE_NAV.find(({ href }) => href === '/lines')!.label.en,
-			exact: true,
-		})
-		.click();
-	await expect(page).toHaveURL((url) => url.pathname === '/lines');
-	await drain(page, payloads, '__e2e-drain__');
-	expect(payloads.filter(({ n }) => n !== '__e2e-drain__')).toEqual([]);
-	expect(beacon).toEqual([]);
-});
+for (const [name, other] of [
+	['the local host', '127.0.0.1'],
+	['the name Plausible knows the site by', plausibleSite],
+])
+	test(`${name} sends nothing`, async ({ page }) => {
+		const payloads = await capturePlausible(page);
+		const beacon = await captureBeacon(page);
+		await page.goto(`http://${other}:${port}/?utm_source=e2e&q=12+Main+St`);
+		const menu = await openMenu(page);
+		await menu
+			.getByRole('link', {
+				name: SURFACE_NAV.find(({ href }) => href === '/lines')!.label.en,
+				exact: true,
+			})
+			.click();
+		await expect(page).toHaveURL((url) => url.pathname === '/lines');
+		await drain(page, payloads, '__e2e-drain__');
+		expect(payloads.filter(({ n }) => n !== '__e2e-drain__')).toEqual([]);
+		expect(beacon).toEqual([]);
+	});

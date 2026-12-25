@@ -19,7 +19,7 @@ export const SITE_CHECKS = [
   { name: "transit-health", url: `${WEB_ORIGIN}/health`, kind: "health" },
   {
     name: "transit-home",
-    url: "https://transit.yesid.dev/",
+    url: `${WEB_ORIGIN}/`,
     kind: "html",
     marker: "Transit",
   },

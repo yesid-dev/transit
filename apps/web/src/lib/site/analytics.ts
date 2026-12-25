@@ -90,9 +90,16 @@ function linkPlacement(link: Element): (typeof LINK_PLACEMENTS)[number] {
 	return 'page';
 }
 
-function servedFrom(domain: string | undefined): domain is string {
-	const hostname = globalThis.location?.hostname;
-	return !!domain && !!hostname && (hostname === domain || hostname.endsWith(`.${domain}`));
+/**
+ * The host whose visits are measured: the configured site's own, when analytics is on. Undefined
+ * on staging, where no Plausible site is set, and on previews, local builds and retired addresses.
+ */
+export function measuredHost(
+	plausibleSite: string | undefined,
+	siteOrigin: string,
+	hostname: string | undefined,
+): string | undefined {
+	return plausibleSite && hostname === new URL(siteOrigin).hostname ? hostname : undefined;
 }
 
 function loadCloudflareBeacon(token: string): void {
@@ -118,26 +125,32 @@ function onOutboundClick(event: MouseEvent): void {
  * configured site. Cloudflare can independently add its beacon at the edge.
  */
 export function startAnalytics({
-	domain,
+	plausibleSite,
+	siteOrigin,
 	beaconToken,
 	context,
 	providers,
 }: {
-	domain: string | undefined;
+	/** The site identifier in Plausible, which need not be the address. Empty turns analytics off. */
+	plausibleSite: string | undefined;
+	siteOrigin: string;
 	beaconToken: string | undefined;
 	context: () => AnalyticsContext;
 	providers: readonly string[];
 }): void {
 	if (analytics) return;
+	const host = measuredHost(plausibleSite, siteOrigin, globalThis.location?.hostname);
 	const started = createAnalytics(cityPreset(providers), {
-		domain,
+		// The package measures only pages served from `domain`, so it gets the site's own host. The
+		// relay files each event under the Plausible site.
+		domain: host,
 		endpoint: ANALYTICS_ENDPOINT,
 		context: () => context() as AnalyticsPropValues<Props>,
 	});
 	analytics = started;
 	for (const [name, props] of pending) started.trackEvent(name, props);
 	pending = [];
-	if (!servedFrom(domain)) return;
+	if (!host) return;
 	document.addEventListener('click', onOutboundClick, { capture: true });
 	document.addEventListener('auxclick', onOutboundClick, { capture: true });
 	if (beaconToken && BEACON_TOKEN.test(beaconToken)) loadCloudflareBeacon(beaconToken);

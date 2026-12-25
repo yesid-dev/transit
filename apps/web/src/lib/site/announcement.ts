@@ -1,3 +1,7 @@
+import { DEFAULT_SITE_ORIGIN } from './address.ts';
+
+const MAIN_HOST = new URL(DEFAULT_SITE_ORIGIN).host;
+
 export const announcement = {
 	enabled: false,
 	id: 'roadmap-2',
@@ -17,13 +21,13 @@ export const announcement = {
 export const stagingNotice = {
 	id: 'staging-preview',
 	en: {
-		message: 'Preview site: changes appear here before transit.yesid.dev',
-		href: 'https://transit.yesid.dev/',
+		message: `Preview site: changes appear here before ${MAIN_HOST}`,
+		href: `${DEFAULT_SITE_ORIGIN}/`,
 		closeLabel: 'Close this notice',
 	},
 	fr: {
-		message: 'Site d’aperçu\u00a0: les changements arrivent ici avant transit.yesid.dev',
-		href: 'https://transit.yesid.dev/fr',
+		message: `Site d’aperçu\u00a0: les changements arrivent ici avant ${MAIN_HOST}`,
+		href: `${DEFAULT_SITE_ORIGIN}/fr`,
 		closeLabel: 'Fermer cet avis',
 	},
 } as const;

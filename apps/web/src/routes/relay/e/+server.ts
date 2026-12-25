@@ -9,7 +9,9 @@ import {
 	ANALYTICS_EVENTS,
 	LINK_PLACEMENTS,
 	MAP_ENTRY_PLACEMENTS,
+	measuredHost,
 } from '#lib/site/analytics.ts';
+import { readPublicSiteConfig, RETIRED_SITE_HOSTS } from '#lib/site/config.ts';
 import { publishedNetwork } from '#lib/site/providerDisplay.ts';
 import { admitTelemetry, readTelemetryJson } from '#lib/server/telemetry.ts';
 import type { RequestHandler } from './$types';
@@ -31,17 +33,18 @@ const reply = (status: number) =>
 
 export const POST: RequestHandler = async ({ request, getClientAddress }) => {
 	// Previews and local builds measure nothing, so they have nothing to relay.
-	const domain = env.PUBLIC_PLAUSIBLE_DOMAIN;
+	// The Plausible site keeps its old name until its owner renames it; then only this variable changes.
+	const plausibleSite = env.PUBLIC_PLAUSIBLE_DOMAIN;
 	const site = new URL(request.url);
-	if (!domain || (site.hostname !== domain && !site.hostname.endsWith(`.${domain}`)))
-		return reply(404);
+	const host = measuredHost(plausibleSite, readPublicSiteConfig().siteOrigin, site.hostname);
+	if (!host) return reply(404);
 	const clientAddress = getClientAddress();
 	const denied = await admitTelemetry('relay', clientAddress);
 	if (denied) return denied;
 
 	const body = await readTelemetryJson(request, RELAY_MAX_BODY_BYTES);
 	if ('error' in body) return reply(body.error === 'payload_too_large' ? 413 : 400);
-	const event = transitEvent(body.value, site, domain);
+	const event = transitEvent(body.value, site);
 	if (!event) return reply(400);
 	const headers = new Headers();
 	for (const name of ['user-agent', 'cf-connecting-ip']) {
@@ -54,13 +57,20 @@ export const POST: RequestHandler = async ({ request, getClientAddress }) => {
 		body: JSON.stringify(event),
 		signal: request.signal,
 	});
-	return relayAnalyticsEvent(forwarded, { domain, clientAddress });
+	return relayAnalyticsEvent(forwarded, {
+		// The package checks that the event is about a page on this host. Plausible knows the site by
+		// its own identifier, so the event it receives carries that one.
+		domain: host,
+		clientAddress,
+		fetch: (url, init) =>
+			fetch(url, { ...init, body: JSON.stringify({ ...event, d: plausibleSite }) }),
+	});
 };
 
-function transitEvent(input: unknown, site: URL, domain: string) {
+function transitEvent(input: unknown, site: URL) {
 	if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
 	const { n, d, u, r, p } = input as Record<string, unknown>;
-	if (typeof n !== 'string' || !eventNames.has(n) || d !== domain || typeof u !== 'string')
+	if (typeof n !== 'string' || !eventNames.has(n) || d !== site.hostname || typeof u !== 'string')
 		return null;
 	const page = httpUrl(u);
 	if (!page || page.origin !== site.origin) return null;
@@ -74,11 +84,13 @@ function transitEvent(input: unknown, site: URL, domain: string) {
 		if (allowed(placements.get(n) ?? [], placement)) props.placement = placement;
 	}
 	const referrer = typeof r === 'string' ? httpUrl(r) : null;
+	// A visitor who moves here from the site's old address was not sent by another site.
+	const sentBy = referrer && !RETIRED_SITE_HOSTS.has(referrer.hostname) ? referrer : null;
 	return {
 		n,
 		d,
 		u: sanitizeAnalyticsUrl(page),
-		r: referrer ? `${referrer.origin}/` : null,
+		r: sentBy ? `${sentBy.origin}/` : null,
 		p: props,
 	};
 }

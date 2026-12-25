@@ -1,11 +1,16 @@
 import type { RequestHandler } from './$types';
-import { DEFAULT_SITE_ORIGIN } from '#lib/site/config.ts';
+import { DEFAULT_SITE_ORIGIN, RETIRED_SITE_HOSTS } from '#lib/site/config.ts';
+
+// Retired addresses keep serving this static file, so each one is a canonical place for it.
+const canonical = [DEFAULT_SITE_ORIGIN, ...[...RETIRED_SITE_HOSTS].map((host) => `https://${host}`)]
+	.map((origin) => `Canonical: ${origin}/.well-known/security.txt`)
+	.join('\n');
 
 const SECURITY_TXT = `Contact: https://github.com/yesid-dev/transit/security/advisories/new
 Contact: mailto:contact@yesid.dev
 Expires: 2027-08-31T23:59:59Z
 Preferred-Languages: en, fr
-Canonical: ${DEFAULT_SITE_ORIGIN}/.well-known/security.txt
+${canonical}
 Policy: https://github.com/yesid-dev/transit/security/policy
 `;
 

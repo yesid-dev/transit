@@ -7,8 +7,9 @@ import {
 	breadcrumbItemsForHead,
 	resolveDatasetSeo,
 } from './routeSeo';
+import { DEFAULT_SITE_ORIGIN } from '#lib/site/address.ts';
 
-const ORIGIN = 'https://transit.yesid.dev';
+const ORIGIN = DEFAULT_SITE_ORIGIN;
 
 const PATHS = [
 	'/',

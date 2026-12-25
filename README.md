@@ -9,7 +9,7 @@ answers how reliable lines, stops and whole networks have been, in English and
 French. When an agency does not publish a value, Transit shows it as unknown or
 not measured instead of estimating it.
 
-Live at [transit.yesid.dev](https://transit.yesid.dev).
+Live at [transitstats.ca](https://transitstats.ca).
 
 ## Architecture
 
@@ -50,7 +50,7 @@ Design tokens, motion and shared UI come from the one
 | | Website | Public data | Changes when |
 | --- | --- | --- | --- |
 | Staging | [transit1.yesid.dev](https://transit1.yesid.dev) | `data1.yesid.dev` | a change merges to `main` |
-| Production | [transit.yesid.dev](https://transit.yesid.dev) | `data.yesid.dev` | a maintainer promotes a commit staging has served |
+| Production | [transitstats.ca](https://transitstats.ca) | `data.yesid.dev` | a maintainer promotes a commit staging has served |
 
 Both sites share one Engine, live publisher and clean storage. Those are released
 separately, never by a merge.

@@ -1,5 +1,6 @@
 import { createLineDirectory } from '../src/lib/site/lineDirectory';
 import { routeNameFallback } from '../src/lib/site/nameFallback';
+import { DEFAULT_SITE_ORIGIN } from '../src/lib/site/address';
 import { announcement } from '../src/lib/site/announcement';
 import { linePageTitle, stopPageTitle } from '../src/lib/seo/riderPageTitle';
 import { stopDisplayName } from '../src/lib/site/transitDisplay';
@@ -81,7 +82,7 @@ for (const locale of ['en', 'fr'] as const) {
 			const robots = [...head.matchAll(/<meta name="robots" content="([^"]*)"/g)];
 			expect(robots).toHaveLength(1);
 			expect(robots[0]![1]).toBe(
-				new URL(response.url()).origin === 'https://transit.yesid.dev'
+				new URL(response.url()).origin === DEFAULT_SITE_ORIGIN
 					? 'max-image-preview:large'
 					: 'noindex,nofollow',
 			);
@@ -107,7 +108,7 @@ for (const locale of ['en', 'fr'] as const) {
 					url.searchParams.get('v'),
 				);
 			}
-			expect(head, path).toContain(`rel="canonical" href="https://transit.yesid.dev${path}"`);
+			expect(head, path).toContain(`rel="canonical" href="${DEFAULT_SITE_ORIGIN}${path}"`);
 			const graph = JSON.parse(
 				head.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)?.[1] ?? '{}',
 			)['@graph'];
@@ -119,7 +120,7 @@ for (const locale of ['en', 'fr'] as const) {
 			const search = new URL(website.potentialAction.target.urlTemplate.replace('{query}', 'bus'));
 			expect(search.pathname).toBe(`${locale === 'en' ? '' : '/fr'}/search`);
 			expect(search.searchParams.get('provider')).toBe(
-				new URL(path, 'https://transit.yesid.dev').searchParams.get('provider'),
+				new URL(path, DEFAULT_SITE_ORIGIN).searchParams.get('provider'),
 			);
 		}
 	});
@@ -136,7 +137,7 @@ for (const locale of ['en', 'fr'] as const) {
 		const html = await response.text();
 		const head = html.slice(0, html.indexOf('</head>'));
 		expect(head).toContain(`<title>${title} · Transit</title>`);
-		expect(head).toContain(`rel="canonical" href="https://transit.yesid.dev${path}"`);
+		expect(head).toContain(`rel="canonical" href="${DEFAULT_SITE_ORIGIN}${path}"`);
 		expect(head.includes('<script data-announcement-id=')).toBe(announcement.enabled);
 		expect(html.includes('data-slot="announcement-banner"')).toBe(announcement.enabled);
 		const headings = await page.evaluate((html) => {
@@ -153,7 +154,7 @@ for (const locale of ['en', 'fr'] as const) {
 		const image = head.match(/<meta property="og:image" content="([^"]*)"/)?.[1];
 		expect(image).toMatch(new RegExp(`/og/pages/roadmap\\.${locale}\\.png\\?v=[a-f0-9]{16}$`));
 		const url = new URL(image!);
-		expect(url.origin).toBe('https://transit.yesid.dev');
+		expect(url.origin).toBe(DEFAULT_SITE_ORIGIN);
 		const asset = await request.get(url.pathname + url.search);
 		expect(asset.ok()).toBe(true);
 		expect(
@@ -184,7 +185,7 @@ test('starts a slow Stop document without noindex and with its canonical link', 
 		// Nothing is known yet, so the page itself tells no crawler to drop it. (This host is never
 		// indexable, so the layout's own "noindex,nofollow" is always here.)
 		expect(head).not.toContain('content="noindex"');
-		expect(head).toContain('rel="canonical" href="https://transit.yesid.dev/stop/unknown-entity');
+		expect(head).toContain(`rel="canonical" href="${DEFAULT_SITE_ORIGIN}/stop/unknown-entity`);
 	} finally {
 		await fixture.dispose();
 	}

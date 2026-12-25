@@ -1,6 +1,8 @@
 import type { GeocodedLocation, GeocodePrecision, GeocodeArea } from './types';
 import { isInsideBounds } from './types';
 import { foldDiacritics } from '#lib/search/normalize.ts';
+import { DEFAULT_SITE_ORIGIN } from '#lib/site/address.ts';
+import { DEPLOYMENT_IDENTITY } from '#lib/site/deployment.ts';
 
 export type { GeocodedLocation, GeocodePrecision } from './types';
 
@@ -80,7 +82,7 @@ async function geocodeGeoCa(
 			headers: {
 				accept: 'application/json',
 				'accept-language': `${area.lang}-CA,${area.lang};q=0.8`,
-				'user-agent': 'transit1.yesid.dev citizen map (https://transit1.yesid.dev)',
+				'user-agent': `${DEPLOYMENT_IDENTITY.name} citizen map (${DEFAULT_SITE_ORIGIN})`,
 			},
 		});
 		if (!response.ok) {

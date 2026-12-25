@@ -967,7 +967,7 @@ jobs:
       TRANSIT_DEPLOY_TARGET: staging
       # The sealed build is the production build; staging differs only by its Worker settings.
       TRANSIT_BUILD_TARGET: production
-      PUBLIC_SITE_ORIGIN: https://transit.yesid.dev
+      PUBLIC_SITE_ORIGIN: https://transitstats.ca
       PUBLIC_INDEXING: "true"
     steps:
       - name: Check out repository

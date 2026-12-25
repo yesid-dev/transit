@@ -1,6 +1,7 @@
 import * as env from '$app/env/public';
+import { DEFAULT_SITE_ORIGIN } from './address.ts';
 
-export const DEFAULT_SITE_ORIGIN = 'https://transit.yesid.dev';
+export { DEFAULT_SITE_ORIGIN, RETIRED_SITE_HOSTS } from './address.ts';
 
 export interface PublicSiteConfig {
 	readonly siteOrigin: string;

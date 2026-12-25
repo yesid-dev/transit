@@ -7,8 +7,9 @@ import {
 	DATASET_LICENSE_URL,
 	type JsonLdNode,
 } from './jsonld';
+import { DEFAULT_SITE_ORIGIN } from '#lib/site/address.ts';
 
-const ORIGIN = 'https://transit.yesid.dev';
+const ORIGIN = DEFAULT_SITE_ORIGIN;
 const NAME = 'Transit · STM Analytics';
 
 function requiredContext(node: JsonLdNode): 'https://schema.org' {

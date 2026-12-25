@@ -110,7 +110,7 @@ function fixture(t) {
     GITHUB_OUTPUT: join(directory, "outputs"),
     GITHUB_ENV: join(directory, "env"),
     TRANSIT_BUILD_TARGET: "production",
-    PUBLIC_SITE_ORIGIN: "https://transit.yesid.dev",
+    PUBLIC_SITE_ORIGIN: "https://transitstats.ca",
     PUBLIC_INDEXING: "true",
   };
   const options = { root, env };
@@ -151,7 +151,7 @@ test("configure binds each eligible event to the deployment environment", (t) =>
     else
       assert.equal(
         readFileSync(f.env.GITHUB_ENV, "utf8"),
-        "PUBLIC_SITE_ORIGIN=https://transit.yesid.dev\nPUBLIC_INDEXING=true\n",
+        "PUBLIC_SITE_ORIGIN=https://transitstats.ca\nPUBLIC_INDEXING=true\n",
       );
   }
 });
