@@ -1,4 +1,4 @@
-"""R16 Slice 16.1: seven Tier 1 and Ontario networks declared at capturing stage, licence pending.
+"""R16 Slice 16.1: seven Tier 1 and Ontario networks (roam public; six pending licence).
 
 Every audit constant below comes from the live static GTFS and GTFS-Realtime probe of 2026-12-18.
 Belleville, Cornwall, Saskatoon and Burlington were later unblocked in Slice 16.4; York Region
@@ -140,6 +140,7 @@ NETWORKS = (
     ),
 )
 IDS = tuple(network.provider_id for network in NETWORKS)
+PUBLIC_IDS = frozenset({"roam"})
 FRENCH_OF = re.compile(r"(?:de la |de l’|de |du |des |d’)\S")
 
 # Audited and still held; Belleville, Cornwall, Saskatoon and Burlington were unblocked in 16.4.
@@ -158,7 +159,7 @@ def test_network_stage_licence_labels_and_feed_urls(network: Network) -> None:
     declaration = load_declaration(PROVIDERS / f"{network.provider_id}.yaml")
 
     assert declaration.id == network.provider_id
-    assert declaration.stage == "capturing"
+    assert declaration.stage == ("public" if network.provider_id in PUBLIC_IDS else "capturing")
     assert declaration.capture_enabled is True
     assert declaration.clean_days_from == date(2026, 12, 19)
     assert declaration.currency == "CAD"
@@ -245,17 +246,18 @@ def test_network_vehicle_fields_match_the_live_audit(network: Network) -> None:
 
 
 @pytest.mark.parametrize("network", NETWORKS, ids=IDS)
-def test_network_is_active_private_keyless_https(
+def test_network_is_active_keyless_https_with_stage_planning(
     registry: ProviderRegistry, network: Network
 ) -> None:
     declaration = load_declaration(PROVIDERS / f"{network.provider_id}.yaml")
     manifest = registry.get_provider(network.provider_id)
+    is_public = network.provider_id in PUBLIC_IDS
 
     assert network.provider_id in registry.list_active_provider_ids()
     assert manifest.capture_enabled is True
     assert manifest.is_active is True
-    assert manifest.is_public is False
-    assert {"provider": network.provider_id, "private": True} in plan_entries(registry)
+    assert manifest.is_public is is_public
+    assert {"provider": network.provider_id, "private": not is_public} in plan_entries(registry)
 
     assert all(feed.auth is None for feed in declaration.feeds)
     assert all(feed.allow_http is False for feed in declaration.feeds)
@@ -268,13 +270,14 @@ def test_network_is_active_private_keyless_https(
 
 
 @pytest.mark.parametrize("network", NETWORKS, ids=IDS)
-def test_network_basemap_planning_is_private_by_default(
+def test_network_basemap_planning_matches_stage(
     registry: ProviderRegistry, network: Network
 ) -> None:
     (job,) = basemap_plan(registry, network.provider_id, plan_only=True)
     assert job["provider"] == network.provider_id
     assert job["key"] == f"v1/{network.provider_id}/static/basemap/{network.provider_id}.pmtiles"
-    assert network.provider_id not in {entry["provider"] for entry in basemap_plan(registry)}
+    planned_public = {entry["provider"] for entry in basemap_plan(registry)}
+    assert (network.provider_id in planned_public) is (network.provider_id in PUBLIC_IDS)
 
 
 def test_phases_are_unique_and_disjoint_from_every_other_declared_provider() -> None:

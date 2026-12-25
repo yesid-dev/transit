@@ -15,7 +15,7 @@ default_locale: en
 feed_languages: [en]
 website: https://www.gotransit.com/
 currency: CAD
-stage: capturing
+stage: public
 capture_enabled: true
 clean_days_from: "2026-12-19"
 licence:

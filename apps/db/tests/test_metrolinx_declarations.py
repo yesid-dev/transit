@@ -1,4 +1,4 @@
-"""Metrolinx GO Transit and UP Express: declared at capturing stage with query-param auth."""
+"""Metrolinx GO Transit and UP Express: public declarations with query-param auth."""
 
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -80,7 +80,7 @@ def test_metrolinx_declarations_stage_licence_labels_and_nested_bounds(
     assert declaration.default_locale == "en"
     assert declaration.feed_languages == ["en"]
     assert declaration.currency == "CAD"
-    assert declaration.stage == "capturing"
+    assert declaration.stage == "public"
     assert declaration.capture_enabled is True
     assert declaration.clean_days_from == date(2026, 12, 19)
     assert declaration.reading_population == "vehicle_evidence"
@@ -137,8 +137,8 @@ def test_metrolinx_feeds_use_shared_query_param_auth_and_disjoint_phases(
         assert city in registry.list_active_provider_ids()
         assert manifest.capture_enabled is True
         assert manifest.is_active is True
-        assert manifest.is_public is False
-        assert {"provider": city, "private": True} in plan_entries(registry)
+        assert manifest.is_public is True
+        assert {"provider": city, "private": False} in plan_entries(registry)
         assert set(manifest.endpoints) == {
             "static_schedule",
             "trip_updates",
@@ -195,11 +195,11 @@ def test_metrolinx_feeds_use_shared_query_param_auth_and_disjoint_phases(
 
 
 @pytest.mark.parametrize("city", METROLINX)
-def test_metrolinx_basemap_planning_is_private_by_default(
+def test_metrolinx_basemap_planning_is_public_by_default(
     registry: ProviderRegistry, city: str
 ) -> None:
     (job,) = basemap_plan(registry, city, plan_only=True)
     assert job["provider"] == city
     assert job["key"] == f"v1/{city}/static/basemap/{city}.pmtiles"
     planned_public = {entry["provider"] for entry in basemap_plan(registry)}
-    assert city not in planned_public
+    assert city in planned_public

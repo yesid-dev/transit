@@ -7,8 +7,7 @@
 # their added trips and their idle trip-less vehicles never reach Cornwall.
 # Verified 2026-12-18: cornwall.ca/en/government-council/opendata/ explicitly lists all four
 # Cornwall metrolinx.tmix.se endpoints under "Cornwall Transit Routes and Live Data" as City
-# open data under the Open Government Licence - City of Cornwall (Version 2.0). Keep stage:
-# capturing until public promotion.
+# open data under the Open Government Licence - City of Cornwall (Version 2.0).
 
 declaration: 2
 id: cornwall
@@ -20,7 +19,7 @@ timezone: America/Toronto
 default_locale: en
 feed_languages: [en]
 currency: CAD
-stage: capturing
+stage: public
 capture_enabled: true
 clean_days_from: "2026-12-19"
 max_gap_seconds: 180

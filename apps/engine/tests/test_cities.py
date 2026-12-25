@@ -196,8 +196,10 @@ def test_catalog_excludes_nonpublic_cities_and_requires_one_default(
     [
         "barrie",
         "brampton",
+        "burlington",
         "calgary",
         "comoxvalley",
+        "cornwall",
         "drt",
         "edmonton",
         "exo",
@@ -212,6 +214,7 @@ def test_catalog_excludes_nonpublic_cities_and_requires_one_default(
         "exo_mrclm",
         "exo_omitsju",
         "fraservalley",
+        "gotransit",
         "grt",
         "guelph",
         "halifax",
@@ -223,19 +226,30 @@ def test_catalog_excludes_nonpublic_cities_and_requires_one_default(
         "miway",
         "nanaimo",
         "princegeorge",
+        "roam",
         "rtl",
+        "saskatoon",
         "squamish",
         "sts",
         "thunderbay",
         "ttc",
+        "upexpress",
         "victoria",
         "whistler",
     ],
 )
-def test_promoted_wave1_to_wave4_cities_appear_in_the_catalog(city: str) -> None:
+def test_promoted_cities_appear_in_the_catalog(city: str) -> None:
     assert "stage: public" in (DECLARATIONS / f"{city}.yaml").read_text(encoding="utf-8")
     assert public_declaration(city)[0]["id"] == city
     assert city in {provider["id"] for provider in city_catalog()["providers"]}
+
+
+@pytest.mark.parametrize("city", ["montcalm", "monttremblant", "stl", "translink"])
+def test_unpromoted_licensed_cities_stay_out_of_the_catalog(city: str) -> None:
+    assert "stage: capturing" in (DECLARATIONS / f"{city}.yaml").read_text(encoding="utf-8")
+    with pytest.raises(UnknownCity, match="unknown city"):
+        public_declaration(city)
+    assert city not in {provider["id"] for provider in city_catalog()["providers"]}
 
 
 def test_private_city_remains_hidden_with_a_complete_clean_day(

@@ -17,7 +17,7 @@ timezone: America/Toronto
 default_locale: en
 feed_languages: [en]
 currency: CAD
-stage: capturing
+stage: public
 capture_enabled: true
 clean_days_from: "2026-12-19"
 max_gap_seconds: 180

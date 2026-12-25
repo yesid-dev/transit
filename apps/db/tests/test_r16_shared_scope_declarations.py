@@ -14,6 +14,7 @@ PROVIDERS = Path(__file__).parents[1] / "config" / "providers"
 SHARED_FEED = ("belleville", "cornwall")
 OPEN_DATA = ("burlington", "saskatoon")
 CITIES = (*SHARED_FEED, *OPEN_DATA)
+PENDING_LICENCE = frozenset({"belleville"})
 # Every stop of each city's verified static schedule (west, south, east, north),
 # checked 2026-12-18 against the TMix ZIPs and both Burlington and Saskatoon editions.
 STOPS = {
@@ -41,9 +42,10 @@ def _contains(outer: tuple[float, ...], inner: tuple[float, ...]) -> bool:
 
 
 @pytest.mark.parametrize("city", CITIES)
-def test_city_captures_privately_with_nested_bounds_around_every_stop(city: str) -> None:
+def test_city_stage_and_nested_bounds_around_every_stop(city: str) -> None:
     declaration = load_declaration(PROVIDERS / f"{city}.yaml")
-    assert declaration.stage == "capturing" and declaration.capture_enabled
+    expected_stage = "capturing" if city in PENDING_LICENCE else "public"
+    assert declaration.stage == expected_stage and declaration.capture_enabled
     assert declaration.clean_days_from == date(2026, 12, 19)
     assert declaration.max_gap_seconds == 180
     labels = declaration.labels
@@ -92,13 +94,14 @@ def test_open_data_city_has_an_accepted_licence_and_reads_fleet_labels(city: str
 
 
 @pytest.mark.parametrize("city", CITIES)
-def test_city_is_active_private_and_planned_privately(
+def test_city_is_active_and_planned_according_to_stage(
     registry: ProviderRegistry, city: str
 ) -> None:
     manifest = registry.get_provider(city)
+    is_pending = city in PENDING_LICENCE
     assert city in registry.list_active_provider_ids()
-    assert manifest.capture_enabled and manifest.is_public is False
-    assert {"provider": city, "private": True} in plan_entries(registry)
+    assert manifest.capture_enabled and manifest.is_public is (not is_pending)
+    assert {"provider": city, "private": is_pending} in plan_entries(registry)
     assert manifest.realtime_scope == ("static" if city in SHARED_FEED else "all")
 
 

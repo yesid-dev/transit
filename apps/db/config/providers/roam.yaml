@@ -4,7 +4,6 @@
 # lists all four bowvalley.tmix.se endpoints directly above the Open Data Licence for Bow Valley
 # Regional Transit Commission (Version 2.0) / Open Government Licence - Bow Valley Regional
 # Transit Commission, granting worldwide, royalty-free, perpetual reuse and redistribution.
-# Keep stage: capturing until public promotion.
 # Live audit 2026-12-18: static 10 routes, 483 trips, calendar_dates only to 2027-02-28; trip
 # updates join 100% (route and trip); vehicle positions join 100% for the 13 in-service buses.
 # About half of the 43 vehicles report no position or (0,0). vehicle.label equals vehicle.id and
@@ -21,7 +20,7 @@ default_locale: en
 feed_languages: [en]
 website: https://roamtransit.com/
 currency: CAD
-stage: capturing
+stage: public
 capture_enabled: true
 clean_days_from: "2026-12-19"
 licence:
