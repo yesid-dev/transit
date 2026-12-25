@@ -28,7 +28,7 @@ licence:
   terms_url: https://roamtransit.com/about-us/roam-transit-gtfs-feed/
   review: accepted
 download_licence:
-  checked_on: "2026-12-18"
+  checked_on: "2026-12-25"
   name:
     en: "Open Government Licence - Bow Valley Regional Transit Commission (Version 2.0)"
     fr: "Open Government Licence - Bow Valley Regional Transit Commission (version 2.0)"
@@ -40,11 +40,11 @@ download_licence:
     fr: https://roamtransit.com/about-us/roam-transit-gtfs-feed/
   limits:
     en: "The information is licensed as is, without warranty or guarantee of continued supply, under the Open Government Licence - Bow Valley Regional Transit Commission. Personal information, logos, trademarks and third-party rights are excluded."
-    fr: "L’information est offerte sous licence « telle quelle », sans garantie ni promesse de maintien du service, selon l’Open Government Licence - Bow Valley Regional Transit Commission. Les renseignements personnels, logos, marques de commerce et droits de tiers sont exclus."
+    fr: "L’information est offerte sous licence «\u00a0telle quelle\u00a0», sans garantie ni promesse de maintien du service, selon l’Open Government Licence - Bow Valley Regional Transit Commission. Les renseignements personnels, logos, marques de commerce et droits de tiers sont exclus."
   non_endorsement:
     en: "transitstats.ca is independent of Roam Transit and the Bow Valley Regional Transit Services Commission. Neither sponsors nor endorses transitstats.ca."
     fr: "transitstats.ca est indépendant de Roam Transit et de la Bow Valley Regional Transit Services Commission. Aucun de ces organismes ne commandite ni n’approuve transitstats.ca."
-  source: {en: "Roam Transit (Bow Valley Regional Transit Services Commission)", fr: "de Roam Transit (Bow Valley Regional Transit Services Commission)"}
+  source: {en: "Roam Transit (Bow Valley Regional Transit Services Commission)", fr: "de Roam Transit"}
 attribution:
   en: "Contains information licensed under the Open Government Licence - Bow Valley Regional Transit Commission."
   fr: "Contient de l’information visée par l’Open Government Licence - Bow Valley Regional Transit Commission."

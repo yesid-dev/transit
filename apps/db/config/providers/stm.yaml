@@ -15,7 +15,7 @@ licence:
   terms_url: https://beta.stm.info/a-propos/documents-donnees/donnees-ouvertes
   review: accepted
 download_licence:
-  checked_on: "2026-11-22"
+  checked_on: "2026-12-25"
   name:
     en: "Creative Commons Attribution 4.0 (CC BY 4.0)"
     fr: "Creative Commons Attribution 4.0 (CC BY 4.0)"
@@ -26,8 +26,8 @@ download_licence:
     en: "https://creativecommons.org/licenses/by/4.0/"
     fr: "https://creativecommons.org/licenses/by/4.0/deed.fr"
   limits:
-    en: "The data is provided as is, without warranty, and may contain errors. Scheduled metro times are indicative only. Under the STM's conditions, users indemnify the STM, and the STM may ask to remove its name."
-    fr: "Les données sont fournies telles quelles, sans garantie, et peuvent contenir des erreurs. Les horaires du métro sont donnés à titre indicatif seulement. Selon les conditions de la STM, les utilisateurs tiennent la STM indemne et la STM peut demander le retrait de son nom."
+    en: "The data is provided as is, without warranty, and may contain errors. Scheduled metro times are indicative only and may not be used to build an application about metro schedules. The STM's conditions also say that content from its website may not be presented in a way that causes confusion or discredits the STM, which can demand its removal. Users indemnify the STM, and the STM may ask to remove its name."
+    fr: "Les données sont fournies telles quelles, sans garantie, et peuvent contenir des erreurs. Les horaires du métro sont donnés à titre indicatif seulement et ne peuvent servir à développer une application sur les horaires de métro. Les conditions de la STM précisent aussi que le contenu de son site Web ne doit pas être présenté d’une manière qui crée de la confusion ou discrédite la STM, qui peut en exiger le retrait. Les utilisateurs tiennent la STM indemne et la STM peut demander le retrait de son nom."
   non_endorsement:
     en: "transitstats.ca is independent of the STM. The STM does not sponsor or endorse transitstats.ca."
     fr: "transitstats.ca est indépendant de la STM. La STM ne commandite ni n’approuve transitstats.ca."

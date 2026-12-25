@@ -99,7 +99,7 @@ def test_metrolinx_declarations_stage_licence_labels_and_nested_bounds(
     assert str(declaration.licence.terms_url) == LICENCE_EN
     licence = declaration.download_licence
     assert licence is not None
-    assert licence.checked_on == date(2026, 12, 18)
+    assert licence.checked_on == date(2026, 12, 25)
     assert licence.source.en == source_en
     assert licence.source.fr == source_fr
     assert "Open Government Licence - Ontario - Metrolinx" in licence.attribution.en

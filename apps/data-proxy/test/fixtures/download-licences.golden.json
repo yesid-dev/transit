@@ -2,7 +2,7 @@
   "date": "2026-11-20",
   "licences": {
     "stm": {
-      "checked_on": "2026-11-22",
+      "checked_on": "2026-12-25",
       "contact": "contact@yesid.dev",
       "non_endorsement": {
         "en": "transitstats.ca is independent of the STM. The STM does not sponsor or endorse transitstats.ca.",
@@ -21,8 +21,8 @@
         "fr": "https://creativecommons.org/licenses/by/4.0/deed.fr"
       },
       "limits": {
-        "en": "The data is provided as is, without warranty, and may contain errors. Scheduled metro times are indicative only. Under the STM's conditions, users indemnify the STM, and the STM may ask to remove its name.",
-        "fr": "Les données sont fournies telles quelles, sans garantie, et peuvent contenir des erreurs. Les horaires du métro sont donnés à titre indicatif seulement. Selon les conditions de la STM, les utilisateurs tiennent la STM indemne et la STM peut demander le retrait de son nom."
+        "en": "The data is provided as is, without warranty, and may contain errors. Scheduled metro times are indicative only and may not be used to build an application about metro schedules. The STM's conditions also say that content from its website may not be presented in a way that causes confusion or discredits the STM, which can demand its removal. Users indemnify the STM, and the STM may ask to remove its name.",
+        "fr": "Les données sont fournies telles quelles, sans garantie, et peuvent contenir des erreurs. Les horaires du métro sont donnés à titre indicatif seulement et ne peuvent servir à développer une application sur les horaires de métro. Les conditions de la STM précisent aussi que le contenu de son site Web ne doit pas être présenté d’une manière qui crée de la confusion ou discrédite la STM, qui peut en exiger le retrait. Les utilisateurs tiennent la STM indemne et la STM peut demander le retrait de son nom."
       },
       "changes": {
         "en": "transitstats.ca cleaned and derived these tables from STM feeds for the 2026-11-20 service day. The data was modified and is unofficial.",
@@ -50,7 +50,7 @@
       },
       "limits": {
         "en": "The data is provided as is, without warranty, and may contain errors. The City reports that vehicle positions are unknown about 5% of the time. Live feeds are also governed by the OC Transpo developer terms, under which the City may cancel or suspend API access without notice for any reason and requires indemnity if its terms are broken.",
-        "fr": "Les données sont fournies telles quelles, sans garantie, et peuvent contenir des erreurs. Selon la Ville, les positions des véhicules sont inconnues environ 5 % du temps. Les flux en direct sont aussi régis par les conditions des développeurs d’OC Transpo, selon lesquelles la Ville peut annuler ou suspendre l’accès à l’API sans préavis pour quelque motif que ce soit et exige une indemnisation en cas de non-respect de ses conditions."
+        "fr": "Les données sont fournies telles quelles, sans garantie, et peuvent contenir des erreurs. Selon la Ville, les positions des véhicules sont inconnues environ 5\u00a0% du temps. Les flux en direct sont aussi régis par les conditions des développeurs d’OC Transpo, selon lesquelles la Ville peut annuler ou suspendre l’accès à l’API sans préavis pour quelque motif que ce soit et exige une indemnisation en cas de non-respect de ses conditions."
       },
       "changes": {
         "en": "transitstats.ca cleaned and derived these tables from OC Transpo feeds for the 2026-11-20 service day. The data was modified and is unofficial.",

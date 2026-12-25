@@ -20,7 +20,7 @@ licence:
   terms_url: https://www.cityofkingston.ca/media/wtpgpkb0/gis_license_opendata.pdf
   review: accepted
 download_licence:
-  checked_on: "2026-12-05"
+  checked_on: "2026-12-25"
   name:
     en: "City of Kingston Open Data Licence 1.0"
     fr: "Licence de données ouvertes 1.0 de la Ville de Kingston"
@@ -31,8 +31,8 @@ download_licence:
     en: https://www.cityofkingston.ca/media/wtpgpkb0/gis_license_opendata.pdf
     fr: https://www.cityofkingston.ca/media/wtpgpkb0/gis_license_opendata.pdf
   limits:
-    en: "The data is provided as is, without warranty, under the City of Kingston Open Data Licence 1.0. The City of Kingston publishes an additional disclaimer on its schedule data."
-    fr: "Les données sont fournies telles quelles, sans garantie, selon la Licence de données ouvertes 1.0 de la Ville de Kingston. La Ville de Kingston publie un avis de non-responsabilité supplémentaire pour ses données d'horaires."
+    en: "The data is provided as is, without warranty, under the City of Kingston Open Data Licence 1.0. On its open data portal, the City adds a disclaimer to its live transit data: it takes no responsibility for the accuracy of the data or for damages from its use."
+    fr: "Les données sont fournies telles quelles, sans garantie, selon la Licence de données ouvertes 1.0 de la Ville de Kingston. Sur son portail de données ouvertes, la Ville ajoute un avis de non-responsabilité à ses données de transport en commun en direct\u00a0: elle n'assume aucune responsabilité quant à l'exactitude des données ni quant aux dommages découlant de leur utilisation."
   non_endorsement:
     en: "transitstats.ca is independent of the City of Kingston and Kingston Transit. Neither sponsors nor endorses transitstats.ca."
     fr: "transitstats.ca est indépendant de la Ville de Kingston et de Kingston Transit. Aucun de ces organismes ne commandite ni n'approuve transitstats.ca."
