@@ -47,6 +47,47 @@ it('re-reads only the selected Departure card and preserves its service day', as
 	);
 });
 
+it.each([
+	['line', '41', { line: '41' }],
+	['stop', 'S1', { stop: 'S1' }],
+])(
+	'asks again whether a %s exists, and reloads its page only when it does',
+	async (screen, id, key) => {
+		const asked = new URLSearchParams({
+			screen,
+			id,
+			city: 'demo',
+			from: scope.from,
+			to: scope.to,
+			readings: 'identity',
+		}).toString();
+		const answer = (cells: unknown[]) =>
+			({
+				kind: 'answer',
+				answer: { form: 'series', cells, evidence: { days_included: ['2026-11-18'] } },
+			}) as never;
+		const edition = { date: '2026-11-23', routes: [], stops: [] } as never;
+		const inputs = { vehicle_positions: true, trip_updates: true };
+		engine.getCityCatalog.mockResolvedValue({ providers: [{ id: 'demo', inputs }] });
+		expect(await (await ask(asked)).json()).toEqual({ identity: { kind: 'busy' } });
+
+		engine.getRecordAnswer.mockResolvedValueOnce(answer([{ key }]));
+		expect(await (await ask(asked)).json()).toEqual({
+			identity: { kind: 'answer', answer: { state: 'available', refresh: true } },
+		});
+
+		// Proven missing: the page says so where it stands.
+		engine.getScheduleEdition.mockResolvedValueOnce(edition);
+		engine.getRecordAnswer.mockResolvedValueOnce(answer([]));
+		expect(await (await ask(asked)).json()).toEqual({
+			identity: { kind: 'answer', answer: { state: 'missing' } },
+		});
+
+		engine.getCityCatalog.mockRejectedValueOnce(new Error('down'));
+		expect(await (await ask(asked)).json()).toEqual({ identity: { kind: 'busy' } });
+	},
+);
+
 it('reads only the missing Vehicle readings with the original cut and visitor', async () => {
 	const response = await ask(
 		'screen=vehicle&city=demo&id=101&from=2026-11-17&to=2026-11-23&readings=days',
