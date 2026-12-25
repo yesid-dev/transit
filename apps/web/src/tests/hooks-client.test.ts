@@ -220,7 +220,7 @@ describe('client init', () => {
 			}),
 		);
 		fetcher.mockRejectedValueOnce(networkError);
-		await expect(window.fetch('https://transit.test/lines/24/__data.json')).rejects.toBe(
+		await expect(window.fetch('https://transit.test/lines/25/__data.json')).rejects.toBe(
 			networkError,
 		);
 		expect(fetcher).toHaveBeenCalledTimes(2);
@@ -236,6 +236,159 @@ describe('client init', () => {
 		await window.fetch('https://transit.test/missing/__data.json');
 		expect(fetcher).toHaveBeenCalledOnce();
 		expect(reportFetch).not.toHaveBeenCalled();
+	});
+
+	it('respects a short Retry-After on 429 and skips re-asking when it is long or unreadable', async () => {
+		vi.useFakeTimers();
+		try {
+			const ok = new Response('{"type":"data","nodes":[]}', {
+				headers: { 'content-type': 'application/json' },
+			});
+			const fetcher = initializeFetch();
+			const reportFetch = stubReportFetch();
+
+			// Short delay-seconds Retry-After: waits before sending the single re-ask.
+			fetcher
+				.mockResolvedValueOnce(
+					new Response('Too Many Requests', {
+						status: 429,
+						headers: { 'content-type': 'text/plain', 'retry-after': '2' },
+					}),
+				)
+				.mockResolvedValueOnce(ok);
+			const shortWait = window.fetch('https://transit.test/lines/24/__data.json');
+			await vi.advanceTimersByTimeAsync(1_999);
+			expect(fetcher).toHaveBeenCalledOnce();
+			expect(reportFetch).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(1);
+			expect(await shortWait).toBe(ok);
+			expect(fetcher).toHaveBeenCalledTimes(2);
+			expect(reportFetch).toHaveBeenCalledOnce();
+
+			// Short HTTP-date Retry-After: waits until that time before re-asking.
+			fetcher.mockClear();
+			reportFetch.mockClear();
+			const okDate = new Response('{"type":"data","nodes":[]}', {
+				headers: { 'content-type': 'application/json' },
+			});
+			const threeSecondsLater = new Date(Date.now() + 3_000).toUTCString();
+			fetcher
+				.mockResolvedValueOnce(
+					new Response('Too Many Requests', {
+						status: 429,
+						headers: { 'content-type': 'text/plain', 'retry-after': threeSecondsLater },
+					}),
+				)
+				.mockResolvedValueOnce(okDate);
+			const dateWait = window.fetch('https://transit.test/lines/25/__data.json');
+			await vi.advanceTimersByTimeAsync(2_000);
+			expect(fetcher).toHaveBeenCalledOnce();
+			await vi.advanceTimersByTimeAsync(1_000);
+			expect(await dateWait).toBe(okDate);
+			expect(fetcher).toHaveBeenCalledTimes(2);
+
+			// Aborting while waiting on Retry-After cancels without a second request or retry report.
+			fetcher.mockClear();
+			reportFetch.mockClear();
+			const abortController = new AbortController();
+			fetcher.mockResolvedValueOnce(
+				new Response('Too Many Requests', {
+					status: 429,
+					headers: { 'content-type': 'text/plain', 'retry-after': '3' },
+				}),
+			);
+			const abortedWait = window.fetch('https://transit.test/lines/26/__data.json', {
+				signal: abortController.signal,
+			});
+			await vi.advanceTimersByTimeAsync(500);
+			abortController.abort();
+			await expect(abortedWait).rejects.toThrow();
+			expect(fetcher).toHaveBeenCalledOnce();
+			expect(reportFetch).not.toHaveBeenCalled();
+
+			// Long or unreadable Retry-After: returns the 429 directly without re-asking and reports it.
+			for (const [index, header] of [
+				'30',
+				new Date(Date.now() + 60_000).toUTCString(),
+				'later',
+			].entries()) {
+				fetcher.mockClear();
+				reportFetch.mockClear();
+				const limited = new Response('Too Many Requests', {
+					status: 429,
+					headers: { 'content-type': 'text/plain', 'retry-after': header },
+				});
+				fetcher.mockResolvedValueOnce(limited);
+				const response = await window.fetch(`https://transit.test/lines/${30 + index}/__data.json`);
+				expect(response).toBe(limited);
+				expect(fetcher).toHaveBeenCalledOnce();
+				expect(reportFetch).toHaveBeenCalledOnce();
+				expect(JSON.parse(lastReportCall(reportFetch))).toEqual({
+					kind: 'framework',
+					status: 429,
+					name: 'page_data_http_error',
+					route: null,
+					where: null,
+					version: '1798141110099',
+				});
+			}
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('makes at most one re-ask per click across preload, click, and error-page layout loads during an outage', async () => {
+		vi.useFakeTimers();
+		try {
+			const fetcher = initializeFetch();
+			const reportFetch = stubReportFetch();
+			const badGateway = () =>
+				new Response('<html>Bad Gateway</html>', {
+					status: 502,
+					headers: { 'content-type': 'text/html; charset=utf-8' },
+				});
+			fetcher.mockImplementation(async () => badGateway());
+
+			// 1. Tap preload gets the one re-ask (2 network calls).
+			await window.fetch(
+				'https://transit.test/lines/24/__data.json?provider=stm&x-sveltekit-invalidated=01',
+			);
+			expect(fetcher).toHaveBeenCalledTimes(2);
+
+			// 2. Click immediately after gets no re-ask (1 network call).
+			await window.fetch(
+				'https://transit.test/lines/24/__data.json?provider=stm&x-sveltekit-invalidated=01',
+			);
+			expect(fetcher).toHaveBeenCalledTimes(3);
+
+			// 3. Error-page root layout load right after gets no re-ask (1 network call).
+			await window.fetch(
+				'https://transit.test/lines/24/__data.json?provider=stm&x-sveltekit-invalidated=1',
+			);
+			expect(fetcher).toHaveBeenCalledTimes(4);
+
+			const retries = reportFetch.mock.calls
+				.map(([, req]) => JSON.parse(String((req as RequestInit).body)) as { kind: string })
+				.filter((entry) => entry.kind === 'retry');
+			expect(retries).toHaveLength(1);
+
+			// A different page clicked separately still gets its own single re-ask.
+			fetcher.mockClear();
+			await window.fetch(
+				'https://transit.test/stops/__data.json?provider=stm&x-sveltekit-invalidated=01',
+			);
+			expect(fetcher).toHaveBeenCalledTimes(2);
+
+			// After the cooldown elapses, a fresh click on the first page gets one re-ask again.
+			await vi.advanceTimersByTimeAsync(5_001);
+			fetcher.mockClear();
+			await window.fetch(
+				'https://transit.test/lines/24/__data.json?provider=stm&x-sveltekit-invalidated=01',
+			);
+			expect(fetcher).toHaveBeenCalledTimes(2);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('does not ask again for an aborted request', async () => {
@@ -748,7 +901,7 @@ describe('client init', () => {
 		}
 
 		// When reloadNotice.js has already claimed the cap and started location.reload(), stay pending
-		// so SvelteKit does not flash the error page or send a false page_chunk_load_failed report.
+		// only for that address, never for a later navigation to another address.
 		assign.mockClear();
 		reload.mockClear();
 		reportFetch.mockClear();
@@ -756,7 +909,8 @@ describe('client init', () => {
 		mocks.navigating.type = null;
 		mocks.navigating.to = null;
 		mocks.page.url = new URL('a:');
-		vi.stubGlobal('document', { documentElement: { dataset: { reloading: '1' } } });
+		const docDataset: Record<string, string | undefined> = { reloading: lineUrl.href };
+		vi.stubGlobal('document', { documentElement: { dataset: docDataset } });
 		vi.stubGlobal('window', {
 			location: {
 				origin: lineUrl.origin,
@@ -780,7 +934,95 @@ describe('client init', () => {
 		expect(assign).not.toHaveBeenCalled();
 		expect(reload).not.toHaveBeenCalled();
 		expect(reportFetch).not.toHaveBeenCalled();
+
+		// A later navigation to another address must not wait on the earlier reloading address.
+		const otherUrl = new URL('https://transit.yesid.dev/stops?provider=demo');
+		mocks.navigating.to = { url: otherUrl, route: { id: '/[[lang=locale]]/stops' } };
+		const otherPending = handleError({
+			kind: 'unknown',
+			error: new TypeError('Failed to fetch dynamically imported module: /_app/immutable/b.js'),
+			event: {
+				params: {},
+				route: { id: '/[[lang=locale]]/stops' },
+				url: otherUrl,
+			},
+		});
+		await expectPending(otherPending);
+		expect(assign).toHaveBeenCalledExactlyOnceWith(otherUrl.href);
+		expect(docDataset.reloading).toBe(otherUrl.href);
+
+		// A second chunk failure for that same reloading address waits without flashing an error.
+		assign.mockClear();
+		reportFetch.mockClear();
+		const duplicatePending = handleError({
+			kind: 'unknown',
+			error: new Error('Unable to preload CSS for /_app/immutable/assets/b.css'),
+			event: {
+				params: {},
+				route: { id: '/[[lang=locale]]/stops' },
+				url: otherUrl,
+			},
+		});
+		await expectPending(duplicatePending);
+		expect(assign).not.toHaveBeenCalled();
+		expect(reportFetch).not.toHaveBeenCalled();
+
+		// Restoring the page from back-forward cache clears the remembered reloading address.
+		const listeners = new Map<string, Set<(event: Event) => void>>();
+		vi.stubGlobal('window', {
+			fetch: vi.fn(),
+			location: {
+				origin: otherUrl.origin,
+				pathname: otherUrl.pathname,
+				search: otherUrl.search,
+				href: otherUrl.href,
+				assign,
+				reload,
+			},
+			addEventListener: (type: string, listener: (event: Event) => void) => {
+				const set = listeners.get(type) ?? new Set();
+				set.add(listener);
+				listeners.set(type, set);
+			},
+		});
+		init();
+		for (const listener of listeners.get('pageshow') ?? []) {
+			listener(Object.assign(new Event('pageshow'), { persisted: false }));
+		}
+		expect(docDataset.reloading).toBe(otherUrl.href);
+		for (const listener of listeners.get('pageshow') ?? []) {
+			listener(Object.assign(new Event('pageshow'), { persisted: true }));
+		}
+		expect(docDataset.reloading).toBeUndefined();
+		reportFetch.mockClear();
+		expect(
+			handleError({
+				kind: 'unknown',
+				error: new TypeError('Failed to fetch dynamically imported module: /_app/immutable/b.js'),
+				event: {
+					params: {},
+					route: { id: '/[[lang=locale]]/stops' },
+					url: otherUrl,
+				},
+			}),
+		).toBeUndefined();
+		expect(JSON.parse(lastReportCall(reportFetch))).toMatchObject({
+			kind: 'unknown',
+			status: 500,
+			name: 'page_chunk_load_failed',
+		});
 		vi.stubGlobal('document', undefined);
+		mocks.navigating.to = null;
+		vi.stubGlobal('window', {
+			location: {
+				origin: lineUrl.origin,
+				pathname: lineUrl.pathname,
+				search: lineUrl.search,
+				href: lineUrl.href,
+				assign,
+				reload,
+			},
+		});
 
 		// Blocked sessionStorage (both throwing methods and a throwing property getter) fails closed
 		// without throwing and still reports the failure.

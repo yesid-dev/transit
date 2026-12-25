@@ -299,6 +299,66 @@ test('does not re-ask when a page-data request returns a 500 JSON answer', async
 	expect(leafRequests).toBe(1);
 });
 
+test('does not re-ask when a 429 page-data answer carries a long Retry-After', async ({ page }) => {
+	let leafRequests = 0;
+	await page.route('**/__data.json*', (route) => {
+		const invalidated = new URL(route.request().url()).searchParams.get('x-sveltekit-invalidated');
+		if (invalidated === '1') return route.continue();
+		leafRequests += 1;
+		return route.fulfill({
+			status: 429,
+			contentType: 'text/plain; charset=utf-8',
+			headers: { 'retry-after': '60' },
+			body: 'Too Many Requests',
+		});
+	});
+
+	await page.goto(LINES_PATH);
+	await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+	const lineLink = page.locator('#line-performance a[href*="/lines/24"]').first();
+	await expect(lineLink).toBeVisible();
+	await lineLink.focus();
+	await page.keyboard.press('Enter');
+
+	await expect(
+		page.getByRole('heading', { level: 1, name: 'This page could not load' }),
+	).toBeVisible();
+	expect(leafRequests).toBe(1);
+});
+
+test('limits a failing click to one re-ask across preload and click during an outage', async ({
+	page,
+}) => {
+	const reports: Array<Record<string, unknown>> = [];
+	await page.route('**/api/client-error', (route) => {
+		reports.push(JSON.parse(route.request().postData() ?? '{}') as Record<string, unknown>);
+		return route.fulfill({ status: 204 });
+	});
+	await page.route('**/__data.json*', (route) => {
+		const invalidated = new URL(route.request().url()).searchParams.get('x-sveltekit-invalidated');
+		if (invalidated === '1') return route.continue();
+		return route.fulfill({
+			status: 502,
+			contentType: 'text/html; charset=utf-8',
+			body: '<html><body>Bad Gateway</body></html>',
+		});
+	});
+
+	await page.goto(LINES_PATH);
+	await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+	const lineLink = page.locator('#line-performance a[href*="/lines/24"]').first();
+	await expect(lineLink).toBeVisible();
+	await lineLink.click();
+
+	await expect(
+		page.getByRole('heading', { level: 1, name: 'This page could not load' }),
+	).toBeVisible();
+	await expect
+		.poll(() => reports.filter((entry) => entry.kind === 'framework').length)
+		.toBeGreaterThanOrEqual(1);
+	expect(reports.filter((entry) => entry.kind === 'retry')).toHaveLength(1);
+});
+
 test('reloads a first-load address with a fragment when a route chunk fails once', async ({
 	page,
 }) => {

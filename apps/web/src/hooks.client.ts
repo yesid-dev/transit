@@ -90,7 +90,14 @@ function errorRoute(event: { route: { id: string | null }; url: URL }): string |
 	return null;
 }
 
+function clearReloadingOnBfcache(event: Event): void {
+	if ((event as PageTransitionEvent).persisted && typeof document !== 'undefined') {
+		delete document.documentElement?.dataset?.reloading;
+	}
+}
+
 export const init: ClientInit = () => {
+	window.addEventListener?.('pageshow', clearReloadingOnBfcache);
 	window.fetch = pageDataFetch(window.fetch.bind(window), window.location.origin, {
 		onRetry: (cause) => {
 			if (cause instanceof Response) {
@@ -125,7 +132,9 @@ export const handleError: HandleClientError = ({ kind, error, event }) => {
 	const route = errorRoute(event);
 	const where = errorWhere(error);
 	if (kind === 'unknown' && isModuleLoadError(error)) {
-		if (typeof document !== 'undefined' && document.documentElement?.dataset?.reloading === '1') {
+		const rootDataset =
+			typeof document !== 'undefined' ? document.documentElement?.dataset : undefined;
+		if (rootDataset?.reloading === event.url.href) {
 			return new Promise<never>(() => {});
 		}
 		if (
@@ -141,6 +150,7 @@ export const handleError: HandleClientError = ({ kind, error, event }) => {
 				route,
 				where,
 			});
+			if (rootDataset) rootDataset.reloading = event.url.href;
 			navigateDocument(event.url.href, 'assign');
 			return new Promise<never>(() => {});
 		}

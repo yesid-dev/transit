@@ -202,3 +202,76 @@ test('reloads a fragment destination in onNavigate when the first page-data resp
 		await page.evaluate(() => sessionStorage.getItem('__old_tab_drew_destination')),
 	).toBeNull();
 });
+
+test('keeps browser history aligned when Back and Forward reload after a new deploy', async ({
+	page,
+}) => {
+	const linesUrl = '/lines?provider=stm&recordFrom=2026-11-08&recordTo=2026-11-14';
+	const triggerNewVersion = async () => {
+		const versionRoute = '**/_app/version.json*';
+		await page.route(versionRoute, (route) =>
+			route.fulfill({ json: { version: 'new-deployment' } }),
+		);
+		await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+		await expect(page.locator('#app-reload-notice')).toBeVisible();
+		await page.unroute(versionRoute);
+	};
+
+	// Back from the middle of a three-entry history keeps both Back and Forward intact.
+	await page.goto(linesUrl);
+	await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+	await page.locator('#line-performance a[href*="/lines/24"]').first().click();
+	await expect(page).toHaveURL(/\/lines\/24(?:\?|$)/);
+	await expect(page.getByRole('heading', { level: 1 })).toContainText('Sherbrooke');
+	await page.locator('footer a[href*="/stops"]').first().click();
+	await expect(page).toHaveURL(/\/stops(?:\?|$)/);
+
+	await page.goBack();
+	await expect(page).toHaveURL(/\/lines\/24(?:\?|$)/);
+	const backHistoryLength = await page.evaluate(() => history.length);
+	await page.evaluate(() => {
+		(window as unknown as { __deployMarker?: string }).__deployMarker = 'old-tab';
+	});
+	await triggerNewVersion();
+
+	const backReloaded = page.waitForEvent('load');
+	await page.goBack();
+	await backReloaded;
+	await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+	await expect(page).toHaveURL(/\/lines(?:\?|$)/);
+	expect(
+		await page.evaluate(() => (window as unknown as { __deployMarker?: string }).__deployMarker),
+	).toBeUndefined();
+	expect(await page.evaluate(() => history.length)).toBe(backHistoryLength);
+
+	await page.goForward();
+	await expect(page).toHaveURL(/\/lines\/24(?:\?|$)/);
+	await page.goForward();
+	await expect(page).toHaveURL(/\/stops(?:\?|$)/);
+
+	// Forward after a new deploy also reloads in place and keeps Back pointing to the previous page.
+	await page.goto(linesUrl);
+	await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+	await page.locator('#line-performance a[href*="/lines/24"]').first().click();
+	await expect(page).toHaveURL(/\/lines\/24(?:\?|$)/);
+	await page.goBack();
+	await expect(page).toHaveURL(/\/lines(?:\?|$)/);
+	const forwardHistoryLength = await page.evaluate(() => history.length);
+	await page.evaluate(() => {
+		(window as unknown as { __deployMarker?: string }).__deployMarker = 'old-tab';
+	});
+	await triggerNewVersion();
+
+	const forwardReloaded = page.waitForEvent('load');
+	await page.goForward();
+	await forwardReloaded;
+	await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+	await expect(page).toHaveURL(/\/lines\/24(?:\?|$)/);
+	expect(
+		await page.evaluate(() => (window as unknown as { __deployMarker?: string }).__deployMarker),
+	).toBeUndefined();
+	expect(await page.evaluate(() => history.length)).toBe(forwardHistoryLength);
+
+	await page.goBack();
+	await expect(page).toHaveURL(/\/lines(?:\?|$)/);
+});

@@ -44,6 +44,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 beforeEach(() => {
 	sessionStorage.clear();
+	delete document.documentElement.dataset.reloading;
 	reload = vi.fn();
 	deployed = '1';
 	chunkStatus = 404;
@@ -147,8 +148,28 @@ it('offers the button instead of reloading again within a minute', async () => {
 	await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
 	// The reloaded page fails too: it says so and waits for the reader.
 	forget();
+	delete document.documentElement.dataset.reloading;
 	const notice = boot();
 	failedImport();
 	await vi.waitFor(() => expect(notice.hidden).toBe(false));
 	expect(reload).toHaveBeenCalledOnce();
+	expect(document.documentElement.dataset.reloading).toBeUndefined();
+});
+
+it('records the reloading address and clears it when restored from back-forward cache', async () => {
+	const notice = boot();
+	failedImport();
+	await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+	expect(document.documentElement.dataset.reloading).toBe(`${ORIGIN}/lines/51?frameMode=live`);
+
+	// A non-persisted pageshow keeps the flag intact.
+	window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: false }));
+	expect(document.documentElement.dataset.reloading).toBe(`${ORIGIN}/lines/51?frameMode=live`);
+
+	// Returning from back-forward cache clears the flag and resets leaving so failures are seen again.
+	window.dispatchEvent(new Event('pagehide'));
+	window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+	expect(document.documentElement.dataset.reloading).toBeUndefined();
+	failedImport();
+	await vi.waitFor(() => expect(notice.hidden).toBe(false));
 });

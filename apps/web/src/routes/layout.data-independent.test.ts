@@ -421,6 +421,7 @@ describe('root layout data-independent legal routes', () => {
 			const firstCancel = vi.fn();
 			harness.beforeNavigateCallbacks.at(-1)?.({
 				willUnload: false,
+				type: 'link',
 				to: { url: new URL(href) },
 				cancel: firstCancel,
 			});
@@ -431,6 +432,7 @@ describe('root layout data-independent legal routes', () => {
 			const secondCancel = vi.fn();
 			harness.beforeNavigateCallbacks.at(-1)?.({
 				willUnload: false,
+				type: 'link',
 				to: { url: new URL(href) },
 				cancel: secondCancel,
 			});
@@ -441,6 +443,119 @@ describe('root layout data-independent legal routes', () => {
 			if (originalStorage) Object.defineProperty(window, 'sessionStorage', originalStorage);
 			assign.mockRestore();
 			reload.mockRestore();
+		}
+	});
+
+	it('leaves Back and Forward uncancelled in beforeNavigate on a new deploy so onNavigate reloads in place', async () => {
+		renderWithoutV1('/lines/24', 'en');
+		harness.updated.current = true;
+		const destination = new URL('/lines', window.location.origin);
+		window.history.replaceState({ sveltekit: 'old' }, '', destination.pathname);
+		const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {});
+		const replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {});
+		const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+		const replaceState = vi.spyOn(window.history, 'replaceState');
+		try {
+			const cancel = vi.fn();
+			harness.beforeNavigateCallbacks.at(-1)?.({
+				willUnload: false,
+				type: 'popstate',
+				to: { url: destination },
+				cancel,
+			});
+			expect(cancel).not.toHaveBeenCalled();
+			expect(assign).not.toHaveBeenCalled();
+			expect(replace).not.toHaveBeenCalled();
+			expect(reload).not.toHaveBeenCalled();
+
+			const pending = harness.onNavigateCallbacks.at(-1)?.({
+				from: { url: new URL('/lines/24', window.location.origin) },
+				to: { url: destination },
+				willUnload: false,
+				type: 'popstate',
+				complete: Promise.resolve(),
+			});
+			expect(pending).toBeInstanceOf(Promise);
+			const settledNav = vi.fn();
+			void (pending as Promise<unknown>).then(settledNav, settledNav);
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			expect(settledNav).not.toHaveBeenCalled();
+			expect(replaceState).toHaveBeenCalledWith(null, '', destination.href);
+			expect(reload).toHaveBeenCalledOnce();
+			expect(assign).not.toHaveBeenCalled();
+		} finally {
+			window.history.replaceState({}, '', '/');
+			assign.mockRestore();
+			replace.mockRestore();
+			reload.mockRestore();
+			replaceState.mockRestore();
+			window.sessionStorage.removeItem('transit:version-reload');
+		}
+	});
+
+	it('asks claimFreshnessReload for automatic goto navigations in beforeNavigate while allowing visitor clicks', () => {
+		renderWithoutV1('/lines', 'en');
+		harness.updated.current = true;
+		window.sessionStorage.removeItem('transit:version-reload');
+		const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {});
+		try {
+			const href = 'https://transit.yesid.dev/lines/24';
+			const firstGotoCancel = vi.fn();
+			harness.beforeNavigateCallbacks.at(-1)?.({
+				willUnload: false,
+				type: 'goto',
+				to: { url: new URL(href) },
+				cancel: firstGotoCancel,
+			});
+			expect(firstGotoCancel).toHaveBeenCalledOnce();
+			expect(assign).toHaveBeenCalledExactlyOnceWith(href);
+
+			// A repeated automatic goto to the same address within 60 s must not reload again.
+			const secondGotoCancel = vi.fn();
+			harness.beforeNavigateCallbacks.at(-1)?.({
+				willUnload: false,
+				type: 'goto',
+				to: { url: new URL(href) },
+				cancel: secondGotoCancel,
+			});
+			expect(secondGotoCancel).not.toHaveBeenCalled();
+			expect(assign).toHaveBeenCalledOnce();
+
+			// A visitor click or form submit may still load the fresh document.
+			const clickCancel = vi.fn();
+			harness.beforeNavigateCallbacks.at(-1)?.({
+				willUnload: false,
+				type: 'link',
+				to: { url: new URL(href) },
+				cancel: clickCancel,
+			});
+			expect(clickCancel).toHaveBeenCalledOnce();
+			expect(assign).toHaveBeenCalledTimes(2);
+
+			// Blocked storage fails closed for automatic goto navigations.
+			const originalStorage = Object.getOwnPropertyDescriptor(window, 'sessionStorage');
+			Object.defineProperty(window, 'sessionStorage', {
+				configurable: true,
+				get() {
+					throw new DOMException('storage blocked', 'SecurityError');
+				},
+			});
+			try {
+				const blockedGotoCancel = vi.fn();
+				harness.beforeNavigateCallbacks.at(-1)?.({
+					willUnload: false,
+					type: 'goto',
+					to: { url: new URL('https://transit.yesid.dev/stops') },
+					cancel: blockedGotoCancel,
+				});
+				expect(blockedGotoCancel).not.toHaveBeenCalled();
+				expect(assign).toHaveBeenCalledTimes(2);
+			} finally {
+				if (originalStorage) Object.defineProperty(window, 'sessionStorage', originalStorage);
+			}
+		} finally {
+			assign.mockRestore();
+			window.sessionStorage.removeItem('transit:version-reload');
 		}
 	});
 
