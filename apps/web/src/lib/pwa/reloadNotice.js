@@ -34,7 +34,7 @@
 		} catch {
 			return false;
 		}
-		document.documentElement.dataset.reloading = '1';
+		document.documentElement.dataset.reloading = location.href;
 		location.reload();
 		return true;
 	};

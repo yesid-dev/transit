@@ -74,6 +74,7 @@
 	import { dataPulse } from '#lib/stores/index.ts';
 	import { registerServiceWorker } from '#lib/pwa/register.ts';
 	import {
+		claimFreshnessReload,
 		createFreshnessOnNavigate,
 		decideFreshnessReload,
 		navigateDocument,
@@ -439,17 +440,25 @@
 			location.assign(navigation.to.url.href);
 			return;
 		}
-		const decision = decideFreshnessReload({
-			hasNewVersion: updated.current,
-			willUnload: navigation.willUnload,
-			toHref: navigation.to?.url.href ?? null,
-		});
-		if (decision.reload && decision.href) {
-			navigationSeq += 1;
-			routeLoading = true;
-			navigation.cancel();
-			navigateDocument(decision.href, 'assign');
-			return;
+		// Back and Forward already moved history; cancelling would step it back, so onNavigate reloads in place.
+		if (navigation.type !== 'popstate') {
+			const decision = decideFreshnessReload({
+				hasNewVersion: updated.current,
+				willUnload: navigation.willUnload,
+				toHref: navigation.to?.url.href ?? null,
+			});
+			const userInitiated = navigation.type === 'link' || navigation.type === 'form';
+			if (
+				decision.reload &&
+				decision.href &&
+				(userInitiated || claimFreshnessReload(decision.href))
+			) {
+				navigationSeq += 1;
+				routeLoading = true;
+				navigation.cancel();
+				navigateDocument(decision.href, 'assign');
+				return;
+			}
 		}
 		if (navigation.willUnload || navigation.type === 'leave' || !navigation.to) return;
 		const changesView =
