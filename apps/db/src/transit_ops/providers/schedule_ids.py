@@ -10,6 +10,7 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from io import TextIOWrapper
 from pathlib import Path, PurePosixPath
+from typing import Any
 from zipfile import ZIP_DEFLATED, ZipFile
 
 # GTFS static tables and their identifier columns that carry a booking prefix.
@@ -166,6 +167,99 @@ class ScheduleIdNormalizer:
 
     def tracker(self) -> PrefixMatchTracker:
         return PrefixMatchTracker(self)
+
+    def route_tracker(self) -> RouteIdPrefixTracker:
+        return RouteIdPrefixTracker(self)
+
+
+@dataclass
+class RouteIdPrefixTracker:
+    """Strip a declared edition prefix from route IDs only, across one schedule edition.
+
+    Some publishers rotate a prefix on route_id with every timetable period
+    (``11260127-LW``, then ``01270427-LW``) while trip, stop, service and shape IDs
+    stay bare, and a transition edition lists the same route under both prefixes.
+    Unlike :class:`PrefixMatchTracker`, several distinct prefixes and unprefixed
+    route IDs are allowed. Two routes.txt rows that strip to the same route ID are
+    one route: the first row in file order is kept, and the rows must agree on
+    route_type.
+    """
+
+    normalizer: ScheduleIdNormalizer
+    seen: int = 0
+    matched: int = 0
+    prefixes: set[str] = field(default_factory=set)
+    _kept: dict[str, tuple[str, object]] = field(default_factory=dict)
+
+    def strip(self, value: str) -> str:
+        self.seen += 1
+        match = self.normalizer.pattern.match(value)
+        if match is None:
+            return value
+        end = match.end()
+        if end >= len(value):
+            raise ScheduleIdPrefixError(
+                "route_id_prefix_empty",
+                f"Declared route_id_prefix_pattern {self.normalizer.source!r} leaves "
+                f"nothing of route ID {value!r}",
+            )
+        self.matched += 1
+        if len(self.prefixes) < 10:
+            self.prefixes.add(value[:end])
+        return value[end:]
+
+    def keep_route(self, raw_route_id: str, route_id: str, route_type: object) -> bool:
+        """Register one routes.txt row by its stripped ID. False for a repeat of a kept route."""
+        kept = self._kept.get(route_id)
+        if kept is None:
+            self._kept[route_id] = (raw_route_id, route_type)
+            return True
+        first, first_type = kept
+        if first_type != route_type:
+            raise ScheduleIdPrefixError(
+                "route_id_prefix_conflict",
+                f"Route IDs {first!r} and {raw_route_id!r} both normalize to {route_id!r} "
+                f"but disagree on route_type ({first_type!r} and {route_type!r})",
+            )
+        return False
+
+    def finish(
+        self, logger: logging.Logger | None, *, provider_id: str
+    ) -> dict[str, int | list[str]]:
+        """Log how many route IDs lost a prefix and return a summary."""
+        if self.seen and not self.matched and logger is not None:
+            logger.warning(
+                "Declared route_id_prefix_pattern %r matched 0 of %d route IDs for %s; "
+                "the route prefix format may have changed or been removed",
+                self.normalizer.source,
+                self.seen,
+                provider_id,
+            )
+        elif self.matched and logger is not None:
+            logger.info(
+                "Normalized %d route IDs for %s with route prefixes %s",
+                self.matched,
+                provider_id,
+                ", ".join(sorted(self.prefixes)),
+            )
+        return {"prefixes": sorted(self.prefixes), "matched_ids": self.matched}
+
+
+def strip_route_ids(
+    rows: list[dict[str, Any]],
+    trips: list[dict[str, Any]],
+    tracker: RouteIdPrefixTracker,
+) -> list[dict[str, Any]]:
+    """Strip route IDs in parsed routes and trips rows; one routes row per stripped ID."""
+    kept = []
+    for row in rows:
+        raw = row["route_id"]
+        row["route_id"] = tracker.strip(raw)
+        if tracker.keep_route(raw, row["route_id"], row["route_type"]):
+            kept.append(row)
+    for trip in trips:
+        trip["route_id"] = tracker.strip(trip["route_id"])
+    return kept
 
 
 def rewrite_schedule_zip_ids(

@@ -50,6 +50,8 @@ attribution:
   en: "Contains information licensed under the Open Government Licence - City of Cornwall."
   fr: "Contient de l’information visée par l’Open Government Licence - City of Cornwall."
 reading_population: vehicle_evidence
+# Vehicle GPS lag measured 2026-12-23: p50 8.8 s, p95 30.8 s.
+live_source_lag_seconds: 30
 realtime_scope: static
 
 feeds:

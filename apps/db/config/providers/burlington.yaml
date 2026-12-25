@@ -47,6 +47,8 @@ attribution:
   en: Contains data publicly available from the City of Burlington under the City of Burlington Open Data Terms of Use.
   fr: Contient des données mises à la disposition du public par la Ville de Burlington selon les Conditions d'utilisation des données ouvertes de la Ville de Burlington.
 reading_population: vehicle_evidence
+# Vehicle GPS lag measured 2026-12-23: p50 35 s, p95 59 s (header p50 35 s, p95 53 s).
+live_source_lag_seconds: 60
 
 feeds:
   - family: schedule

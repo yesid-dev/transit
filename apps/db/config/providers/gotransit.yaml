@@ -44,9 +44,16 @@ attribution:
   en: "Contains information licensed under the Open Government Licence - Ontario - Metrolinx."
   fr: "Contient de l’information visée par la Licence du gouvernement ouvert - Ontario - Metrolinx."
 reading_population: vehicle_evidence
+# Vehicle GPS lag measured 2026-12-23: p50 20.5 s, p95 31.8 s.
+live_source_lag_seconds: 30
 alert_links:
   en: https://www.gotransit.com/en/service-updates
   fr: https://www.gotransit.com/fr/mises-a-jour-des-services
+# GO-GTFS.zip and its realtime feeds prefix route_id alone with the timetable period
+# (11260127-LW, then 01270427-LW); trip, stop, service and shape IDs stay bare, and a
+# transition edition lists every route under both prefixes. Strip the prefix so one
+# line keeps one route ID across timetable periods.
+route_id_prefix_pattern: "^[0-9]{8}-"
 
 feeds:
   - family: schedule

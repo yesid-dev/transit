@@ -49,6 +49,8 @@ attribution:
   en: Contains open data from the City of Saskatoon.
   fr: Contient des données ouvertes de la Ville de Saskatoon.
 reading_population: vehicle_evidence
+# Vehicle GPS lag measured 2026-12-23: p50 10.8 s, p95 28.0 s.
+live_source_lag_seconds: 30
 
 feeds:
   - family: schedule

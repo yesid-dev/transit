@@ -649,6 +649,7 @@ def test_clean_days_use_the_declared_max_gap(monkeypatch, declared, used):
         route_types: dict[str, int] = {}
         timezone = ZONE
         search_routes: tuple[dict[str, object], ...] = ()
+        route_id_prefix = None
 
     monkeypatch.setattr(clean_day_inputs, "build_clean_day", build)
     with pytest.raises(Stop):
@@ -670,6 +671,7 @@ def test_clean_day_receipt_records_only_a_declared_max_gap(monkeypatch, declared
         timezone = ZONE
         search_routes: tuple[dict[str, object], ...] = ()
         schedule_id_prefix = None
+        route_id_prefix = None
 
     def build(*_args, **_kwargs):
         return SimpleNamespace(feed_polls=(), endpoint_idle={})
