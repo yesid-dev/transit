@@ -14,7 +14,7 @@ id: roam
 name: Roam Transit (Bow Valley)
 labels:
   en: {city: Bow Valley, operator: Roam}
-  fr: {city: vallée de la Bow, operator: Roam, city_of: "de la vallée de la Bow"}
+  fr: {city: Vallée de la Bow, operator: Roam, city_of: "de la vallée de la Bow"}
 timezone: America/Edmonton
 default_locale: en
 feed_languages: [en]
