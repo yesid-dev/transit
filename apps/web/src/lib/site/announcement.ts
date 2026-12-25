@@ -10,6 +10,7 @@ export const announcement = {
 		closeLabel: 'Close this announcement',
 	},
 	fr: {
+		// name-grammar
 		message: `Un nouveau ${PRODUCT_NAME} s’en vient. Voyez ce qui change`,
 		href: '/fr/roadmap',
 		closeLabel: 'Fermer cette annonce',

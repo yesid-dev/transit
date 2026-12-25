@@ -85,8 +85,10 @@
 				>
 				<p>
 					{locale === 'fr'
-						? `Ces définitions s’appliquaient au premier site ${PRODUCT_NAME}, jusqu’en novembre 2026. Les chiffres de ce site suivent la méthode actuelle.`
-						: `These definitions applied to the first ${PRODUCT_NAME} site through November 2026. The figures on this site follow the current method.`}
+						? // name-grammar: the archived first site was called Transit
+							`Ces définitions s’appliquaient au premier site ${PRODUCT_NAME}, jusqu’en novembre 2026. Les chiffres de ce site suivent la méthode actuelle.`
+						: // name-grammar: the archived first site was called Transit
+							`These definitions applied to the first ${PRODUCT_NAME} site through November 2026. The figures on this site follow the current method.`}
 				</p>
 			{/snippet}
 			<SectionsToggle

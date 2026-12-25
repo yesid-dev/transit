@@ -55,6 +55,7 @@ export const methodCopy = {
 		calculation: 'How it is calculated',
 		ordering: 'How rows are ordered',
 		caveat: 'Caveat',
+		// name-grammar: the archived first site was called Transit
 		archive: `The method of the first ${PRODUCT_NAME} site, until November 2026`,
 		range: {
 			title: 'The range on a ranking row',
@@ -191,6 +192,7 @@ export const methodCopy = {
 		calculation: 'Calcul',
 		ordering: 'Ordre du classement',
 		caveat: 'Mise en garde',
+		// name-grammar: the archived first site was called Transit
 		archive: `La méthode du premier site ${PRODUCT_NAME}, jusqu’en novembre 2026`,
 		range: {
 			title: 'L’intervalle dans un classement',

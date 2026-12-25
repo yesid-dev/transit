@@ -84,10 +84,12 @@ export const SHARE_COPY = {
 	},
 	'/metrics/archive': {
 		en: {
+			// name-grammar: the archived first site was called Transit
 			support: `Definitions and sources from the first ${PRODUCT_NAME} site through November 2026`,
 			cta: 'Read the archive',
 		},
 		fr: {
+			// name-grammar: the archived first site was called Transit
 			support: `Définitions et sources du premier site ${PRODUCT_NAME}, jusqu’en novembre 2026`,
 			cta: 'Lire les archives',
 		},

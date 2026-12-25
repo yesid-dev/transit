@@ -628,7 +628,9 @@ export const FRAME_ROUTES: readonly FrameRoute[] = [
 				fr: 'Ancienne méthode, jusqu’en novembre 2026',
 			},
 			description: {
+				// name-grammar: the archived first site was called Transit
 				en: `Read the definitions and sources used by the first ${PRODUCT_NAME} site through November 2026.`,
+				// name-grammar: the archived first site was called Transit
 				fr: `Consultez les définitions et les sources du premier site ${PRODUCT_NAME}, jusqu’en novembre 2026.`,
 			},
 			ephemeral: true,
