@@ -324,8 +324,8 @@ describe('late notice wording on the vehicle and fleet screens', () => {
 		],
 		[
 			'transit',
-			'Transit could not refresh live data. Showing data last updated 5\u00a0minutes ago. This is the last position received.',
-			'Transit n’a pas pu actualiser les données en direct. Les données affichées ont été mises à jour il y a 5\u00a0minutes. Voici la dernière position reçue.',
+			'transitstats.ca could not refresh live data. Showing data last updated 5\u00a0minutes ago. This is the last position received.',
+			'transitstats.ca n’a pas pu actualiser les données en direct. Les données affichées ont été mises à jour il y a 5\u00a0minutes. Voici la dernière position reçue.',
 		],
 		[
 			'unknown',
@@ -356,8 +356,8 @@ describe('late notice wording on the vehicle and fleet screens', () => {
 		[
 			'transit',
 			300,
-			'Transit could not refresh live data. Last update: 5\u00a0minutes ago. No report from this vehicle yet.',
-			'Transit n’a pas pu actualiser les données en direct. Dernière mise à jour\u00a0: il y a 5\u00a0minutes. Aucun signalement de ce véhicule pour l’instant.',
+			'transitstats.ca could not refresh live data. Last update: 5\u00a0minutes ago. No report from this vehicle yet.',
+			'transitstats.ca n’a pas pu actualiser les données en direct. Dernière mise à jour\u00a0: il y a 5\u00a0minutes. Aucun signalement de ce véhicule pour l’instant.',
 		],
 		[
 			'unknown',

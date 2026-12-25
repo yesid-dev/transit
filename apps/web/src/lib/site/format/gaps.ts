@@ -1,9 +1,10 @@
 import type { Locale } from '#lib/i18n/copy.ts';
 import { frenchAgency, possessive, type AgencyName } from './agency.ts';
+import { PRODUCT_NAME } from '../deployment.ts';
 
 /**
  * Whose gap it is. A value the agency does not publish names that agency ("… does not publish
- * …"); a value Transit did not collect says "Transit". "Does not publish" needs the provider
+ * …"); a value this site did not collect names the site. "Does not publish" needs the provider
  * declaration or an Engine reason: rows or notices that lack a value do not say whose gap it is,
  * so their sentence states only what is known. Screens ask here for the sentence instead of
  * writing their own, so every gap reads the same and French agency grammar is applied once.
@@ -50,8 +51,8 @@ export function alertsNotPublished(agency: AgencyName, locale: Locale, website =
 /** Transit has no archived notices for these dates despite a declared source. */
 export function alertsNotCollected(agency: AgencyName, locale: Locale) {
 	return locale === 'fr'
-		? `Transit n’a aucune archive des avis ${frenchAgency(agency).of} pour ces dates.`
-		: `Transit has no record of ${agency.name}’s notices for these dates.`;
+		? `${PRODUCT_NAME} n’a aucune archive des avis ${frenchAgency(agency).of} pour ces dates.`
+		: `${PRODUCT_NAME} has no record of ${agency.name}’s notices for these dates.`;
 }
 
 export function alertsNotPublishedLine(agency: AgencyName, locale: Locale, website = false) {
@@ -165,8 +166,8 @@ export function blocksNotKept(locale: Locale, then: 'lookup' | 'shifts') {
 	const [en, fr] = insteadOfBlocks(then);
 	return either(
 		locale,
-		`Transit has no blocks for this service date. ${en}`,
-		`Transit n’a aucun bloc de service pour cette date de service. ${fr}`,
+		`${PRODUCT_NAME} has no blocks for this service date. ${en}`,
+		`${PRODUCT_NAME} n’a aucun bloc de service pour cette date de service. ${fr}`,
 	);
 }
 
@@ -174,52 +175,64 @@ export function blocksNotKept(locale: Locale, then: 'lookup' | 'shifts') {
 const serviceDateGaps = {
 	no_manifest: {
 		sentence: [
-			'Transit has no record for this service date.',
-			'Transit n’a aucun bilan pour cette date de service.',
+			`${PRODUCT_NAME} has no record for this service date.`,
+			`${PRODUCT_NAME} n’a aucun bilan pour cette date de service.`,
 		],
-		short: ['no record from Transit', 'aucun bilan de Transit'],
+		short: [`no record from ${PRODUCT_NAME}`, `aucun bilan de ${PRODUCT_NAME}`],
 	},
 	invalid_manifest: {
 		sentence: [
-			'Transit could not check its record for this service date.',
-			'Transit n’a pas pu vérifier son bilan pour cette date de service.',
+			`${PRODUCT_NAME} could not check its record for this service date.`,
+			`${PRODUCT_NAME} n’a pas pu vérifier son bilan pour cette date de service.`,
 		],
-		short: ['Transit could not check its record', 'Transit n’a pas pu vérifier son bilan'],
+		short: [
+			`${PRODUCT_NAME} could not check its record`,
+			`${PRODUCT_NAME} n’a pas pu vérifier son bilan`,
+		],
 	},
 	file_missing: {
 		sentence: [
-			'Transit’s record for this service date is missing a file.',
-			'Il manque un fichier au bilan de Transit pour cette date de service.',
+			`The ${PRODUCT_NAME} record for this service date is missing a file.`,
+			`Il manque un fichier au bilan de ${PRODUCT_NAME} pour cette date de service.`,
 		],
-		short: ['a file is missing from Transit’s record', 'fichier manquant au bilan de Transit'],
+		short: [
+			`a file is missing from the ${PRODUCT_NAME} record`,
+			`fichier manquant au bilan de ${PRODUCT_NAME}`,
+		],
 	},
 	size_mismatch: {
 		sentence: [
-			'Transit’s record for this service date is incomplete.',
-			'Le bilan de Transit pour cette date de service est incomplet.',
+			`The ${PRODUCT_NAME} record for this service date is incomplete.`,
+			`Le bilan de ${PRODUCT_NAME} pour cette date de service est incomplet.`,
 		],
-		short: ['Transit’s record is incomplete', 'bilan de Transit incomplet'],
+		short: [`the ${PRODUCT_NAME} record is incomplete`, `bilan de ${PRODUCT_NAME} incomplet`],
 	},
 	no_raw_captures: {
 		sentence: [
-			'Transit received no live data for this service date.',
-			'Transit n’a reçu aucune donnée en direct pour cette date de service.',
+			`${PRODUCT_NAME} received no live data for this service date.`,
+			`${PRODUCT_NAME} n’a reçu aucune donnée en direct pour cette date de service.`,
 		],
-		short: ['Transit received no live data', 'Transit n’a reçu aucune donnée en direct'],
+		short: [
+			`${PRODUCT_NAME} received no live data`,
+			`${PRODUCT_NAME} n’a reçu aucune donnée en direct`,
+		],
 	},
 	no_schedule_edition: {
 		sentence: [
-			'Transit has no timetable for this service date.',
-			'Transit n’a aucun horaire pour cette date de service.',
+			`${PRODUCT_NAME} has no timetable for this service date.`,
+			`${PRODUCT_NAME} n’a aucun horaire pour cette date de service.`,
 		],
-		short: ['Transit has no timetable', 'Transit n’a aucun horaire'],
+		short: [`${PRODUCT_NAME} has no timetable`, `${PRODUCT_NAME} n’a aucun horaire`],
 	},
 	schedule_archive_unreadable: {
 		sentence: [
-			'Transit could not read the timetable for this service date.',
-			'Transit n’a pas pu lire l’horaire de cette date de service.',
+			`${PRODUCT_NAME} could not read the timetable for this service date.`,
+			`${PRODUCT_NAME} n’a pas pu lire l’horaire de cette date de service.`,
 		],
-		short: ['Transit could not read the timetable', 'Transit n’a pas pu lire l’horaire'],
+		short: [
+			`${PRODUCT_NAME} could not read the timetable`,
+			`${PRODUCT_NAME} n’a pas pu lire l’horaire`,
+		],
 	},
 } as const;
 
@@ -283,8 +296,8 @@ export function vehicleNumbersNotStable(agency: AgencyName | null, locale: Local
 export function vehiclePositionsNotReceived(locale: Locale) {
 	return either(
 		locale,
-		'Transit did not receive vehicle positions for enough of this service date to measure it.',
-		'Transit n’a pas reçu les positions des véhicules pendant une assez grande partie de cette date de service pour la mesurer.',
+		`${PRODUCT_NAME} did not receive vehicle positions for enough of this service date to measure it.`,
+		`${PRODUCT_NAME} n’a pas reçu les positions des véhicules pendant une assez grande partie de cette date de service pour la mesurer.`,
 	);
 }
 
@@ -506,8 +519,8 @@ export function roomOnBoardUnavailable(agency: AgencyName, locale: Locale, publi
 			: `${agency.name} does not publish room on board.`;
 	if (published === true)
 		return locale === 'fr'
-			? `Transit n’a pas relevé la place à bord des véhicules ${frenchAgency(agency).of} à ces dates.`
-			: `Transit did not record room on board for ${agency.name} on these dates.`;
+			? `${PRODUCT_NAME} n’a pas relevé la place à bord des véhicules ${frenchAgency(agency).of} à ces dates.`
+			: `${PRODUCT_NAME} did not record room on board for ${agency.name} on these dates.`;
 	return locale === 'fr'
 		? 'Les données sur la place à bord sont indisponibles à ces dates.'
 		: 'Room-on-board data is unavailable for these dates.';
@@ -544,8 +557,8 @@ export function liveDataLate(
 		),
 		transit: either(
 			locale,
-			'Transit could not refresh live data.',
-			'Transit n’a pas pu actualiser les données en direct.',
+			`${PRODUCT_NAME} could not refresh live data.`,
+			`${PRODUCT_NAME} n’a pas pu actualiser les données en direct.`,
 		),
 		unknown: null,
 	}[gap];

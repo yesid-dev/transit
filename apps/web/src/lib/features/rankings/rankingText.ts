@@ -2,6 +2,7 @@ import {
 	citationAccessed,
 	citationSourceSentence,
 	citeDates,
+	citePrefix,
 	countedLabel,
 	countedUnit,
 	lowCoverageReason,
@@ -438,5 +439,5 @@ export function rankingCitation(
 	const cited = source
 		? ` ${citationSourceSentence(source, locale)} ${citationAccessed(accessed, locale)}`
 		: '';
-	return `Transit · ${title} · ${measure} · ${city}. ${dates}. ${service}${counted}${older}${cited} ${href}`;
+	return `${citePrefix(`${title} · ${measure} · ${city}`)} ${dates}. ${service}${counted}${older}${cited} ${href}`;
 }

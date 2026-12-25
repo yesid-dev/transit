@@ -13,6 +13,7 @@ import { recordNoticeDates } from '#lib/site/presenter.ts';
 import { corridorPath, type CorridorIndex } from './corridorMap';
 import type { RecordLayerAnswer, RecordLayerState } from './recordLayerAnswer';
 import type { RecordMapLayer } from '#lib/site/mapFrame.ts';
+import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 export type { RecordMapLayer } from '#lib/site/mapFrame.ts';
 export { RECORD_CORRIDOR_BLEND_ZOOM, RECORD_DETAIL_MIN_ZOOM } from './recordMarkSizes';
 const RECORD_OVERVIEW_LIMIT = 300;
@@ -161,32 +162,32 @@ export function recordMapGapNotes(evidence: MapRecordAnswer['evidence'], locale:
 				case 'no_schedule_edition':
 					return choose(
 						locale,
-						`Transit has no archived timetable for ${dates}.`,
-						`Transit n’a pas d’horaire archivé ${when}.`,
+						`${PRODUCT_NAME} has no archived timetable for ${dates}.`,
+						`${PRODUCT_NAME} n’a pas d’horaire archivé ${when}.`,
 					);
 				case 'schedule_archive_unreadable':
 					return choose(
 						locale,
-						`Transit couldn’t read its archived timetable for ${dates}.`,
-						`Transit n’a pas pu lire son horaire archivé ${when}.`,
+						`${PRODUCT_NAME} couldn’t read its archived timetable for ${dates}.`,
+						`${PRODUCT_NAME} n’a pas pu lire son horaire archivé ${when}.`,
 					);
 				case 'no_raw_captures':
 					return choose(
 						locale,
-						`Transit has no saved live readings for ${dates}.`,
-						`Transit n’a aucun relevé en direct archivé ${when}.`,
+						`${PRODUCT_NAME} has no saved live readings for ${dates}.`,
+						`${PRODUCT_NAME} n’a aucun relevé en direct archivé ${when}.`,
 					);
 				case 'stretch_timing_missing':
 					return choose(
 						locale,
-						`Transit has no stretch timing published yet for ${dates}.`,
-						`Transit n’a pas encore de temps par tronçon publié ${when}.`,
+						`${PRODUCT_NAME} has no stretch timing published yet for ${dates}.`,
+						`${PRODUCT_NAME} n’a pas encore de temps par tronçon publié ${when}.`,
 					);
 				default:
 					return choose(
 						locale,
-						`Transit couldn’t verify readings for ${dates}.`,
-						`Transit n’a pas pu vérifier les relevés ${when}.`,
+						`${PRODUCT_NAME} couldn’t verify readings for ${dates}.`,
+						`${PRODUCT_NAME} n’a pas pu vérifier les relevés ${when}.`,
 					);
 			}
 		},

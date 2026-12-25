@@ -115,8 +115,8 @@ it.each(['en', 'fr'] as const)('uses the shared state marks in %s', async (local
 	] as const;
 	expect(card).toHaveTextContent(
 		locale === 'fr'
-			? 'Inconnu. Transit n’a pas de relevé pour ce chiffre.'
-			: 'Unknown. Transit has no reading for this figure.',
+			? 'Inconnu. transitstats.ca n’a pas de relevé pour ce chiffre.'
+			: 'Unknown. transitstats.ca has no reading for this figure.',
 	);
 	// "No information" says how it differs from "Not published".
 	expect(card).toHaveTextContent(
@@ -497,12 +497,12 @@ it('renders absent readings and both not-measured reasons while methods can fail
 	const table = await screen.findByRole('table');
 	for (const label of [
 		'Present',
-		'Transit did not track this',
+		'transitstats.ca did not track this',
 		'Missing (File size differs from the file list)',
 	]) {
 		expect(within(table).getAllByRole('cell', { name: label })[0]).toBeVisible();
 	}
-	for (const reason of ['Transit received no source data', 'No schedule edition']) {
+	for (const reason of ['transitstats.ca received no source data', 'No schedule edition']) {
 		expect(within(table).getAllByRole('cell', { name: `Not measured (${reason})` })).toHaveLength(
 			2,
 		);
@@ -511,14 +511,14 @@ it('renders absent readings and both not-measured reasons while methods can fail
 	expect(screen.getByText('Present', { exact: true })).toBeVisible();
 	expect(screen.getByText('3 of 4 days have a gap.')).toBeVisible();
 	expect(document.body).not.toHaveTextContent(/table days|clean tables?/iu);
-	expect(screen.getByText('Transit did not track this', { exact: true })).toBeVisible();
+	expect(screen.getByText('transitstats.ca did not track this', { exact: true })).toBeVisible();
 	expect(screen.queryByText('Incomplete', { exact: true })).not.toBeInTheDocument();
 	expect(screen.getByRole('list', { name: 'Day states' })).not.toHaveTextContent('Unknown');
 });
 
 it.each([
-	['en', '/status', 'Not measured (Transit could not read the archived timetable)'],
-	['fr', '/fr/status', 'Non mesuré (Transit n’a pas pu lire l’horaire archivé)'],
+	['en', '/status', 'Not measured (transitstats.ca could not read the archived timetable)'],
+	['fr', '/fr/status', 'Non mesuré (transitstats.ca n’a pas pu lire l’horaire archivé)'],
 ] as const)('renders the unreadable schedule archive reason in %s', async (locale, path, label) => {
 	const answer: DataHealthAnswer = {
 		city: health.city,
@@ -761,14 +761,14 @@ it.each([
 		'/status',
 		'Example Transit',
 		undefined,
-		'The files Transit keeps are present for every day in this period. Example Transit does not publish its service alerts as open data.',
+		'The files transitstats.ca keeps are present for every day in this period. Example Transit does not publish its service alerts as open data.',
 	],
 	[
 		'fr',
 		'/fr/status',
 		'Exemple',
 		'des Transports Exemple',
-		'Les fichiers que Transit conserve sont présents pour chaque jour de cette période. Les Transports Exemple ne publient pas leurs avis de service en données ouvertes.',
+		'Les fichiers que transitstats.ca conserve sont présents pour chaque jour de cette période. Les Transports Exemple ne publient pas leurs avis de service en données ouvertes.',
 	],
 ] as const)(
 	'explains unpublished alerts in the %s days summary when kept files are complete',

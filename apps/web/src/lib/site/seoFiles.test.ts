@@ -144,7 +144,7 @@ describe('SEO static files', () => {
 			indexing: true,
 		});
 
-		expect(llms).toContain('# Transit');
+		expect(llms).toContain('# transitstats.ca');
 		expect(llms).toContain(`${DEFAULT_SITE_ORIGIN}/search`);
 		expect(llms).toContain(`${DEFAULT_SITE_ORIGIN}/blocks`);
 		expect(llms).toContain(`${DEFAULT_SITE_ORIGIN}/schedule-changes`);

@@ -21,6 +21,21 @@ test("a repeated site failure opens the existing alert channel and exits failing
   assert.match(alerts[0][3], /transit-health.*health failed/);
 });
 
+test("the home page must name the site, by its name today or the one before it", async () => {
+  const home = SITE_CHECKS.find(({ name }) => name === "transit-home");
+  const probe = (title) =>
+    probeSites({
+      checks: [home],
+      fetchFn: async () =>
+        new Response(`<html><title>${title}</title></html>`, { headers: { "content-type": "text/html" } }),
+      pause: async () => {},
+      alert: () => {},
+    });
+  assert.equal(await probe("Overview · transitstats.ca"), 0);
+  assert.equal(await probe("Overview · Transit"), 0);
+  assert.equal(await probe("Parked domain"), 1);
+});
+
 const healthy = () =>
   Response.json({
     status: "ok",

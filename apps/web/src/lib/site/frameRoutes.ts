@@ -15,6 +15,7 @@ import {
 	stopFrameView,
 	type FrameMode,
 } from '#lib/site/frameState.ts';
+import { FIRST_SITE_NAME } from '#lib/site/deployment.ts';
 
 const LOCAL_ROUTE = '/[[lang=locale]]';
 
@@ -627,8 +628,8 @@ export const FRAME_ROUTES: readonly FrameRoute[] = [
 				fr: 'Ancienne méthode, jusqu’en novembre 2026',
 			},
 			description: {
-				en: 'Read the definitions and sources used by the first Transit site through November 2026.',
-				fr: 'Consultez les définitions et les sources du premier site Transit, jusqu’en novembre 2026.',
+				en: `Read the definitions and sources used by the first ${FIRST_SITE_NAME} site through November 2026.`,
+				fr: `Consultez les définitions et les sources du premier site ${FIRST_SITE_NAME}, jusqu’en novembre 2026.`,
 			},
 			ephemeral: true,
 		},

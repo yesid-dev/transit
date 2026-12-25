@@ -2,6 +2,7 @@ import type { Locale } from '#lib/i18n/copy.ts';
 import { agencyName, frenchAgency, type AgencyName } from './agency.ts';
 import { dateRange } from './time.ts';
 import { sentenceStart } from './units.ts';
+import { PRODUCT_NAME } from '../deployment.ts';
 
 /** Whose data a citation rests on: the agency and the licence it publishes under. */
 export type CitationSource = {
@@ -31,28 +32,33 @@ export function citationSource(
 	};
 }
 
-/** "<Agency> open data, <licence>, computed by Transit": the source as one CSV cell. */
+/** "<Agency> open data, <licence>, computed by transitstats.ca": the source as one CSV cell. */
 export function citationSourceText(
 	{ agency, licence, publicFeedOnly }: CitationSource,
 	locale: Locale,
 ) {
 	if (publicFeedOnly && !licence) {
 		return locale === 'fr'
-			? `Flux public ${frenchAgency(agency).of}, calculs de Transit`
-			: `${agency.name} public feed, computed by Transit`;
+			? `Flux public ${frenchAgency(agency).of}, calculs de ${PRODUCT_NAME}`
+			: `${agency.name} public feed, computed by ${PRODUCT_NAME}`;
 	}
 	const licensed = licence ? `, ${licence}` : '';
 	return locale === 'fr'
-		? `Données ouvertes ${frenchAgency(agency).of}${licensed}, calculs de Transit`
-		: `${agency.name} open data${licensed}, computed by Transit`;
+		? `Données ouvertes ${frenchAgency(agency).of}${licensed}, calculs de ${PRODUCT_NAME}`
+		: `${agency.name} open data${licensed}, computed by ${PRODUCT_NAME}`;
 }
 
-/** "Source: <Agency> open data, <licence>, computed by Transit." */
+/** "Source: <Agency> open data, <licence>, computed by transitstats.ca." */
 export function citationSourceSentence(source: CitationSource, locale: Locale) {
 	const text = citationSourceText(source, locale);
 	return locale === 'fr'
 		? `Source\u00a0: ${text.charAt(0).toLocaleLowerCase('fr')}${text.slice(1)}.`
 		: `Source: ${text}.`;
+}
+
+/** How every citation begins: who published it and what it covers, "transitstats.ca · <subject>." */
+export function citePrefix(subject: string) {
+	return `${PRODUCT_NAME} · ${subject}.`;
 }
 
 /** The day a reader accessed the figures, for the citation: "Accessed 27 Nov 2026." */
@@ -80,7 +86,7 @@ export function pageCitation(
 	accessed: string = new Date().toISOString().slice(0, 10),
 ): string {
 	return [
-		`Transit · ${subject}.`,
+		citePrefix(subject),
 		period ? `${citeDates(period, locale)}.` : '',
 		source ? citationSourceSentence(source, locale) : '',
 		source ? citationAccessed(accessed, locale) : '',
@@ -91,7 +97,7 @@ export function pageCitation(
 }
 
 /**
- * Consistent section or figure citation using the shared `Transit · <subject>.` prefix.
+ * Consistent section or figure citation using the shared `transitstats.ca · <subject>.` prefix.
  */
 export function recordCitation({
 	subject,
@@ -109,7 +115,7 @@ export function recordCitation({
 	locale: Locale;
 }): string {
 	return [
-		`Transit · ${subject}.`,
+		citePrefix(subject),
 		section ? `${section}.` : '',
 		period ? `${citeDates(period, locale)}.` : '',
 		...(details ?? []),

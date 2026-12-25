@@ -191,7 +191,7 @@ describe('FeedValidationCard', () => {
 		expect(notes).toHaveLength(1);
 		expect(notes[0]?.closest('li')).toHaveAttribute('data-rule', 'W007');
 		expect(notes[0]).toHaveTextContent(
-			'Transit waits more than 35 seconds between requests for this feed, to respect the agency’s usage limits. This warning reflects how often Transit asks for it, not necessarily a slow feed.',
+			'transitstats.ca waits more than 35 seconds between requests for this feed, to respect the agency’s usage limits. This warning reflects how often transitstats.ca asks for it, not necessarily a slow feed.',
 		);
 
 		const agencyFeedIsSlow = draw(
@@ -459,7 +459,7 @@ describe('FeedValidationCard', () => {
 		expect(feeds[2]).toHaveTextContent('Indisponible');
 		expect(realtime).toHaveTextContent('12 occurrences · Mises à jour des trajets');
 		expect(realtime.querySelector('[data-slot="feed-audit-interval-note"]')).toHaveTextContent(
-			'Transit attend plus de 35 secondes entre deux demandes de ce flux pour respecter les limites d’utilisation de la société de transport. Cet avertissement reflète la fréquence des demandes de Transit, et pas nécessairement un flux lent.',
+			'transitstats.ca attend plus de 35 secondes entre deux demandes de ce flux pour respecter les limites d’utilisation de la société de transport. Cet avertissement reflète la fréquence des demandes de transitstats.ca, et pas nécessairement un flux lent.',
 		);
 		expect(
 			within(realtime).getByRole('link', {
@@ -490,7 +490,7 @@ describe('FeedValidationCard', () => {
 		expect(feeds[0]).toHaveAttribute('data-state', 'ok');
 		expect(feeds[1]).toHaveAttribute('data-state', 'failed');
 		expect(feeds[1]).toHaveTextContent(
-			'Transit’s checker ran out of memory on these files. This is a limit on Transit’s side, not a fault in the feed.',
+			'The checker ran out of memory on these files. This is a limit of transitstats.ca, not a fault in the feed.',
 		);
 		expect(feeds[2]).toHaveAttribute('data-state', 'failed');
 		expect(feeds[2]).toHaveTextContent(

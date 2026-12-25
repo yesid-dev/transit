@@ -4,6 +4,7 @@ import { providerHasAlerts, vehicleTrackingDisabled } from '#lib/site/providerCa
 import { longDate } from '#lib/site/format/time.ts';
 import { frameLink, frameRouteForPath, type FrameRoute } from '#lib/site/frameRoutes.ts';
 import { namesFrameMode, setFrameMode } from '#lib/site/frameState.ts';
+import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 
 /**
  * A city's first capture day: the catalog explicitly reports no complete day yet
@@ -68,17 +69,15 @@ const copy = {
 	en: {
 		title: 'No full day recorded yet',
 		started: (date: string) =>
-			`Transit started receiving data on ${date}. The first full-day record will appear after that service day closes.`,
-		startedUndated:
-			'Transit has started receiving data. The first full-day record will appear after the first service day closes.',
+			`${PRODUCT_NAME} started receiving data on ${date}. The first full-day record will appear after that service day closes.`,
+		startedUndated: `${PRODUCT_NAME} has started receiving data. The first full-day record will appear after the first service day closes.`,
 		viewLive: 'View Live now',
 	},
 	fr: {
 		title: 'Aucune journée complète pour l’instant',
 		started: (date: string) =>
-			`Transit reçoit des données depuis le ${date}. Le premier bilan quotidien paraîtra après la fin de cette journée de service.`,
-		startedUndated:
-			'Transit a commencé à recevoir des données. Le premier bilan quotidien paraîtra après la fin de la première journée de service.',
+			`${PRODUCT_NAME} reçoit des données depuis le ${date}. Le premier bilan quotidien paraîtra après la fin de cette journée de service.`,
+		startedUndated: `${PRODUCT_NAME} a commencé à recevoir des données. Le premier bilan quotidien paraîtra après la fin de la première journée de service.`,
 		viewLive: 'Voir En direct',
 	},
 } as const satisfies Record<Locale, unknown>;

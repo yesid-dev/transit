@@ -10,6 +10,7 @@ import {
 	type BilingualSeo,
 	type BilingualText,
 } from '#lib/site/frameRoutes.ts';
+import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 
 export interface RouteSeo {
 	title: string;
@@ -121,14 +122,14 @@ export function resolveRouteSeo(
 	const fingerprint = cards.outputs[image as keyof typeof cards.outputs];
 	const imagePath = `${image}?v=${fingerprint.slice(0, 16)}`;
 	const imageAlt = homeProvider
-		? `${homeProvider.labels[locale].operator} · ${homeProvider.labels[locale].city} · Transit`
+		? `${homeProvider.labels[locale].operator} · ${homeProvider.labels[locale].city} · ${PRODUCT_NAME}`
 		: entry.title[locale];
 	if (path === '/' && providerId && resolved) {
 		const title = homeKeywordTitle(resolved);
 		return {
 			title: title[locale],
 			description: `${resolved.shortName} · ${resolved.city}. ${description}`,
-			siteName: 'Transit',
+			siteName: PRODUCT_NAME,
 			providerId,
 			imagePath,
 			imageAlt,
@@ -137,7 +138,7 @@ export function resolveRouteSeo(
 	return {
 		title: entry.title[locale],
 		description,
-		siteName: 'Transit',
+		siteName: PRODUCT_NAME,
 		providerId,
 		imagePath,
 		imageAlt,

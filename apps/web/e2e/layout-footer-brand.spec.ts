@@ -3,11 +3,13 @@ import { test } from './layout-test';
 import { doubleText, focusRing, minimumTargetSize } from './layout-helpers';
 import { localizeHref } from '../src/lib/i18n/routing';
 import { announcement } from '../src/lib/site/announcement';
+import { REPOSITORY_URL } from '../src/lib/site/deployment';
 
-// The footer's brand cell is narrower than the brand row at 200% text: at 320px the cell is
-// 224px wide and the house mark plus the product name measure 256px before any gap. The cluster
-// therefore has to answer to its own column, not the viewport: it stacks at narrow columns and
-// keeps today's row, fonts and gaps at desktop width.
+// The footer's brand cell is narrower than the brand row at 200% text and on tablets, where the
+// cell is about 200px wide and the row needs 239px. The cluster therefore answers to its own
+// column, not the viewport: it stacks at narrow columns and keeps its row, fonts and gaps at
+// desktop width. At 200% text on a phone the product name alone is wider than the cell, so its
+// size stops where the word fits.
 
 type Provider = 'stm' | 'octranspo';
 type Locale = 'en' | 'fr';
@@ -28,7 +30,9 @@ for (const route of ['/privacy', '/'] as const)
 			for (const width of [320, 360] as const)
 				for (const scale of [100, 200] as const)
 					cases.push({ route, provider, locale, width, scale });
-// The desktop row, once per provider and locale at the ordinary viewport and text size.
+// A tablet's narrow column, and the desktop row, at the ordinary text size.
+for (const locale of ['en', 'fr'] as const)
+	cases.push({ route: '/privacy', provider: 'stm', locale, width: 768, scale: 100 });
 for (const provider of ['stm', 'octranspo'] as const)
 	for (const locale of ['en', 'fr'] as const)
 		cases.push({ route: '/', provider, locale, width: 1280, scale: 100 });
@@ -134,7 +138,7 @@ async function expectBrandKeyboardOrder(page: Page) {
 	await expectKeyboardReachable(house(page), 'house');
 	await expect(house(page)).toHaveText('yesid.');
 	await expectKeyboardReachable(product(page), 'product');
-	await expect(product(page)).toHaveText('Transit');
+	await expect(product(page)).toHaveText('transitstats.ca');
 }
 
 test('phone announcement state leaves footer links clear through hydration', async ({ page }) => {
@@ -187,6 +191,20 @@ test('phone announcement state leaves footer links clear through hydration', asy
 	}
 });
 
+for (const locale of ['en', 'fr'] as const)
+	test(`${locale} the link in the line under the brand shows the focus ring`, async ({ page }) => {
+		await page.setViewportSize({ width: 390, height: 900 });
+		await page.goto(localizeHref('/privacy', locale, 'stm'));
+		await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
+		const link = page.getByTestId('footer').locator('[data-slot="ai-note"] a');
+		// A key press first: the browser then shows the ring on what takes focus.
+		await page.keyboard.press('Tab');
+		await link.focus();
+		const ring = await link.evaluate(focusRing);
+		expect(ring).toMatchObject({ visible: true, outline: 'solid' });
+		expect(ring.width).toBeGreaterThanOrEqual(2);
+	});
+
 for (const brandCase of cases)
 	test(`${brandCase.locale} ${brandCase.provider} ${brandCase.route} ${brandCase.width}px ${brandCase.scale}% footer brand holds its column`, async ({
 		page,
@@ -215,13 +233,29 @@ for (const brandCase of cases)
 		expect(measured.rootFont, 'root font').toBe(scale === 200 ? '32px' : '16px');
 		expect(measured.links, 'brand links').toHaveLength(2);
 		expect(houseLink!.text).toBe('yesid.');
-		expect(productLink!.text).toBe('Transit');
+		expect(productLink!.text).toBe('transitstats.ca');
+		await expect(product(page)).toHaveAccessibleName('transitstats.ca');
+		// Both marks end their name on the same orange dot, in either theme.
+		const dots = await cluster(page)
+			.locator('[data-slot="wordmark-dot"], [data-slot="product-mark-dot"]')
+			.evaluateAll((elements) => elements.map((element) => getComputedStyle(element).color));
+		expect(dots, 'orange dots').toHaveLength(2);
+		expect(dots[1], 'product dot').toBe(dots[0]);
 		expect(houseLink!.href).toBe('https://yesid.dev');
 		expect(houseLink!.target).toBe('_blank');
 		expect(houseLink!.rel).toBe('noopener noreferrer');
 		expect(productLink!.href).toBe(localizeHref('/', locale, provider));
 		expect(houseLink!.fontSize, 'house font').toBe(scale === 200 ? '36px' : '18px');
-		expect(productLink!.fontSize, 'product font').toBe(scale === 200 ? '48px' : '24px');
+		const productFont = Number.parseFloat(productLink!.fontSize);
+		if (scale === 100) expect(productFont, 'product font').toBe(24);
+		else {
+			// As large as 200% text asks for, up to the width of the column.
+			expect(productFont, 'product font').toBeCloseTo(
+				Math.min(48, measured.wrapper.width / 7.5),
+				0,
+			);
+			expect(productFont, 'product font').toBeGreaterThan(24);
+		}
 		expect([houseLink!.box.height, productLink!.box.height], 'link heights').toEqual(
 			scale === 200 ? [56, 64] : [44, 44],
 		);
@@ -249,11 +283,20 @@ for (const brandCase of cases)
 			expect(link.box.height, `${name} target`).toBeGreaterThanOrEqual(minimumTargetSize);
 			expect(link.box.width, `${name} target`).toBeGreaterThanOrEqual(minimumTargetSize);
 		}
+		// The line under the brand wraps inside the same column.
+		const note = page.getByTestId('footer').locator('[data-slot="ai-note"]');
+		await expect(note.getByRole('link')).toHaveAttribute('href', REPOSITORY_URL);
+		const noteBox = (await note.boundingBox())!;
+		expect(noteBox.x, 'note inside column').toBeGreaterThanOrEqual(measured.cell.left - 1);
+		expect(noteBox.x + noteBox.width, 'note inside column').toBeLessThanOrEqual(
+			measured.cell.right + 1,
+		);
+		expect(await note.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
 		expect(measured.scrollX).toBe(0);
 		expect(measured.footer.left).toBeGreaterThanOrEqual(0);
 		expect(measured.footer.right).toBeLessThanOrEqual(measured.viewportWidth + 0.5);
 
-		const stacked = scale === 200;
+		const stacked = scale === 200 || width === 768;
 		if (stacked) {
 			// 200% text in a phone column: stacked in reading order, start aligned.
 			expect(productLink!.box.top, 'product below house').toBeGreaterThanOrEqual(

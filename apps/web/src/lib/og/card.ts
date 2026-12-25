@@ -4,6 +4,7 @@
 
 import { OG_PALETTE } from '@yesid/seo-kit/og';
 import tokens from '@yesid/tokens/tokens.json';
+import { DEPLOYMENT_IDENTITY, markAroundDot } from '#lib/site/deployment.ts';
 
 export const OG_CARD_WIDTH = 1200;
 export const OG_CARD_HEIGHT = 630;
@@ -34,12 +35,15 @@ export interface OgCardArt {
 
 export interface OgCard {
 	eyebrow: string;
-	hostname?: string;
+	/** Who makes the site, in small grey type at the top right. */
+	credit?: string;
 	/** A closing period becomes the orange dot; one is added when the title has no closing mark. */
 	title: string;
 	subtitle?: string;
 	cta: string;
 	ctaTone: OgCtaTone;
+	/** The mark, drawn with its last dot in orange; the product's own when left out. */
+	wordmark?: string;
 	art?: OgCardArt;
 }
 
@@ -289,8 +293,8 @@ function eyebrowSvg(text: string, width: number, measure: MeasureText): string {
 	return `<text x="${MARGIN}" y="104" ${fontAttrs(EYEBROW_FONT, size)} fill="${YELLOW}">${escapeXml(text)}</text>`;
 }
 
-function domainSvg(hostname: string): string {
-	return `<text x="${OG_CARD_WIDTH - MARGIN}" y="104" ${fontAttrs({ ...EYEBROW_FONT, tracking: 0.04 }, 22)} fill="${MUTED}" text-anchor="end">${escapeXml(hostname)}</text>`;
+function creditSvg(credit: string): string {
+	return `<text x="${OG_CARD_WIDTH - MARGIN}" y="104" ${fontAttrs({ ...EYEBROW_FONT, tracking: 0.04 }, 22)} fill="${MUTED}" text-anchor="end">${escapeXml(credit)}</text>`;
 }
 
 function ctaSvg(label: string, tone: OgCtaTone, measure: MeasureText): string {
@@ -311,14 +315,10 @@ function ctaSvg(label: string, tone: OgCtaTone, measure: MeasureText): string {
 	<path d="M${arrowStart.toFixed(1)} ${middle}H${arrowEnd.toFixed(1)}M${(arrowEnd - 11).toFixed(1)} ${middle - 11}L${arrowEnd.toFixed(1)} ${middle}L${(arrowEnd - 11).toFixed(1)} ${middle + 11}" fill="none" stroke="${INK}" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>`;
 }
 
-function wordmarkSvg(): string {
-	return (
-		'<text x="80" y="532" font-family="Inter" font-weight="900" font-size="48" fill="' +
-		TEXT +
-		'">transit<tspan fill="' +
-		ORANGE +
-		'">.</tspan></text>'
-	);
+/** The mark with its dot in orange. */
+function wordmarkSvg(wordmark: string): string {
+	const [before, after] = markAroundDot(wordmark).map(escapeXml);
+	return `<text x="${MARGIN}" y="532" font-family="Inter" font-weight="900" font-size="48" fill="${TEXT}">${before}<tspan fill="${ORANGE}">.</tspan>${after}</text>`;
 }
 
 function gridSvg(): string {
@@ -345,10 +345,10 @@ export function buildOgCardSvg(card: OgCard, measure: MeasureText): string {
 	${gridSvg()}
 	${card.art?.svg ?? ''}
 	${eyebrowSvg(card.eyebrow, width, measure)}
-	${card.hostname ? domainSvg(card.hostname) : ''}
+	${card.credit ? creditSvg(card.credit) : ''}
 	${titleSvg(title, mark, top, measure)}
 	${subtitle ? subtitleSvg(subtitle, top + title.height + BLOCK_GAP) : ''}
-	${wordmarkSvg()}
+	${wordmarkSvg(card.wordmark ?? DEPLOYMENT_IDENTITY.wordmark)}
 	${ctaSvg(card.cta, card.ctaTone, measure)}
 </svg>`;
 }

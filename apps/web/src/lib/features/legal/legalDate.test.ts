@@ -1,16 +1,16 @@
 import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
-import { LEGAL_EFFECTIVE_DATES, legalDocument } from './legal.copy';
+import { LEGAL_EFFECTIVE_DATES, legalDocument, RENAMED_ON } from './legal.copy';
 
 // Register a new fingerprint with the date when either translation changes.
 const reviewed = {
 	privacy: {
-		date: '2026-12-25',
-		fingerprint: '403f8cc18cc776a7f5d1c5d1c18bfdc528cae158f2b4067c0617e8f25c486121',
+		date: RENAMED_ON,
+		fingerprint: 'f3c03fb8a9384b6d77bb7fc75d3fa8c7dd249c56b5a99aa0c363dfa9dd2243ec',
 	},
 	terms: {
-		date: '2026-12-05',
-		fingerprint: 'd7e9f607a1e4ef5c4d9f1e0fd7046b9538e5ad2c9e9544669cc0855608622b3c',
+		date: RENAMED_ON,
+		fingerprint: 'b55d29fc0a00890edee188ecfd6aa56e342997109e0bd27921c3aec88f28bb3b',
 	},
 } as const;
 

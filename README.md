@@ -1,13 +1,18 @@
-# Transit
+# transitstats.ca
 
 [![web](https://github.com/yesid-dev/transit/actions/workflows/web.yml/badge.svg?branch=main)](https://github.com/yesid-dev/transit/actions/workflows/web.yml)
 
-Transit is an independent public record of Canadian transit service, for every
-agency declared in [apps/db/config/providers](apps/db/config/providers). It keeps
+transitstats.ca is an independent public record of Canadian transit service, for
+every agency declared in [apps/db/config/providers](apps/db/config/providers). It keeps
 the agencies' GTFS and GTFS-Realtime feeds, shows what is running now, and
 answers how reliable lines, stops and whole networks have been, in English and
-French. When an agency does not publish a value, Transit shows it as unknown or
-not measured instead of estimating it.
+French. When an agency does not publish a value, transitstats.ca shows it as
+unknown or not measured instead of estimating it.
+
+AI built most of the code. I made the decisions. I'm a SQL developer and data
+analyst, and AI allowed me to take on a big-scale project like this. I learned
+so much building this, thanks to AI and getting to know new tech. Happy to
+explain, and the code is open, so feel free to poke around.
 
 Live at [transitstats.ca](https://transitstats.ca).
 
@@ -114,5 +119,5 @@ the served host.
 ## License
 
 Source code is licensed under the [MIT License](LICENSE). Agency data, map
-data, fonts and third-party notices are listed in [NOTICE](NOTICE). Transit is
-not affiliated with any transit agency.
+data, fonts and third-party notices are listed in [NOTICE](NOTICE).
+transitstats.ca is not affiliated with any transit agency.

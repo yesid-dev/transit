@@ -1,4 +1,4 @@
-# Transit Data Proxy
+# transitstats.ca data proxy
 
 `apps/data-proxy` (`transit-data-proxy`) is the Cloudflare Worker serving
 `/v2/*` on `https://data.yesid.dev` for every public provider declared in
@@ -78,7 +78,7 @@ bun run test
 ## Legacy and compatibility routes
 
 - Legacy public data URLs (`/v1/*`, `/data/v1/*`, `/api/v1/*`) return HTTP 410
-  and point to Transit Downloads (`https://transitstats.ca/download`).
+  and point to the transitstats.ca Downloads page (`https://transitstats.ca/download`).
 - Declared basemap bookmarks redirect with HTTP 308 to their current PMTiles
   URLs under `/v2/{city}/basemap/`.
 - The brand site's exact `/api/v1/kpis` URL serves a pre-aggregated live summary

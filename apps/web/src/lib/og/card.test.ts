@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ogFontFiles } from '@yesid/seo-kit/og/files';
 import { OG_CTA_TONES, buildOgCardSvg, type OgCard } from './card';
 import { createOgCardRenderer } from './render';
+import { DEPLOYMENT_IDENTITY } from '#lib/site/deployment.ts';
 import { Resvg } from '@resvg/resvg-js';
 
 const ORANGE = '#E07800';
@@ -66,6 +67,20 @@ describe('share card', () => {
 		expect(action).toContain(`data-cta="1" fill="${OG_CTA_TONES.action}"`);
 		expect(conversion).toContain('Book a call');
 		expect(conversion).toContain(`data-cta="1" fill="${OG_CTA_TONES.conversion}"`);
+	});
+
+	it('signs a card with the product wordmark, its last dot in orange', () => {
+		const dot = `<tspan fill="${ORANGE}">.</tspan>`;
+		expect(DEPLOYMENT_IDENTITY.wordmark).toBe('transitstats.ca');
+		expect(renderer.svg(card())).toContain(`>transitstats${dot}ca</text>`);
+		expect(renderer.svg(card({ wordmark: 'r&d' }))).toContain(`>r&amp;d${dot}</text>`);
+	});
+
+	it('credits the maker at the top right, only when asked', () => {
+		expect(renderer.svg(card({ credit: 'by yesid.dev' }))).toMatch(
+			/<text x="1120" y="104"[^>]*text-anchor="end">by yesid\.dev<\/text>/,
+		);
+		expect(renderer.svg(card())).not.toContain('text-anchor="end"');
 	});
 
 	it('escapes copy that would break the SVG', () => {

@@ -1,6 +1,7 @@
 import type { Locale } from '#lib/i18n/index.ts';
 import type { TableHealth } from '#lib/server/engine.ts';
 import { choose } from './recordText.ts';
+import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 
 const tables: Record<string, [string, string]> = {
 	stop_events: ['Stop arrivals', 'Passages aux arrêts'],
@@ -18,7 +19,7 @@ const states: Record<TableHealth['status'], [string, string]> = {
 	missing: ['Missing', 'Manquant'],
 	incomplete: ['Incomplete', 'Incomplet'],
 	not_measured: ['Not measured', 'Non mesuré'],
-	not_tracked: ['Transit did not track this', 'Transit n’a pas suivi cette donnée'],
+	not_tracked: [`${PRODUCT_NAME} did not track this`, `${PRODUCT_NAME} n’a pas suivi cette donnée`],
 };
 
 const reasons: Record<string, [string, string]> = {
@@ -29,11 +30,14 @@ const reasons: Record<string, [string, string]> = {
 		'File size differs from the file list',
 		'La taille du fichier diffère de la liste de fichiers',
 	],
-	no_raw_captures: ['Transit received no source data', 'Transit n’a reçu aucune donnée source'],
+	no_raw_captures: [
+		`${PRODUCT_NAME} received no source data`,
+		`${PRODUCT_NAME} n’a reçu aucune donnée source`,
+	],
 	no_schedule_edition: ['No schedule edition', 'Aucune édition de l’horaire'],
 	schedule_archive_unreadable: [
-		'Transit could not read the archived timetable',
-		'Transit n’a pas pu lire l’horaire archivé',
+		`${PRODUCT_NAME} could not read the archived timetable`,
+		`${PRODUCT_NAME} n’a pas pu lire l’horaire archivé`,
 	],
 };
 
@@ -41,7 +45,11 @@ export function healthReason(reason: string | undefined, locale: Locale) {
 	const known = reason && Object.hasOwn(reasons, reason) ? reasons[reason] : undefined;
 	return known
 		? choose(locale, ...known)
-		: choose(locale, 'Transit cannot tell why', 'Transit ne peut pas en déterminer la raison');
+		: choose(
+				locale,
+				`${PRODUCT_NAME} cannot tell why`,
+				`${PRODUCT_NAME} ne peut pas en déterminer la raison`,
+			);
 }
 
 export function tableName(table: string, locale: Locale) {

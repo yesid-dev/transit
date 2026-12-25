@@ -75,7 +75,9 @@ describe('ThresholdExplorer', () => {
 		// Tighten late limit to under 3 min: on-time drops from 70 to 60 out of 100 (60.0%).
 		await fireEvent.click(screen.getByRole('radio', { name: 'under 3 minutes late' }));
 		expect(screen.getByText('60.0%')).toBeTruthy();
-		expect(screen.getByText(/-10\.0 percentage points vs\. Transit standard/)).toBeTruthy();
+		expect(
+			screen.getByText(/-10\.0 percentage points vs\. the transitstats\.ca standard/),
+		).toBeTruthy();
 
 		// Include 25 cancelled stops in denominator: 60 / 125 = 48.0%.
 		const cancelledSwitch = screen.getByRole('switch', {
@@ -87,10 +89,12 @@ describe('ThresholdExplorer', () => {
 		expect(screen.getByText('60 of 125 stops (recorded + cancelled)')).toBeTruthy();
 
 		// Reset restores 70.0% and hides reset button.
-		const reset = screen.getByRole('button', { name: /Reset to Transit standard/i });
+		const reset = screen.getByRole('button', { name: /Reset to the transitstats\.ca standard/i });
 		await fireEvent.click(reset);
 		expect(screen.getByText('70.0%')).toBeTruthy();
-		expect(screen.queryByRole('button', { name: /Reset to Transit standard/i })).toBeNull();
+		expect(
+			screen.queryByRole('button', { name: /Reset to the transitstats\.ca standard/i }),
+		).toBeNull();
 	});
 
 	it('disables the cancelled toggle, keeps selection state visible, and explains unknown state', async () => {
@@ -115,7 +119,9 @@ describe('ThresholdExplorer', () => {
 				'Le nombre d’arrêts annulés est inconnu pour ce choix et n’est donc pas inclus.',
 			),
 		).toBeTruthy();
-		expect(screen.getByRole('button', { name: /Revenir au standard Transit/i })).toBeTruthy();
+		expect(
+			screen.getByRole('button', { name: /Revenir au standard de transitstats\.ca/i }),
+		).toBeTruthy();
 	});
 });
 

@@ -35,6 +35,7 @@
 		capabilitySummary,
 		type CapabilityProvider,
 	} from '#lib/site/providerCapabilities.ts';
+	import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 
 	let {
 		city,
@@ -117,12 +118,12 @@
 		{locale}
 		{operator}
 		scope={t(
-			'The state of each feed when Transit last received it.',
+			`The state of each feed when ${PRODUCT_NAME} last received it.`,
 			'L’état de chaque flux à sa dernière réception.',
 		)}
 		statusLabel={t('How a feed gets its state', 'Comment est déterminé l’état d’un flux')}
 		definition={t(
-			'A feed is fresh while the data Transit last received is within its freshness window.',
+			`A feed is fresh while the data ${PRODUCT_NAME} last received is within its freshness window.`,
 			'Un flux reste à jour tant que les dernières données reçues respectent le délai de fraîcheur.',
 		)}
 		errorLink={aboutTransitHref(localizeHref('/metrics', locale, city ?? undefined))}

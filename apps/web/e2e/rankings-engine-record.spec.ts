@@ -73,7 +73,7 @@ for (const provider of ['stm', 'octranspo'] as const) {
 						).toHaveAttribute('href', /\/metrics.*#about-transit$/u);
 						await expect(
 							aboutScope.getByRole('link', {
-								name: fr ? 'À propos de Transit' : 'About Transit',
+								name: fr ? 'À propos de transitstats.ca' : 'About transitstats.ca',
 								exact: true,
 							}),
 						).toHaveCount(0);

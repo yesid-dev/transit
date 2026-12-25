@@ -79,11 +79,11 @@ describe.each([
 ] as const)('selected entity states in %s', (locale, nextStop, noLive, noVehicles) => {
 	const why = {
 		en: {
-			null: 'this detail is missing from the live data Transit has',
+			null: 'this detail is missing from the live data transitstats.ca has',
 			'stop-not-in-schedule': 'not in the schedule',
 		},
 		fr: {
-			null: 'ce détail manque dans les données en direct dont dispose Transit',
+			null: 'ce détail manque dans les données en direct dont dispose transitstats.ca',
 			'stop-not-in-schedule': 'absent de l’horaire',
 		},
 	}[locale];

@@ -112,14 +112,14 @@ for (const input of ['desktop', 'touch-only', 'hybrid'] as const) {
 				}));
 				expect(capabilities.pointer).toBe(input !== 'touch-only');
 				expect(capabilities.touch > 0).toBe(input !== 'desktop');
-				const wordmarks = page.locator('[data-slot="wordmark-letters"]');
-				expect(await wordmarks.count()).toBeGreaterThan(0);
-				// yesid.design 0.44.0 ProductBrand: the header's house wordmark is still, like the footer's.
-				expect(await page.locator('header [data-slot="wordmark-letters"]').count()).toBeGreaterThan(
-					0,
-				);
-				await expect(page.locator('header [data-slot="wordmark-letters"] div')).toHaveCount(0);
-				await expect(page.locator('footer [data-slot="wordmark-letters"] div')).toHaveCount(0);
+				// The header shows the product name alone. The one house wordmark is the footer's, and
+				// it is still: the letter effect would split it into `div` letters.
+				await expect(page.locator('header [data-slot="product-brand-name"]')).toBeVisible();
+				await expect(page.locator('header [data-slot="wordmark"]')).toHaveCount(0);
+				const wordmark = page.locator('footer [data-slot="wordmark-letters"]');
+				await expect(wordmark).toHaveCount(1);
+				await expect(wordmark).toBeVisible();
+				await expect(wordmark.locator('div')).toHaveCount(0);
 				const segment = page
 					.getByRole('radiogroup', { name: 'View', exact: true })
 					.first()

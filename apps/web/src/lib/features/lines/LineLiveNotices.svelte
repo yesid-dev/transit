@@ -19,6 +19,7 @@
 	import { choose } from '../record/recordText.ts';
 	import RecordPending from '../record/RecordPending.svelte';
 	import RecordCard from '../record/RecordCard.svelte';
+	import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 
 	let {
 		snapshot,
@@ -117,8 +118,8 @@
 	{:else if !ready}
 		{@render empty(
 			t(
-				'Transit could not get current service alerts.',
-				'Transit n’a pas pu obtenir les avis de service en vigueur.',
+				`${PRODUCT_NAME} could not get current service alerts.`,
+				`${PRODUCT_NAME} n’a pas pu obtenir les avis de service en vigueur.`,
 			),
 		)}
 	{:else if notices.length}

@@ -1,4 +1,5 @@
 import type { RecordState } from './recordStates';
+import { FIRST_SITE_NAME, PRODUCT_NAME } from '#lib/site/deployment.ts';
 
 export const methodReferenceStates = [
 	'no_live_data',
@@ -13,14 +14,13 @@ export const methodReferenceStates = [
 
 export const methodCopy = {
 	en: {
-		intro:
-			'Transit pairs published schedules with live vehicle positions and trip updates at each scheduled stop. On time means 1 minute early to 5 minutes late, using the same rules on every screen and file.',
+		intro: `${PRODUCT_NAME} pairs published schedules with live vehicle positions and trip updates at each scheduled stop. On time means 1 minute early to 5 minutes late, using the same rules on every screen and file.`,
 		overview: {
-			title: 'How Transit measures service',
+			title: `How ${PRODUCT_NAME} measures service`,
 			paragraphs: [
-				'When trips are unconfirmed or stop counts fall below the minimum sample, Transit does not guess. It shows a range for unconfirmed trips, or Too few to judge when counts are too small.',
+				`When trips are unconfirmed or stop counts fall below the minimum sample, ${PRODUCT_NAME} does not guess. It shows a range for unconfirmed trips, or Too few to judge when counts are too small.`,
 				'On the Record page, the threshold explorer also lets you test stricter or wider early and late limits and optionally count announced cancelled stops as late, while the main figure, 1 minute early to 5 minutes late, stays separate.',
-				'Transit also separates whose gap you see. Feeds an agency does not release are marked Not published, while data Transit did not receive is marked Missing.',
+				`${PRODUCT_NAME} also separates whose gap you see. Feeds an agency does not release are marked Not published, while data ${PRODUCT_NAME} did not receive is marked Missing.`,
 			],
 		},
 		glance: {
@@ -55,7 +55,7 @@ export const methodCopy = {
 		calculation: 'How it is calculated',
 		ordering: 'How rows are ordered',
 		caveat: 'Caveat',
-		archive: 'The method of the first Transit site, until November 2026',
+		archive: `The method of the first ${FIRST_SITE_NAME} site, until November 2026`,
 		range: {
 			title: 'The range on a ranking row',
 			counts:
@@ -74,7 +74,7 @@ export const methodCopy = {
 			},
 		},
 		statesTitle: 'What the status labels mean',
-		unknown: 'Unknown. Transit has no reading for this figure.',
+		unknown: `Unknown. ${PRODUCT_NAME} has no reading for this figure.`,
 		statesNote: 'A missing value is shown as missing, never as zero.',
 		states: {
 			no_live_data:
@@ -126,12 +126,12 @@ export const methodCopy = {
 			'Not a comparison between cities: each agency’s feed gives its times in its own way, so the figures of two cities are not directly comparable. Each screen says how its times were observed.',
 		],
 		about: {
-			title: 'About Transit',
+			title: `About ${PRODUCT_NAME}`,
 			summary: 'Who publishes this record, how to cite it and how to report an error.',
 			fields: [
 				{
 					label: 'Who publishes it',
-					text: 'Yesid Fernando Otalora, a sole proprietor in Quebec, builds and runs Transit as an independent public project. Transit is not affiliated with any transit agency.',
+					text: `Yesid Fernando Otalora, a sole proprietor in Quebec, builds and runs ${PRODUCT_NAME} as an independent public project. ${PRODUCT_NAME} is not affiliated with any transit agency.`,
 				},
 				{
 					label: 'Why it exists',
@@ -150,14 +150,13 @@ export const methodCopy = {
 		},
 	},
 	fr: {
-		intro:
-			'Transit compare les horaires publiés avec les positions en direct des véhicules et les mises à jour des trajets à chaque arrêt prévu. À l’heure signifie de 1 minute d’avance à 5 minutes de retard, selon les mêmes règles sur chaque écran et chaque fichier.',
+		intro: `${PRODUCT_NAME} compare les horaires publiés avec les positions en direct des véhicules et les mises à jour des trajets à chaque arrêt prévu. À l’heure signifie de 1 minute d’avance à 5 minutes de retard, selon les mêmes règles sur chaque écran et chaque fichier.`,
 		overview: {
-			title: 'Comment Transit mesure le service',
+			title: `Comment ${PRODUCT_NAME} mesure le service`,
 			paragraphs: [
-				'Quand des trajets ne sont pas confirmés ou que les passages sont sous l’échantillon minimal, Transit ne devine pas. Il affiche une plage pour les trajets non confirmés, ou Trop peu de données pour conclure.',
+				`Quand des trajets ne sont pas confirmés ou que les passages sont sous l’échantillon minimal, ${PRODUCT_NAME} ne devine pas. Il affiche une plage pour les trajets non confirmés, ou Trop peu de données pour conclure.`,
 				'Sur la page du bilan, l’explorateur de seuils permet aussi de tester des limites d’avance et de retard plus strictes ou plus larges et d’inclure les arrêts annulés annoncés comme en retard, tout en gardant la mesure principale de 1 minute d’avance à 5 minutes de retard bien distincte.',
-				'Transit distingue aussi l’origine de chaque manque. Ce que la société de transport ne publie pas est marqué Non publié\u00a0; ce que Transit n’a pas reçu est marqué Manquant.',
+				`${PRODUCT_NAME} distingue aussi l’origine de chaque manque. Ce que la société de transport ne publie pas est marqué Non publié\u00a0; ce que ${PRODUCT_NAME} n’a pas reçu est marqué Manquant.`,
 			],
 		},
 		glance: {
@@ -192,7 +191,7 @@ export const methodCopy = {
 		calculation: 'Calcul',
 		ordering: 'Ordre du classement',
 		caveat: 'Mise en garde',
-		archive: 'La méthode du premier site Transit, jusqu’en novembre 2026',
+		archive: `La méthode du premier site ${FIRST_SITE_NAME}, jusqu’en novembre 2026`,
 		range: {
 			title: 'L’intervalle dans un classement',
 			counts:
@@ -211,7 +210,7 @@ export const methodCopy = {
 			},
 		},
 		statesTitle: 'Signification des états',
-		unknown: 'Inconnu. Transit n’a pas de relevé pour ce chiffre.',
+		unknown: `Inconnu. ${PRODUCT_NAME} n’a pas de relevé pour ce chiffre.`,
 		statesNote: 'Une valeur manquante est indiquée comme manquante, jamais comme zéro.',
 		states: {
 			no_live_data:
@@ -263,12 +262,12 @@ export const methodCopy = {
 			'Pas une comparaison entre villes\u00a0: le flux de chaque société de transport donne ses heures à sa manière, donc les chiffres de deux villes ne sont pas directement comparables. Chaque écran indique comment ses heures ont été observées.',
 		],
 		about: {
-			title: 'À propos de Transit',
+			title: `À propos de ${PRODUCT_NAME}`,
 			summary: 'Qui publie ce bilan, comment le citer et comment signaler une erreur.',
 			fields: [
 				{
 					label: 'Qui le publie',
-					text: 'Yesid Fernando Otalora, travailleur autonome au Québec, conçoit et exploite Transit comme projet public indépendant. Transit n’est affilié à aucune société de transport.',
+					text: `Yesid Fernando Otalora, travailleur autonome au Québec, conçoit et exploite ${PRODUCT_NAME} comme projet public indépendant. ${PRODUCT_NAME} n’est affilié à aucune société de transport.`,
 				},
 				{
 					label: 'Pourquoi il existe',

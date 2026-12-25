@@ -15,6 +15,7 @@ import {
 	recordPercent,
 	countedUnit,
 	citeDates,
+	citePrefix,
 	dateRange,
 	singularCount,
 } from '#lib/site/presenter.ts';
@@ -272,7 +273,7 @@ export function stopCitation(
 	const { evidence } = answer;
 	const dates = citeDates({ from: evidence.start_date, to: evidence.end_date }, locale);
 	return [
-		`Transit · ${subject}. ${choose(locale, ...stopSectionTitles[section])}. ${dates}.`,
+		`${citePrefix(subject)} ${choose(locale, ...stopSectionTitles[section])}. ${dates}.`,
 		section === 'punctuality' && answer.form === 'measure' ? stopAnswer(answer, locale, false) : '',
 		section === 'accessibility' && answer.form === 'measure'
 			? `${stopAccessibilityDescription[locale]} ${stopAccessibility(answer, locale)}.`

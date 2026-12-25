@@ -12,10 +12,13 @@ import {
 } from './lineRecordText.ts';
 
 it.each([
-	['en', 'On the gaps Transit could measure, estimated waits were 0.6 min longer than scheduled.'],
+	[
+		'en',
+		'On the gaps transitstats.ca could measure, estimated waits were 0.6 min longer than scheduled.',
+	],
 	[
 		'fr',
-		'Pour les intervalles que Transit a pu mesurer, l’attente estimée dépassait l’horaire de 0,6 min.',
+		'Pour les intervalles que transitstats.ca a pu mesurer, l’attente estimée dépassait l’horaire de 0,6 min.',
 	],
 ] as const)('limits excess wait to measured gaps in %s', (locale, sentence) => {
 	const basedOn = measure();

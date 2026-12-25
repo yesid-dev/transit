@@ -129,8 +129,8 @@ it.each(cases)(
 		const changes = document.querySelector('[data-slot="source-changes"]')!;
 		expect(changes).toHaveTextContent(
 			locale === 'en'
-				? /Transit cleaned and joined the agency’s files: .*The data was modified and is unofficial\./
-				: /Transit a nettoyé et joint les fichiers de la société de transport\s: .*Les données ont été modifiées et sont non officielles\./,
+				? /transitstats\.ca cleaned and joined the agency’s files: .*The data was modified and is unofficial\./
+				: /transitstats\.ca a nettoyé et joint les fichiers de la société de transport\s: .*Les données ont été modifiées et sont non officielles\./,
 		);
 		expect(changes.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 		// The licence and the cleaning version are not repeated on each table's card.
@@ -138,8 +138,8 @@ it.each(cases)(
 		expect(
 			screen.getByText(
 				locale === 'en'
-					? 'Transit has no record of notices for some or all of these dates.'
-					: 'Les archives de Transit ne contiennent pas les avis de certaines de ces dates ou de toutes ces dates.',
+					? 'transitstats.ca has no record of notices for some or all of these dates.'
+					: 'Les archives de transitstats.ca ne contiennent pas les avis de certaines de ces dates ou de toutes ces dates.',
 			),
 		).toBeInTheDocument();
 		// Data health's words for the same things; the file names stay in the files.
@@ -493,8 +493,8 @@ it.each(['en', 'fr'] as const)(
 		expect(notice).not.toBeNull();
 		expect(notice).toHaveTextContent(
 			locale === 'en'
-				? /Transit reads GOVA’s publicly reachable GTFS and GTFS-Realtime feeds.*claims no open-data licence or endorsement from GOVA\./
-				: /Transit lit les flux GTFS et GTFS-Realtime accessibles publiquement de GOVA.*ne revendique aucune licence ouverte ni approbation de GOVA\./,
+				? /transitstats\.ca reads GOVA’s publicly reachable GTFS and GTFS-Realtime feeds.*claims no open-data licence or endorsement from GOVA\./
+				: /transitstats\.ca lit les flux GTFS et GTFS-Realtime accessibles publiquement de GOVA.*ne revendique aucune licence ouverte ni approbation de GOVA\./,
 		);
 		expect(screen.getByRole('link', { name: 'contact@yesid.dev' })).toHaveAttribute(
 			'href',

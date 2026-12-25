@@ -256,9 +256,9 @@ for (const width of [390, 1440]) {
 			expect(csvText(await (await request.get(hourlyCsv!)).body())).toBe(
 				fr
 					? 'Identifiant de la mesure,Mesure,Valeur,Source des données et licence,Adresse de la licence\r\n' +
-							'on_time,Part à l’heure,0.8,"Données ouvertes d’OC Transpo, calculs de Transit",\r\n'
+							'on_time,Part à l’heure,0.8,"Données ouvertes d’OC Transpo, calculs de transitstats.ca",\r\n'
 					: 'Measure ID,Measure,Value,Data source and licence,Licence URL\r\n' +
-							'on_time,On-time share,0.8,"STM open data, computed by Transit",\r\n',
+							'on_time,On-time share,0.8,"STM open data, computed by transitstats.ca",\r\n',
 			);
 			await expect(page.locator('html')).toHaveJSProperty('scrollWidth', width);
 		});

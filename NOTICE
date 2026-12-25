@@ -1,6 +1,6 @@
 # Notices and attribution
 
-Transit software source is distributed under the root [MIT License](LICENSE).
+transitstats.ca software source is distributed under the root [MIT License](LICENSE).
 This file is a factual attribution index, not an additional license or policy.
 
 ## yesid.design packages
@@ -14,8 +14,8 @@ carries its `LICENSE` and `NOTICE`.
 The web runtime resolves GSAP `3.15.0`, including the plugins used by the
 `@yesid/motion` package. GSAP is licensed separately under the
 [Standard "No Charge" GSAP License](https://gsap.com/community/standard-license/)
-and is not covered by Transit’s MIT License. The linked GSAP license controls
-its permitted uses and restrictions.
+and is not covered by the MIT License of transitstats.ca. The linked GSAP license
+controls its permitted uses and restrictions.
 
 ## Fonts
 
@@ -134,7 +134,7 @@ applicable terms and configured attribution:
 - [Barrie GTFS Licence](https://www.barrie.ca/services-payments/transportation-parking/barrie-transit/barrie-gtfs) for Barrie Transit (City of Barrie). Barrie Transit trademarks and logos are not used;
 - [The Corporation of the City of Thunder Bay Open Data Licence 1.0 (archived PDF)](https://web.archive.org/web/20230720024445/https://www.thunderbay.ca/en/city-services/resources/City-of-Thunder-Bay-Open-Data-Licence.pdf) via [Thunder Bay Open Data](https://opendata.thunderbay.ca/) for Thunder Bay Transit (City of Thunder Bay). Contains information licensed under the Open Data Licence - The Corporation of the City of Thunder Bay.
 
-Transit is independent and is not affiliated with those agencies.
+transitstats.ca is independent and is not affiliated with those agencies.
 
 Additional in-repository provider manifests in private capture (`stage: capturing`,
 not publicly served) remain their owners' material under their applicable licences

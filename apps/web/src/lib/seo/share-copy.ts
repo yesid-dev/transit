@@ -1,5 +1,6 @@
 // Static invitations remain true when feeds are stale or unavailable.
 import type { Locale } from '../i18n/config';
+import { FIRST_SITE_NAME } from '#lib/site/deployment.ts';
 export const SHARE_COPY = {
 	'/': {
 		en: {
@@ -64,11 +65,11 @@ export const SHARE_COPY = {
 	'/search': {
 		en: {
 			support: 'Find the record of a line, a stop or a vehicle',
-			cta: 'Search Transit',
+			cta: 'Search the record',
 		},
 		fr: {
 			support: 'Trouver le bilan d’une ligne, d’un arrêt ou d’un véhicule',
-			cta: 'Chercher dans Transit',
+			cta: 'Chercher dans le bilan',
 		},
 	},
 	'/metrics': {
@@ -83,11 +84,11 @@ export const SHARE_COPY = {
 	},
 	'/metrics/archive': {
 		en: {
-			support: 'Definitions and sources from the first Transit site through November 2026',
+			support: `Definitions and sources from the first ${FIRST_SITE_NAME} site through November 2026`,
 			cta: 'Read the archive',
 		},
 		fr: {
-			support: 'Définitions et sources du premier site Transit, jusqu’en novembre 2026',
+			support: `Définitions et sources du premier site ${FIRST_SITE_NAME}, jusqu’en novembre 2026`,
 			cta: 'Lire les archives',
 		},
 	},
@@ -184,17 +185,17 @@ export const SHARE_COPY = {
 	},
 	'/terms': {
 		en: {
-			support: 'Transit site and public data terms of use',
+			support: 'Terms of use for this site and its public data',
 			cta: 'Read the terms',
 		},
 		fr: {
-			support: 'Conditions du site Transit et des données publiques',
+			support: 'Conditions d’utilisation de ce site et de ses données publiques',
 			cta: 'Lire les conditions',
 		},
 	},
 	'/accessibility': {
 		en: {
-			support: 'Transit accessibility goals and known limitations',
+			support: 'Accessibility goals and known limitations',
 			cta: 'Read the statement',
 		},
 		fr: {
@@ -204,11 +205,11 @@ export const SHARE_COPY = {
 	},
 	'/roadmap': {
 		en: {
-			support: 'What Transit does today and what comes next',
+			support: 'What this site does today and what comes next',
 			cta: 'Read the roadmap',
 		},
 		fr: {
-			support: 'Ce que Transit fait aujourd’hui et ce qui suit',
+			support: 'Ce que ce site fait aujourd’hui et ce qui suit',
 			cta: 'Lire la feuille de route',
 		},
 	},

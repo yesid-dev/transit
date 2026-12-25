@@ -15,6 +15,7 @@ import {
 	emitSitemapDocument,
 	robotsTxt,
 } from '@yesid/seo-kit/sitemap';
+import { PRODUCT_NAME } from './deployment.ts';
 
 export { toW3CDate } from '@yesid/seo-kit/sitemap';
 
@@ -78,7 +79,7 @@ export function buildLlmsTxt(
 		.map((provider) => `${provider.labels.en.city} ${provider.labels.en.operator}`)
 		.join(', ');
 	const lines: string[] = [
-		'# Transit',
+		`# ${PRODUCT_NAME}`,
 		'',
 		`> An independent public record of transit service delivered (${networks}) built from archived GTFS timetables and GTFS-Realtime feeds. Bilingual (English at /, French at /fr).`,
 		'',

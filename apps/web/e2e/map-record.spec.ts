@@ -456,7 +456,7 @@ test('October dates reach all three Record layers and explain a missing timetabl
 	);
 	await openMapInView(page);
 	await expect(
-		page.getByText('Transit has no archived timetable for 13 October 2026.'),
+		page.getByText('transitstats.ca has no archived timetable for 13 October 2026.'),
 	).toBeVisible();
 	await closeMapInView(page);
 	await openMapControls(page);

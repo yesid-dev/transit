@@ -5,6 +5,7 @@ import type {
 	ScheduleNotice,
 } from '#lib/schemas/feed_validation.ts';
 import { healthFeedName, noLiveFeedToCheck, type AgencyName } from '#lib/site/presenter.ts';
+import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 
 type Copy = Record<Locale, string>;
 
@@ -33,8 +34,8 @@ const REASONS: Record<string, Copy> = {
 		fr: 'Cette partie de l’audit n’a pas été exécutée.',
 	},
 	no_schedule_edition: {
-		en: 'Transit has no timetable file to check for this date.',
-		fr: 'Transit n’a aucun fichier d’horaire à vérifier pour cette date.',
+		en: `${PRODUCT_NAME} has no timetable file to check for this date.`,
+		fr: `${PRODUCT_NAME} n’a aucun fichier d’horaire à vérifier pour cette date.`,
 	},
 	no_recent_polls: {
 		en: 'No file received in the last 24 hours was available to check.',
@@ -56,8 +57,8 @@ const REASON_FAMILIES: [prefix: string, copy: Copy][] = [
 	[
 		'validator_out_of_memory',
 		{
-			en: 'Transit’s checker ran out of memory on these files. This is a limit on Transit’s side, not a fault in the feed.',
-			fr: 'Le vérificateur de Transit a manqué de mémoire avec ces fichiers. C’est une limite de Transit, pas un défaut du flux.',
+			en: `The checker ran out of memory on these files. This is a limit of ${PRODUCT_NAME}, not a fault in the feed.`,
+			fr: `Le vérificateur de ${PRODUCT_NAME} a manqué de mémoire avec ces fichiers. C’est une limite de ${PRODUCT_NAME}, pas un défaut du flux.`,
 		},
 	],
 	[

@@ -2,6 +2,7 @@ import { recordPercent } from '#lib/site/presenter.ts';
 import type { Locale } from '#lib/i18n/index.ts';
 import { choose, tally } from '#lib/features/record/recordText.ts';
 import type { RecordMeasure, ScorecardAnswer } from '#lib/server/engine.ts';
+import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 
 export { networkMeasures, type NetworkMeasure } from './networkMeasures.ts';
 
@@ -38,7 +39,7 @@ const states = {
 	not_measured: ['Not measured', 'Non mesuré'],
 	too_few_to_judge: ['Too few to judge', 'Trop peu de données pour conclure'],
 	no_live_data: ['No live data', 'Aucune donnée en direct'],
-	not_tracked: ['Transit did not track this', 'Transit n’a pas suivi cette donnée'],
+	not_tracked: [`${PRODUCT_NAME} did not track this`, `${PRODUCT_NAME} n’a pas suivi cette donnée`],
 	// It labels a whole feed's row, as the alerts row below does.
 	not_published: ['Not published', 'Non publié'],
 	unknown: ['Unknown', 'Inconnu'],

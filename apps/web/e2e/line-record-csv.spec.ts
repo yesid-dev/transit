@@ -47,8 +47,8 @@ for (const provider of ['stm', 'octranspo'])
 					);
 					// Every row ends with the source and licence; the fixture city declares no licence name.
 					const source = fr
-						? `Données ouvertes ${provider === 'stm' ? 'de la STM' : 'd’OC Transpo'}, calculs de Transit`
-						: `${provider === 'stm' ? 'STM' : 'OC Transpo'} open data, computed by Transit`;
+						? `Données ouvertes ${provider === 'stm' ? 'de la STM' : 'd’OC Transpo'}, calculs de transitstats.ca`
+						: `${provider === 'stm' ? 'STM' : 'OC Transpo'} open data, computed by transitstats.ca`;
 					expect(csvText(readFileSync((await download.path())!))).toBe(
 						(fr
 							? 'Identifiant de la mesure,Mesure,Valeur,Source des données et licence,Adresse de la licence'

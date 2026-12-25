@@ -1,5 +1,6 @@
 import { cityPickerCopy } from '#lib/components/shell/cityPicker.copy.ts';
 import { frenchAgency, publishesInEnglishOnly, type AgencyName } from '#lib/site/presenter.ts';
+import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 
 /** The French source line, saying so when the agency writes in English only. */
 function frenchSource(source: string, agency: AgencyName) {
@@ -10,7 +11,7 @@ export const overviewCopy = {
 	en: {
 		title: (city: string, _cityOf?: string | null) => `${city} network`,
 		intro: (cities: string | null) =>
-			`Transit is an independent public record of the service transit agencies actually deliver, built from their own open data. ${cities ? `It covers ${cities} today, and more cities are coming. ` : ''}It is not a trip planner.`,
+			`${PRODUCT_NAME} is an independent public record of the service transit agencies actually deliver, built from their own open data. ${cities ? `It covers ${cities} today, and more cities are coming. ` : ''}It is not a trip planner.`,
 		// A long catalog is counted in the sentence; the names open below it.
 		covered: (cities: number, provinces: number | null) =>
 			`${cityPickerCopy.en.cities(cities)}${provinces ? ` in ${provinces} ${provinces === 1 ? 'province' : 'provinces'}` : ''}`,
@@ -31,7 +32,7 @@ export const overviewCopy = {
 		about: 'About these figures',
 		aboutLive: 'About live figures',
 		liveShows: 'What live shows',
-		liveScope: 'Vehicles that reported a position in the data Transit last received.',
+		liveScope: `Vehicles that reported a position in the data ${PRODUCT_NAME} last received.`,
 		liveStatus: 'How a vehicle gets its status',
 		liveDefinition:
 			'At its last report: early is more than 1 minute ahead, late is more than 5 minutes behind, on time is between the two.',
@@ -71,12 +72,12 @@ export const overviewCopy = {
 		downloadStops: 'Lowest on-time lines and stops: stops',
 		contribute: {
 			title: 'Help keep the record honest',
-			lead: 'Transit gets better when more people check it, and you don’t need to write code to help.',
+			lead: `${PRODUCT_NAME} gets better when more people check it, and you don’t need to write code to help.`,
 			error: 'Spot a number that looks wrong? Tell us which page and which date.',
 			cite: 'Use the figures in your reporting, your research or your questions to the agency, and cite them.',
 			citeLink: 'Download the data',
 			code: 'The code is open. Read it, report a problem or improve it on GitHub.',
-			codeLink: 'Transit on GitHub',
+			codeLink: `${PRODUCT_NAME} on GitHub`,
 			city: 'Want your city here? Any agency that openly publishes its timetable and live vehicle positions can be added.',
 			cityLink: 'Suggest a city',
 			thanks: 'Every careful look makes the record more useful to the next rider. Thank you.',
@@ -88,7 +89,7 @@ export const overviewCopy = {
 		title: (city: string, cityOf?: string | null) =>
 			cityOf ? `Réseau ${cityOf}` : `Réseau\u00a0: ${city}`,
 		intro: (cities: string | null) =>
-			`Transit dresse un bilan public et indépendant du service réellement offert, à partir des données ouvertes des sociétés de transport. ${cities ? `Il couvre ${cities} aujourd’hui, et d’autres villes suivront. ` : ''}Ce n’est pas un planificateur de trajets.`,
+			`${PRODUCT_NAME} dresse un bilan public et indépendant du service réellement offert, à partir des données ouvertes des sociétés de transport. ${cities ? `Il couvre ${cities} aujourd’hui, et d’autres villes suivront. ` : ''}Ce n’est pas un planificateur de trajets.`,
 		// French: 0 and 1 are singular.
 		covered: (cities: number, provinces: number | null) =>
 			`${cityPickerCopy.fr.cities(cities)}${provinces ? ` dans ${provinces} ${provinces <= 1 ? 'province' : 'provinces'}` : ''}`,
@@ -151,12 +152,12 @@ export const overviewCopy = {
 		downloadStops: 'Lignes et arrêts les moins ponctuels\u00a0: arrêts',
 		contribute: {
 			title: 'Aidez à garder le bilan honnête',
-			lead: 'Transit s’améliore quand plus de gens le vérifient, et nul besoin de savoir programmer pour aider.',
+			lead: `${PRODUCT_NAME} s’améliore quand plus de gens le vérifient, et nul besoin de savoir programmer pour aider.`,
 			error: 'Un chiffre vous semble faux\u00a0? Dites-nous sur quelle page et à quelle date.',
 			cite: 'Utilisez les chiffres dans vos articles, vos recherches ou vos questions à la société de transport, et citez-les.',
 			citeLink: 'Télécharger les données',
 			code: 'Le code est ouvert. Consultez-le, signalez un problème ou améliorez-le sur GitHub.',
-			codeLink: 'Transit sur GitHub',
+			codeLink: `${PRODUCT_NAME} sur GitHub`,
 			city: 'Vous voulez votre ville ici\u00a0? Toute société de transport qui publie ouvertement ses horaires et la position de ses véhicules en direct peut être ajoutée.',
 			cityLink: 'Proposer une ville',
 			thanks:

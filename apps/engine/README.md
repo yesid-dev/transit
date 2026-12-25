@@ -1,4 +1,4 @@
-# Transit engine
+# transitstats.ca engine
 
 `apps/engine` answers historical Record questions with DuckDB over the clean
 Parquet tables and side files that `apps/db` writes, for every provider declared

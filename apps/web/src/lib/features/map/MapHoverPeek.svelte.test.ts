@@ -193,7 +193,7 @@ describe('MapHoverPeek', () => {
 		{
 			delayMin: null,
 			status: 'unknown',
-			want: 'this detail is missing from the live data Transit has',
+			want: 'this detail is missing from the live data transitstats.ca has',
 			absence: true,
 		},
 	] as const)(
@@ -273,7 +273,7 @@ describe('MapHoverPeek', () => {
 		});
 
 		expect(definitionValue(container, 'Status')).toHaveTextContent(
-			'this detail is missing from the live data Transit has',
+			'this detail is missing from the live data transitstats.ca has',
 		);
 	});
 

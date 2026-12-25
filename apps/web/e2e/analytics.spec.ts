@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import { footerCopy } from '../src/lib/components/layout/footer.copy';
 import { navPillCopy } from '../src/lib/i18n/messages';
 import { SURFACE_NAV, YESID_HOUSE_LINK } from '../src/lib/content/nav';
 import { mapEntryCopy } from '../src/lib/features/mapEntry/mapEntry.copy';
 import { DEFAULT_SITE_ORIGIN } from '../src/lib/site/address';
+import { REPOSITORY_URL } from '../src/lib/site/deployment';
 
 const { PUBLIC_PLAUSIBLE_DOMAIN: plausibleSite, PUBLIC_CF_BEACON_TOKEN: beaconToken } = JSON.parse(
 	readFileSync(new URL('./wrangler.json', import.meta.url), 'utf8'),
@@ -168,6 +170,27 @@ test('a portfolio link click is a custom event', async ({ page, context }) => {
 	await expect
 		.poll(() => payloads.find(({ n }) => n === 'Portfolio Click')?.p)
 		.toEqual({ locale: 'en', theme: 'dark', provider: 'stm', placement: 'footer' });
+});
+
+test('the footer link to the code is counted as it leaves in the same tab', async ({
+	page,
+	context,
+}) => {
+	const payloads = await capturePlausible(page);
+	await captureBeacon(page);
+	await context.route('https://github.com/**', (route) =>
+		route.fulfill({ status: 200, contentType: 'text/html', body: '' }),
+	);
+	await page.goto(`http://${host}:${port}/privacy?provider=stm`);
+	await expect.poll(() => payloads.filter(({ n }) => n === 'pageview').length).toBe(1);
+	await page
+		.getByTestId('footer')
+		.getByRole('link', { name: footerCopy.en.aiNote.link, exact: true })
+		.click();
+	await page.waitForURL(REPOSITORY_URL);
+	await expect
+		.poll(() => payloads.filter(({ n }) => n === 'Repo Click').map(({ p }) => p))
+		.toEqual([{ locale: 'en', theme: 'dark', provider: 'stm', placement: 'footer' }]);
 });
 
 test('seeing and opening the Overview map card sends one seen event and one tap event', async ({

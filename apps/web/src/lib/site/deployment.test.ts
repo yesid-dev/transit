@@ -1,12 +1,22 @@
 import { expect, it } from 'vitest';
 import { GET } from '../../routes/[[lang=locale]]/manifest.webmanifest/+server';
+import { DEPLOYMENT_IDENTITY, markAroundDot } from './deployment';
+
+it.each([
+	[DEPLOYMENT_IDENTITY.wordmark, ['transitstats', 'ca']],
+	[DEPLOYMENT_IDENTITY.headerMark, ['Transit', 'Stats']],
+	['a.b.example', ['a.b', 'example']],
+	['yesid', ['yesid', '']],
+])('cuts the mark %s at the dot that is drawn in orange', (mark, parts) => {
+	expect(markAroundDot(mark)).toEqual(parts);
+});
 
 it('installs with a provider-neutral name in either locale', async () => {
 	for (const lang of [undefined, 'fr'] as const) {
 		const response = GET({ params: { lang } } as Parameters<typeof GET>[0]);
 		const manifest = await (await response).json();
-		expect(manifest.name).toBe('Transit');
-		expect(manifest.short_name).toBe('Transit');
+		expect(manifest.name).toBe('transitstats.ca');
+		expect(manifest.short_name).toBe('transitstats');
 		expect(manifest.lang).toBe(lang ?? 'en');
 		expect(manifest.description).not.toMatch(/STM|Montréal/);
 	}

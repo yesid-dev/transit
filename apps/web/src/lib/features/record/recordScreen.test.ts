@@ -50,7 +50,7 @@ describe('recordCitation', () => {
 				locale: 'en',
 			}),
 		).toBe(
-			'Transit · Lines. On-time performance. 1 to 7 Nov 2026. Days measured (7). https://transit.test/lines',
+			'transitstats.ca · Lines. On-time performance. 1 to 7 Nov 2026. Days measured (7). https://transit.test/lines',
 		);
 	});
 });

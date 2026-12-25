@@ -5,7 +5,7 @@
 		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 		<meta name="robots" content="noindex" />
 		<meta name="color-scheme" content="light dark" />
-		<title>Offline · Transit</title>
+		<title>Offline · transitstats.ca</title>
 		<link rel="icon" href="/favicon.svg" />
 		<style>
 			/* The offline page must render without fetching styles or fonts. */
@@ -17,6 +17,7 @@
 				--muted-foreground: #949494;
 				--border: #3a3a3a;
 				--primary: #e07800;
+				--mark-dot: #e07800;
 				--amber: #d9a300;
 			}
 			@media (prefers-color-scheme: light) {
@@ -26,6 +27,7 @@
 					--foreground: #141414;
 					--muted-foreground: #525252;
 					--border: #d0d0cc;
+					--mark-dot: #985000;
 				}
 			}
 			[lang="en"] [lang="fr"], [lang="fr"] [lang="en"] { display: none; }
@@ -58,6 +60,17 @@
 				padding: 2rem;
 				text-align: left;
 			}
+			.mark {
+				color: var(--foreground);
+				font-size: 1.25rem;
+				font-weight: 700;
+				letter-spacing: -0.01em;
+				line-height: 1.2;
+				margin: 0;
+			}
+			.mark span {
+				color: var(--mark-dot);
+			}
 			h1 {
 				font-size: 1.35rem;
 				line-height: 1.25;
@@ -89,20 +102,22 @@
 			const french = /^\/fr(?:\/|$)/.test(location.pathname) || /^fr(?:-|$)/i.test(navigator.language);
 			if (french) {
 				document.documentElement.lang = "fr";
-				document.title = "Hors ligne · Transit";
+				document.title = "Hors ligne · transitstats.ca";
 			}
 		</script>
 	</head>
 	<body>
 		<main class="panel">
+			<!-- The mark, as ProductMark.svelte draws it. Its label keeps the three parts one word. -->
+			<p class="mark" role="img" aria-label="transitstats.ca">transitstats<span>.</span>ca</p>
 			<div lang="en">
 				<h1>You are offline</h1>
-				<p>Transit needs a connection to show live vehicles and the service record. Reconnect, then try again.</p>
+				<p>transitstats.ca needs a connection to show live vehicles and the service record. Reconnect, then try again.</p>
 				<div class="actions"><a href="">Try again</a></div>
 			</div>
 			<div lang="fr">
 				<h1>Vous êtes hors ligne</h1>
-				<p>Transit a besoin d’une connexion pour afficher les véhicules en direct et le bilan du service. Reconnectez-vous, puis réessayez.</p>
+				<p>transitstats.ca a besoin d’une connexion pour afficher les véhicules en direct et le bilan du service. Reconnectez-vous, puis réessayez.</p>
 				<div class="actions"><a href="">Réessayer</a></div>
 			</div>
 		</main>

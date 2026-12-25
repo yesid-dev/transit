@@ -303,10 +303,10 @@ it('cites a ranking with the agency’s name, its source and licence, and the ac
 		'2026-11-27',
 	);
 	expect(text).toMatch(
-		/^Transit · Lines · On-time share · OC Transpo. 19 to 25 Nov 2026. All service classes. Counted: 1 day. Source:/u,
+		/^transitstats\.ca · Lines · On-time share · OC Transpo. 19 to 25 Nov 2026. All service classes. Counted: 1 day. Source:/u,
 	);
 	expect(text).toContain(
-		'Source: OC Transpo open data, Open Government Licence, City of Ottawa, v2.0, computed by Transit. Accessed 27 Nov 2026. ' +
+		'Source: OC Transpo open data, Open Government Licence, City of Ottawa, v2.0, computed by transitstats.ca. Accessed 27 Nov 2026. ' +
 			href,
 	);
 	expect(text).not.toContain('octranspo.');
@@ -327,7 +327,7 @@ it('cites a ranking with the agency’s name, its source and licence, and the ac
 	);
 	expect(french).not.toMatch(/Method v|Méthode v|cleaning v|nettoyage v|capture-live-v/u);
 	expect(french).toContain(
-		'Toutes les classes de service. Ce qui est compté : 1 jour. Source : données ouvertes d’OC Transpo, Licence du gouvernement ouvert, Ville d’Ottawa, version 2.0, calculs de Transit. Consulté le 27 nov. 2026.',
+		'Toutes les classes de service. Ce qui est compté : 1 jour. Source : données ouvertes d’OC Transpo, Licence du gouvernement ouvert, Ville d’Ottawa, version 2.0, calculs de transitstats.ca. Consulté le 27 nov. 2026.',
 	);
 });
 

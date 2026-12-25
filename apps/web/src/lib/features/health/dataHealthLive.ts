@@ -10,6 +10,7 @@ import {
 import { captureAge, captureCadence, captureFacts, healthFeedName } from '#lib/site/presenter.ts';
 import { formatRelativeSeconds } from '#lib/utils/time.ts';
 import { choose } from '../record/recordText.ts';
+import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 
 export interface DataHealthFeedRow {
 	readonly id: string;
@@ -47,7 +48,7 @@ function feedStateLabel(health: FeedHealth, locale: Locale): string {
 		case 'failed-no-data':
 			return t('No live data', 'Aucune donnée en direct');
 		case 'not-tracked':
-			return t('Transit did not track this feed', 'Transit n’a pas suivi ce flux');
+			return t(`${PRODUCT_NAME} did not track this feed`, `${PRODUCT_NAME} n’a pas suivi ce flux`);
 		case 'never-loaded':
 			return t('Unknown', 'Inconnu');
 	}

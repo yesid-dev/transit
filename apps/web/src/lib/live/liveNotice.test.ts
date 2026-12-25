@@ -192,8 +192,8 @@ describe('the Live notice says whose gap late data is', () => {
 		},
 		{
 			gap: 'transit',
-			en: 'Transit could not refresh live data. Showing data last updated 5\u00a0minutes ago.',
-			fr: 'Transit n’a pas pu actualiser les données en direct. Les données affichées ont été mises à jour il y a 5\u00a0minutes.',
+			en: 'transitstats.ca could not refresh live data. Showing data last updated 5\u00a0minutes ago.',
+			fr: 'transitstats.ca n’a pas pu actualiser les données en direct. Les données affichées ont été mises à jour il y a 5\u00a0minutes.',
 			enShort: 'refresh unavailable',
 			frShort: 'actualisation indisponible',
 		},
@@ -232,8 +232,8 @@ describe('the Live notice says whose gap late data is', () => {
 		],
 		[
 			'transit',
-			'Transit could not refresh live data. Showing the last data received.',
-			'Transit n’a pas pu actualiser les données en direct. Les dernières données reçues restent affichées.',
+			'transitstats.ca could not refresh live data. Showing the last data received.',
+			'transitstats.ca n’a pas pu actualiser les données en direct. Les dernières données reçues restent affichées.',
 		],
 		[
 			'unknown',
@@ -270,10 +270,10 @@ describe('the Live notice says whose gap late data is', () => {
 		},
 		{
 			gap: 'transit',
-			en: 'Transit could not refresh live data. Last update: 5\u00a0minutes ago.',
-			fr: 'Transit n’a pas pu actualiser les données en direct. Dernière mise à jour\u00a0: il y a 5\u00a0minutes.',
-			enUnknown: 'Transit could not refresh live data.',
-			frUnknown: 'Transit n’a pas pu actualiser les données en direct.',
+			en: 'transitstats.ca could not refresh live data. Last update: 5\u00a0minutes ago.',
+			fr: 'transitstats.ca n’a pas pu actualiser les données en direct. Dernière mise à jour\u00a0: il y a 5\u00a0minutes.',
+			enUnknown: 'transitstats.ca could not refresh live data.',
+			frUnknown: 'transitstats.ca n’a pas pu actualiser les données en direct.',
 		},
 		{
 			gap: 'unknown',

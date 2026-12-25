@@ -9,6 +9,7 @@
 	import { metricsCopy } from './metrics.copy';
 	import MetricBody, { type MetricSqlHtml } from './MetricBody.svelte';
 	import { historyDepthCopy } from './historyDepth.copy';
+	import { FIRST_SITE_NAME } from '#lib/site/deployment.ts';
 
 	const localizeHref = getLocalizeHref();
 
@@ -84,8 +85,8 @@
 				>
 				<p>
 					{locale === 'fr'
-						? 'Ces définitions s’appliquaient au premier site Transit, jusqu’en novembre 2026. Les chiffres de ce site suivent la méthode actuelle.'
-						: 'These definitions applied to the first Transit site through November 2026. The figures on this site follow the current method.'}
+						? `Ces définitions s’appliquaient au premier site ${FIRST_SITE_NAME}, jusqu’en novembre 2026. Les chiffres de ce site suivent la méthode actuelle.`
+						: `These definitions applied to the first ${FIRST_SITE_NAME} site through November 2026. The figures on this site follow the current method.`}
 				</p>
 			{/snippet}
 			<SectionsToggle

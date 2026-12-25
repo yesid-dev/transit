@@ -3,6 +3,7 @@ import {
 	citationAccessed,
 	citationSourceSentence,
 	citeDates,
+	citePrefix,
 	type CitationSource,
 } from '#lib/site/presenter.ts';
 
@@ -26,7 +27,7 @@ export function dailySectionCitation(
 	locale: Locale,
 ): string {
 	return [
-		`Transit · ${parts.subject}. ${parts.section}. ${citeDates(parts.period, locale)}.`,
+		`${citePrefix(parts.subject)} ${parts.section}. ${citeDates(parts.period, locale)}.`,
 		parts.statement,
 		parts.note,
 		citationSourceSentence(parts.source, locale),

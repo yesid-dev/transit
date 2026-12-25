@@ -65,7 +65,7 @@ const places = (locale: 'en' | 'fr') =>
 
 const words = {
 	en: {
-		lead: 'Transit is an independent public record of the service transit agencies actually deliver, built from their own open data.',
+		lead: 'transitstats.ca is an independent public record of the service transit agencies actually deliver, built from their own open data.',
 		close: 'It is not a trip planner.',
 		counted: 'It covers 39 cities in 5 provinces today, and more cities are coming.',
 		more: 'See more',
@@ -78,7 +78,7 @@ const words = {
 		},
 	},
 	fr: {
-		lead: 'Transit dresse un bilan public et indépendant du service réellement offert, à partir des données ouvertes des sociétés de transport.',
+		lead: 'transitstats.ca dresse un bilan public et indépendant du service réellement offert, à partir des données ouvertes des sociétés de transport.',
 		close: 'Ce n’est pas un planificateur de trajets.',
 		counted: 'Il couvre 39 villes dans 5 provinces aujourd’hui, et d’autres villes suivront.',
 		more: 'Voir plus',

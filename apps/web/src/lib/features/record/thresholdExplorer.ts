@@ -1,6 +1,7 @@
 import { intl, type Locale } from '#lib/i18n/index.ts';
 import type { DelayDistribution } from '#lib/server/engine.ts';
 import { choose, tally } from './recordText.ts';
+import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 
 export const CANONICAL_EARLY_MINUTES = -1;
 export const CANONICAL_LATE_MINUTES = 5;
@@ -168,7 +169,11 @@ export function formatThresholdWindow(
 export function formatDeltaPoints(deltaPoints: number, locale: Locale): string {
 	const rounded = Math.round(deltaPoints * 10) / 10;
 	if (rounded === 0) {
-		return choose(locale, 'Same as Transit standard', 'Identique au standard Transit');
+		return choose(
+			locale,
+			`Same as the ${PRODUCT_NAME} standard`,
+			`Identique au standard de ${PRODUCT_NAME}`,
+		);
 	}
 	const formatted = intl
 		.number(locale, {
@@ -179,8 +184,8 @@ export function formatDeltaPoints(deltaPoints: number, locale: Locale): string {
 		.format(rounded);
 	return choose(
 		locale,
-		`${formatted} percentage points vs. Transit standard`,
-		`${formatted}\u00a0points de pourcentage par rapport au standard Transit`,
+		`${formatted} percentage points vs. the ${PRODUCT_NAME} standard`,
+		`${formatted}\u00a0points de pourcentage par rapport au standard de ${PRODUCT_NAME}`,
 	);
 }
 

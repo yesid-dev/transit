@@ -14,16 +14,16 @@ const href = 'https://transit.test/?provider=stm&recordFrom=2026-11-08&recordTo=
 const words = {
 	en: {
 		intro:
-			'Transit is an independent public record of the service transit agencies actually deliver, built from their own open data. It covers Montréal and Ottawa today, and more cities are coming. It is not a trip planner.',
-		links: ['Seen an error?', 'Download the data', 'Transit on GitHub', 'Suggest a city'],
+			'transitstats.ca is an independent public record of the service transit agencies actually deliver, built from their own open data. It covers Montréal and Ottawa today, and more cities are coming. It is not a trip planner.',
+		links: ['Seen an error?', 'Download the data', 'transitstats.ca on GitHub', 'Suggest a city'],
 	},
 	fr: {
 		intro:
-			'Transit dresse un bilan public et indépendant du service réellement offert, à partir des données ouvertes des sociétés de transport. Il couvre Montréal et Ottawa aujourd’hui, et d’autres villes suivront. Ce n’est pas un planificateur de trajets.',
+			'transitstats.ca dresse un bilan public et indépendant du service réellement offert, à partir des données ouvertes des sociétés de transport. Il couvre Montréal et Ottawa aujourd’hui, et d’autres villes suivront. Ce n’est pas un planificateur de trajets.',
 		links: [
 			'Vous avez vu une erreur\u00a0?',
 			'Télécharger les données',
-			'Transit sur GitHub',
+			'transitstats.ca sur GitHub',
 			'Proposer une ville',
 		],
 	},
@@ -90,6 +90,6 @@ for (const locale of ['en', 'fr'] as const) {
 
 it('leaves the city sentence out when no city is declared', () => {
 	expect(overviewCopy.en.intro(null)).toBe(
-		'Transit is an independent public record of the service transit agencies actually deliver, built from their own open data. It is not a trip planner.',
+		'transitstats.ca is an independent public record of the service transit agencies actually deliver, built from their own open data. It is not a trip planner.',
 	);
 });

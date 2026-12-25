@@ -293,19 +293,19 @@ it.each([
 		'en',
 		stm,
 		'STM',
-		'Transit · Montréal. 19 to 25 Nov 2026. Source: STM open data, Creative Commons Attribution 4.0 (CC BY 4.0), computed by Transit. Accessed 27 Nov 2026. https://t.test/?provider=stm&frameMode=record&recordFrom=2026-11-19&recordTo=2026-11-25',
+		'transitstats.ca · Montréal. 19 to 25 Nov 2026. Source: STM open data, Creative Commons Attribution 4.0 (CC BY 4.0), computed by transitstats.ca. Accessed 27 Nov 2026. https://t.test/?provider=stm&frameMode=record&recordFrom=2026-11-19&recordTo=2026-11-25',
 	],
 	[
 		'fr',
 		stm,
 		'STM',
-		'Transit · Montréal. Du 19 au 25 nov. 2026. Source : données ouvertes de la STM, Creative Commons Attribution 4.0 (CC BY 4.0), calculs de Transit. Consulté le 27 nov. 2026. https://t.test/?provider=stm&frameMode=record&recordFrom=2026-11-19&recordTo=2026-11-25',
+		'transitstats.ca · Montréal. Du 19 au 25 nov. 2026. Source : données ouvertes de la STM, Creative Commons Attribution 4.0 (CC BY 4.0), calculs de transitstats.ca. Consulté le 27 nov. 2026. https://t.test/?provider=stm&frameMode=record&recordFrom=2026-11-19&recordTo=2026-11-25',
 	],
 	[
 		'fr',
 		ottawa,
 		'OC Transpo',
-		'Transit · Montréal. Du 19 au 25 nov. 2026. Source : données ouvertes d’OC Transpo, Licence du gouvernement ouvert, Ville d’Ottawa, version 2.0, calculs de Transit. Consulté le 27 nov. 2026. https://t.test/?provider=stm&frameMode=record&recordFrom=2026-11-19&recordTo=2026-11-25',
+		'transitstats.ca · Montréal. Du 19 au 25 nov. 2026. Source : données ouvertes d’OC Transpo, Licence du gouvernement ouvert, Ville d’Ottawa, version 2.0, calculs de transitstats.ca. Consulté le 27 nov. 2026. https://t.test/?provider=stm&frameMode=record&recordFrom=2026-11-19&recordTo=2026-11-25',
 	],
 ] as const)(
 	'cites the figures with their source, licence, access date and pinned address in %s',
@@ -320,19 +320,19 @@ it.each([
 
 it('names the source without a licence when the city declares none', () => {
 	expect(citationSourceText(citationSource('STM', null, 'en'), 'en')).toBe(
-		'STM open data, computed by Transit',
+		'STM open data, computed by transitstats.ca',
 	);
 	expect(citationSourceText(citationSource('STM', stm, 'fr'), 'fr')).toBe(
-		'Données ouvertes de la STM, Creative Commons Attribution 4.0 (CC BY 4.0), calculs de Transit',
+		'Données ouvertes de la STM, Creative Commons Attribution 4.0 (CC BY 4.0), calculs de transitstats.ca',
 	);
 });
 
 it('says public feed instead of open data when a city explicitly has no download licence', () => {
 	const unlicensed = { download_licence: null };
 	expect(citationSourceText(citationSource('GOVA', unlicensed, 'en'), 'en')).toBe(
-		'GOVA public feed, computed by Transit',
+		'GOVA public feed, computed by transitstats.ca',
 	);
 	expect(citationSourceText(citationSource('GOVA', unlicensed, 'fr'), 'fr')).toBe(
-		'Flux public de GOVA, calculs de Transit',
+		'Flux public de GOVA, calculs de transitstats.ca',
 	);
 });

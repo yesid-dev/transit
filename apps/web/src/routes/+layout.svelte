@@ -101,6 +101,7 @@
 	} from '#lib/content/nav.ts';
 	import { searchQueryState } from '#lib/search/transitSearch.ts';
 	import type { LayoutData } from './$types';
+	import { PRODUCT_NAME, REPOSITORY_URL } from '#lib/site/deployment.ts';
 
 	const navigation = createNavigationLifecycle({
 		beforeNavigate,
@@ -256,16 +257,16 @@
 		),
 	);
 	const headDescription = $derived(isErrorStatus ? errorHead.description : seo.description);
-	const headSiteName = $derived(isErrorStatus ? 'Transit' : seoSiteName);
+	const headSiteName = $derived(isErrorStatus ? PRODUCT_NAME : seoSiteName);
 
 	const datasetCopy = $derived(resolveDatasetSeo(locale));
 	const jsonLd = $derived.by(() => {
 		if (isErrorStatus) return [];
 		const nodes: JsonLdNode[] = [
-			organizationJsonLd({ siteOrigin: siteConfig.siteOrigin, siteName: 'Transit' }),
+			organizationJsonLd({ siteOrigin: siteConfig.siteOrigin, siteName: PRODUCT_NAME }),
 			datasetJsonLd({
 				siteOrigin: siteConfig.siteOrigin,
-				siteName: 'Transit',
+				siteName: PRODUCT_NAME,
 				name: datasetCopy.name,
 				description: datasetCopy.description,
 				locale,
@@ -315,7 +316,7 @@
 		jsonLd: [
 			websiteJsonLd({
 				siteOrigin: siteConfig.siteOrigin,
-				siteName: 'Transit',
+				siteName: PRODUCT_NAME,
 				locale,
 				providerId: seo.providerId,
 			}),
@@ -582,9 +583,11 @@
 						>
 					</p>
 				{/snippet}
+				<!-- The kit draws its tagline after the brand and has no place below it. A visitor reads what
+				     the site is before who wrote its code, so the brand snippet draws both, in that order. -->
 				<SiteFooter
 					edge="hazard"
-					tagline={footerWords.tagline}
+					tagline=""
 					groups={footerGroups}
 					statusStart={legalRoute ? legalStatus : undefined}
 				>
@@ -615,6 +618,17 @@
 								>
 							</p>
 						{/if}
+						<p
+							class="mt-2 font-(family-name:--site-footer-tagline-font) text-xs text-muted-foreground"
+							data-slot="footer-tagline"
+						>
+							{footerWords.tagline}
+						</p>
+						<p class="mt-2 text-xs text-pretty text-muted-foreground" data-slot="ai-note">
+							{footerWords.aiNote.before}<a class="text-primary underline" href={REPOSITORY_URL}
+								>{footerWords.aiNote.link}</a
+							>{footerWords.aiNote.after}
+						</p>
 					{/snippet}
 				</SiteFooter>
 			{/if}
@@ -623,6 +637,10 @@
 </SiteRoot>
 
 <style>
+	/* The kit's own tagline is empty here, and its margin with it. */
+	:global([data-slot='footer'] .footer-brand > span:empty) {
+		display: none;
+	}
 	/* The map camera uses viewport coordinates independently of the reading frame. */
 	.map-flow {
 		position: fixed;

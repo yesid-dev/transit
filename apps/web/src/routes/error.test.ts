@@ -44,7 +44,7 @@ describe('error route', () => {
 		);
 		expect(screen.queryByTestId('terminal-line')).not.toBeInTheDocument();
 		expect(container.querySelectorAll('[data-testid="hazard-tape"]')).toHaveLength(1);
-		expect(document.title).toBe('404 · This page does not exist · Transit');
+		expect(document.title).toBe('404 · This page does not exist · transitstats.ca');
 		// The layout owns robots; the built-page spec verifies the single noindex tag.
 		expect(document.head.querySelector('meta[name="robots"]')).toBeNull();
 	});
@@ -88,7 +88,7 @@ describe('error route', () => {
 		expect(screen.getByTestId('construction-scene')).toBeInTheDocument();
 		expect(screen.queryByTestId('error-label')).not.toBeInTheDocument();
 		expect(screen.queryByTestId('terminal-line')).not.toBeInTheDocument();
-		expect(document.title).toBe(`404 · ${heading} · Transit`);
+		expect(document.title).toBe(`404 · ${heading} · transitstats.ca`);
 	});
 
 	it.each([

@@ -47,12 +47,13 @@
 		isSurfaceActive,
 	} from '#lib/content/nav.ts';
 	import { navPillCopy } from '#lib/i18n/messages.ts';
-	import { ProductBrand } from '@yesid/ui/brand';
+	import HeaderBrand from '#lib/components/brand/HeaderBrand.svelte';
 	import { NetworkPicker, SiteHeader } from '@yesid/ui/layout';
 	import { providerHref, type PublicProvider } from '#lib/providers/providers.ts';
 	import { v1Provider } from '#lib/providers/config.ts';
 	import { providerDisplayNames, publishedNetwork } from '#lib/site/providerDisplay.ts';
 	import { CITY_SEARCH_FROM, groupCityChoices } from '#lib/site/cityChoices.ts';
+	import { DEPLOYMENT_IDENTITY } from '#lib/site/deployment.ts';
 
 	interface NavPillProps {
 		navigation: NavigationLifecycle;
@@ -291,14 +292,14 @@
 	});
 </script>
 
+<!-- The product name alone, on one line at every width. Both toggles stay in the pill, and on phones
+     the search is an icon button, which keeps the pill on one row. -->
 {#snippet brand()}
-	<ProductBrand
-		product="Transit"
+	<HeaderBrand
+		mark={DEPLOYMENT_IDENTITY.headerMark}
+		label={DEPLOYMENT_IDENTITY.headerName}
 		href={home}
-		houseHref={YESID_HOUSE_LINK.href}
-		houseExternal
-		houseLabel={`yesid. ${navCopy.newTab}`}
-		class="nav-product-brand"
+		class="shrink-0 text-(length:--text-nav-brand-desktop) whitespace-nowrap @max-[432px]/site-header:text-[1rem]"
 	/>
 {/snippet}
 
@@ -453,17 +454,6 @@
 		}
 	}
 
-	/* "yesid. | Transit" at every width, as on yesid.dev and in the wireframe: on phones the search
-	   is an icon button, which leaves the brand its room. */
-	:global(.nav-product-brand) {
-		flex-shrink: 0;
-		white-space: nowrap;
-	}
-	@container site-header (width < 432px) {
-		:global(.nav-product-brand) {
-			font-size: 1rem;
-		}
-	}
 	/* Keep the 44px hit target while trimming its optical icon inset against the flanking dividers. */
 	@container site-header (1024px <= width < 1280px) {
 		.nav-compact-search[data-slot='nav-search-button'] {

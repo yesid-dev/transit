@@ -8,6 +8,7 @@ import type { IsoUtc } from '#lib/schemas/index.ts';
 import type { SearchList } from '#lib/search/transitSearch.ts';
 import { navPillCopy } from '#lib/i18n/messages.ts';
 import { NAV_GROUPS } from '#lib/content/nav.ts';
+import { REPOSITORY_URL } from '#lib/site/deployment.ts';
 import { announcement } from '#lib/site/announcement.ts';
 import { footerCopy } from '#lib/components/layout/footer.copy.ts';
 
@@ -38,6 +39,34 @@ it.each(['en', 'fr'] as const)(
 		).toBeInTheDocument();
 		expect(footer.querySelectorAll('[data-slot="footer-hazard-edge"]')).toHaveLength(1);
 		expect(footer.querySelector('[data-slot="footer-street-edge"]')).toBeNull();
+	},
+);
+
+it.each([
+	['/', 'en'],
+	['/fr', 'fr'],
+	['/privacy', 'en'],
+	['/fr/privacy', 'fr'],
+] as const)(
+	'says who wrote the code, with the one link to it, in the footer of %s',
+	(path, locale) => {
+		const footer = renderWithoutV1(path, locale).getByTestId('footer');
+		const { before, link, after } = footerCopy[locale].aiNote;
+		expect(footer.querySelector('[data-slot="ai-note"]')!.textContent!.trim()).toBe(
+			before + link + after,
+		);
+		// A visitor reads what the site is first, and the kit's own tagline stays empty.
+		const lines = [...footer.querySelectorAll('.footer-brand > p, .footer-brand > span:empty')];
+		expect(lines.slice(-3).map((line) => line.getAttribute('data-slot'))).toEqual([
+			'footer-tagline',
+			'ai-note',
+			null,
+		]);
+		expect(within(footer).getAllByText(footerCopy[locale].tagline)).toHaveLength(1);
+		const links = footer.querySelectorAll<HTMLAnchorElement>('a[href*="github.com"]');
+		expect([...links].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+			[link, REPOSITORY_URL],
+		]);
 	},
 );
 

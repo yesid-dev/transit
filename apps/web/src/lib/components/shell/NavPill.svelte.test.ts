@@ -234,15 +234,23 @@ describe.each([
 });
 
 it.each([
-	['en', 'yesid. (opens in a new tab)', '/?provider=stm'],
-	['fr', 'yesid. (nouvel onglet)', '/fr?provider=stm'],
-] as const)('reads "yesid. | Transit" in the %s header', (locale, houseName, home) => {
+	['en', '/?provider=stm'],
+	['fr', '/fr?provider=stm'],
+] as const)('shows the product name alone in the %s header', (locale, home) => {
 	const view = render(NavPill, { props: { locale, providerId: 'stm' } });
 	const nav = view.getByRole('navigation', { name: navPillCopy[locale].nav });
-	const house = within(nav).getByRole('link', { name: houseName });
-	expect(house).toHaveAttribute('href', 'https://yesid.dev');
-	expect(house).toHaveAttribute('target', '_blank');
-	expect(within(nav).getByRole('link', { name: 'Transit' })).toHaveAttribute('href', home);
+	const name = within(nav).getByRole('link', { name: 'Transit Stats' });
+	expect(name).toHaveAttribute('href', home);
+	// Drawn with an orange dot between the words. In the text, as read aloud, the dot is a space, so
+	// the visible words are the link's name.
+	expect(name.textContent).toBe('Transit Stats');
+	const dot = name.querySelector('[data-slot="product-mark-dot"]')!;
+	expect(dot.textContent).toBe('');
+	expect(dot).toHaveClass('text-primary');
+	expect(name.querySelector('[data-slot="product-mark"]')).toHaveAttribute('aria-hidden', 'true');
+	// Not even hidden: the markup itself holds no house link and no divider beside the name.
+	expect(name.closest('[data-slot="product-brand"]')!.children).toHaveLength(1);
+	expect(nav.closest('header')!.querySelector('a[href*="yesid.dev"]')).toBeNull();
 });
 
 it.each([

@@ -1,4 +1,5 @@
 import { DEFAULT_SITE_ORIGIN } from './address.ts';
+import { PRODUCT_NAME } from './deployment.ts';
 
 const MAIN_HOST = new URL(DEFAULT_SITE_ORIGIN).host;
 
@@ -6,12 +7,12 @@ export const announcement = {
 	enabled: false,
 	id: 'roadmap-2',
 	en: {
-		message: "A new Transit is on the way. See what's changing",
+		message: `A new version of ${PRODUCT_NAME} is on the way. See what's changing`,
 		href: '/roadmap',
 		closeLabel: 'Close this announcement',
 	},
 	fr: {
-		message: 'Un nouveau Transit s’en vient. Voyez ce qui change',
+		message: `Une nouvelle version de ${PRODUCT_NAME} s’en vient. Voyez ce qui change`,
 		href: '/fr/roadmap',
 		closeLabel: 'Fermer cette annonce',
 	},

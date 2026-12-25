@@ -79,7 +79,7 @@ describe('describeAbsence — pure resolver', () => {
 		const d = describeAbsence('not-reported', 'en');
 		expect(d).toEqual({
 			label: 'Unknown',
-			why: 'this detail is missing from the live data Transit has',
+			why: 'this detail is missing from the live data transitstats.ca has',
 			tone: 'unknown',
 		});
 	});
@@ -116,6 +116,6 @@ describe('describeAbsence — pure resolver', () => {
 	it('falls back to the generic not-reported copy for an unknown key (never renders a raw key)', () => {
 		const d = describeAbsence('totally-made-up' as AbsenceReasonKey, 'en');
 		expect(d.label).toBe('Unknown');
-		expect(d.why).toBe('this detail is missing from the live data Transit has');
+		expect(d.why).toBe('this detail is missing from the live data transitstats.ca has');
 	});
 });
