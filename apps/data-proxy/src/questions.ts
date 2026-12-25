@@ -145,6 +145,11 @@ function engineBusyReason(response: Response): "engine_full" | "engine_busy" {
   return response.headers.get("x-transit-busy-reason") === "full" ? "engine_full" : "engine_busy";
 }
 
+/** The Engine Worker answers 504 when the Engine took too long; its other failures are errors. */
+function engineFailureReason(response: Response): "timeout" | "engine_error" {
+  return response.status === 504 ? "timeout" : "engine_error";
+}
+
 function engineTiming(response: Response, started: number): string {
   const allowed = /^(queue|engine);dur=[0-9]{1,8}(?:\.[0-9]{1,3})?$/;
   const durations = (response.headers.get("server-timing") ?? "")
@@ -717,7 +722,7 @@ async function answerQuestion(
           if (question.csv && [404, 409, 422].includes(response.status)) {
             return { ok: false, response: message(response.status, "invalid export selection") };
           }
-          return { ok: false, fallback: true };
+          return { ok: false, fallback: true, response: engineUnavailable(engineFailureReason(response)) };
         }
 
         const contentType = response.headers.get("content-type");
@@ -838,7 +843,7 @@ async function serveIndex(
                 answerTiming("engine", "miss", timing),
                 parseWarmReason(response, warm),
               )
-              : tagFailureReason(message(503, "index unavailable"), "engine_error"),
+              : tagFailureReason(message(503, "index unavailable"), engineFailureReason(response)),
             failed: true,
           };
         }

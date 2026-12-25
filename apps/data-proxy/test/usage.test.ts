@@ -724,6 +724,26 @@ test("recordProxyUsage records each 503 failure reason and keeps public headers 
     assert.equal(written[0]?.blobs?.[7], "engine_error");
   }
 
+  // An Engine that took too long (504 from the Engine Worker) is a timeout, for a Record answer and an index.
+  {
+    const { env, ctx, written } = makeTrackedEnv({
+      ENGINE: {
+        async fetch(request: Request) {
+          if (new URL(request.url).pathname === "/cities") return Response.json(SAMPLE_CATALOG);
+          return Response.json({ message: "Engine origin timed out" }, { status: 504 });
+        },
+      },
+    });
+    const record = await entrypoint.fetch(new Request(questionUrl), env, ctx);
+    const index = await entrypoint.fetch(
+      new Request("https://data.yesid.dev/v2/city_a/schedule-index"), env, ctx,
+    );
+    assert.deepEqual([record.status, index.status], [503, 503]);
+    assert.deepEqual(await record.json(), { message: "engine unavailable" });
+    assert.deepEqual(await index.json(), { message: "index unavailable" });
+    assert.deepEqual(written.map((point) => point.blobs?.[7]), ["timeout", "timeout"]);
+  }
+
   // 7. timeout (deadline via x-transit-record-deadline on Questions binding)
   {
     const { env, ctx, written } = makeTrackedEnv({
