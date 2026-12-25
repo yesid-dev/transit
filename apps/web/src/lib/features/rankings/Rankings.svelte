@@ -717,20 +717,20 @@
 							? rows.length > shown.length
 								? t(
 										`The first ${shown.length} have a higher figure than the network as a whole.`,
-										`Les ${shown.length} premiers rangs ont une valeur plus élevée que le réseau dans son ensemble.`,
+										`Les ${shown.length} premiers rangs ont une valeur plus élevée que celle du réseau dans son ensemble.`,
 									)
 								: t(
 										'Every entry in this list has a higher figure than the network as a whole.',
-										'Chaque entrée de cette liste a une valeur plus élevée que le réseau dans son ensemble.',
+										'Chaque entrée de cette liste a une valeur plus élevée que celle du réseau dans son ensemble.',
 									)
 							: rows.length > shown.length
 								? t(
 										`The first ${shown.length} have a lower figure than the network as a whole.`,
-										`Les ${shown.length} premiers rangs ont une valeur plus basse que le réseau dans son ensemble.`,
+										`Les ${shown.length} premiers rangs ont une valeur plus basse que celle du réseau dans son ensemble.`,
 									)
 								: t(
 										'Every entry in this list has a lower figure than the network as a whole.',
-										'Chaque entrée de cette liste a une valeur plus basse que le réseau dans son ensemble.',
+										'Chaque entrée de cette liste a une valeur plus basse que celle du réseau dans son ensemble.',
 									)
 						: rows.length > shown.length
 							? t(

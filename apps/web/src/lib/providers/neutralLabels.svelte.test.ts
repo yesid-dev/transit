@@ -294,7 +294,7 @@ describe('no banned words appear for STO or RTL across any ranking surface', () 
 								: { en: 'a higher figure', fr: 'une valeur plus élevée' };
 						expect(view.container).toHaveTextContent(
 							locale === 'fr'
-								? `Chaque entrée de cette liste a ${side.fr} que le réseau dans son ensemble.`
+								? `Chaque entrée de cette liste a ${side.fr} que celle du réseau dans son ensemble.`
 								: `Every entry in this list has ${side.en} than the network as a whole.`,
 						);
 					}
