@@ -92,61 +92,26 @@ describe('error route', () => {
 	});
 
 	it.each([
-		['/network?provider=stm', 'Try again', 'Back to the overview', '/'],
-		['/fr/network?provider=stm', 'Réessayer', 'Retour à l’aperçu', '/fr'],
-	])('reloads the failed page with its query at %s', (path, retry, home, homePath) => {
-		const url = new URL(path, 'https://transit.yesid.dev');
-		pageState.value = { status: 503, error: null, url };
-		render(ErrorPage);
-		const link = screen.getByRole('link', { name: retry });
-		expect(link).toHaveAttribute('href', url.href);
-		expect(link.closest('[data-sveltekit-reload]')).not.toBeNull();
-		expect(screen.getByRole('link', { name: home })).toHaveAttribute('href', homePath);
-	});
-
-	it.each([
+		['/network?provider=stm', 'This page could not load', 'Try again', 'Back to the overview', '/'],
 		[
-			'en',
-			'/stop/57135?provider=stm',
-			'transitstats.ca could not load this stop right now.',
-			'Try again in a moment.',
-			'Try again',
-			'Back to the overview',
-			'/',
-			'503 · Temporarily unavailable · transitstats.ca',
-		],
-		[
-			'fr',
-			'/fr/stop/57135?provider=stm',
-			'transitstats.ca n’a pas pu charger cet arrêt pour le moment.',
-			'Réessayez dans un instant.',
+			'/fr/network?provider=stm',
+			'Cette page n’a pas pu se charger',
 			'Réessayer',
 			'Retour à l’aperçu',
 			'/fr',
-			'503 · Temporairement indisponible · transitstats.ca',
 		],
-	] as const)(
-		'draws the load’s own sentence and no out-of-service sign for a temporarily unavailable page (%s)',
-		(_locale, path, heading, body, retry, home, homePath, title) => {
+	])(
+		'names and reloads the failed page with its query at %s',
+		(path, heading, retry, home, homePath) => {
 			const url = new URL(path, 'https://transit.yesid.dev');
-			pageState.value = {
-				status: 503,
-				error: { code: 'TEMPORARILY_UNAVAILABLE', message: heading },
-				url,
-			};
-
+			pageState.value = { status: 503, error: null, url };
 			render(ErrorPage);
-
 			expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
-			expect(screen.getByText(body)).toBeInTheDocument();
-			expect(screen.getByRole('alert')).toHaveTextContent('503');
-			expect(screen.queryByTestId('error-label')).not.toBeInTheDocument();
-			expect(screen.queryByTestId('construction-scene')).not.toBeInTheDocument();
-			const retryLink = screen.getByRole('link', { name: retry });
-			expect(retryLink).toHaveAttribute('href', url.href);
-			expect(retryLink.closest('[data-sveltekit-reload]')).not.toBeNull();
+			expect(document.title).toContain(`503 · ${heading}`);
+			const link = screen.getByRole('link', { name: retry });
+			expect(link).toHaveAttribute('href', url.href);
+			expect(link.closest('[data-sveltekit-reload]')).not.toBeNull();
 			expect(screen.getByRole('link', { name: home })).toHaveAttribute('href', homePath);
-			expect(document.title).toBe(title);
 		},
 	);
 
@@ -165,6 +130,9 @@ describe('error route', () => {
 		expect(screen.queryByText('Database unavailable')).not.toBeInTheDocument();
 		expect(screen.getByRole('alert')).toHaveTextContent('500');
 		expect(screen.getByRole('link', { name: 'Back to the overview' })).toHaveAttribute('href', '/');
+		const retry = screen.getByRole('link', { name: 'Try again' });
+		expect(retry).toHaveAttribute('href', 'https://transit.yesid.dev/network');
+		expect(retry.closest('[data-sveltekit-reload]')).not.toBeNull();
 		// The sign carries the real status: a server error reads 500, never 404.
 		expect(screen.getByTestId('construction-scene')).toHaveTextContent('500');
 		expect(screen.getByTestId('construction-scene')).not.toHaveTextContent('404');

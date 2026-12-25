@@ -19,6 +19,10 @@ vi.mock('$app/manifest', () => ({
 		{ path: 'map/basemap-montreal-light-mobile-20260812.avif' },
 		{ path: 'map/basemap-montreal-dark-desktop-20260812.avif' },
 		{ path: 'map/basemap-montreal-light-desktop-20260812.avif' },
+		{ path: 'map/glyphs/028c18f/Noto Sans Regular/0-255.pbf' },
+		{ path: 'og/en.png' },
+		{ path: 'og/home/stm.en.png' },
+		{ path: 'og/manifest.json' },
 	],
 }));
 
@@ -68,7 +72,7 @@ function dispatchInstall() {
 }
 
 describe('service-worker install wiring', () => {
-	it('precaches non-map static files, offline and bundled fonts, never build chunks or map posters', async () => {
+	it('precaches shell icons, offline and bundled fonts, never build chunks, map assets or share cards', async () => {
 		const add = vi.fn().mockResolvedValue(undefined);
 		vi.mocked(caches.open).mockResolvedValue({ add } as unknown as Cache);
 
@@ -85,6 +89,8 @@ describe('service-worker install wiring', () => {
 			false,
 		);
 		expect(requests.some((request) => request.url.includes('/map/basemap-montreal-'))).toBe(false);
+		expect(requests.some((request) => request.url.includes('/map/glyphs/'))).toBe(false);
+		expect(requests.some((request) => request.url.includes('/og/'))).toBe(false);
 	});
 });
 
@@ -131,6 +137,16 @@ describe('service-worker fetch wiring', () => {
 		const event = dispatchFetch(
 			new Request('https://transit.yesid.dev/lines/51?tab=schedule', {
 				headers: { accept: 'application/json' },
+			}),
+		);
+
+		expect(event.respondWith).not.toHaveBeenCalled();
+	});
+
+	it('leaves /og/ share card requests on the native network path', () => {
+		const event = dispatchFetch(
+			new Request('https://transit.yesid.dev/og/home/stm.en.png?v=0123456789abcdef', {
+				headers: { accept: 'image/png,*/*' },
 			}),
 		);
 

@@ -90,7 +90,7 @@ export type RollupOutcome =
   | { status: "updated"; writtenDays: string[] };
 
 const torontoFormatter = new Intl.DateTimeFormat("sv-SE", { timeZone: USAGE_TIMEZONE });
-const WEBSITE_HOSTS = new Set(["yesid.dev", "transit.yesid.dev", "transit1.yesid.dev"]);
+const WEBSITE_HOSTS = new Set(["transitstats.ca", "yesid.dev", "transit.yesid.dev", "transit1.yesid.dev"]);
 const CITY_QUESTION_ROUTES = new Set(
   [...QUESTIONS.values()].filter((q) => q.city === "path").map((q) => q.name),
 );

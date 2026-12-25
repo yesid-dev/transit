@@ -4,11 +4,12 @@
 // intended change, with TRANSIT_RECORD_QUESTION_BEHAVIOUR=1, and review the diff.
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { test } from "node:test";
 import { QUESTIONS, readCatalogue } from "../src/question-catalogue.ts";
 import { parseQuestion } from "../src/question-params.ts";
 
-const BASELINE = new URL("./fixtures/question-params-behaviour.json", import.meta.url);
+const BASELINE = resolve(import.meta.dirname, "./fixtures/question-params-behaviour.json");
 const RECORD = process.env.TRANSIT_RECORD_QUESTION_BEHAVIOUR === "1";
 const WINDOW = "from=2026-01-05&to=2026-01-06";
 const LINES = encodeURIComponent(JSON.stringify(["B", "A", "A"]));

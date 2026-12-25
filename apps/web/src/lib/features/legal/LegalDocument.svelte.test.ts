@@ -209,11 +209,13 @@ describe('LegalDocument', () => {
 		expect(en).toContain('A browser offline module can keep on your device');
 		const fr = JSON.stringify(legalDocument('fr', 'privacy').sections);
 		expect(fr).toContain('le clic sur un lien vers yesid.dev');
-		// Both policies name the map card's click and the two things it adds.
-		expect(en).toContain('opening the map from a map card');
-		expect(en).toContain('a map card adds the view opened and the kind of page');
-		expect(fr).toContain('l’ouverture de la carte depuis une vignette');
-		expect(fr).toContain('une vignette, la vue ouverte et le type de page');
+		// Both policies name seeing and opening a map card and the two things it adds.
+		expect(en).toContain('seeing a map card, opening the map from a map card');
+		expect(en).toContain('a map card adds the map view and the kind of page');
+		expect(fr).toContain(
+			'l’affichage d’une vignette de carte, l’ouverture de la carte depuis une vignette',
+		);
+		expect(fr).toContain('une vignette, la vue de la carte et le type de page');
 		// Both policies cover browser error and retry reports without visitor input.
 		expect(en).toContain(
 			'When a page or one of its files fails in your browser, or a failed request for page data is tried again',
@@ -348,11 +350,11 @@ describe('generated source credits', () => {
 it.each([
 	[
 		'en',
-		`Changed on ${longDate(RENAMED_ON, 'en')}: this site is now called transitstats.ca and has moved to that address. Since 24 December, it also receives a short technical report when a page fails or retries in your browser, counts clicks that open the map from a map card, and uses the country, province and city of your connection to pick your first network. Since 4 December, the SQL Explorer downloads its program from jsDelivr and DuckDB. Nothing else about what it collects, why, or who handles it has changed. Choices saved in your browser at the old address, such as the theme, do not carry over.`,
+		`Changed on ${longDate(RENAMED_ON, 'en')}: this site is now called transitstats.ca and has moved to that address. Since 24 December, it also receives a short technical report when a page fails or retries in your browser, counts clicks that open the map from a map card, and uses the country, province and city of your connection to pick your first network. Since 25 December, it also counts when a map card is seen. Since 4 December, the SQL Explorer downloads its program from jsDelivr and DuckDB. Nothing else about what it collects, why, or who handles it has changed. Choices saved in your browser at the old address, such as the theme, do not carry over.`,
 	],
 	[
 		'fr',
-		`Modifié le ${longDate(RENAMED_ON, 'fr')}\u00a0: ce site s’appelle maintenant transitstats.ca et se trouve à cette adresse. Depuis le 24 décembre, il reçoit aussi un court rapport technique lorsqu’une page échoue ou redemande des données dans votre navigateur, compte les clics qui ouvrent la carte depuis une vignette et utilise le pays, la province et la ville de votre connexion pour choisir votre premier réseau. Depuis le 4 décembre, l’explorateur SQL télécharge son programme depuis jsDelivr et DuckDB. Rien d’autre n’a changé dans les renseignements recueillis, leur utilisation ou les fournisseurs. Les choix enregistrés dans votre navigateur à l’ancienne adresse, comme le thème, ne suivent pas.`,
+		`Modifié le ${longDate(RENAMED_ON, 'fr')}\u00a0: ce site s’appelle maintenant transitstats.ca et se trouve à cette adresse. Depuis le 24 décembre, il reçoit aussi un court rapport technique lorsqu’une page échoue ou redemande des données dans votre navigateur, compte les clics qui ouvrent la carte depuis une vignette et utilise le pays, la province et la ville de votre connexion pour choisir votre premier réseau. Depuis le 25 décembre, il compte aussi l’affichage de ces vignettes. Depuis le 4 décembre, l’explorateur SQL télécharge son programme depuis jsDelivr et DuckDB. Rien d’autre n’a changé dans les renseignements recueillis, leur utilisation ou les fournisseurs. Les choix enregistrés dans votre navigateur à l’ancienne adresse, comme le thème, ne suivent pas.`,
 	],
 ] as const)('says what the last privacy amendment changed, in %s', (locale, notice) => {
 	const { container, unmount } = render(LegalDocument, { props: { kind: 'privacy', locale } });

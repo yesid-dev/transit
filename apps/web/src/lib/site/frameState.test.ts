@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { readMapRecordCuts } from '#lib/filters/mapReadings.ts';
 import {
 	asksForLive,
 	carryFrameState,
@@ -11,6 +12,7 @@ import {
 	parseAnswerFrameState,
 	parseFrameRouteType,
 	parseFrameState,
+	parseFrameTimeBand,
 	periodError,
 	presetPeriod,
 	RECORD_START,
@@ -284,6 +286,19 @@ it('parses, carries, and updates day_type and time_band cuts across frame URLs',
 	expect(parseFrameState(new URLSearchParams({ time: 'evening' }), current)).toMatchObject({
 		time_band: 'evening',
 	});
+	for (const key of ['time_band', 'time', 'hour'] as const) {
+		for (const protoKey of [
+			'constructor',
+			'toString',
+			'valueOf',
+			'hasOwnProperty',
+			'__proto__',
+		] as const) {
+			const params = new URLSearchParams({ [key]: protoKey });
+			expect(parseFrameTimeBand(params)).toBeUndefined();
+			expect(readMapRecordCuts(params)).toEqual({});
+		}
+	}
 
 	const source = url('/lines?frameMode=record&day_type=weekday&time_band=afternoon');
 	expect(carryFrameState('/lines/24', source)).toBe(

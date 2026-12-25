@@ -49,7 +49,8 @@
 	const city = $derived(page.data.provider);
 	const display = transitDisplay();
 	const agency = $derived(agencyName(operator ?? '', city));
-	const stopName = (id: string) => (stopNames[id] ? display.readName(stopNames[id], locale) : id);
+	const stopName = (id: string) =>
+		Object.hasOwn(stopNames, id) && stopNames[id] ? display.readName(stopNames[id], locale) : id;
 	const officialAlertsUrl = $derived(city?.alert_links?.[locale]);
 	const feed = $derived(captureFamily(snapshot, 'alerts'));
 	const ready = $derived(

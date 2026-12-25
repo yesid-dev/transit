@@ -1,15 +1,46 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createPageState } from '../../../tests/pageState.svelte.ts';
+import { MAP_CARD_SEEN_MS, resetMapCardSeen } from './mapCardSeen.ts';
 import { mapEntry, type MapEntryDrawing, type MapEntryPage } from './mapEntry.ts';
 import MapEntryCard from './MapEntryCard.svelte';
 import { WHOLE_POSTER } from './posterProjection.ts';
 
-const { trackMapOpen } = vi.hoisted(() => ({ trackMapOpen: vi.fn() }));
+const { trackMapCard, trackMapOpen } = vi.hoisted(() => ({
+	trackMapCard: vi.fn(),
+	trackMapOpen: vi.fn(),
+}));
+const pageState = vi.hoisted(() => ({
+	current: null as ReturnType<
+		typeof createPageState<{ url: URL; data: { providerId: string } }>
+	> | null,
+}));
 vi.mock('#lib/site/analytics.ts', async (importOriginal) => ({
 	...(await importOriginal<typeof import('#lib/site/analytics.ts')>()),
+	trackMapCard,
 	trackMapOpen,
 }));
-beforeEach(() => trackMapOpen.mockClear());
+vi.mock('$app/state', async () => {
+	const { createPageState } = await import('../../../tests/pageState.svelte.ts');
+	pageState.current = createPageState({
+		url: new URL('https://transit.test/?provider=fixture_city'),
+		data: { providerId: 'fixture_city' },
+	});
+	return { page: pageState.current.page };
+});
+beforeEach(() => {
+	trackMapCard.mockClear();
+	trackMapOpen.mockClear();
+	resetMapCardSeen();
+	pageState.current?.set({
+		url: new URL('https://transit.test/?provider=fixture_city'),
+		data: { providerId: 'fixture_city' },
+	});
+});
+afterEach(() => {
+	vi.useRealTimers();
+	vi.unstubAllGlobals();
+});
 
 const picture = {
 	posters: { light: '/map/light.avif', dark: '/map/dark.avif' },
@@ -178,4 +209,144 @@ it('draws a line’s route or stops, and its vehicles by their status', async ()
 	await rerender({ entry: { ...line, subject: 'stop' } });
 	expect(container.querySelector('.ink')).toBeNull();
 	expect(container.querySelector<HTMLElement>('.ring')!.style.left).toBe('50%');
+});
+
+function stubObservers() {
+	const observers: {
+		targets: Set<Element>;
+		disconnected: boolean;
+		emit(ratio: number, isIntersecting?: boolean): void;
+	}[] = [];
+	class StubObserver {
+		readonly targets = new Set<Element>();
+		disconnected = false;
+		readonly #cb: IntersectionObserverCallback;
+		constructor(cb: IntersectionObserverCallback) {
+			this.#cb = cb;
+			observers.push(this);
+		}
+		observe(target: Element) {
+			this.targets.add(target);
+		}
+		unobserve(target: Element) {
+			this.targets.delete(target);
+		}
+		disconnect() {
+			this.disconnected = true;
+			this.targets.clear();
+		}
+		emit(ratio: number, isIntersecting = ratio > 0) {
+			const [target] = this.targets;
+			if (!target) return;
+			this.#cb(
+				[{ target, isIntersecting, intersectionRatio: ratio } as IntersectionObserverEntry],
+				this as unknown as IntersectionObserver,
+			);
+		}
+	}
+	vi.stubGlobal('IntersectionObserver', StubObserver);
+	return observers;
+}
+
+it('counts the card as seen once per page address and view without blocking taps', async () => {
+	vi.useFakeTimers();
+	const observers = stubObservers();
+
+	const { rerender } = render(MapEntryCard, { props: { entry: entry('record') } });
+	expect(observers).toHaveLength(1);
+
+	// Tapping immediately before the card is counted as seen is never delayed or blocked.
+	await fireEvent.click(screen.getByRole('link'));
+	expect(trackMapOpen).toHaveBeenCalledExactlyOnceWith('record', 'overview');
+	expect(trackMapCard).not.toHaveBeenCalled();
+
+	// Seen for one full second counts once; a mid-wait reading refresh does not restart or recount.
+	observers[0]!.emit(0.5, true);
+	vi.advanceTimersByTime(600);
+	await rerender({
+		entry: entry('record'),
+		fact: { number: '12%', words: 'arrivals late' },
+	});
+	expect(observers).toHaveLength(1);
+	vi.advanceTimersByTime(MAP_CARD_SEEN_MS - 601);
+	expect(trackMapCard).not.toHaveBeenCalled();
+	vi.advanceTimersByTime(1);
+	expect(trackMapCard.mock.calls).toEqual([['record', 'overview']]);
+
+	await rerender({
+		entry: entry('record'),
+		fact: { number: '14%', words: 'arrivals late' },
+	});
+	vi.advanceTimersByTime(MAP_CARD_SEEN_MS * 2);
+	expect(trackMapCard).toHaveBeenCalledTimes(1);
+
+	// Switching to Live on the surviving card node re-runs the attachment and counts again.
+	await rerender({ entry: entry('live') });
+	expect(observers).toHaveLength(2);
+	observers[1]!.emit(0.75, true);
+	vi.advanceTimersByTime(MAP_CARD_SEEN_MS);
+	expect(trackMapCard.mock.calls).toEqual([
+		['record', 'overview'],
+		['live', 'overview'],
+	]);
+
+	// Moving to another page address on the surviving node leaves one active observer and counts again.
+	pageState.current!.set({
+		url: new URL('https://transit.test/lines/24?provider=fixture_city'),
+		data: { providerId: 'fixture_city' },
+	});
+	await rerender({ entry: entry('live', { placement: 'line' }) });
+	const active = observers.filter((observer) => !observer.disconnected);
+	expect(active).toHaveLength(1);
+	active[0]!.emit(0.75, true);
+	vi.advanceTimersByTime(MAP_CARD_SEEN_MS);
+	expect(trackMapCard.mock.calls).toEqual([
+		['record', 'overview'],
+		['live', 'overview'],
+		['live', 'line'],
+	]);
+});
+
+it('counts again on the same path for another city, and not for another date or filter', async () => {
+	vi.useFakeTimers();
+	const observers = stubObservers();
+
+	const { rerender } = render(MapEntryCard, { props: { entry: entry('record') } });
+	expect(observers).toHaveLength(1);
+	observers[0]!.emit(0.75, true);
+	vi.advanceTimersByTime(MAP_CARD_SEEN_MS);
+	expect(trackMapCard.mock.calls).toEqual([['record', 'overview']]);
+
+	// Same path, another date in the query: does not restart or count again.
+	const otherDate = new URL(
+		'https://transit.test/?provider=fixture_city&recordFrom=2026-11-01&recordTo=2026-11-07',
+	);
+	pageState.current!.set({ url: otherDate, data: { providerId: 'fixture_city' } });
+	await rerender({ entry: entry('record', { source: otherDate }) });
+	expect(observers).toHaveLength(1);
+	vi.advanceTimersByTime(MAP_CARD_SEEN_MS * 2);
+	expect(trackMapCard).toHaveBeenCalledTimes(1);
+
+	// Same path, other query filters or view param without changing the card's city or view: no recount.
+	const otherFilter = new URL(
+		'https://transit.test/?provider=fixture_city&day_type=weekday&time_band=morning&frameMode=live',
+	);
+	pageState.current!.set({ url: otherFilter, data: { providerId: 'fixture_city' } });
+	await rerender({ entry: entry('record', { source: otherFilter }) });
+	expect(observers).toHaveLength(1);
+	vi.advanceTimersByTime(MAP_CARD_SEEN_MS * 2);
+	expect(trackMapCard).toHaveBeenCalledTimes(1);
+
+	// Same path, another city shown: counts a second event.
+	const otherCity = new URL('https://transit.test/?provider=other_city');
+	pageState.current!.set({ url: otherCity, data: { providerId: 'other_city' } });
+	await rerender({ entry: entry('record', { city: 'other_city', source: otherCity }) });
+	const active = observers.filter((observer) => !observer.disconnected);
+	expect(active).toHaveLength(1);
+	active[0]!.emit(0.75, true);
+	vi.advanceTimersByTime(MAP_CARD_SEEN_MS);
+	expect(trackMapCard.mock.calls).toEqual([
+		['record', 'overview'],
+		['record', 'overview'],
+	]);
 });

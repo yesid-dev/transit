@@ -1,6 +1,7 @@
 import type { CityId, LineId, StopId } from '../../../../../contracts/v2.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 import type { DateWindow } from '#lib/record/window.ts';
+import type { ConfirmedDetail } from '#lib/site/errorPage.ts';
 import type { FrameClock } from '#lib/site/frameState.ts';
 import type { EngineResult } from './engine.ts';
 import { archivedIdentity, type EntityIdentity, type IdentityScope } from './entityIdentity.ts';
@@ -14,6 +15,8 @@ export interface KnownIdentity {
 	state: 'available' | 'missing';
 	/** The page was built without something that has arrived since: the browser loads it again. */
 	refresh?: true;
+	/** What could answer is known to be long late: asking again in a few seconds cannot help. */
+	late?: true;
 }
 
 /**
@@ -54,8 +57,9 @@ export async function listedIdentity(
 		cityKnown?: boolean;
 	},
 ): Promise<IdentityReading> {
+	if (!cityKnown) return cityReading(late);
 	const arrived = current ? null : ((await late) ?? null);
-	if (!cityKnown) return arrived ? identityReading('available', true) : { kind: 'busy' };
+
 	const edition = current ?? arrived;
 	const listed = entity.kind === 'line' ? edition?.routes : edition?.stops;
 	const state = listed?.some(({ id }) => id === entity.id)
@@ -65,6 +69,13 @@ export async function listedIdentity(
 			: await archivedIdentity('stop', entity.id, clock, scope);
 	if (state === 'missing' && !edition) return identityReading('unconfirmed');
 	return identityReading(state, state === 'available' && arrived !== null);
+}
+
+/** Ends with the request, or once nobody waits any more for what the confirmation asked. */
+export function confirmationSignal({ signal }: Request, started: number): AbortSignal {
+	const over = new AbortController();
+	setTimeout(() => over.abort(), CONFIRM_LIMIT_MS - (performance.now() - started));
+	return AbortSignal.any([signal, over.signal]);
 }
 
 /**
@@ -91,17 +102,35 @@ export async function confirmInBudget(
 	return { state: 'pending', confirming: { from, to, identity: streamed(identity) } };
 }
 
+/** An ID comes from the address, so only a short plain one is written to the log. */
+const PLAIN_ID = /^[a-z\d-]{1,32}$/iu;
+
 /**
  * One log line for each page drawn before its subject was confirmed, and what it waited for. These
  * pages answer 200, so nothing else in the log says that a visitor met a cold or busy server.
  */
 export function logPending(
-	{ kind, id }: Listed,
+	subject: Listed | { kind: ConfirmedDetail },
 	city: CityId,
-	{ cityKnown, timetable }: { cityKnown: boolean; timetable: boolean },
+	waitsFor: 'city_list' | 'timetable' | 'record' | 'live',
 ): void {
-	const reason = !cityKnown ? 'city_list' : timetable ? 'record' : 'timetable';
-	console.warn({ event: 'detail_page_pending', city, kind, id, reason });
+	const { kind } = subject;
+	const id = 'id' in subject && PLAIN_ID.test(subject.id) ? { id: subject.id } : {};
+	console.warn({ event: 'detail_page_pending', city, kind, ...id, reason: waitsFor });
+}
+
+/** Has the browser load the page again once its subject is confirmed. A missing one needs nothing. */
+export function reloading(reading: IdentityReading): IdentityReading {
+	return reading.kind === 'answer' && reading.answer.state === 'available'
+		? { ...reading, answer: { ...reading.answer, refresh: true } }
+		: reading;
+}
+
+/** A page without its city list cannot be drawn: it waits for the list, whatever its subject. */
+export async function cityReading(
+	late?: Promise<ScheduleEdition | null>,
+): Promise<IdentityReading> {
+	return (await late) ? identityReading('available', true) : { kind: 'busy' };
 }
 
 /** Whether the page being served may draw its subject, once its reading settles. */

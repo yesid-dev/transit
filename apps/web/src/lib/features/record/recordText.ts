@@ -33,6 +33,11 @@ export const recordConnection = {
 	},
 };
 
+export const liveUnavailable = {
+	en: 'Live reports are temporarily unavailable.',
+	fr: 'Les signalements en direct sont temporairement indisponibles.',
+};
+
 /** What a reading that brought no answer says: busy, or why the Engine did not answer. */
 export function unansweredText(outcome: RecordOutcome<unknown, unknown>, locale: Locale): string {
 	if (outcome.kind === 'unavailable') return recordConnection[outcome.connection][locale];

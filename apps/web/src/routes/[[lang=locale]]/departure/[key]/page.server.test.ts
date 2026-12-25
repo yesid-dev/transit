@@ -2,8 +2,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { captureDisplayState, type CaptureFeed } from '#lib/live/captureSnapshot.ts';
 import { READY_WAIT_MS } from '#lib/server/readyAnswers.ts';
 
-const getRecordAnswer = vi.hoisted(() => vi.fn());
-vi.mock('#lib/server/engine.ts', () => ({ getRecordAnswer }));
+const { getRecordAnswer, query } = vi.hoisted(() => ({ getRecordAnswer: vi.fn(), query: vi.fn() }));
+vi.mock('#lib/server/engine.ts', () => ({ getRecordAnswer, query }));
 import { load } from './+page.server';
 import { defined } from '../../../../tests/defined.ts';
 
@@ -203,7 +203,7 @@ it('redirects a confirmed legacy key before asking for the record sections', asy
 
 afterEach(() => vi.useRealTimers());
 
-it('answers 404 for a departure absent from the archive and 503 for an unavailable identity', async () => {
+it('answers 404 for a departure absent from the archive', async () => {
 	const search = 'recordFrom=2026-11-16&recordTo=2026-11-19';
 	getRecordAnswer.mockResolvedValueOnce(archive(false));
 	await expect(load(event(search))).rejects.toMatchObject({
@@ -215,22 +215,169 @@ it('answers 404 for a departure absent from the archive and 503 for an unavailab
 		status: 404,
 		body: { code: 'DEPARTURE_NOT_FOUND' },
 	});
-	getRecordAnswer.mockResolvedValueOnce({ kind: 'timeout' });
-	await expect(load(event(search))).rejects.toMatchObject({
-		status: 503,
-		body: {
-			code: 'TEMPORARILY_UNAVAILABLE',
-			message: 'transitstats.ca n’a pas pu charger ce départ pour le moment.',
-		},
-	});
 });
 
 it.each([
-	['never captured', { captured_at: null }, 'no_live_data', 503],
-	['future capture', { captured_at: '2026-11-27T15:10:00Z' }, 'unknown', 503],
-	['late', { captured_at: '2026-11-27T14:55:00Z' }, 'stale', 503],
-	['current unread', { read_failed: true }, 'refresh_unavailable', 503],
-	['current', {}, 'live', 200],
+	['cut at its limit', { kind: 'timeout' }],
+	['busy', { kind: 'busy' }],
+	['only a last-good miss', { ...archive(false), lastGood: true }],
+])('draws the page at once and waits when the archive is %s', async (_, answer) => {
+	getRecordAnswer.mockResolvedValueOnce(answer);
+	const data = await load(event('recordFrom=2026-11-16&recordTo=2026-11-19'));
+	expect(data).toMatchObject({
+		seoTitle: expect.stringMatching(/^Ligne A, départ de 7\sh\s42$/u),
+		sections: [],
+		confirming: { from: '2026-11-16', to: '2026-11-19', identity: expect.any(Promise) },
+	});
+	await expect(data?.confirming?.identity).resolves.toEqual({ kind: 'busy' });
+	expect(getRecordAnswer).toHaveBeenCalledOnce();
+});
+
+const at = '2026-11-27T15:00:00Z';
+function loadLiveTrip(inputs = { vehicle_positions: true, trip_updates: true }) {
+	const request = event('frameMode=live&trip=T1');
+	const parent = async () => ({
+		...(await request.parent()),
+		v1: { manifest: {} },
+		provider: { inputs, record_through: '2026-11-26', lines_without_live_data: [] },
+	});
+	return Promise.resolve(load({ ...request, parent } as unknown as typeof request));
+}
+const liveTrips = (captured_at: string, rows: object[] = []) => ({
+	kind: 'answer',
+	answer: {
+		city: 'demo',
+		feed: {
+			family: 'trip_updates',
+			captured_at,
+			source_at: null,
+			fresh_for_seconds: 60,
+			source_lag_seconds: 0,
+			read_failed: false,
+		},
+		trip_updates: rows,
+	},
+});
+const reported = { trip_id: 'T1', route_id: 'A', direction_id: 1, start_time: '07:42:00' };
+
+it('does not ask the live feed about the trip while the archive is busy', async () => {
+	query.mockReset();
+	getRecordAnswer.mockResolvedValueOnce({ kind: 'busy' });
+	await expect((await loadLiveTrip())?.confirming?.identity).resolves.toEqual({ kind: 'busy' });
+	expect(query).not.toHaveBeenCalled();
+});
+
+it.each([
+	['busy', { kind: 'busy' }],
+	['out of reach', { kind: 'unreachable' }],
+	['cut at its limit', { kind: 'timeout' }],
+	['only a last-good answer', { ...liveTrips(at), lastGood: true }],
+	['late', liveTrips('2026-11-27T14:50:00Z')],
+])('waits for a departure the archive lacks while the live feed is %s', async (_, answer) => {
+	vi.useFakeTimers({ toFake: ['Date'], now: new Date(at) });
+	getRecordAnswer.mockResolvedValueOnce(archive(false));
+	query.mockReset().mockResolvedValueOnce(answer);
+	const data = await loadLiveTrip();
+	await expect(data?.confirming?.identity).resolves.toEqual({ kind: 'busy' });
+	expect(query).toHaveBeenCalledOnce();
+});
+
+it('answers 404 for a departure the archive lacks once a fresh feed lacks its trip too', async () => {
+	vi.useFakeTimers({ toFake: ['Date'], now: new Date(at) });
+	getRecordAnswer.mockResolvedValueOnce(archive(false));
+	query.mockReset().mockResolvedValueOnce(liveTrips(at));
+	await expect(loadLiveTrip()).rejects.toMatchObject({ status: 404 });
+	getRecordAnswer.mockResolvedValueOnce(archive(false));
+	query.mockResolvedValue(liveTrips(at, [reported]));
+	expect((await loadLiveTrip())?.confirming).toBeUndefined();
+});
+
+it('asks no live feed about the trip where the city publishes no trip updates', async () => {
+	getRecordAnswer.mockResolvedValueOnce(archive(false));
+	query.mockReset();
+	await expect(
+		loadLiveTrip({ vehicle_positions: true, trip_updates: false }),
+	).rejects.toMatchObject({ status: 404 });
+	expect(query).not.toHaveBeenCalled();
+});
+
+it('asks nothing new once the 20 s are over', async () => {
+	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+	const slow = Promise.withResolvers<unknown>();
+	getRecordAnswer.mockReturnValueOnce(slow.promise);
+	query.mockReset().mockResolvedValue({ kind: 'busy' });
+	const loading = loadLiveTrip();
+	await vi.advanceTimersByTimeAsync(1_501);
+	const settled = vi.fn();
+	void (await loading)?.confirming?.identity.then(settled);
+	await vi.advanceTimersByTimeAsync(18_500);
+	expect(settled).toHaveBeenCalledExactlyOnceWith({ kind: 'busy' });
+	slow.resolve(archive(false));
+	await vi.advanceTimersByTimeAsync(5_000);
+	expect(query).not.toHaveBeenCalled();
+});
+
+it('sends its first byte after 1.5 s and stops waiting after 20 s, whatever the archive does', async () => {
+	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+	getRecordAnswer.mockReturnValueOnce(new Promise(() => {}));
+	const loaded = vi.fn();
+	const loading = Promise.resolve(load(event('recordFrom=2026-11-16&recordTo=2026-11-19')));
+	void loading.then(loaded);
+	await vi.advanceTimersByTimeAsync(1_499);
+	expect(loaded).not.toHaveBeenCalled();
+	await vi.advanceTimersByTimeAsync(2);
+	expect(loaded).toHaveBeenCalledOnce();
+	const settled = vi.fn();
+	void (await loading)?.confirming?.identity.then(settled);
+	await vi.advanceTimersByTimeAsync(18_500);
+	expect(settled).toHaveBeenCalledExactlyOnceWith({ kind: 'busy' });
+});
+
+it('waits for the city list before asking anything', async () => {
+	const request = event('recordFrom=2026-11-16&recordTo=2026-11-19');
+	const parent = async () => ({ ...(await request.parent()), provider: null });
+	const data = await load({ ...request, parent } as unknown as typeof request);
+	await expect(data?.confirming?.identity).resolves.toEqual({ kind: 'busy' });
+	expect(getRecordAnswer).not.toHaveBeenCalled();
+});
+
+it('has the browser load the page again when a slow archive holds the departure', async () => {
+	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+	const slow = Promise.withResolvers<unknown>();
+	getRecordAnswer.mockReturnValueOnce(slow.promise);
+	const loading = load(event('recordFrom=2026-11-16&recordTo=2026-11-19'));
+	await vi.advanceTimersByTimeAsync(1500);
+	const data = await loading;
+	slow.resolve(archive(true));
+	await expect(data?.confirming?.identity).resolves.toEqual({
+		kind: 'answer',
+		answer: { state: 'available', refresh: true },
+	});
+	expect(getRecordAnswer).toHaveBeenCalledOnce();
+});
+
+it('answers 404 without naming a schedule when the city has no recorded day to ask about', async () => {
+	const request = event('frameMode=live');
+	const provider = {
+		record_through: null,
+		inputs: { vehicle_positions: true, trip_updates: true },
+	};
+	const parent = async () => ({ ...(await request.parent()), provider });
+	vi.useFakeTimers({ toFake: ['Date'] });
+	vi.setSystemTime(new Date('2026-09-01T12:00:00Z'));
+	await expect(load({ ...request, parent } as unknown as typeof request)).rejects.toMatchObject({
+		status: 404,
+		body: { code: 'DEPARTURE_NOT_FOUND', message: 'Ce départ est introuvable' },
+	});
+	expect(getRecordAnswer).not.toHaveBeenCalled();
+});
+
+it.each([
+	['never captured', { captured_at: null }, 'no_live_data', 'waits'],
+	['future capture', { captured_at: '2026-11-27T15:10:00Z' }, 'unknown', 'waits'],
+	['late', { captured_at: '2026-11-27T14:55:00Z' }, 'stale', 'waits'],
+	['current unread', { read_failed: true }, 'refresh_unavailable', 'waits'],
+	['current', {}, 'live', 'drawn'],
 ] as const)(
 	'gates a trip-only live departure load on capture health (%s)',
 	async (_name, overrides, old, expected) => {
@@ -247,44 +394,38 @@ it.each([
 			...overrides,
 		};
 		expect(captureDisplayState(feed, Date.parse(now))).toBe(old);
-		const req = {
-			...event('frameMode=live&trip=T1', 'trip'),
-			fetch: vi.fn().mockResolvedValue(
-				new Response(
-					JSON.stringify({
-						version: 2,
-						city: 'demo',
-						feed,
-						trip_updates: [
-							{
-								trip_id: 'T1',
-								route_id: 'A',
-								direction_id: 1,
-								start_date: null,
-								start_time: '07:42:00',
-								relationship: 0,
-								delay: 0,
-								stops: [],
-							},
-						],
-					}),
-					{ status: 200, headers: { 'content-type': 'application/json' } },
-				),
-			),
-		} as unknown as Parameters<typeof load>[0];
-		if (expected === 200) {
-			await expect(load(req)).resolves.toMatchObject({ mode: 'live' });
-		} else {
-			await expect(load(req)).rejects.toMatchObject({
-				status: expected,
-				body: {
-					code: 'TEMPORARILY_UNAVAILABLE',
-					message: 'transitstats.ca n’a pas pu charger ce départ pour le moment.',
-				},
-			});
-		}
+		query.mockReset().mockResolvedValueOnce({
+			kind: 'answer',
+			answer: { city: 'demo', feed, trip_updates: [reported] },
+		});
+		const data = await load(event('frameMode=live&trip=T1', 'trip'));
+		expect(data).toMatchObject({ mode: 'live' });
+		if (expected === 'drawn') expect(data?.confirming).toBeUndefined();
+		else await expect(data?.confirming?.identity).resolves.toEqual({ kind: 'busy' });
 	},
 );
+
+it.each([
+	['a last-good answer', { lastGood: true }, 'waits'],
+	['an answer the proxy kept a few seconds', { cacheStale: true }, '404'],
+	['a new answer', {}, '404'],
+])('decides on a trip-only live departure by the feed’s own times: %s', async (_, kept, no) => {
+	vi.useFakeTimers({ toFake: ['Date'], now: new Date(at) });
+	const answer = { ...liveTrips(at), ...kept };
+	query.mockReset().mockResolvedValueOnce(answer);
+	// The endpoint of the browser's own live reads does not say that an answer was a kept one.
+	const fetch = async () => Response.json({ version: 2, ...answer.answer });
+	const loading = Promise.resolve(
+		load({ ...event('frameMode=live&trip=T1', 'trip'), fetch } as never),
+	);
+	if (no === '404') await expect(loading).rejects.toMatchObject({ status: 404 });
+	else await expect((await loading)?.confirming?.identity).resolves.toEqual({ kind: 'busy' });
+
+	query.mockReset().mockResolvedValueOnce({ ...liveTrips(at, [reported]), ...kept });
+	const data = await load(event('frameMode=live&trip=T1', 'trip'));
+	if (no === '404') expect(data?.confirming).toBeUndefined();
+	else await expect(data?.confirming?.identity).resolves.toEqual({ kind: 'busy' });
+});
 
 it('knows whether the live map can show the departure’s line', async () => {
 	const routes = [

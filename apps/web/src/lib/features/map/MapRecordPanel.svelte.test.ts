@@ -973,6 +973,40 @@ it('yields zero marks instead of city-wide stops when partial routeDirections om
 	expect(fitBounds).not.toHaveBeenCalled();
 });
 
+it.each(['constructor', 'toString', '__proto__'] as const)(
+	'handles a stops-layer line filter naming an inherited Object property (%s) without throwing',
+	async (protoKey) => {
+		const stops = [{ id: 'r80-a', name: 'Route 80 A', lon: -73.95, lat: 45.4, routes: ['80'] }];
+		answerWith({
+			measure: 'late',
+			stop: [],
+			state: [],
+			sample: [],
+			value: [],
+			evidence: { days_not_measured: [] },
+		});
+		const fitBounds = vi.fn();
+		const map = { getContainer: () => document.createElement('div'), fitBounds };
+		const view = render(MapRecordPanelHarness, {
+			props: {
+				...panelProps,
+				map,
+				layer: 'stops',
+				line: protoKey,
+				lines: [protoKey],
+				readings: { direction: 0 },
+				locale: 'en',
+				stops,
+				routeDirections: {
+					80: [{ dir: 0, headsign: 'North', stops: [{ id: 'r80-a', seq: 1 }] }],
+				},
+			} as never,
+		});
+		expect(await view.findByText('No locations are available for this selection.')).toBeVisible();
+		expect(fitBounds).not.toHaveBeenCalled();
+	},
+);
+
 it('forwards canonical day_type/time_band and legacy/custom hour cuts from the URL to /api/map-record', async () => {
 	const requestedUrls: string[] = [];
 	vi.stubGlobal(

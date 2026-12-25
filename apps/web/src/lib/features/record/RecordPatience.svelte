@@ -11,7 +11,7 @@
 		setRecordRetry,
 		setRecordRetryWindow,
 	} from './recordPatience.ts';
-	import { recordConnection } from './recordText.ts';
+	import { liveUnavailable, recordConnection } from './recordText.ts';
 	import { screenWaitingWords } from './recordWaiting.ts';
 
 	let {
@@ -74,8 +74,10 @@
 		for (const retry of [...retries]) retry();
 	}
 
+	// Compared by value: loading the same address again is still the same screen.
+	const screen = $derived(scope);
 	$effect(() => {
-		void scope;
+		void screen;
 		slow = false;
 		answered = false;
 		recovered = false;
@@ -98,7 +100,9 @@
 				? mode === 'live'
 					? 'live'
 					: 'loading'
-				: 'done',
+				: mode === 'live'
+					? 'live-done'
+					: 'done',
 	);
 	const french = $derived(locale === 'fr');
 	const retryTime = $derived(
@@ -112,7 +116,8 @@
 	);
 </script>
 
-{#if loading || answered || recovered}
+<!-- Never beside "Try again", and never "on screen" beside the time of a next attempt. -->
+{#if !retries.size && (loading || ((answered || recovered) && retryAt === null))}
 	<div class="sr-only" data-slot="record-patience">
 		<p role="status">{screenWaitingWords(stage, locale, period)}</p>
 	</div>
@@ -130,7 +135,7 @@
 			role="status"
 			presentation="card"
 			tone="warning"
-			title={recordConnection.unreachable[locale]}
+			title={(mode === 'live' ? liveUnavailable : recordConnection.unreachable)[locale]}
 		>
 			{#snippet action()}
 				<Button type="button" size="sm" class="min-h-11 min-w-11" onclick={tryAgain}>

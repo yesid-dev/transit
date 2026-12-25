@@ -9,7 +9,7 @@ import { serveQuestion, serveWarmQuestion, WARM_ROUTE_PREFIX } from "./questions
 import { purgeRecord } from "./record-cache.ts";
 import { serveAdminUsage } from "./usage.ts";
 
-const DOWNLOADS = "https://transit.yesid.dev/download";
+const DOWNLOADS = "https://transitstats.ca/download";
 const BASEMAP_PATH = new RegExp(
   String.raw`^/v2/(${CITY_ID_SEGMENT})/basemap/([a-zA-Z0-9_-]+\.pmtiles)$`,
 );

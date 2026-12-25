@@ -19,10 +19,12 @@
 		frameSurfaceRailContext,
 		mapControlsSheetContext,
 		mapControlsVisibilityContext,
+		missingSubjectContext,
 		type AboutRailContext,
 		type MapControlsSheetContext,
 		type RegisterFrameSurfaceRail,
 		type RegisterMapControlsVisibility,
+		type RegisterMissingSubject,
 	} from './shellContext.ts';
 	import FrameControls, {
 		FrameControlsExtensionContext,
@@ -95,7 +97,38 @@
 	let announcementHeight = $state(0);
 	let now = $state(new Date());
 	const clock = $derived(frameClock(provider, now));
-	const frame = $derived(frameControlsState(url, clock, errorPage, routeTypes));
+	let lentMissingSubject = $state.raw<{ missing: () => boolean; owner?: string | null }>();
+	const registerMissingSubject: RegisterMissingSubject = (missing) => {
+		const entry = { missing, owner: untrack(() => routeId) };
+		lentMissingSubject = entry;
+		return () => {
+			if (lentMissingSubject === entry) lentMissingSubject = undefined;
+		};
+	};
+	setContext(missingSubjectContext, registerMissingSubject);
+	const missingInPlace = $derived(
+		lentMissingSubject && lentMissingSubject.owner === routeId
+			? lentMissingSubject.missing()
+			: false,
+	);
+	const notFound = $derived(errorPage || missingInPlace);
+
+	let displacedFocus: Element | null = null;
+	$effect.pre(() => {
+		const active = missingInPlace ? document.activeElement : null;
+		displacedFocus =
+			active && active !== document.body && active !== document.documentElement ? active : null;
+	});
+	$effect(() => {
+		if (!missingInPlace || !displacedFocus) return;
+		const previous = displacedFocus;
+		displacedFocus = null;
+		const active = document.activeElement;
+		if (!previous.isConnected && (!active || active === document.body)) {
+			shellRoot?.querySelector<HTMLElement>('#main')?.focus({ preventScroll: true });
+		}
+	});
+	const frame = $derived(frameControlsState(url, clock, notFound, routeTypes));
 	// An agency that publishes no notices has no period or view to choose on Service alerts.
 	const noAlertChoices = $derived(
 		provider != null &&
@@ -450,7 +483,7 @@
 				<RecordPatience
 					{locale}
 					period={frame.period}
-					scope={url.pathname + url.search}
+					scope={(notFound ? 'error ' : '') + url.pathname + url.search}
 					mode={frame.mode}
 				>
 					{@render main()}

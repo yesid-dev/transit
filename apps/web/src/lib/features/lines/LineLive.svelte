@@ -74,7 +74,6 @@
 		operator,
 		timeZone,
 		scheduleOnly,
-		knownLine,
 		tracksVehicles,
 		hasAlerts,
 		mainStops,
@@ -96,7 +95,6 @@
 		operator: string;
 		timeZone: string;
 		scheduleOnly: boolean;
-		knownLine: boolean;
 		tracksVehicles: boolean;
 		hasAlerts: boolean;
 		mainStops: LineMainStop[];
@@ -188,7 +186,7 @@
 				destination:
 					row.toward === null ? null : display.directionLabel(row.toward, headsigns, locale),
 				nextStop:
-					row.stop && stopNames[row.stop]
+					row.stop && Object.hasOwn(stopNames, row.stop) && stopNames[row.stop]
 						? {
 								name: stopDisplayName(display.readName(stopNames[row.stop] ?? '', locale)),
 								href: stopHref(row.stop),
@@ -216,7 +214,7 @@
 	{@const age = healthAge?.seconds ?? null}
 	{@const late = lateNotice(health, { agency, locale, shown: false, countNoData: false })}
 	{@const rows = describeRows(snapshot, now)}
-	{@const live = rows !== null && (!!rows.length || knownLine)}
+	{@const live = rows !== null}
 	{@const counts = vehicleCounts(rows ?? [])}
 	{@const bands = delayStatuses.map((status) => ({
 		id: status,

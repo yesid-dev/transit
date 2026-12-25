@@ -7,35 +7,42 @@ import {
 	isDepartureTripId,
 } from '#lib/features/record/departureIdentity.ts';
 import {
+	departureReading,
 	explicitDepartureDay,
-	identifyDeparture,
 	latestDepartureRunDay,
 	loadDepartureLive,
 	loadDepartureRecord,
-	publishedDepartureTrip,
+	reportedDeparture,
 } from '#lib/server/departureDailyRecord.ts';
 import { scheduledClock } from '#lib/site/presenter.ts';
 import { frameClock, parseAnswerFrameState } from '#lib/site/frameState.ts';
 import { detailNotFoundCopy } from '#lib/site/errorPage.ts';
 import { localizeHref } from '#lib/i18n/index.ts';
 import { subjectPicture } from '#lib/server/cityPicture.ts';
-import { validTripId } from '#lib/server/entityIdentity.ts';
+import { archivePeriod, validTripId } from '#lib/server/entityIdentity.ts';
+import {
+	cityReading,
+	confirmationSignal,
+	confirmInBudget,
+	logPending,
+	reloading,
+} from '#lib/server/lateIdentity.ts';
+import { lateScheduleEdition } from '#lib/server/timetable.ts';
 import { linesHaveRealTime } from '#lib/site/providerCapabilities.ts';
 import { READY_WAIT_MS, readyAnswers, streamed } from '#lib/server/readyAnswers.ts';
-import { fetchCaptureTripScope } from '#lib/live/captureSnapshot.ts';
-import { captureFeedHealth } from '#lib/live/feedHealth.ts';
-import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 
 export const load: PageServerLoad = async (event) => {
+	const started = performance.now();
 	const { providerId, lang, v1, schedule, provider } = await event.parent();
 	const identity = departureFromKey(event.params.key);
 	const requestedTrip = event.url.searchParams.get('trip');
 	const onlyTrip =
 		event.params.key === 'trip' && isDepartureTripId(requestedTrip) ? requestedTrip : null;
-	if (!identity && !onlyTrip)
+	const notFound = (): never =>
 		error(404, detailNotFoundCopy.DEPARTURE_NOT_FOUND[lang].heading, {
 			code: 'DEPARTURE_NOT_FOUND',
 		});
+	if (!identity && !onlyTrip) return notFound();
 	const clock = frameClock(provider);
 	const { today } = clock;
 	const { period, mode } = parseAnswerFrameState(event.url.searchParams, clock);
@@ -48,57 +55,55 @@ export const load: PageServerLoad = async (event) => {
 		? schedule?.routes.find(({ id }) => id === identity.line)?.short || identity.line
 		: null;
 	const time = identity ? scheduledClock(identity.departure, lang) : null;
-	const unavailable = () =>
+	const subject = await confirmInBudget(
+		provider === null
+			? cityReading(lateScheduleEdition(event.request))
+			: departureReading(
+					{
+						identity,
+						trip: requestedTrip,
+						// Without the live context the page could not draw the trip it names.
+						live: mode === 'live' && (onlyTrip !== null || v1 !== null),
+						provider,
+					},
+					clock,
+					{ ...scope, signal: confirmationSignal(event.request, started) },
+				),
+		started,
+		period,
+		clock,
+	);
+	if (subject.state === 'missing') {
+		// With no day to ask about, nothing was checked against this line's schedule.
+		if (!identity || !archivePeriod(clock, scope)) return notFound();
 		error(
-			503,
+			404,
 			lang === 'fr'
-				? `${PRODUCT_NAME} n’a pas pu charger ce départ pour le moment.`
-				: `${PRODUCT_NAME} could not load this departure right now.`,
-			{ code: 'TEMPORARILY_UNAVAILABLE' },
+				? `Aucun départ de ${time} n’est prévu sur la ligne ${line}.`
+				: `No ${time} departure is scheduled on line ${line}.`,
+			{
+				code: 'DEPARTURE_NOT_FOUND',
+				line: localizeHref(`/lines/${encodeURIComponent(identity.line)}`, lang, providerId),
+			},
 		);
-	if (onlyTrip) {
-		if (mode !== 'live')
-			error(404, detailNotFoundCopy.DEPARTURE_NOT_FOUND[lang].heading, {
-				code: 'DEPARTURE_NOT_FOUND',
-			});
-		const report = await fetchCaptureTripScope(
-			providerId,
-			{ kind: 'trip', id: onlyTrip },
-			event.request.signal,
-			event.fetch,
-		).catch(() => null);
-		if (!report || captureFeedHealth(report.feed, Date.now()).state !== 'live')
-			return unavailable();
-		if (!report.trip_updates.some(({ trip_id }) => trip_id === onlyTrip))
-			error(404, detailNotFoundCopy.DEPARTURE_NOT_FOUND[lang].heading, {
-				code: 'DEPARTURE_NOT_FOUND',
-			});
 	}
-	if (identity) {
-		const state = await identifyDeparture(identity, clock, scope);
-		const liveMatch =
-			state !== 'available' &&
-			mode === 'live' &&
-			requestedTrip &&
-			v1 &&
-			(await publishedDepartureTrip(providerId, requestedTrip, identity, visitorIp));
-		if (state === 'missing' && !liveMatch)
-			error(
-				404,
-				lang === 'fr'
-					? `Aucun départ de ${time} n’est prévu sur la ligne ${line}.`
-					: `No ${time} departure is scheduled on line ${line}.`,
-				{
-					code: 'DEPARTURE_NOT_FOUND',
-					line: localizeHref(`/lines/${encodeURIComponent(identity.line)}`, lang, providerId),
-				},
-			);
-		if (state === 'unconfirmed' && !liveMatch) return unavailable();
+	// Not confirmed yet: the page is drawn at once and asks its readings when it is loaded again.
+	const confirming =
+		subject.state === 'pending'
+			? { ...subject.confirming, identity: streamed(subject.confirming.identity.then(reloading)) }
+			: undefined;
+	if (confirming)
+		logPending(
+			{ kind: 'departure' },
+			providerId,
+			provider === null ? 'city_list' : identity ? 'record' : 'live',
+		);
+	if (identity && !confirming) {
 		const canonical = canonicalDepartureHref(event.url, identity);
 		if (canonical) redirect(308, canonical);
 	}
 	let sections: ReturnType<typeof loadDepartureRecord> = [];
-	if (identity && mode === 'record' && period) {
+	if (identity && mode === 'record' && period && !confirming) {
 		const recordPeriod = { ...scope, ...period };
 		if (explicitDay) {
 			sections = loadDepartureRecord(recordPeriod, identity, explicitDay);
@@ -142,6 +147,7 @@ export const load: PageServerLoad = async (event) => {
 	// the first paint instead of growing under the reader.
 	return readyAnswers(
 		{
+			confirming,
 			identity,
 			seoTitle: identity
 				? lang === 'fr'
@@ -165,7 +171,11 @@ export const load: PageServerLoad = async (event) => {
 			mapPicture:
 				identity && mode === 'live' ? subjectPicture(provider, schedule?.stops ?? []) : null,
 			headsigns: directionHeadsigns(
-				identity ? schedule?.route_directions?.[identity.line] : undefined,
+				identity &&
+					schedule?.route_directions &&
+					Object.hasOwn(schedule.route_directions, identity.line)
+					? schedule.route_directions[identity.line]
+					: undefined,
 			),
 			stopNames: Object.fromEntries(
 				(schedule?.stops ?? [])
@@ -176,30 +186,25 @@ export const load: PageServerLoad = async (event) => {
 				(schedule?.stops ?? []).flatMap((stop) => (stop.code ? [[stop.id, stop.code]] : [])),
 			),
 			sections,
-			liveTrips:
-				mode === 'live' && v1 && onlyTrip
+			liveTrips: confirming
+				? null
+				: mode === 'live' && v1 && onlyTrip
 					? streamed(Promise.resolve({ trips: [], selected: onlyTrip }))
 					: identity && mode === 'live' && v1
 						? streamed(
 								loadDepartureLive({ ...scope, from: today, to: today }, identity).then(
 									async (trips) => {
-										const selected = !requestedTrip
-											? null
-											: validTripId(requestedTrip) && trips.includes(requestedTrip)
-												? requestedTrip
-												: await publishedDepartureTrip(
-														providerId,
-														requestedTrip,
-														identity,
-														visitorIp,
-													);
-										return { trips, selected };
+										const reported =
+											validTripId(requestedTrip) &&
+											(trips.includes(requestedTrip) ||
+												(await reportedDeparture(requestedTrip, identity, scope)) === 'available');
+										return { trips, selected: reported ? requestedTrip : null };
 									},
 								),
 							)
 						: null,
 		},
-		READY_WAIT_MS,
+		confirming ? 0 : READY_WAIT_MS,
 		// The departure asks an unreachable answer again from the browser: it stays a promise.
 		(value) => (value as { kind?: unknown } | null)?.kind === 'unreachable',
 	);

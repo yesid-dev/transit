@@ -1,15 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import catalog from '../../../e2e/providers.json';
+import { DEFAULT_SITE_ORIGIN } from '#lib/site/address.ts';
 import { GET } from './+server';
 
 const engine = vi.hoisted(() => ({ getCityCatalog: vi.fn(), getScheduleEdition: vi.fn() }));
 vi.mock('#lib/server/engine.ts', () => engine);
 vi.mock('#lib/site/config.ts', async (importOriginal) => ({
 	...(await importOriginal<typeof import('#lib/site/config.ts')>()),
-	readPublicSiteConfig: () => ({ siteOrigin: 'https://transit.yesid.dev', indexing: true }),
+	readPublicSiteConfig: () => ({ siteOrigin: DEFAULT_SITE_ORIGIN, indexing: true }),
 }));
 
-const origin = 'https://transit.yesid.dev';
+const origin = DEFAULT_SITE_ORIGIN;
 
 function event(search = '', requestOrigin = origin) {
 	const url = new URL(requestOrigin + '/sitemap.xml' + search);
@@ -30,6 +31,7 @@ describe('sitemap.xml', () => {
 		const response = await GET(event('', 'https://transit1.yesid.dev'));
 		expect(response.status).toBe(200);
 		expect(await response.text()).not.toContain('<loc>');
+		expect(response.headers.get('cache-control')).toBe('no-store');
 		expect(engine.getCityCatalog).not.toHaveBeenCalled();
 	});
 

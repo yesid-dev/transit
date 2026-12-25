@@ -60,6 +60,8 @@ const dated = 'recordFrom=2026-10-20&recordTo=2026-10-21';
 const identityQuery = (stop: string) => [
 	{ path: '/measure', parameters: { measure: 'on_time', group: 'stop_id', stop } },
 	expect.objectContaining({ from: '2026-10-13', to: '2026-11-24', city: 'stm' }),
+	undefined,
+	expect.any(AbortSignal),
 ];
 const identity = (stop: string | null, days = ['2026-10-20']) => ({
 	kind: 'answer',

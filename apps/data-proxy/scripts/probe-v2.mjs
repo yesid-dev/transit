@@ -2,7 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
 export const DATA_ORIGIN = "https://data.yesid.dev";
-export const WEB_ORIGIN = "https://transit.yesid.dev";
+export const WEB_ORIGIN = "https://transitstats.ca";
 
 const REQUEST_TIMEOUT_MS = 15_000;
 const MIN_RETRY_RESPONSE_MARGIN_MS = 1_000;

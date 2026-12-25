@@ -4,23 +4,32 @@ import { readFileSync } from 'node:fs';
 import { createGunzip, gunzipSync } from 'node:zlib';
 import { Duplex } from 'node:stream';
 import { delocalizePath } from '#lib/i18n/routing.ts';
+import { DEFAULT_SITE_ORIGIN } from '#lib/site/address.ts';
 import { handle, handleError } from '../hooks.server';
 import { getRequestEvent } from '$app/server';
 import { timeQuestion } from '#lib/server/questionTiming.ts';
 
+vi.mock('$app/env', async (importOriginal) => ({
+	...(await importOriginal<typeof import('$app/env')>()),
+	version: 'build-7',
+}));
 const workers = vi.hoisted(() => ({ waitUntil: vi.fn() }));
 vi.mock('cloudflare:workers', () => workers);
 
-const publicEnv = vi.hoisted(() => ({ PUBLIC_INDEXING: 'true' }));
+const publicEnv = vi.hoisted(() => ({ PUBLIC_INDEXING: 'true', PUBLIC_SITE_ORIGIN: '' }));
 vi.mock('$app/env/public', async () => ({
 	...(await import('./publicEnv.ts')).PUBLIC_ENV,
 	get PUBLIC_INDEXING() {
 		return publicEnv.PUBLIC_INDEXING;
 	},
+	get PUBLIC_SITE_ORIGIN() {
+		return publicEnv.PUBLIC_SITE_ORIGIN;
+	},
 }));
 afterEach(() => {
 	vi.restoreAllMocks();
 	publicEnv.PUBLIC_INDEXING = 'true';
+	publicEnv.PUBLIC_SITE_ORIGIN = '';
 	vi.unstubAllGlobals();
 });
 
@@ -30,7 +39,7 @@ it('logs unexpected server failures without personal request or error details', 
 		kind: 'unknown',
 		error: new Error('address=123 private street'),
 		event: {
-			...event('https://transit.yesid.dev/api/geocode?q=123+private+street'),
+			...event(`${DEFAULT_SITE_ORIGIN}/api/geocode?q=123+private+street`),
 			route: { id: '/api/geocode' },
 		},
 	});
@@ -66,22 +75,8 @@ it('keeps expected client errors quiet but reports deliberate server failures', 
 		error: { status: 503, message: 'private detail' },
 		event: requestEvent,
 	});
-	handleError({
-		kind: 'app',
-		error: { status: 503, code: 'TEMPORARILY_UNAVAILABLE', message: 'private detail' },
-		event: { ...requestEvent, route: { id: '/[[lang=locale]]/stop/[id]' } },
-	});
 	expect(log.mock.calls).toEqual([
 		[{ event: 'server_error', route: '/[[lang=locale]]', kind: 'app', status: 503 }],
-		[
-			{
-				event: 'server_error',
-				route: '/[[lang=locale]]/stop/[id]',
-				kind: 'app',
-				status: 503,
-				code: 'TEMPORARILY_UNAVAILABLE',
-			},
-		],
 	]);
 	expect(JSON.stringify(log.mock.calls)).not.toContain('private');
 });
@@ -116,7 +111,7 @@ function cacheHarness(hit?: Response): CacheHarness {
 }
 
 function event(
-	url = 'https://transit.yesid.dev/',
+	url = `${DEFAULT_SITE_ORIGIN}/`,
 	options: {
 		readonly method?: string;
 		readonly headers?: HeadersInit;
@@ -159,6 +154,106 @@ function html(body = 'fresh', init: ResponseInit = {}): Response {
 const KIT_CSP = "script-src 'self' 'sha256-kit'";
 const BROWSER_CACHE = 'public, max-age=0, must-revalidate';
 
+describe('retired site address', () => {
+	const OLD = 'https://transit.yesid.dev';
+	const NEW = 'https://transitstats.ca';
+
+	async function ask(url: string, options: Parameters<typeof event>[1] & { data?: boolean } = {}) {
+		const cache = cacheHarness(html('cached'));
+		const resolve = vi.fn(async () => html('served'));
+		const request = { ...event(url, { cache, ...options }), isDataRequest: options.data ?? false };
+		const response = await handle({ event: request, resolve });
+		const redirected = response.status === 302;
+		if (redirected) {
+			expect(resolve).not.toHaveBeenCalled();
+			expect(cache.open).not.toHaveBeenCalled();
+		} else {
+			expect(response.status).toBe(200);
+			expect(response.headers.get('location')).toBeNull();
+		}
+		return { response, redirected };
+	}
+
+	it.each([
+		'/',
+		'/fr',
+		'/?ref=linkedin_press',
+		'/fr?ref=r_udem',
+		'/map?provider=stm&ref=r_test',
+		'/map?provider=octranspo&frameMode=live&period=28-days&recordFrom=2026-11-13&recordTo=2026-12-10&selectedVehicle=4832',
+		'/lines/14?provider=octranspo&ref=blog_not_a_trip_planner',
+		'/fr/lines/139?provider=stm&ref=blog_silent_buses',
+		'/stop/A%20B%2FC?provider=stm',
+		'/search?q=c%C3%B4te+des+neiges&provider=stm',
+		'/route/10?provider=stm',
+		'/lines/10/record.csv?provider=stm',
+		'/sitemap.xml',
+		'/robots.txt',
+		'/llms.txt',
+		// Pages that only start like an excluded path.
+		'/healthy',
+		'/apiary',
+		// A path that would name another host if it were used as an address by itself.
+		'//evil.example/lines',
+		'//evil.example',
+	])('sends %s to the same path and query on the main address', async (path) => {
+		const { response, redirected } = await ask(OLD + path);
+		expect(redirected).toBe(true);
+		const location = response.headers.get('location')!;
+		expect(location).toBe(NEW + path);
+		expect(new URL(location).origin).toBe(NEW);
+		expect(response.headers.get('cache-control')).toBe('no-store');
+		expect(response.headers.get('strict-transport-security')).toBe(
+			(await ask(NEW + '/')).response.headers.get('strict-transport-security'),
+		);
+		expect(response.headers.get('strict-transport-security')).toMatch(/^max-age=\d+/);
+		expect(response.headers.get('x-robots-tag')).toBeNull();
+	});
+
+	it('moves a plain HTTP request and a HEAD request too', async () => {
+		const http = await ask('http://transit.yesid.dev/lines?provider=sts');
+		expect(http.response.headers.get('location')).toBe(`${NEW}/lines?provider=sts`);
+		expect(http.response.headers.get('cache-control')).toBe('no-store');
+		expect(http.response.headers.get('strict-transport-security')).toBeNull();
+		const head = await ask(`${OLD}/status`, { method: 'HEAD' });
+		expect(head.redirected).toBe(true);
+		expect(head.response.headers.get('location')).toBe(`${NEW}/status`);
+		expect(head.response.headers.get('cache-control')).toBe('no-store');
+		expect(head.response.headers.get('strict-transport-security')).toMatch(/^max-age=\d+/);
+		expect(await head.response.text()).toBe('');
+	});
+
+	it.each([
+		['a POST', '/lines', { method: 'POST' }],
+		['a page-data request', '/lines?provider=stm', { data: true }],
+		['an API read', '/api/geocode?q=bank', {}],
+		['a browser error report', '/api/client-error', { method: 'POST' }],
+		['an analytics event', '/relay/e', { method: 'POST' }],
+		['a read of the relay', '/relay/e', {}],
+		['the health check', '/health', {}],
+	])('still answers %s from a tab opened on the old address', async (_name, path, options) => {
+		expect((await ask(OLD + path, options)).redirected).toBe(false);
+	});
+
+	it.each([
+		`${NEW}/lines?provider=stm`,
+		'https://transit1.yesid.dev/lines?provider=stm',
+		'https://pr-7-transit-web-staging.example.workers.dev/lines?provider=stm',
+		'http://localhost:5173/lines?provider=stm',
+		'http://127.0.0.1:4317/lines?provider=stm',
+	])('never redirects %s', async (url) => {
+		for (const origin of ['', NEW]) {
+			publicEnv.PUBLIC_SITE_ORIGIN = origin;
+			expect((await ask(url)).redirected).toBe(false);
+		}
+	});
+
+	it('does nothing while the configured address is still the old one', async () => {
+		publicEnv.PUBLIC_SITE_ORIGIN = OLD;
+		expect((await ask(`${OLD}/lines?provider=stm`)).redirected).toBe(false);
+	});
+});
+
 describe('server request locale', () => {
 	it('sets the non-indexing header only when public indexing is off', async () => {
 		for (const indexing of [false, true]) {
@@ -188,7 +283,7 @@ describe('server request locale', () => {
 	});
 
 	it('stores the path locale for error layouts that have no route params', async () => {
-		const request = event('https://transit.yesid.dev/fr/missing-route');
+		const request = event(`${DEFAULT_SITE_ORIGIN}/fr/missing-route`);
 		const resolve = vi.fn(async () => new Response('ok'));
 
 		await handle({ event: request, resolve });
@@ -197,7 +292,7 @@ describe('server request locale', () => {
 	});
 
 	it('preloads JavaScript, CSS and only the latin fonts while preserving the locale transform', async () => {
-		const request = event('https://transit.yesid.dev/fr/status');
+		const request = event(`${DEFAULT_SITE_ORIGIN}/fr/status`);
 		const resolve = vi.fn(async (_event, options) => {
 			expect(options?.preload?.({ type: 'css', path: '/_app/app.css' })).toBe(true);
 			const font = (name: string) =>
@@ -237,7 +332,7 @@ describe('server HTML edge cache', () => {
 		async (path) => {
 			const cacheControl = 'public, max-age=300, s-maxage=3600';
 			const response = await handle({
-				event: event(`https://transit.yesid.dev${path}`, {
+				event: event(`${DEFAULT_SITE_ORIGIN}${path}`, {
 					routeId: path,
 					cf: { latitude: '45.42', longitude: '-75.70' },
 				}),
@@ -258,7 +353,7 @@ describe('server HTML edge cache', () => {
 		['outside the supported areas', { latitude: '43.65', longitude: '-79.38' }],
 	])('does not reuse or store location-dependent HTML for %s', async (_city, cf) => {
 		const cache = cacheHarness(html('cached for another city'));
-		const request = event('https://transit.yesid.dev/fr/network?frameMode=live', { cache, cf });
+		const request = event(`${DEFAULT_SITE_ORIGIN}/fr/network?frameMode=live`, { cache, cf });
 		const resolve = vi.fn(async () => html('selected for this visitor'));
 		const response = await handle({ event: request, resolve });
 		expect(await response.text()).toBe('selected for this visitor');
@@ -270,7 +365,7 @@ describe('server HTML edge cache', () => {
 
 	it('keeps explicit network pages cacheable regardless of visitor location', async () => {
 		const cache = cacheHarness(html('Montréal'));
-		const request = event('https://transit.yesid.dev/network?provider=stm&frameMode=live', {
+		const request = event(`${DEFAULT_SITE_ORIGIN}/network?provider=stm&frameMode=live`, {
 			cache,
 			cf: { latitude: '45.42', longitude: '-75.70' },
 		});
@@ -283,7 +378,7 @@ describe('server HTML edge cache', () => {
 
 	it('keeps automatic redirects private even when the edge cache is unavailable', async () => {
 		const response = await handle({
-			event: event('https://transit.yesid.dev/fr/', {
+			event: event(`${DEFAULT_SITE_ORIGIN}/fr/`, {
 				cf: { latitude: '45.42', longitude: '-75.70' },
 			}),
 			resolve: vi.fn(
@@ -300,7 +395,7 @@ describe('server HTML edge cache', () => {
 
 	it('keeps location-dependent page data private and passes the location to the layout', async () => {
 		const request = {
-			...event('https://transit.yesid.dev/fr/network?frameMode=live', {
+			...event(`${DEFAULT_SITE_ORIGIN}/fr/network?frameMode=live`, {
 				cf: {
 					latitude: '45.42',
 					longitude: '-75.70',
@@ -329,20 +424,21 @@ describe('server HTML edge cache', () => {
 
 	it('serves an exact-URL cache hit without invoking SvelteKit, keeping its CSP and reapplying security headers', async () => {
 		const cache = cacheHarness(html('cached', { headers: { 'content-security-policy': KIT_CSP } }));
-		const request = event('https://transit.yesid.dev/fr/metrics/archive?grain=week', { cache });
+		const request = event(`${DEFAULT_SITE_ORIGIN}/fr/metrics/archive?grain=week`, { cache });
 		const resolve = vi.fn(async () => html('fresh'));
 
 		const response = await handle({ event: request, resolve });
 
 		expect(await response.text()).toBe('cached');
-		expect(cache.open).toHaveBeenCalledWith('transit-html-v1');
+		// The build's own version, so another build's pages are never served.
+		expect(cache.open).toHaveBeenCalledWith('transit-html-v1-build-7');
 		expect(cache.defaultMatch).not.toHaveBeenCalled();
 		expect(cache.defaultPut).not.toHaveBeenCalled();
 		expect(resolve).not.toHaveBeenCalled();
 		expect(cache.match).toHaveBeenCalledTimes(1);
 		const key = cache.match.mock.calls[0]?.[0] as Request;
 		expect(key.method).toBe('GET');
-		expect(key.url).toBe('https://transit.yesid.dev/fr/metrics/archive?grain=week');
+		expect(key.url).toBe(`${DEFAULT_SITE_ORIGIN}/fr/metrics/archive?grain=week`);
 		expect(response.headers.get('x-transit-edge-cache')).toBe('HIT');
 		expect(response.headers.get('cache-control')).toBe(BROWSER_CACHE);
 		expect(response.headers.get('content-security-policy')).toBe(KIT_CSP);
@@ -353,8 +449,8 @@ describe('server HTML edge cache', () => {
 	it('bypasses cached HTML for a server-data request with the same normalized URL', async () => {
 		const cache = cacheHarness(html('<h1>cached document</h1>'));
 		const request = {
-			...event('https://transit.yesid.dev/fr/metrics/archive/__data.json', { cache }),
-			url: new URL('https://transit.yesid.dev/fr/metrics/archive'),
+			...event(`${DEFAULT_SITE_ORIGIN}/fr/metrics/archive/__data.json`, { cache }),
+			url: new URL(`${DEFAULT_SITE_ORIGIN}/fr/metrics/archive`),
 			isDataRequest: true,
 		};
 		const payload = { type: 'data', nodes: [] };
@@ -377,7 +473,7 @@ describe('server HTML edge cache', () => {
 
 	it('stores a safe anonymous HTML miss for 30 seconds and lets browsers keep it only to revalidate', async () => {
 		const cache = cacheHarness();
-		const request = event('https://transit.yesid.dev/lines/24?tab=detail', { cache });
+		const request = event(`${DEFAULT_SITE_ORIGIN}/lines/24?tab=detail`, { cache });
 		const resolve = vi.fn(async () =>
 			html('fresh', { headers: { 'content-security-policy': KIT_CSP } }),
 		);
@@ -391,7 +487,7 @@ describe('server HTML edge cache', () => {
 		expect(cache.put).toHaveBeenCalledTimes(1);
 		expect(cache.waitUntil).toHaveBeenCalledTimes(1);
 		const [key, stored] = cache.put.mock.calls[0] as [Request, Response];
-		expect(key.url).toBe('https://transit.yesid.dev/lines/24?tab=detail');
+		expect(key.url).toBe(`${DEFAULT_SITE_ORIGIN}/lines/24?tab=detail`);
 		expect(key.method).toBe('GET');
 		expect(stored.headers.get('content-security-policy')).toBe(KIT_CSP);
 		expect(stored.headers.get('cache-control')).toBe('public, max-age=0, s-maxage=30');
@@ -400,7 +496,7 @@ describe('server HTML edge cache', () => {
 
 	it('says how the page asked its questions, but not in the copy kept for later requests', async () => {
 		const cache = cacheHarness();
-		const request = event('https://transit.yesid.dev/lines/24?tab=detail', { cache });
+		const request = event(`${DEFAULT_SITE_ORIGIN}/lines/24?tab=detail`, { cache });
 		// Load functions see their own copy of the event, with the same request.
 		vi.mocked(getRequestEvent).mockReturnValue({ ...request } as ReturnType<
 			typeof getRequestEvent
@@ -437,7 +533,7 @@ describe('server HTML edge cache', () => {
 		['request no-store', { 'cache-control': 'no-store' }],
 	])('bypasses both cache reads and writes for %s requests', async (_label, headers) => {
 		const cache = cacheHarness(html('cached'));
-		const request = event('https://transit.yesid.dev/metrics/archive', { cache, headers });
+		const request = event(`${DEFAULT_SITE_ORIGIN}/metrics/archive`, { cache, headers });
 		const resolve = vi.fn(async () => html('fresh'));
 
 		const response = await handle({ event: request, resolve });
@@ -457,7 +553,7 @@ describe('server HTML edge cache', () => {
 		['GET', html('cookie', { headers: { 'set-cookie': 'session=secret' } })],
 	] as const)('does not store an unsafe %s response variant', async (method, resolved) => {
 		const cache = cacheHarness();
-		const request = event('https://transit.yesid.dev/metrics/archive', { cache, method });
+		const request = event(`${DEFAULT_SITE_ORIGIN}/metrics/archive`, { cache, method });
 
 		await handle({ event: request, resolve: vi.fn(async () => resolved) });
 
@@ -466,7 +562,7 @@ describe('server HTML edge cache', () => {
 
 	it('keeps a streamed document that still needs its CSP nonce out of both downstream and edge caches', async () => {
 		const cache = cacheHarness();
-		const request = event('https://transit.yesid.dev/metrics/archive', { cache });
+		const request = event(`${DEFAULT_SITE_ORIGIN}/metrics/archive`, { cache });
 		// SvelteKit sets no ETag when load results stream after the headers.
 		const resolve = vi.fn(async () =>
 			html('<script nonce="test">start()</script>', {
@@ -487,7 +583,7 @@ describe('server HTML edge cache', () => {
 
 	it('names a whole page’s own scripts by hash, so the edge and browser can keep it', async () => {
 		const cache = cacheHarness();
-		const request = event('https://transit.yesid.dev/metrics/archive', { cache });
+		const request = event(`${DEFAULT_SITE_ORIGIN}/metrics/archive`, { cache });
 		const body = [
 			'<script>boot()</script>',
 			'<script nonce="r4nd0m+/=">kit.start({ a: "<\\u002Fscript>" })</script>',
@@ -520,7 +616,7 @@ describe('server HTML edge cache', () => {
 	it('gives the same hashed page the same ETag on every render, so revalidation can answer 304', async () => {
 		const render = (nonce: string) =>
 			handle({
-				event: event('https://transit.yesid.dev/metrics/archive'),
+				event: event(`${DEFAULT_SITE_ORIGIN}/metrics/archive`),
 				resolve: vi.fn(async () =>
 					html(`<script nonce="${nonce}">start()</script>`, {
 						headers: { 'content-security-policy': nonceCsp(nonce), etag: `"${nonce}"` },
@@ -554,7 +650,7 @@ describe('server HTML edge cache', () => {
 	])('keeps the nonce and stays uncached with %s', async (_case, body, csp) => {
 		const cache = cacheHarness();
 		const response = await handle({
-			event: event('https://transit.yesid.dev/metrics/archive', { cache }),
+			event: event(`${DEFAULT_SITE_ORIGIN}/metrics/archive`, { cache }),
 			resolve: vi.fn(async () =>
 				html(body, { headers: { 'content-security-policy': csp, etag: '"x"' } }),
 			),
@@ -569,7 +665,7 @@ describe('server HTML edge cache', () => {
 		const cache = cacheHarness();
 		const pageHtml = '<script nonce="n1">start()</script>';
 		const first = await handle({
-			event: event('https://transit.yesid.dev/metrics/archive', { cache }),
+			event: event(`${DEFAULT_SITE_ORIGIN}/metrics/archive`, { cache }),
 			resolve: vi.fn(async () =>
 				html(pageHtml, {
 					headers: { 'content-security-policy': nonceCsp('n1'), etag: '"raw-n1"' },
@@ -585,7 +681,7 @@ describe('server HTML edge cache', () => {
 		const hitCache = cacheHarness(stored.clone());
 		const hitResolve = vi.fn(async () => html('should not run'));
 		const hit304 = await handle({
-			event: event('https://transit.yesid.dev/metrics/archive', {
+			event: event(`${DEFAULT_SITE_ORIGIN}/metrics/archive`, {
 				cache: hitCache,
 				headers: { 'if-none-match': `W/${stableEtag}` },
 			}),
@@ -600,7 +696,7 @@ describe('server HTML edge cache', () => {
 		// 2. Cold SSR MISS with matching If-None-Match -> populates cache and answers 304.
 		const missCache = cacheHarness();
 		const miss304 = await handle({
-			event: event('https://transit.yesid.dev/metrics/archive', {
+			event: event(`${DEFAULT_SITE_ORIGIN}/metrics/archive`, {
 				cache: missCache,
 				headers: { 'if-none-match': stableEtag! },
 			}),
@@ -621,7 +717,7 @@ describe('server HTML edge cache', () => {
 	it('keeps a discovery-failure fallback uncached after hashing its scripts', async () => {
 		const cache = cacheHarness();
 		const response = await handle({
-			event: event('https://transit.yesid.dev/metrics/archive', { cache }),
+			event: event(`${DEFAULT_SITE_ORIGIN}/metrics/archive`, { cache }),
 			resolve: vi.fn(async () =>
 				html('<script nonce="abc">start()</script>', {
 					headers: {
@@ -639,7 +735,7 @@ describe('server HTML edge cache', () => {
 	});
 
 	it.each([
-		['https://transit.yesid.dev/fr?provider=stm', '/[[lang=locale]]'],
+		[`${DEFAULT_SITE_ORIGIN}/fr?provider=stm`, '/[[lang=locale]]'],
 		['https://transit1.yesid.dev/lines/24', '/[[lang=locale]]/lines/[id]'],
 		['http://127.0.0.1:4317/lines/24', '/[[lang=locale]]/lines/[id]'],
 		['http://127.0.0.1:4317/fr/lines/24?frameMode=record', '/[[lang=locale]]/lines/[id]'],
@@ -713,6 +809,55 @@ describe('server HTML edge cache', () => {
 		},
 	);
 
+	it.each([
+		['a vehicle that is still waiting', true, 'no-store, no-transform', 'identity'],
+		['any other streamed page', undefined, 'no-store', null],
+	])('keeps the first byte of %s from being held back', async (_, waiting, control, encoding) => {
+		const cache = cacheHarness();
+		const request = event(`${DEFAULT_SITE_ORIGIN}/vehicle/40067?frameMode=live`, {
+			routeId: '/[[lang=locale]]/vehicle/[id]',
+			cache,
+		});
+		const response = await handle({
+			event: request,
+			resolve: vi.fn(async () => {
+				// The page's load says so before the document is rendered.
+				if (waiting) request.locals.waiting = waiting;
+				return html('<script nonce="test">start()</script>', {
+					headers: { 'content-security-policy': "script-src 'self' 'nonce-test'" },
+				});
+			}),
+		});
+		expect(response.headers.get('cache-control')).toBe(control);
+		expect(response.headers.get('content-encoding')).toBe(encoding);
+		expect(cache.put).not.toHaveBeenCalled();
+	});
+
+	it('keeps a Live vehicle page that arrives whole at the edge and in the browser', async () => {
+		const cache = cacheHarness();
+		const request = event(`${DEFAULT_SITE_ORIGIN}/vehicle/40067?frameMode=live`, {
+			routeId: '/[[lang=locale]]/vehicle/[id]',
+			cache,
+		});
+		const response = await handle({
+			event: request,
+			resolve: vi.fn(async () =>
+				html('<script nonce="abc">start()</script>', {
+					headers: {
+						'content-security-policy': "script-src 'self' 'nonce-abc'",
+						etag: '"per-render"',
+					},
+				}),
+			),
+		});
+		await Promise.all(cache.writes);
+		expect(response.headers.get('cache-control')).toBe('public, max-age=0, must-revalidate');
+		expect(response.headers.get('etag')).toBeTruthy();
+		expect(response.headers.get('content-encoding')).toBeNull();
+		expect(response.headers.get('x-transit-edge-cache')).toBe('MISS');
+		expect(cache.put).toHaveBeenCalledOnce();
+	});
+
 	it('delivers each gzip chunk while the next section is still pending', async () => {
 		const request = event('https://transit1.yesid.dev/stops', {
 			routeId: '/[[lang=locale]]/stops',
@@ -771,7 +916,7 @@ describe('server HTML edge cache', () => {
 
 	it('marks 307 temporary redirects no-store even when provider is explicit', async () => {
 		const response = await handle({
-			event: event('https://transit.yesid.dev/?provider=city-b'),
+			event: event(`${DEFAULT_SITE_ORIGIN}/?provider=city-b`),
 			resolve: vi.fn(
 				async () =>
 					new Response(null, {
@@ -786,7 +931,7 @@ describe('server HTML edge cache', () => {
 
 	it('uses a cached GET representation for HEAD without returning a body', async () => {
 		const cache = cacheHarness(html('cached'));
-		const request = event('https://transit.yesid.dev/metrics/archive', { cache, method: 'HEAD' });
+		const request = event(`${DEFAULT_SITE_ORIGIN}/metrics/archive`, { cache, method: 'HEAD' });
 		const resolve = vi.fn(async () => html('fresh'));
 
 		const response = await handle({ event: request, resolve });
@@ -804,7 +949,7 @@ describe('server HTML edge cache', () => {
 		const resolve = vi.fn(async () => html('fresh'));
 
 		const response = await handle({
-			event: event('https://transit.yesid.dev/metrics/archive', { cache: readFailure }),
+			event: event(`${DEFAULT_SITE_ORIGIN}/metrics/archive`, { cache: readFailure }),
 			resolve,
 		});
 		await expect(Promise.all(readFailure.writes)).resolves.toBeDefined();
@@ -845,7 +990,7 @@ describe('server HTML edge cache', () => {
 		// A cold click with campaign tracking params renders with event.url intact (Plausible sees
 		// ?ref= and ?utm_*) and does NOT store tracking-tainted HTML in the shared edge cache.
 		const coldCampaignEvent = event(
-			'https://transit.yesid.dev/network?utm_source=reddit&provider=stm&ref=mtl&frameMode=live&fbclid=fb123&gclid=g456&igshid=ig7&mc_cid=c1&mc_eid=e1&UTM_CAMPAIGN=launch',
+			`${DEFAULT_SITE_ORIGIN}/network?utm_source=reddit&provider=stm&ref=mtl&frameMode=live&fbclid=fb123&gclid=g456&igshid=ig7&mc_cid=c1&mc_eid=e1&UTM_CAMPAIGN=launch`,
 			{ cache: keyedCache },
 		);
 		const coldCampaign = await handle({ event: coldCampaignEvent, resolve });
@@ -860,7 +1005,7 @@ describe('server HTML edge cache', () => {
 
 		// A clean canonical request populates the shared edge cache under the normalized key.
 		const canonical = await handle({
-			event: event('https://transit.yesid.dev/network?provider=stm&frameMode=live', {
+			event: event(`${DEFAULT_SITE_ORIGIN}/network?provider=stm&frameMode=live`, {
 				cache: keyedCache,
 			}),
 			resolve,
@@ -871,17 +1016,17 @@ describe('server HTML edge cache', () => {
 		expect(canonical.headers.get('x-transit-edge-cache')).toBe('MISS');
 		expect(await canonical.text()).toBe('rendered:?provider=stm&frameMode=live');
 		expect([...store.keys()]).toEqual([
-			'https://transit.yesid.dev/network?frameMode=live&provider=stm',
+			`${DEFAULT_SITE_ORIGIN}/network?frameMode=live&provider=stm`,
 		]);
 
 		// Subsequent visitors with tracking params or reordered functional params get an edge HIT
 		// serving clean canonical HTML (never leaking another visitor's click IDs) while keeping
 		// event.url untouched for client analytics.
 		for (const variant of [
-			'https://transit.yesid.dev/network?frameMode=live&provider=stm',
-			'https://transit.yesid.dev/network?frameMode=live&provider=stm&ref=linkedin',
-			'https://transit.yesid.dev/network?provider=stm&utm_medium=social&utm_term=bus&utm_content=hero&frameMode=live',
-			'https://transit.yesid.dev/network?fbclid=other999&provider=stm&frameMode=live',
+			`${DEFAULT_SITE_ORIGIN}/network?frameMode=live&provider=stm`,
+			`${DEFAULT_SITE_ORIGIN}/network?frameMode=live&provider=stm&ref=linkedin`,
+			`${DEFAULT_SITE_ORIGIN}/network?provider=stm&utm_medium=social&utm_term=bus&utm_content=hero&frameMode=live`,
+			`${DEFAULT_SITE_ORIGIN}/network?fbclid=other999&provider=stm&frameMode=live`,
 		]) {
 			const variantEvent = event(variant, { cache: keyedCache });
 			const hit = await handle({ event: variantEvent, resolve });
@@ -894,11 +1039,11 @@ describe('server HTML edge cache', () => {
 
 		// Distinct functional params must never collide in the HTML edge cache.
 		for (const distinct of [
-			'https://transit.yesid.dev/network?provider=ttc&frameMode=live',
-			'https://transit.yesid.dev/metrics/archive?provider=stm&grain=week&from=2026-11-01&to=2026-11-07',
-			'https://transit.yesid.dev/metrics/archive?provider=stm&grain=day&from=2026-11-01&to=2026-11-07',
-			'https://transit.yesid.dev/metrics/archive?provider=stm&line=80&stop=51234&mapLayer=stops',
-			'https://transit.yesid.dev/metrics/archive?provider=stm&line=24&stop=51234&mapLayer=stops',
+			`${DEFAULT_SITE_ORIGIN}/network?provider=ttc&frameMode=live`,
+			`${DEFAULT_SITE_ORIGIN}/metrics/archive?provider=stm&grain=week&from=2026-11-01&to=2026-11-07`,
+			`${DEFAULT_SITE_ORIGIN}/metrics/archive?provider=stm&grain=day&from=2026-11-01&to=2026-11-07`,
+			`${DEFAULT_SITE_ORIGIN}/metrics/archive?provider=stm&line=80&stop=51234&mapLayer=stops`,
+			`${DEFAULT_SITE_ORIGIN}/metrics/archive?provider=stm&line=24&stop=51234&mapLayer=stops`,
 		]) {
 			const miss = await handle({ event: event(distinct, { cache: keyedCache }), resolve });
 			await Promise.all(writes.splice(0));

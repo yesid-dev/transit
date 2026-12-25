@@ -535,7 +535,8 @@ export function createRecordMapSession(input: RecordMapSessionInput) {
 					for (const id of answer.stop) allowedStopIds[id] = true;
 				}
 				for (const id of stopLines) {
-					const dirs = routeDirections?.[id];
+					const dirs =
+						routeDirections && Object.hasOwn(routeDirections, id) ? routeDirections[id] : undefined;
 					if (dirs?.length) {
 						for (const dir of dirs) {
 							if (scopedDirection && String(dir.dir) !== scopedDirection) continue;
@@ -548,12 +549,12 @@ export function createRecordMapSession(input: RecordMapSessionInput) {
 				}
 				if (hasFallbackLine && !scopedDirection) {
 					for (const stop of stops) {
-						if (stop.routes?.some((routeId) => fallbackLineLookup[routeId])) {
+						if (stop.routes?.some((routeId) => Object.hasOwn(fallbackLineLookup, routeId))) {
 							allowedStopIds[stop.id] = true;
 						}
 					}
 				}
-				scopedStops = stops.filter((stop) => allowedStopIds[stop.id]);
+				scopedStops = stops.filter((stop) => Object.hasOwn(allowedStopIds, stop.id));
 			}
 			built = recordStops(scopedStops, answer, (stop) =>
 				Boolean(
@@ -687,7 +688,7 @@ export function createRecordMapSession(input: RecordMapSessionInput) {
 		const bestRaw: Record<string, number> = {};
 		const recordBetter = (stopId: string | undefined, value: number) => {
 			if (!stopId || !wanted.has(stopId)) return;
-			const current = bestRaw[stopId];
+			const current = Object.hasOwn(bestRaw, stopId) ? bestRaw[stopId] : undefined;
 			if (current === undefined || (speedLayer ? value < current : value > current)) {
 				bestRaw[stopId] = value;
 			}

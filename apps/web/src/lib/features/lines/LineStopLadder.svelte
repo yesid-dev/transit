@@ -58,14 +58,18 @@
 			.toSorted((a, b) => Number(a.key.stop_sequence) - Number(b.key.stop_sequence)),
 	);
 	const reading = $derived(
-		stopLadderChart({ ...series, cells: rows }, title, locale, (id) => ({
-			name: stopNames[id] ? stopDisplayName(stopNames[id]) : id,
-			code: stopCodes[id],
-			timingPoint: stopTimepoints?.[id],
-			href: stopNames[id]
-				? carryFrameState(localizeHref(routeFor({ kind: 'stop', id }), locale, city), pinned)
-				: undefined,
-		})),
+		stopLadderChart({ ...series, cells: rows }, title, locale, (id) => {
+			const knownName = Object.hasOwn(stopNames, id) ? stopNames[id] : undefined;
+			return {
+				name: knownName ? stopDisplayName(knownName) : id,
+				code: Object.hasOwn(stopCodes, id) ? stopCodes[id] : undefined,
+				timingPoint:
+					stopTimepoints && Object.hasOwn(stopTimepoints, id) ? stopTimepoints[id] : undefined,
+				href: knownName
+					? carryFrameState(localizeHref(routeFor({ kind: 'stop', id }), locale, city), pinned)
+					: undefined,
+			};
+		}),
 	);
 	const threshold = { value: 300, label: t('5 minutes late', '5 minutes de retard') };
 	const stretch = $derived(delayBuilds(rows));

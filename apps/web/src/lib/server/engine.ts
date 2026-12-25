@@ -157,8 +157,9 @@ export function getRecordAnswer<const Q extends RecordQuery>(
 	query: Q,
 	period: EnginePeriod,
 	order?: RecordOrder,
+	signal?: AbortSignal,
 ) {
-	return periodQuery(query.path, period, query.parameters, answerSchema(query), undefined, order);
+	return periodQuery(query.path, period, query.parameters, answerSchema(query), signal, order);
 }
 
 /** One /measure answer without a group, with its counts by name. */

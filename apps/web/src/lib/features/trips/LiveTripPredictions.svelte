@@ -30,7 +30,7 @@
 		inSheet?: boolean;
 	} = $props();
 	const copy = $derived(tripCopy[locale]);
-	const trip = $derived(report.trips[id]);
+	const trip = $derived(Object.hasOwn(report.trips, id) ? report.trips[id] : undefined);
 	const predictions = $derived(trip?.stops ?? []);
 	const csv = $derived(
 		trip

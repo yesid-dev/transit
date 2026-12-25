@@ -43,7 +43,10 @@ function routesOf(key: string, city: CityId, line: string, project: Project) {
 		.then(([map]) => {
 			// No answer, or one the reader couldn't ask for (null): the next card tries again.
 			if (!map && latest?.key === key) latest = undefined;
-			return routePaths(map?.route_shapes[line] ?? [], project);
+			return routePaths(
+				(map && Object.hasOwn(map.route_shapes, line) ? map.route_shapes[line] : undefined) ?? [],
+				project,
+			);
 		});
 	latest = { key, routes };
 	return routes;

@@ -44,7 +44,8 @@ export const GET: RequestHandler = async (event) => {
 	return new Response(buildSitemapXml(config, entities), {
 		headers: {
 			'content-type': 'application/xml; charset=utf-8',
-			'cache-control': complete ? SITEMAP_CACHE_CONTROL : 'no-store',
+			// The empty sitemap of a host that must not be indexed is never kept: the host may change role.
+			'cache-control': config.indexing && complete ? SITEMAP_CACHE_CONTROL : 'no-store',
 		},
 	});
 };

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { test } from "node:test";
 import { isRecord, parsePublicCityCatalog } from "../../../contracts/v2.ts";
 import { LAST_GOOD_TTL } from "../src/answer-cache.ts";
@@ -1536,7 +1537,7 @@ test("public callers cannot opt in to retries and short record budgets are respe
 
 test("rate limiting keys on hashed client IP and only runs for cache misses", async (t) => {
   const f = fixture(t);
-  const config = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
+  const config = readFileSync(resolve(import.meta.dirname, "../wrangler.toml"), "utf8");
   const limit = Number(config.match(/simple = \{ limit = (\d+), period = 60 \}/)?.[1]);
   // Three Line records of 16 questions, each on two periods, plus the catalog and timetable reads.
   assert.ok(limit >= 3 * 2 * 16 + 4);
@@ -1712,7 +1713,7 @@ test("fresh and cached public catalogs expose only canonical v2 basemap URLs", a
   }))!;
   f.cities.default_provider = parsed.default_provider;
   f.cities.providers = parsed.providers;
-  const expected = JSON.parse(readFileSync(new URL("./fixtures/cities-basemaps.golden.json", import.meta.url), "utf8"));
+  const expected = JSON.parse(readFileSync(resolve(import.meta.dirname, "./fixtures/cities-basemaps.golden.json"), "utf8"));
   for (let request = 0; request < 2; request++) {
     assert.deepEqual(await (await f.fetch("/v2/cities")).json(), expected);
   }
@@ -2424,7 +2425,7 @@ test("live KPIs bill admission once on cold miss and match kpis-v1 examples", as
   assert.equal(KPI_VEHICLE_LIVE_AGE_LIMIT_SECONDS, 60);
 
   const examples = JSON.parse(readFileSync(
-    new URL("./fixtures/kpis-v1.examples.json", import.meta.url),
+    resolve(import.meta.dirname, "./fixtures/kpis-v1.examples.json"),
     "utf8",
   ));
   for (const example of examples.examples) {
@@ -3180,7 +3181,7 @@ test("forwards route_type on standard measure and ranking queries, caches separa
 // Every question's cache keys, lifetimes and stored-answer keys, recorded before the question
 // catalogue moved to the Engine. A changed key would discard every stored answer in production.
 // Record again only after an intended change, with TRANSIT_RECORD_QUESTION_BEHAVIOUR=1.
-const CACHE_BASELINE = new URL("./fixtures/question-cache-keys.json", import.meta.url);
+const CACHE_BASELINE = resolve(import.meta.dirname, "./fixtures/question-cache-keys.json");
 const CACHE_QUESTIONS = [
   MEASURE,
   `${MEASURE}&format=csv&lang=fr`,

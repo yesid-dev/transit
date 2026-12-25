@@ -336,4 +336,15 @@ describe('mapFilterController', () => {
 		h.controller.chooseOnMap(null);
 		expect(h.navigate).not.toHaveBeenCalled();
 	});
+
+	it.each(['constructor', 'toString', '__proto__'] as const)(
+		'returns no readingDirections when the route query names an inherited Object property (%s)',
+		(protoKey) => {
+			const h = setup({
+				initialHref: `http://localhost/map?route=${protoKey}`,
+			});
+
+			expect(h.controller.readingDirections).toEqual([]);
+		},
+	);
 });

@@ -149,7 +149,10 @@
 
 	function directionLabel(routeId: string | null, dir: 0 | 1): string {
 		if (routeId) {
-			const headsign = directionHeadsigns(routeDirections[routeId])[dir];
+			const directions = Object.hasOwn(routeDirections, routeId)
+				? routeDirections[routeId]
+				: undefined;
+			const headsign = directionHeadsigns(directions)[dir];
 			if (headsign) return display.toward(headsign, locale, false);
 		}
 		return t(`Direction ${dir}`, `Direction ${dir}`);

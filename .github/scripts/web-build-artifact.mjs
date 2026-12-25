@@ -47,10 +47,11 @@ const required = (env, name, pattern) => {
   return value;
 };
 
-function publicEnvironment(target) {
+/** The public values a build is sealed with; every restore must present the same ones. */
+export function publicEnvironment(target) {
   if (target !== "production") throw new Error("Invalid TRANSIT_BUILD_TARGET");
   return {
-    PUBLIC_SITE_ORIGIN: "https://transit.yesid.dev",
+    PUBLIC_SITE_ORIGIN: "https://transitstats.ca",
     PUBLIC_INDEXING: "true",
   };
 }

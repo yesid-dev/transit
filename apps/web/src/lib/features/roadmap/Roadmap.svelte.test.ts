@@ -48,6 +48,9 @@ it.each(['en', 'fr'] as const)(
 		for (const network of ROADMAP_NETWORKS.capturingPending) {
 			expect(jan8).toHaveTextContent(network.labels[locale].operator);
 		}
+		expect(jan8).toHaveTextContent("TACL (L'inter), Laurentides");
+		expect(dec25?.textContent).not.toContain('city_of:');
+		expect(jan8?.textContent).not.toContain('city_of:');
 		expect(container.textContent).not.toMatch(/\u2014|\bagence\b/iu);
 	},
 );

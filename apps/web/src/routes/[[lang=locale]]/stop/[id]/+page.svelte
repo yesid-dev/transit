@@ -121,10 +121,12 @@
 		confirming={data.confirming}
 		view={data.frameLive ? 'live' : 'record'}
 		waiting={data.frameLive
-			? { shape: 'reading', live: true }
+			? { shape: { shape: 'answer', actions: false }, liveAnswer: true }
 			: { shape: { shape: 'answer', comparison: true } }}
-		heading={{ ...title, awaits: data.schedule ? undefined : 'stopCode' }}
 	>
+		{#snippet heading()}
+			<ScreenTitle {...title} awaits={data.schedule ? undefined : 'stopCode'} dot={false} />
+		{/snippet}
 		{@render stopContent()}
 	</ConfirmSubject>
 {:else}

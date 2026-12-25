@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
+	import ConfirmSubject from '#lib/features/record/ConfirmSubject.svelte';
 	import RecordScreen from '#lib/features/record/RecordScreen.svelte';
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
 	import LineMapEntry from '#lib/features/mapEntry/LineMapEntry.svelte';
@@ -247,8 +248,11 @@
 		return departureLateStatement(answer, data.lang);
 	}
 	const stop = (id: string) => ({
-		name: data.stopNames[id] ? stopDisplayName(data.stopNames[id]) : id,
-		code: data.stopCodes[id],
+		name:
+			Object.hasOwn(data.stopNames, id) && data.stopNames[id]
+				? stopDisplayName(data.stopNames[id])
+				: id,
+		code: Object.hasOwn(data.stopCodes, id) ? data.stopCodes[id] : undefined,
 		href: stopHref(id),
 	});
 	type MissedRow = { id: string; label: string; cancelled: number | null; missing: number | null };
@@ -691,135 +695,161 @@
 	{/await}
 {/snippet}
 
-<Surface>
-	<RecordScreen>
-		<div data-slot="screen-content">
-			{#if data.mode === 'live'}
-				<RecordGroup class="gap-(--space-card-gap) py-(--space-card-gap)">
-					<div data-screen-intro class="min-[1280px]:-mb-4">{@render heading()}</div>
-					<!-- Drawn once: the report fills it when it arrives, and the map card never leaves it. -->
-					{@const report = liveTrips()}
-					{@const trips = report?.value?.trips ?? []}
-					{@const selected = report?.value?.selected ?? (trips.length === 1 ? trips[0] : null)}
-					<div data-slot="screen-answer" class="live-answer min-[1280px]:-mb-4">
-						{#if !report}
-							<RecordPending
-								locale={data.lang}
-								shape={{ shape: 'answer', actions: false, stamp: false }}
-								live
-							/>
-						{:else if selected && data.v1}
-							<RecordAnswer
-								value={clock}
-								sentence={direction ?? t('Reported predictions', 'Prévisions communiquées')}
-								locale={data.lang}
-							/>
-						{:else if !trips.length && beforeDeparture}
-							<RecordAnswer
-								value={clock}
-								sentence={t('Scheduled departure', 'Départ prévu')}
-								locale={data.lang}
-							/>
-						{:else}
-							<RecordAnswer
-								value={null}
-								state="no_live_data"
-								locale={data.lang}
-								sentence={trips.length
-									? t(
-											'Choose a trip to see its predictions.',
-											'Choisissez un trajet pour voir ses prévisions.',
-										)
-									: t(
-											'No live data for this departure today.',
-											'Aucune donnée en direct pour ce départ aujourd’hui.',
-										)}
-							/>
-						{/if}
-					</div>
-					{@render lineDoor()}
-					{#if !report}
-						<RecordCard title={tripCopy[data.lang].reportedPredictions}>
-							<RecordPending locale={data.lang} shape={predictionsShape} live />
-						</RecordCard>
-					{:else if selected && data.v1}{#key selected}<DeparturePredictions
-								id={selected}
-								locale={data.lang}
-								stopNames={data.stopNames}
-							/>{/key}
-					{:else}
-						<RecordCard title={tripCopy[data.lang].reportedPredictions}>
-							{#if !trips.length && beforeDeparture}
-								<p>
-									{t(
-										`This departure is scheduled for ${clock}. Live data appears once its vehicle starts reporting.`,
-										`Ce départ est prévu à ${clock}. Les données en direct s’affichent dès que son véhicule commence à transmettre.`,
-									)}
-								</p>
+{#if data.confirming}
+	<ConfirmSubject
+		kind="departure"
+		id={data.identity
+			? JSON.stringify([data.identity.line, data.identity.direction, data.identity.departure])
+			: 'trip'}
+		city={data.city}
+		confirming={data.confirming}
+		parameters={page.url.searchParams.toString()}
+		view={data.mode}
+		waiting={data.mode === 'live'
+			? { shape: { shape: 'answer', actions: false, stamp: false }, live: true }
+			: { shape: 'answer' }}
+		{heading}
+	/>
+{:else}
+	{@render content()}
+{/if}
+
+{#snippet content()}
+	<Surface>
+		<RecordScreen>
+			<div data-slot="screen-content">
+				{#if data.mode === 'live'}
+					<RecordGroup class="gap-(--space-card-gap) py-(--space-card-gap)">
+						<div data-screen-intro class="min-[1280px]:-mb-4">{@render heading()}</div>
+						<!-- Drawn once: the report fills it when it arrives, and the map card never leaves it. -->
+						{@const report = liveTrips()}
+						{@const trips = report?.value?.trips ?? []}
+						{@const selected = report?.value?.selected ?? (trips.length === 1 ? trips[0] : null)}
+						<div data-slot="screen-answer" class="live-answer min-[1280px]:-mb-4">
+							{#if !report}
+								<RecordPending
+									locale={data.lang}
+									shape={{ shape: 'answer', actions: false, stamp: false }}
+									live
+								/>
+							{:else if selected && data.v1}
+								<RecordAnswer
+									value={clock}
+									sentence={direction ?? t('Reported predictions', 'Prévisions communiquées')}
+									locale={data.lang}
+								/>
+							{:else if !trips.length && beforeDeparture}
+								<RecordAnswer
+									value={clock}
+									sentence={t('Scheduled departure', 'Départ prévu')}
+									locale={data.lang}
+								/>
 							{:else}
-								<p>{tripCopy[data.lang].noPredictions}</p>
-								{#if !trips.length && !data.lineMissing && clock}
-									<a
-										class="inline-flex min-h-11 items-center text-primary underline"
-										href={recordHref}
-									>
-										{t('See this departure’s Record', 'Voir le bilan de ce départ')}
-									</a>
-								{/if}
-							{/if}
-						</RecordCard>
-					{/if}
-					{#if trips.length > 1}
-						<ul class="grid gap-2">
-							{#each trips as id (id)}
-								<li>
-									<a
-										class="inline-flex min-h-11 items-center text-primary underline"
-										href={departureLink(id)}
-									>
-										{t(`Prediction report for trip ${id}`, `Rapport de prévisions du trajet ${id}`)}
-									</a>
-								</li>
-							{/each}
-						</ul>
-					{/if}
-				</RecordGroup>
-			{:else if observed}
-				{#await missingLine then missing}
-					{#if missing}
-						<RecordGroup class="gap-(--space-card-gap) py-(--space-card-gap)">
-							<div data-screen-intro class="min-[1280px]:-mb-4">{@render heading()}</div>
-							<div data-slot="screen-answer" class="min-[1280px]:-mb-4">
 								<RecordAnswer
 									value={null}
-									state="unknown"
+									state="no_live_data"
 									locale={data.lang}
-									sentence={t(
-										'This line is not in the current timetable.',
-										'Cette ligne ne figure pas à l’horaire actuel.',
-									)}
+									sentence={trips.length
+										? t(
+												'Choose a trip to see its predictions.',
+												'Choisissez un trajet pour voir ses prévisions.',
+											)
+										: t(
+												'No live data for this departure today.',
+												'Aucune donnée en direct pour ce départ aujourd’hui.',
+											)}
 								/>
-							</div>
-						</RecordGroup>
-					{/if}
-				{/await}
-				{#if missingLine === false}
-					{@render recordBody(observed)}
-				{:else}
-					{#await missingLine}
-						{@render recordBody(observed)}
-					{:then missing}
-						{#if !missing}{@render recordBody(observed)}{/if}
+							{/if}
+						</div>
+						{@render lineDoor()}
+						{#if !report}
+							<RecordCard title={tripCopy[data.lang].reportedPredictions}>
+								<RecordPending locale={data.lang} shape={predictionsShape} live />
+							</RecordCard>
+						{:else if selected && data.v1}{#key selected}<DeparturePredictions
+									id={selected}
+									locale={data.lang}
+									stopNames={data.stopNames}
+								/>{/key}
+						{:else}
+							<RecordCard title={tripCopy[data.lang].reportedPredictions}>
+								{#if !trips.length && beforeDeparture}
+									<p>
+										{t(
+											`This departure is scheduled for ${clock}. Live data appears once its vehicle starts reporting.`,
+											`Ce départ est prévu à ${clock}. Les données en direct s’affichent dès que son véhicule commence à transmettre.`,
+										)}
+									</p>
+								{:else}
+									<p>{tripCopy[data.lang].noPredictions}</p>
+									{#if !trips.length && !data.lineMissing && clock}
+										<a
+											class="inline-flex min-h-11 items-center text-primary underline"
+											href={recordHref}
+										>
+											{t('See this departure’s Record', 'Voir le bilan de ce départ')}
+										</a>
+									{/if}
+								{/if}
+							</RecordCard>
+						{/if}
+						{#if trips.length > 1}
+							<ul class="grid gap-2">
+								{#each trips as id (id)}
+									<li>
+										<a
+											class="inline-flex min-h-11 items-center text-primary underline"
+											href={departureLink(id)}
+										>
+											{t(
+												`Prediction report for trip ${id}`,
+												`Rapport de prévisions du trajet ${id}`,
+											)}
+										</a>
+									</li>
+								{/each}
+							</ul>
+						{/if}
+					</RecordGroup>
+				{:else if observed}
+					{#await missingLine then missing}
+						{#if missing}
+							<RecordGroup class="gap-(--space-card-gap) py-(--space-card-gap)">
+								<div data-screen-intro class="min-[1280px]:-mb-4">{@render heading()}</div>
+								<div data-slot="screen-answer" class="min-[1280px]:-mb-4">
+									<RecordAnswer
+										value={null}
+										state="unknown"
+										locale={data.lang}
+										sentence={t(
+											'This line is not in the current timetable.',
+											'Cette ligne ne figure pas à l’horaire actuel.',
+										)}
+									/>
+								</div>
+							</RecordGroup>
+						{/if}
 					{/await}
+					{#if missingLine === false}
+						{@render recordBody(observed)}
+					{:else}
+						{#await missingLine}
+							{@render recordBody(observed)}
+						{:then missing}
+							{#if !missing}{@render recordBody(observed)}{/if}
+						{/await}
+					{/if}
+				{:else}
+					<RecordGroup class="gap-(--space-card-gap) py-(--space-card-gap)"
+						><div data-screen-intro class="min-[1280px]:-mb-4">
+							{@render heading()}
+						</div></RecordGroup
+					>
 				{/if}
-			{:else}
-				<RecordGroup class="gap-(--space-card-gap) py-(--space-card-gap)"
-					><div data-screen-intro class="min-[1280px]:-mb-4">{@render heading()}</div></RecordGroup
-				>
-			{/if}
-		</div>
-	</RecordScreen>
-</Surface>
+			</div>
+		</RecordScreen>
+	</Surface>
+{/snippet}
 
 <style>
 	/* The answer keeps its rows while it waits: figure and sentence, stamp, counted line and the

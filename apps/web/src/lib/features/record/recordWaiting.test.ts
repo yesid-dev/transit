@@ -91,6 +91,8 @@ describe('the screen live region', () => {
 		],
 		['done', 'en', 'The record is on screen.'],
 		['done', 'fr', 'Le bilan est affiché.'],
+		['live-done', 'en', 'Live reports are on screen.'],
+		['live-done', 'fr', 'Les signalements en direct sont affichés.'],
 		['live', 'en', 'Loading live reports…'],
 		['live', 'fr', 'Chargement des données en direct…'],
 		['live-still', 'en', 'Still loading live reports. Each card fills in when its data arrives.'],

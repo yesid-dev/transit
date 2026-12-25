@@ -83,8 +83,8 @@ test("all public targets must pass before resolving the shared outage", async ()
   });
   assert.equal(result, 0);
   assert.deepEqual(visited, [
-    "https://transit.yesid.dev/health",
-    "https://transit.yesid.dev/",
+    "https://transitstats.ca/health",
+    "https://transitstats.ca/",
     "https://yesid.dev/",
     "https://data.yesid.dev/v2/cities",
   ]);
@@ -197,13 +197,13 @@ test("39-city scheduled probe rotates 5 historical cities and retry stays inside
     alert: (...args) => alerts.push(args),
     fetchFn: async (url) => {
       const target = new URL(url instanceof Request ? url.url : url);
-      if (target.href === "https://transit.yesid.dev/health") return healthy();
+      if (target.href === "https://transitstats.ca/health") return healthy();
       if (target.href === "https://yesid.dev/") {
         return new Response("<html><title>Yesid</title></html>", {
           headers: { "content-type": "text/html" },
         });
       }
-      if (target.href === "https://transit.yesid.dev/") {
+      if (target.href === "https://transitstats.ca/") {
         const denied = admit(9);
         return (
           denied ??

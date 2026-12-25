@@ -1,20 +1,60 @@
-function isPageDataGet(
+import { retryAfterMs, waitWithSignal } from '#lib/live/livePoll.ts';
+
+/** Longest Retry-After wait to honour before giving up on a re-ask. */
+const MAX_RETRY_AFTER_MS = 5_000;
+
+/** The address of a page-data GET without its fragment, or null for any other request. */
+function pageDataAddress(
 	input: RequestInfo | URL,
 	init: RequestInit | undefined,
 	origin: string,
-): boolean {
+): string | null {
 	const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
-	if (method !== 'GET') return false;
+	if (method !== 'GET') return null;
 	let url: URL;
 	try {
 		url = new URL(input instanceof Request ? input.url : input, origin);
 	} catch {
-		return false;
+		return null;
 	}
-	return (
-		url.origin === origin &&
+	url.hash = '';
+	return url.origin === origin &&
 		(url.pathname.endsWith('/__data.json') || url.pathname.endsWith('.html__data.json'))
-	);
+		? url.href
+		: null;
+}
+
+/** Stops a download nobody will read. One that already broke has nothing left to stop. */
+export function cancelBody(body: { cancel: () => Promise<void> } | null | undefined): void {
+	void body?.cancel().catch(() => {});
+}
+
+/** Page data already fetched and checked, by its exact address. */
+export type PageAnswers = Map<string, Response>;
+/** What the latest reload prepared. SvelteKit's request for one of them gets it, once. */
+let prepared: PageAnswers = new Map();
+
+/** Cancels the answers nobody took and forgets them, so that none can be served afterwards. */
+export function dropAnswers(answers: PageAnswers): void {
+	for (const { body } of answers.values()) cancelBody(body);
+	answers.clear();
+}
+
+/** Lends checked answers to SvelteKit's next requests. A reload overtakes the one before it. */
+export function prepareAnswers(answers: PageAnswers): void {
+	if (prepared !== answers) dropAnswers(prepared);
+	prepared = answers;
+}
+
+function takePrepared(address: string): Response | undefined {
+	const answer = prepared.get(address);
+	prepared.delete(address);
+	return answer;
+}
+
+function isRequestAborted(input: RequestInfo | URL, init: RequestInit | undefined): boolean {
+	if (init?.signal?.aborted) return true;
+	return input instanceof Request && input.signal.aborted;
 }
 
 function isAborted(
@@ -22,8 +62,7 @@ function isAborted(
 	input: RequestInfo | URL,
 	init: RequestInit | undefined,
 ): boolean {
-	if (init?.signal?.aborted) return true;
-	if (input instanceof Request && input.signal.aborted) return true;
+	if (isRequestAborted(input, init)) return true;
 	return (
 		typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError'
 	);
@@ -34,6 +73,20 @@ function isJsonResponse(response: Response): boolean {
 		response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() ===
 		'application/json'
 	);
+}
+
+function isPlatformErrorResponse(response: Response): boolean {
+	if (isJsonResponse(response)) return false;
+	return response.status === 429 || (response.status >= 500 && response.status <= 599);
+}
+
+/** Milliseconds to wait before re-asking, or null when Retry-After is long or unreadable. */
+function retryDelayMs(response: Response): number | null {
+	const header = response.headers.get('retry-after');
+	if (header === null || header.trim() === '') return 0;
+	const ms = retryAfterMs(header);
+	if (ms === null || ms > MAX_RETRY_AFTER_MS) return null;
+	return ms;
 }
 
 async function fetchPageData(
@@ -52,7 +105,7 @@ function reportNonJsonServerError(
 	response: Response,
 	onServerError: ((status: number) => void) | undefined,
 ): Response {
-	if (response.status >= 500 && response.status <= 599 && !isJsonResponse(response)) {
+	if (isPlatformErrorResponse(response)) {
 		try {
 			onServerError?.(response.status);
 		} catch {
@@ -63,7 +116,7 @@ function reportNonJsonServerError(
 }
 
 export interface PageDataFetchObservers {
-	readonly onRetry?: (error: unknown) => void;
+	readonly onRetry?: (cause: unknown) => void;
 	readonly onServerError?: (status: number) => void;
 }
 
@@ -72,12 +125,19 @@ export interface PageDataFetchObservers {
  * Consume a clone first so a truncated fixed response fails before navigation
  * commits. Keep the original Response and leave deferred streams untouched.
  *
- * One immediate re-ask for a lost or cut page-data GET is bounded and safe: HTTP
- * error responses are returned from the first attempt and never re-asked, and every
- * re-ask is reported (distinguishing a lost connection from a malformed 200 body)
- * so both transport drops and body-format defects stay visible. Non-JSON 5xx answers
- * (for example an edge 502 HTML page) skip SvelteKit's handleError hook, so they are
- * reported here without re-asking.
+ * One re-ask for a page-data GET is bounded and safe when the failure is a transport
+ * or platform condition: a rejected fetch, a truncated or malformed 200 JSON body, a
+ * 429 answer, or a non-JSON 5xx answer (for example an evicted isolate or edge 502
+ * HTML page). Short Retry-After waits (up to 5 s) are honoured before re-asking;
+ * longer or unreadable Retry-After headers skip the re-ask. SvelteKit answers
+ * application load failures as JSON, so any JSON response of any status is returned
+ * from the first attempt and never re-asked. Every re-ask is reported, and any
+ * non-JSON 429 or 5xx returned to SvelteKit is reported here because SvelteKit skips
+ * handleError for non-OK data answers. Never navigate from this wrapper because it
+ * also serves preloads and invalidateAll().
+ *
+ * An answer a reload has already checked (`prepareAnswers`) is served from here, so no
+ * other code ever has to replace `fetch`.
  */
 export function pageDataFetch(
 	fetcher: typeof fetch,
@@ -85,23 +145,39 @@ export function pageDataFetch(
 	observers?: PageDataFetchObservers,
 ): typeof fetch {
 	return async (input, init) => {
-		if (!isPageDataGet(input, init, origin)) return fetcher(input, init);
+		const address = pageDataAddress(input, init, origin);
+		if (address === null) return fetcher(input, init);
+		// SvelteKit asks without a signal. A request with one is a reload checking an answer itself.
+		const ready = init?.signal ? undefined : takePrepared(address);
+		if (ready) return ready;
+		const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+		let retryCause: unknown;
+		let delayMs = 0;
 		try {
-			return reportNonJsonServerError(
-				await fetchPageData(fetcher, input, init),
-				observers?.onServerError,
-			);
+			const first = await fetchPageData(fetcher, input, init);
+			if (!isPlatformErrorResponse(first) || isRequestAborted(input, init)) {
+				return first;
+			}
+			const waitMs = retryDelayMs(first);
+			if (waitMs === null) {
+				return reportNonJsonServerError(first, observers?.onServerError);
+			}
+			cancelBody(first.body);
+			retryCause = first;
+			delayMs = waitMs;
 		} catch (error) {
 			if (isAborted(error, input, init)) throw error;
-			try {
-				observers?.onRetry?.(error);
-			} catch {
-				// Reporting must not stop the single re-ask.
-			}
-			return reportNonJsonServerError(
-				await fetchPageData(fetcher, input, init),
-				observers?.onServerError,
-			);
+			retryCause = error;
 		}
+		if (delayMs > 0) await waitWithSignal(delayMs, signal);
+		try {
+			observers?.onRetry?.(retryCause);
+		} catch {
+			// Reporting must not stop the single re-ask.
+		}
+		return reportNonJsonServerError(
+			await fetchPageData(fetcher, input, init),
+			observers?.onServerError,
+		);
 	};
 }

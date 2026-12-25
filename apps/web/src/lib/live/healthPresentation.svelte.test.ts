@@ -1,4 +1,4 @@
-import { feedIsStale } from '#lib/live/feedHealth.ts';
+import { feedAge, feedIsStale } from '#lib/live/feedHealth.ts';
 import { createMemoryLiveReader } from './__fixtures__/reader';
 const reader = createMemoryLiveReader();
 import { afterEach, expect, it, vi } from 'vitest';
@@ -7,11 +7,21 @@ import { flushSync } from 'svelte';
 import { ManifestSchema, AlertsFileSchema, LiveVehiclesFileSchema } from '#lib/schemas/index.ts';
 import { createLiveStore } from './store.svelte';
 import { livePresentation } from './livePresentation';
+import { configureV1Runtime } from './runtime';
 
 vi.mock('$app/env/public', async () => ({
 	...(await import('./../../tests/publicEnv.ts')).PUBLIC_ENV,
 }));
 afterEach(() => vi.restoreAllMocks());
+// The readings and the store share one frozen clock, so every age is exact at any machine speed.
+// The setup file's clock keeps its module-load time until a store starts, and none starts here.
+const NOW = Date.parse('2026-06-21T12:00:00Z');
+configureV1Runtime({
+	clock: { serverNow: NOW, noteServerEpochMs() {}, subscribe: () => () => {} },
+});
+const secondsAgo = (seconds: number) => new Date(NOW - seconds * 1000).toISOString();
+// An alert capture is late from this age on.
+const ALERTS_LATE_S = 900;
 const manifest = ManifestSchema.parse({
 	provider: 'stm',
 	display_name: 'STM',
@@ -41,14 +51,13 @@ it.each(['en', 'fr'] as const)(
 		try {
 			expect(present().notice.kind).toBe('none');
 			expect(present().stamp).toMatchObject({ ageSeconds: null, isStale: false });
-			const now = new Date();
 			vi.spyOn(reader, 'vehicles').mockResolvedValue(
-				LiveVehiclesFileSchema.parse({ generated_utc: now.toISOString(), vehicles: [] }),
+				LiveVehiclesFileSchema.parse({ generated_utc: secondsAgo(0), vehicles: [] }),
 			);
 			vi.spyOn(reader, 'alerts').mockResolvedValue(
 				AlertsFileSchema.parse({
-					generated_utc: now.toISOString(),
-					feed_captured_utc: new Date(+now - 901000).toISOString(),
+					generated_utc: secondsAgo(0),
+					feed_captured_utc: secondsAgo(ALERTS_LATE_S),
 					alerts: [],
 				}),
 			);
@@ -58,7 +67,7 @@ it.each(['en', 'fr'] as const)(
 			expect(present().notice.kind).toBe('none');
 			expect(present().stamp.isStale).toBe(false);
 			expect(present().stamp.ageSeconds).not.toBeNull();
-			const old = new Date(+now - 901000).toISOString();
+			const old = secondsAgo(ALERTS_LATE_S);
 			vi.mocked(reader.vehicles).mockResolvedValue(
 				LiveVehiclesFileSchema.parse({ generated_utc: old, vehicles: [] }),
 			);
@@ -84,8 +93,7 @@ it('keeps the notice empty while vehicles are pending and alert capture is stale
 		return () => live.stop();
 	});
 	let finish!: (value: ReturnType<typeof LiveVehiclesFileSchema.parse>) => void;
-	const now = new Date();
-	const vehicle = LiveVehiclesFileSchema.parse({ generated_utc: now.toISOString(), vehicles: [] });
+	const vehicle = LiveVehiclesFileSchema.parse({ generated_utc: secondsAgo(0), vehicles: [] });
 	vi.spyOn(reader, 'vehicles').mockReturnValue(
 		new Promise((resolve) => {
 			finish = resolve;
@@ -93,8 +101,8 @@ it('keeps the notice empty while vehicles are pending and alert capture is stale
 	);
 	vi.spyOn(reader, 'alerts').mockResolvedValue(
 		AlertsFileSchema.parse({
-			generated_utc: now.toISOString(),
-			feed_captured_utc: new Date(+now - 901000).toISOString(),
+			generated_utc: secondsAgo(0),
+			feed_captured_utc: secondsAgo(ALERTS_LATE_S),
 			alerts: [],
 		}),
 	);
@@ -115,6 +123,33 @@ it('keeps the notice empty while vehicles are pending and alert capture is stale
 	} finally {
 		finish(vehicle);
 		await pending;
+		dispose();
+	}
+});
+
+it.each([
+	[ALERTS_LATE_S - 1, false],
+	[ALERTS_LATE_S, true],
+])('reads an alert capture %i s old as late: %s', async (seconds, late) => {
+	let live!: ReturnType<typeof createLiveStore>;
+	const dispose = $effect.root(() => {
+		live = createLiveStore(manifest, reader, { families: ['alerts'] });
+		return () => live.stop();
+	});
+	vi.spyOn(reader, 'alerts').mockResolvedValue(
+		AlertsFileSchema.parse({
+			generated_utc: secondsAgo(0),
+			feed_captured_utc: secondsAgo(seconds),
+			alerts: [],
+		}),
+	);
+	try {
+		await live.refresh();
+		flushSync();
+		const { health } = live.familyStates.alerts;
+		expect(feedAge(health)?.seconds).toBe(seconds);
+		expect(feedIsStale(health)).toBe(late);
+	} finally {
 		dispose();
 	}
 });

@@ -73,26 +73,18 @@
 				signLabel: 'STATION',
 				suggestions: localized(copy.notFound.suggestions),
 			};
-		const retrySuggestions = [
-			{
-				href: page.url.origin + page.url.pathname + page.url.search,
-				label: locale === 'fr' ? 'Réessayer' : 'Try again',
-			},
-			{ href: localizeHref('/', locale), label: copy.generic.home },
-		];
-		if (status === 503 && page.error?.code === 'TEMPORARILY_UNAVAILABLE')
-			return {
-				heading: page.error.message || copy.unavailable.heading,
-				body: copy.unavailable.body,
-				illustration: 'none' as const,
-				suggestions: retrySuggestions,
-			};
 		return {
 			label: copy.generic.label,
 			heading: copy.generic.heading,
 			body: copy.generic.body,
 			detail: status < 500 ? page.error?.message : undefined,
-			suggestions: retrySuggestions,
+			suggestions: [
+				{
+					href: page.url.origin + page.url.pathname + page.url.search,
+					label: locale === 'fr' ? 'Réessayer' : 'Try again',
+				},
+				{ href: localizeHref('/', locale), label: copy.generic.home },
+			],
 		};
 	});
 

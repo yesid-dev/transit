@@ -73,7 +73,12 @@
 	import { validCityId } from '#lib/engine/cityId.ts';
 	import { dataPulse } from '#lib/stores/index.ts';
 	import { registerServiceWorker } from '#lib/pwa/register.ts';
-	import { decideFreshnessReload } from '#lib/pwa/appVersion.ts';
+	import {
+		claimFreshnessReload,
+		createFreshnessOnNavigate,
+		decideFreshnessReload,
+		navigateDocument,
+	} from '#lib/pwa/appVersion.ts';
 	import { startVitals } from '#lib/site/vitals.ts';
 
 	import * as env from '$app/env/public';
@@ -370,7 +375,7 @@
 	});
 
 	onMount(() => {
-		if (data.loadSnapshots && data.v1Error && !data.v1) void invalidateAll();
+		if (data.loadSnapshots && data.v1Error && !data.v1 && !confirmsSubject) void invalidateAll();
 
 		if (browser && navigator.serviceWorker) {
 			navigator.serviceWorker.addEventListener('message', (event) => {
@@ -382,7 +387,8 @@
 		void registerServiceWorker({ browser, production: import.meta.env.PROD });
 
 		startAnalytics({
-			domain: env.PUBLIC_PLAUSIBLE_DOMAIN,
+			plausibleSite: env.PUBLIC_PLAUSIBLE_DOMAIN,
+			siteOrigin: siteConfig.siteOrigin,
 			beaconToken: env.PUBLIC_CF_BEACON_TOKEN,
 			providers: data.providers.map((provider) => provider.id),
 			context: () => ({ locale, provider: data.providerId }),
@@ -395,7 +401,14 @@
 		return disposeVitals;
 	});
 
-	onNavigate(viewTransition);
+	onNavigate(
+		createFreshnessOnNavigate({
+			hasNewVersion: () => updated.current,
+			replace: (href) => navigateDocument(href, 'replace'),
+			currentOrigin: () => location.origin,
+			fallback: viewTransition,
+		}),
+	);
 
 	$effect(() => {
 		if (updated.current) window.dispatchEvent(new Event('transit:new-version'));
@@ -428,17 +441,25 @@
 			location.assign(navigation.to.url.href);
 			return;
 		}
-		const decision = decideFreshnessReload({
-			hasNewVersion: updated.current,
-			willUnload: navigation.willUnload,
-			toHref: navigation.to?.url.href ?? null,
-		});
-		if (decision.reload && decision.href) {
-			navigationSeq += 1;
-			routeLoading = true;
-			navigation.cancel();
-			location.href = decision.href;
-			return;
+		// Back and Forward already moved history; cancelling would step it back, so onNavigate reloads in place.
+		if (navigation.type !== 'popstate') {
+			const decision = decideFreshnessReload({
+				hasNewVersion: updated.current,
+				willUnload: navigation.willUnload,
+				toHref: navigation.to?.url.href ?? null,
+			});
+			const userInitiated = navigation.type === 'link' || navigation.type === 'form';
+			if (
+				decision.reload &&
+				decision.href &&
+				(userInitiated || claimFreshnessReload(decision.href))
+			) {
+				navigationSeq += 1;
+				routeLoading = true;
+				navigation.cancel();
+				navigateDocument(decision.href, 'assign');
+				return;
+			}
 		}
 		if (navigation.willUnload || navigation.type === 'leave' || !navigation.to) return;
 		const changesView =
@@ -455,6 +476,8 @@
 			});
 	});
 
+	// A page that is still confirming its subject shows the wait, and loads itself again safely.
+	const confirmsSubject = $derived(Boolean(page.data.confirming));
 	function retryBoot() {
 		void invalidateAll();
 	}
@@ -501,7 +524,7 @@
 					: undefined}
 				class="flex w-full flex-col {isFullBleed ? 'map-flow overflow-hidden' : 'page-flow'}"
 			>
-				{#if data.loadSnapshots && !v1 && !dataIndependentRoute}
+				{#if data.loadSnapshots && !v1 && !dataIndependentRoute && !confirmsSubject}
 					<div class="mx-auto flex h-full max-w-2xl flex-col items-center justify-center gap-4 p-6">
 						<p>{data.provider?.labels[locale].city ?? data.providerId}</p>
 						<EdgeState

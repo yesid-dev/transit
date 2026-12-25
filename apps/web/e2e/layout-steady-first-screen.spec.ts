@@ -220,12 +220,16 @@ for (const [locale, width] of [
 			const response = await page.goto(routePath, { waitUntil: 'commit' });
 			expect(response?.ok()).toBe(true);
 			await expect(page.locator('#method-title')).toBeVisible();
+			// An inline script makes the parser wait for the root stylesheet too, so the first paint can
+			// show the page half parsed. Measure once the parser stands at the gate.
+			await expect(page.locator(`script[src="${gatePath}"]`)).toBeAttached();
 			await paint();
 			const before = await page.evaluate(() => {
 				const section = document.querySelector('[data-slot="page-section"]');
 				const header = document.querySelector('[data-slot="article-header"]');
 				const chrome = document.querySelector('[data-slot="app-frame-chrome"]');
 				return {
+					at: Math.floor(performance.now()),
 					sectionY: section ? Math.round(section.getBoundingClientRect().y) : null,
 					chromeHeight: chrome ? Math.round(chrome.getBoundingClientRect().height) : null,
 					headerMarginTop: header ? getComputedStyle(header).marginTop : null,
@@ -249,9 +253,10 @@ for (const [locale, width] of [
 			expect(delayedRootStylesheets, 'the root stylesheet request was delayed').toBeGreaterThan(0);
 			expect(before.sectionY).toBe(0);
 			expect(after.sectionY).toBe(0);
+			const shifts = after.shifts.filter(({ at }) => at >= before.at);
 			expect(
-				after.shifts.reduce((sum, { value }) => sum + value, 0),
-				JSON.stringify(after.shifts),
+				shifts.reduce((sum, { value }) => sum + value, 0),
+				JSON.stringify(shifts),
 			).toBe(0);
 		} finally {
 			releaseSection();

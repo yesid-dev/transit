@@ -21,7 +21,7 @@ const names: Record<string, readonly string[] | undefined> = methodNames;
 
 /** A measure's name in the reader's language; its ID when the registry has no name for it. */
 export function measureLabel(id: string, lang: Lang) {
-	return names[id]?.[lang === 'fr' ? 1 : 0] ?? id;
+	return (Object.hasOwn(names, id) ? names[id]?.[lang === 'fr' ? 1 : 0] : undefined) ?? id;
 }
 
 /** A downloaded file's header, from the engine's: Measure ID before Measure, source and licence last. */
