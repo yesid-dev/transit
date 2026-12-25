@@ -176,9 +176,17 @@ async function visit(url, fetchFn) {
 /** @param {URL} url */
 const page = (url) => `${url.origin}${url.pathname}${url.search}`;
 
+/** The same page with nothing lost: at most more parameters, such as the nearest city. @param {URL} from @param {URL} to */
+const onlyAddsParameters = (from, to) =>
+  from.pathname === to.pathname &&
+  [...from.searchParams].every(([name, value]) =>
+    to.searchParams.getAll(name).includes(value),
+  );
+
 /**
  * A linked page may redirect once on its own address, and must then answer 200. A link to the
- * product's retired address may first move to the same page on the main one.
+ * product's retired address may first move to the same page on the main one, whose own redirect
+ * may then only add parameters.
  * @param {string} rawUrl
  * @param {string[]} targetHosts
  * @param {typeof fetch} fetchFn
@@ -209,7 +217,8 @@ async function checkAllowedRedirect(rawUrl, targetHosts, fetchFn) {
         next.origin !== target.origin ||
         next.username ||
         next.password ||
-        page(next) === page(target)
+        page(next) === page(target) ||
+        (target !== source && !onlyAddsParameters(target, next))
       )
         return null;
       target = next;

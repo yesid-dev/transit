@@ -1,9 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import wranglerConfig from '../../../../wrangler.toml?raw';
 
-const env = vi.hoisted(() => ({ PUBLIC_PLAUSIBLE_DOMAIN: 'plausible-site.example' }));
+const FIXTURE_ENV = {
+	PUBLIC_PLAUSIBLE_DOMAIN: 'plausible-site.example',
+	PUBLIC_SITE_ORIGIN: 'https://site.example',
+};
+const env = vi.hoisted(() => ({ PUBLIC_PLAUSIBLE_DOMAIN: '', PUBLIC_SITE_ORIGIN: '' }));
 vi.mock('$app/env/public', async () => ({
 	...(await import('../../../tests/publicEnv.ts')).PUBLIC_ENV,
-	PUBLIC_SITE_ORIGIN: 'https://site.example',
+	get PUBLIC_SITE_ORIGIN() {
+		return env.PUBLIC_SITE_ORIGIN;
+	},
 	get PUBLIC_PLAUSIBLE_DOMAIN() {
 		return env.PUBLIC_PLAUSIBLE_DOMAIN;
 	},
@@ -11,6 +18,7 @@ vi.mock('$app/env/public', async () => ({
 const { limit } = vi.hoisted(() => ({ limit: vi.fn() }));
 vi.mock('cloudflare:workers', () => ({ env: { TELEMETRY_RATE_LIMITER: { limit } } }));
 beforeEach(() => {
+	Object.assign(env, FIXTURE_ENV);
 	limit.mockReset().mockResolvedValue({ success: true });
 });
 
@@ -34,7 +42,6 @@ function call(body: unknown, origin = 'https://site.example') {
 
 afterEach(() => {
 	vi.unstubAllGlobals();
-	env.PUBLIC_PLAUSIBLE_DOMAIN = 'plausible-site.example';
 });
 
 describe('POST /relay/e', () => {
@@ -69,6 +76,33 @@ describe('POST /relay/e', () => {
 		const event = { ...pageview, d: new URL(origin).hostname, u: `${origin}/lines` };
 		expect((await call(event, origin)).status).toBe(404);
 		expect(upstream).not.toHaveBeenCalled();
+	});
+
+	// Production's own settings and the real @yesid/analytics/relay, which has a host check of its own.
+	it('sends a visit on transitstats.ca to the existing Plausible site, and none from elsewhere', async () => {
+		const vars = wranglerConfig.split('\n[vars]\n')[1]!.split('\n[')[0]!;
+		for (const name of ['PUBLIC_PLAUSIBLE_DOMAIN', 'PUBLIC_SITE_ORIGIN'] as const)
+			env[name] = new RegExp(`^${name} = "(.*)"$`, 'm').exec(vars)![1]!;
+		const upstream = vi.fn(async () => new Response('ok', { status: 202 }));
+		vi.stubGlobal('fetch', upstream);
+		const event = {
+			n: 'Map Open Live',
+			d: 'transitstats.ca',
+			u: 'https://transitstats.ca/lines/24',
+			r: null,
+			p: { locale: 'fr', theme: 'dark', provider: 'stm', placement: 'line' },
+		};
+
+		expect((await call(event, 'https://transitstats.ca')).status).toBe(202);
+		expect(upstream).toHaveBeenCalledOnce();
+		const [url, init] = upstream.mock.calls[0] as unknown as [string, RequestInit];
+		expect(url).toBe('https://plausible.io/api/event');
+		expect(JSON.parse(init.body as string)).toEqual({ ...event, d: 'transit.yesid.dev' });
+
+		expect((await call(event, 'https://transit.yesid.dev')).status).toBe(404);
+		for (const page of ['https://transit.yesid.dev/lines/24', 'https://example.test/lines/24'])
+			expect((await call({ ...event, u: page }, 'https://transitstats.ca')).status).toBe(400);
+		expect(upstream).toHaveBeenCalledOnce();
 	});
 
 	it('answers 400 to the empty event a deploy check sends', async () => {

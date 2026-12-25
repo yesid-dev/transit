@@ -45,7 +45,9 @@ export const handleError: HandleServerError = ({ kind, error, event }) => {
 };
 
 const HTML_EDGE_TTL_S = 30;
-const HTML_EDGE_CACHE_NAME = 'transit-html-v1';
+// One cache per build: a page names its build's scripts, address and indexing, so no other build
+// may serve it after a deploy or a rollback.
+const HTML_EDGE_CACHE_NAME = `transit-html-v1-${version}`;
 const HTML_EDGE_CACHE_CONTROL = `public, max-age=0, s-maxage=${HTML_EDGE_TTL_S}`;
 // Browsers revalidate every use (hooks.server.ts answers a matching ETag with 304) and may keep
 // the page in the back/forward cache, which `no-store` would forbid.
@@ -303,14 +305,14 @@ function retiredHostRedirect({
 	if (new URL(siteOrigin).hostname === url.hostname) return undefined;
 	if ((request.method !== 'GET' && request.method !== 'HEAD') || isDataRequest) return undefined;
 	if (/^\/(?:api|relay)\/|^\/health$/.test(url.pathname)) return undefined;
-	return new Response(null, {
-		status: 301,
-		headers: {
-			location: `${siteOrigin}${url.pathname}${url.search}`,
-			// Browsers forget it within the hour, so the move can be undone.
-			'cache-control': 'public, max-age=3600',
-		},
+	const headers = new Headers({
+		location: `${siteOrigin}${url.pathname}${url.search}`,
+		'cache-control': 'no-store',
 	});
+	const hsts = DOCUMENT_SECURITY_HEADERS['Strict-Transport-Security'];
+	if (hsts && url.protocol === 'https:') headers.set('strict-transport-security', hsts);
+	// Temporary and never stored, so a rollback takes effect at once.
+	return new Response(null, { status: 302, headers });
 }
 
 export const handle: Handle = async ({ event, resolve }) => {

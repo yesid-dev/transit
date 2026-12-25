@@ -31,6 +31,7 @@ describe('sitemap.xml', () => {
 		const response = await GET(event('', 'https://transit1.yesid.dev'));
 		expect(response.status).toBe(200);
 		expect(await response.text()).not.toContain('<loc>');
+		expect(response.headers.get('cache-control')).toBe('no-store');
 		expect(engine.getCityCatalog).not.toHaveBeenCalled();
 	});
 

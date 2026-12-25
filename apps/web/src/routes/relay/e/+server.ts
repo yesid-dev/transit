@@ -33,6 +33,7 @@ const reply = (status: number) =>
 
 export const POST: RequestHandler = async ({ request, getClientAddress }) => {
 	// Previews and local builds measure nothing, so they have nothing to relay.
+	// The Plausible site keeps its old name until its owner renames it; then only this variable changes.
 	const plausibleSite = env.PUBLIC_PLAUSIBLE_DOMAIN;
 	const site = new URL(request.url);
 	const host = measuredHost(plausibleSite, readPublicSiteConfig().siteOrigin, site.hostname);

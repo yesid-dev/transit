@@ -371,7 +371,7 @@ async function checkLink(link, answers) {
       }
       throw lycheeExit2({
         "https://yesid.dev/blog/post": [
-          { url: link, status: { text: "Rejected status code", code: 301 } },
+          { url: link, status: { text: "Rejected status code", code: 302 } },
         ],
       });
     },
@@ -382,29 +382,35 @@ async function checkLink(link, answers) {
 }
 
 test("a yesid.dev link to the old address passes when it moves to the same page on the main one", async () => {
-  const link = "https://transit.yesid.dev/lines?ref=blog";
-  const moved = "https://transitstats.ca/lines?ref=blog";
-  const chosen = "https://transitstats.ca/lines?ref=blog&provider=stm";
-  for (const [answers, fetched, queryChanged] of [
-    [{ [link]: [301, moved], [moved]: [200] }, [link, moved], false],
-    // The main address may then add the visitor's city, as it does for a direct link.
-    [
-      {
-        [link]: [301, moved],
-        [moved]: [307, "/lines?ref=blog&provider=stm"],
-        [chosen]: [200],
-      },
-      [link, moved, chosen],
-      true,
-    ],
+  const old = "https://transit.yesid.dev";
+  const main = "https://transitstats.ca";
+  // What the main address answers: the page itself, or one redirect that adds the nearest city
+  // or a record's dates. Every parameter of the link, such as ref, survives both hops.
+  for (const [path, added] of [
+    ["/", ""],
+    ["/", "?provider=octranspo"],
+    ["/fr", "?provider=octranspo"],
+    ["/?ref=x", "&provider=octranspo"],
+    ["/fr/lines?ref=x", "&provider=stm"],
+    ["/receipt?ref=x", "&frameMode=record&recordFrom=2026-12-23&recordTo=2026-12-23"],
   ]) {
-    const check = await checkLink(link, answers);
-    assert.equal(check.result, 0);
-    assert.deepEqual(check.fetched, fetched);
+    const chosen = `${path}${added}`;
+    const check = await checkLink(old + path, {
+      [old + path]: [302, main + path],
+      ...(added && { [main + path]: [307, chosen] }),
+      [main + chosen]: [200],
+    });
+    assert.equal(check.result, 0, chosen);
+    assert.deepEqual(check.fetched, [
+      old + path,
+      main + path,
+      ...(added ? [main + chosen] : []),
+    ]);
+    const { pathname } = new URL(old + path);
     assert.deepEqual(check.accepted, {
-      source: "https://transit.yesid.dev/lines",
-      target: "https://transitstats.ca/lines",
-      queryChanged,
+      source: old + pathname,
+      target: main + pathname,
+      queryChanged: Boolean(added),
     });
   }
 });
@@ -425,21 +431,24 @@ test("an address move that loses the page, loops, chains or ends in an error fai
   const main = "https://transitstats.ca/lines?ref=blog";
   for (const [link, answers] of [
     // The path or the query is dropped.
-    [old, { [old]: [301, "https://transitstats.ca/"] }],
-    [old, { [old]: [301, "https://transitstats.ca/lines"] }],
+    [old, { [old]: [302, "https://transitstats.ca/"] }],
+    [old, { [old]: [302, "https://transitstats.ca/lines"] }],
     // Each address sends the visitor to the other.
-    [old, { [old]: [301, main], [main]: [302, old] }],
+    [old, { [old]: [302, main], [main]: [302, old] }],
     [main, { [main]: [302, old] }],
+    // The main address then loses the ref or the page.
+    [old, { [old]: [302, main], [main]: [307, "/lines?provider=stm"] }],
+    [old, { [old]: [302, main], [main]: [307, "/stops?ref=blog"] }],
     // The main address redirects twice.
     [
       old,
       {
-        [old]: [301, main],
-        [main]: [307, "/a"],
-        "https://transitstats.ca/a": [307, "/b"],
+        [old]: [302, main],
+        [main]: [307, "/lines?ref=blog&a=1"],
+        "https://transitstats.ca/lines?ref=blog&a=1": [307, "/lines?ref=blog&a=2"],
       },
     ],
-    [old, { [old]: [301, main], [main]: [404] }],
+    [old, { [old]: [302, main], [main]: [404] }],
   ]) {
     const check = await checkLink(link, answers);
     assert.equal(check.result, 1, JSON.stringify(answers));

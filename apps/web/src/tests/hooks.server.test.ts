@@ -8,6 +8,10 @@ import { handle, handleError } from '../hooks.server';
 import { getRequestEvent } from '$app/server';
 import { timeQuestion } from '#lib/server/questionTiming.ts';
 
+vi.mock('$app/env', async (importOriginal) => ({
+	...(await importOriginal<typeof import('$app/env')>()),
+	version: 'build-7',
+}));
 const workers = vi.hoisted(() => ({ waitUntil: vi.fn() }));
 vi.mock('cloudflare:workers', () => workers);
 
@@ -172,7 +176,7 @@ describe('retired site address', () => {
 		const resolve = vi.fn(async () => html('served'));
 		const request = { ...event(url, { cache, ...options }), isDataRequest: options.data ?? false };
 		const response = await handle({ event: request, resolve });
-		const redirected = response.status === 301;
+		const redirected = response.status === 302;
 		if (redirected) {
 			expect(resolve).not.toHaveBeenCalled();
 			expect(cache.open).not.toHaveBeenCalled();
@@ -202,21 +206,33 @@ describe('retired site address', () => {
 		// Pages that only start like an excluded path.
 		'/healthy',
 		'/apiary',
-		'//example.com/lines',
+		// A path that would name another host if it were used as an address by itself.
+		'//evil.example/lines',
+		'//evil.example',
 	])('sends %s to the same path and query on the main address', async (path) => {
 		const { response, redirected } = await ask(OLD + path);
 		expect(redirected).toBe(true);
-		expect(response.headers.get('location')).toBe(NEW + path);
-		expect(response.headers.get('cache-control')).toBe('public, max-age=3600');
+		const location = response.headers.get('location')!;
+		expect(location).toBe(NEW + path);
+		expect(new URL(location).origin).toBe(NEW);
+		expect(response.headers.get('cache-control')).toBe('no-store');
+		expect(response.headers.get('strict-transport-security')).toBe(
+			(await ask(NEW + '/')).response.headers.get('strict-transport-security'),
+		);
+		expect(response.headers.get('strict-transport-security')).toMatch(/^max-age=\d+/);
 		expect(response.headers.get('x-robots-tag')).toBeNull();
 	});
 
 	it('moves a plain HTTP request and a HEAD request too', async () => {
 		const http = await ask('http://transit.yesid.dev/lines?provider=sts');
 		expect(http.response.headers.get('location')).toBe(`${NEW}/lines?provider=sts`);
+		expect(http.response.headers.get('cache-control')).toBe('no-store');
+		expect(http.response.headers.get('strict-transport-security')).toBeNull();
 		const head = await ask(`${OLD}/status`, { method: 'HEAD' });
 		expect(head.redirected).toBe(true);
 		expect(head.response.headers.get('location')).toBe(`${NEW}/status`);
+		expect(head.response.headers.get('cache-control')).toBe('no-store');
+		expect(head.response.headers.get('strict-transport-security')).toMatch(/^max-age=\d+/);
 		expect(await head.response.text()).toBe('');
 	});
 
@@ -416,7 +432,8 @@ describe('server HTML edge cache', () => {
 		const response = await handle({ event: request, resolve });
 
 		expect(await response.text()).toBe('cached');
-		expect(cache.open).toHaveBeenCalledWith('transit-html-v1');
+		// The build's own version, so another build's pages are never served.
+		expect(cache.open).toHaveBeenCalledWith('transit-html-v1-build-7');
 		expect(cache.defaultMatch).not.toHaveBeenCalled();
 		expect(cache.defaultPut).not.toHaveBeenCalled();
 		expect(resolve).not.toHaveBeenCalled();
