@@ -86,6 +86,25 @@ test("each deploy checks only its own site's indexing and analytics policy", asy
   await assert.rejects(verifySitePolicy("preview", sites().fetcher), /Invalid deployment target/);
 });
 
+test("the policy check reads each answer at once, however long the next one waits its turn", async () => {
+  const { fetcher } = sites();
+  const expiring = async (url, options) => {
+    const response = await fetcher(url, options);
+    // A request's time limit also covers its body.
+    let expired = false;
+    setTimeout(() => (expired = true), 20);
+    const text = response.text.bind(response);
+    response.text = async () => {
+      if (expired) throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+      return text();
+    };
+    return response;
+  };
+  let turn = 0;
+  const pacer = { acquire: () => new Promise((admitted) => setTimeout(admitted, 60 * ++turn)) };
+  await verifySitePolicy("production", expiring, { pacer });
+});
+
 test("a promotion checks that the old address sends the same page to the main one and keeps its data route", async () => {
   const check = (retired) => verifySitePolicy("production", sites({ retired }).fetcher);
   await check({});

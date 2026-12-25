@@ -168,6 +168,11 @@ export async function verifySitePolicy(target, fetcher = fetch, { pacer } = {}) 
     // The public site challenges visitors outside Canada; Transit's own checks pass by this name.
     headers: { "user-agent": "Transit-site-probe", ...options.headers },
   });
+  // The time limit also covers the body, and the page below can wait its turn for longer than that.
+  const read = async (base, path) => {
+    const response = await request(base, path);
+    return { ok: response.ok, headers: response.headers, body: await response.text() };
+  };
   const catalog = await pace(pacer, 1, () => request(dataOrigin, "/v2/cities"));
   const catalogBody = catalog.ok ? await catalog.json() : null;
   const city = catalogBody?.default_provider ?? null;
@@ -184,17 +189,17 @@ export async function verifySitePolicy(target, fetcher = fetch, { pacer } = {}) 
   const query = `?provider=${city}`;
   const [sitemap, page, robots] = await Promise.all([
     indexable
-      ? pace(pacer, sitemapAdmissionCost(providers.length), () => request(origin, "/sitemap.xml"))
-      : request(origin, "/sitemap.xml"),
-    pace(pacer, pageCost, () => request(origin, `/${query}`)),
-    request(origin, "/robots.txt"),
+      ? pace(pacer, sitemapAdmissionCost(providers.length), () => read(origin, "/sitemap.xml"))
+      : read(origin, "/sitemap.xml"),
+    pace(pacer, pageCost, () => read(origin, `/${query}`)),
+    read(origin, "/robots.txt"),
   ]);
   if (!page.ok || !page.headers.get("content-type")?.includes("text/html"))
     throw new Error("Cannot read Transit HTML");
   const robotsTag = page.headers.get("x-robots-tag");
   const hasNoindex = /\bnoindex\b/i.test(robotsTag ?? "");
   if (hasNoindex === indexable) throw new Error("Unexpected Transit indexing header");
-  const html = await page.text();
+  const html = page.body;
   const head = html.split("</head>")[0];
   if (!head.includes(`rel="canonical" href="${CANONICAL_ORIGIN}/${query}"`) ||
       !head.includes(`hreflang="fr" href="${CANONICAL_ORIGIN}/fr${query}"`) ||
@@ -203,11 +208,9 @@ export async function verifySitePolicy(target, fetcher = fetch, { pacer } = {}) 
   if (/static\.cloudflareinsights\.com\/beacon|\/cdn-cgi\/rum/i.test(html))
     throw new Error("Cloudflare Web Analytics beacon found on Transit");
 
-  const robotsTxt = await robots.text();
-  const sitemapXml = await sitemap.text();
-  if (!robots.ok || !sitemap.ok || !robotsTxt.includes("Allow: /") ||
-      robotsTxt.includes(`Sitemap: ${CANONICAL_ORIGIN}/sitemap.xml`) !== indexable ||
-      sitemapXml.includes(`<loc>${CANONICAL_ORIGIN}/</loc>`) !== indexable)
+  if (!robots.ok || !sitemap.ok || !robots.body.includes("Allow: /") ||
+      robots.body.includes(`Sitemap: ${CANONICAL_ORIGIN}/sitemap.xml`) !== indexable ||
+      sitemap.body.includes(`<loc>${CANONICAL_ORIGIN}/</loc>`) !== indexable)
     throw new Error("Unexpected Transit robots or sitemap policy");
 
   // An empty object cannot pass the relay's event schema or reach Plausible.
