@@ -8,6 +8,7 @@
 	import { furthestBehindFact } from '../mapEntry/mapEntryFacts.ts';
 	import RecordBandBar from '../record/charts/RecordBandBar.svelte';
 	import type { Locale } from '#lib/i18n/index.ts';
+	import { arrival } from '#lib/live/arrival.svelte.ts';
 	import LiveCapture from '#lib/live/LiveCapture.svelte';
 	import {
 		captureFamily,
@@ -142,6 +143,17 @@
 		line: `${city}/${line}`,
 		answer: punctuality,
 	}));
+	const answered = arrival(() => punctuality);
+	/** The line's punctuality as measured, once its answer is here. */
+	const historical = () => {
+		const reading = answered();
+		const result = reading?.value;
+		return (
+			reading && {
+				value: result?.kind === 'answer' && result.answer.form === 'measure' ? result.answer : null,
+			}
+		);
+	};
 	const onTrips = (snapshot: CaptureSnapshot | null) =>
 		!!snapshot?.vehicle_positions?.some(({ route_id, trip_id }) => route_id === line && trip_id);
 	/** The map has nothing of a line that is timetable only, unless a vehicle is on a trip now. */
@@ -460,25 +472,14 @@
 			><LineMeasurementLimits {locale} methodHref={link('/metrics')} /></RecordGroup
 		>
 	{:else if capture}
+		<!-- Drawn once: the readings fill it as they arrive, and the map card never leaves it. -->
 		<LiveCapture {city} {capture}>
-			{#snippet pending()}
-				{@render body(null, 0, null, false, true)}
-			{/snippet}
-			{#snippet children(snapshot, now, refreshed)}
-				{#if lineVehicleRows(snapshot, line, now) && punctuality && !onTrips(snapshot)}
-					{#await punctuality}
-						{@render body(snapshot, now, null, refreshed, true)}
-					{:then result}
-						{@render body(
-							snapshot,
-							now,
-							result.kind === 'answer' && result.answer.form === 'measure' ? result.answer : null,
-							refreshed,
-						)}
-					{/await}
-				{:else}
-					{@render body(snapshot, now, null, refreshed)}
-				{/if}
+			{#snippet children(snapshot, now, refreshed, waiting)}
+				<!-- With no vehicle on a trip, the line's record says whether it is measured at all. -->
+				{@const asks =
+					!!punctuality && !!lineVehicleRows(snapshot, line, now) && !onTrips(snapshot)}
+				{@const reading = asks ? historical() : { value: null }}
+				{@render body(snapshot, now, reading?.value ?? null, refreshed, waiting || !reading)}
 			{/snippet}
 		</LiveCapture>
 	{:else}

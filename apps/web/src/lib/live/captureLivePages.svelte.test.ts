@@ -309,6 +309,23 @@ describe('the map entry card on Line Live', () => {
 		}
 	});
 
+	it('stays the same card when the capture and then the record arrive', async () => {
+		const [captured, answered] = [Promise.withResolvers(), Promise.withResolvers()];
+		const view = show({ capture: captured.promise, record: punctuality(answered.promise) });
+		const first = card(view);
+		expect(first).toHaveTextContent('Where its vehicles are');
+		captured.resolve(capture(vehicle('1', 510, STOP, null)));
+		await vi.waitFor(() => expect(first).toHaveTextContent('Furthest behind: 8.5 min'));
+		expect(
+			view.container.querySelector('#line-detail-profile [data-record-pending]'),
+		).not.toBeNull();
+		answered.resolve(measure('measured', 900));
+		await vi.waitFor(() =>
+			expect(view.container.querySelector('#line-detail-profile [data-record-pending]')).toBeNull(),
+		);
+		expect(card(view)).toBe(first);
+	});
+
 	it('is absent without real-time data, published positions, or a measured record', () => {
 		const inputs = page.data.provider!.inputs;
 		expect(card(show({ realTime: false }))).toBeNull();

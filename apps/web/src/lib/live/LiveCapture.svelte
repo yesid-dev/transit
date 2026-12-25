@@ -2,6 +2,7 @@
 	import type { Awaitable } from '#lib/site/ready.ts';
 	import { providerLocalDateKey } from '#lib/utils/serviceDate.ts';
 	import { untrack, type Snippet } from 'svelte';
+	import { arrival } from './arrival.svelte.ts';
 	import { getV1Context } from './boot.ts';
 	import {
 		CaptureScopeRefreshing,
@@ -24,9 +25,13 @@
 	}: {
 		city: CityId | null;
 		capture: Awaitable<CaptureSnapshot | null>;
-		children: Snippet<[CaptureSnapshot | null, number, boolean]>;
-		pending: Snippet;
+		children: Snippet<
+			[snapshot: CaptureSnapshot | null, now: number, refreshed: boolean, waiting: boolean]
+		>;
+		/** Drawn until the capture arrives. Without it, the children are drawn once and told they wait. */
+		pending?: Snippet;
 	} = $props();
+	const first = arrival(() => capture);
 
 	const v1 = getV1Context(true);
 	let seedResolved = $state.raw<{
@@ -196,15 +201,31 @@
 	});
 </script>
 
-{#await capture}
-	<div class="contents" data-record-pending>
-		{@render pending()}
-	</div>
-{:then snapshot}
+{#snippet settled(snapshot: CaptureSnapshot | null)}
 	{@const latest = refreshed?.seed === capture ? refreshed : undefined}
 	{@render children(
 		latest ? latest.snapshot : snapshot,
 		latest?.receivedAt ?? getV1Runtime().clock.serverNow,
 		latest !== undefined,
+		false,
 	)}
-{/await}
+{/snippet}
+
+{#if pending}
+	{#await capture}
+		<div class="contents" data-record-pending>
+			{@render pending()}
+		</div>
+	{:then snapshot}
+		{@render settled(snapshot)}
+	{/await}
+{:else}
+	{@const latest = refreshed?.seed === capture ? refreshed : undefined}
+	{@const held = latest ? { value: latest.snapshot } : first()}
+	{@render children(
+		held?.value ?? null,
+		latest?.receivedAt ?? (held ? getV1Runtime().clock.serverNow : 0),
+		latest !== undefined,
+		!held,
+	)}
+{/if}

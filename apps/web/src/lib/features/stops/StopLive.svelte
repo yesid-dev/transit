@@ -136,10 +136,6 @@
 	}
 </script>
 
-{#snippet pending()}
-	{@render content(null, null, 0, true)}
-{/snippet}
-
 {#snippet content(
 	snapshot: CaptureSnapshot | null,
 	report: CaptureTripReport | null,
@@ -344,16 +340,23 @@
 
 <div class="stop-cards min-w-0" data-slot="screen-content">
 	{#if capture}
-		<LiveCapture {city} {capture} {pending}>
-			{#snippet children(snapshot, now, refreshed)}
+		<!-- Drawn once: the readings fill it as they arrive, and the map card never leaves it. -->
+		<LiveCapture {city} {capture}>
+			{#snippet children(snapshot, now, refreshed, waiting)}
 				{#if trips}
-					<LiveTripReport {city} kind="stop" {id} seed={trips} {now} {refreshed} {pending}>
-						{#snippet children(report)}
-							{@render content(snapshot, report, now)}
+					<LiveTripReport {city} kind="stop" {id} seed={trips} {now} {refreshed}>
+						{#snippet children(report, unreported)}
+							{@const early = waiting || unreported}
+							{@render content(
+								early ? null : snapshot,
+								early ? null : report,
+								early ? 0 : now,
+								early,
+							)}
 						{/snippet}
 					</LiveTripReport>
 				{:else}
-					{@render content(snapshot, null, now)}
+					{@render content(snapshot, null, now, waiting)}
 				{/if}
 			{/snippet}
 		</LiveCapture>
