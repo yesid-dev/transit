@@ -9,6 +9,7 @@ import {
   smoke,
   verifyDeployedSha,
   verifyMainAddress,
+  verifyPolicyAndSmoke,
   verifySitePolicy,
 } from "./post-deploy-layout.mjs";
 
@@ -663,4 +664,289 @@ test("staging policy check followed by 39-city smoke covers all eligible cities 
   assert.ok(maxSmokeWindow <= 85, `Expected smoke <= 85 admissions per 60 s, got ${maxSmokeWindow}`);
   assert.ok(maxTotalWindow < 100, `Expected policy + smoke < 100 admissions per 60 s, got ${maxTotalWindow}`);
   assert.ok(clock - startClock < 140_000, `Expected full smoke < 140 s, got ${clock - startClock} ms`);
+});
+
+test("production and staging policy-smoke checks share one pacer and keep worst-case sitemap and pages <= 80/60s at 39 and 61 cities", async () => {
+  const sha = "a".repeat(40);
+  for (const [target, recordedCount, withFirstDay] of [
+    ["production", 39, true],
+    ["staging", 39, true],
+    ["production", 61, false],
+    ["production", 61, true],
+  ]) {
+    const indexable = target === "production";
+    const webOrigin = indexable ? "https://transitstats.ca" : "https://transit1.yesid.dev";
+    const dataOrigin = indexable ? "https://data.yesid.dev" : "https://data1.yesid.dev";
+    const service = indexable ? "transit1-web" : "transit-web-staging";
+    let clock = Date.parse("2026-12-07T14:00:00Z");
+    const startClock = clock;
+    const admissions = [];
+    let maxWindow = 0;
+    let retiredRedirectChecked = false;
+    let retiredKpisChecked = false;
+    const liveSeen = new Set();
+    const tripsSeen = new Set();
+    const basemapSeen = new Set();
+    const downloadsSeen = new Set();
+    const recordSeen = new Set();
+    const providers = [
+      ...Array.from({ length: recordedCount }, (_, i) => {
+        const id = `city-${String(i + 1).padStart(2, "0")}`;
+        return {
+          id,
+          inputs: { vehicle_positions: true, trip_updates: true },
+          basemap_v2_url: `/v2/${id}/basemap/city.pmtiles`,
+          record_through: "2026-12-06",
+          download_licence: {},
+        };
+      }),
+      ...(withFirstDay
+        ? [
+            {
+              id: "first-day",
+              inputs: { vehicle_positions: true, trip_updates: true },
+              basemap_v2_url: "/v2/first-day/basemap/city.pmtiles",
+              record_from: "2026-12-06",
+              record_through: null,
+              download_licence: {},
+            },
+          ]
+        : []),
+    ];
+    const admit = (count) => {
+      while (admissions.length > 0 && admissions[0] < clock - 60_000) admissions.shift();
+      for (let i = 0; i < count; i += 1) {
+        if (admissions.length >= 100) {
+          return Response.json(
+            { message: "question limit exceeded" },
+            { status: 503, headers: { "retry-after": "60" } },
+          );
+        }
+        admissions.push(clock);
+        maxWindow = Math.max(maxWindow, admissions.length);
+      }
+      return null;
+    };
+    const fetcher = async (url, options = {}) => {
+      const { origin, pathname, search, searchParams } = new URL(url instanceof Request ? url.url : url);
+      if (indexable && origin === "https://transit.yesid.dev") {
+        assert.equal(options.redirect, "manual");
+        if (pathname === "/api/v1/kpis") {
+          retiredKpisChecked = true;
+          const denied = admit(1);
+          return denied ?? Response.json({});
+        }
+        assert.equal(pathname + search, "/?provider=city-01&ref=policy");
+        retiredRedirectChecked = true;
+        return new Response(null, {
+          status: 302,
+          headers: { location: `${webOrigin}${pathname}${search}`, "cache-control": "no-store" },
+        });
+      }
+      if (origin === webOrigin) {
+        if (pathname === "/health") {
+          return Response.json({
+            status: "ok",
+            engine: "ok",
+            proxy: "ok",
+            service,
+            commit: sha,
+            branch: "main",
+          });
+        }
+        if (pathname === "/robots.txt") {
+          return new Response(
+            "Allow: /\n" + (indexable ? "Sitemap: https://transitstats.ca/sitemap.xml\n" : ""),
+          );
+        }
+        if (pathname === "/sitemap.xml") {
+          if (indexable) {
+            const denied = admit(1 + providers.length);
+            if (denied) return denied;
+          }
+          return new Response(
+            indexable ? "<urlset><loc>https://transitstats.ca/</loc></urlset>" : "<urlset/>",
+          );
+        }
+        if (pathname === "/relay/e") {
+          assert.equal(options.method, "POST");
+          return new Response(null, { status: indexable ? 400 : 404 });
+        }
+        const denied = admit(searchParams.get("provider") === "first-day" ? 10 : 9);
+        if (denied) return denied;
+        const robots = indexable ? "max-image-preview:large" : "noindex,nofollow";
+        const headers = { "content-type": "text/html; charset=utf-8" };
+        if (!indexable) headers["x-robots-tag"] = "noindex, nofollow";
+        const html = `<!doctype html><html><head><title>Transit</title><link rel="canonical" href="https://transitstats.ca/${search}"><link rel="alternate" hreflang="fr" href="https://transitstats.ca/fr${search}"><meta name="robots" content="${robots}"></head><body></body></html>`;
+        return new Response(html, { headers });
+      }
+      assert.equal(origin, dataOrigin);
+      if (pathname === "/v2/cities") {
+        const denied = admit(1);
+        return denied ?? Response.json({ default_provider: "city-01", providers });
+      }
+      const [, , id, endpoint] = pathname.split("/");
+      if (endpoint === "basemap") {
+        basemapSeen.add(id);
+        return new Response("PMTiles", {
+          status: 206,
+          headers: { "content-range": "bytes 0-6/1234", "x-transit-source": "clean" },
+        });
+      }
+      const denied = admit(1);
+      if (denied) return denied;
+      const baseFeed = {
+        captured_at: "2026-12-07T13:59:50Z",
+        fresh_for_seconds: 90,
+        source_lag_seconds: 0,
+        read_failed: false,
+      };
+      if (endpoint === "live") {
+        liveSeen.add(id);
+        return Response.json({
+          version: 2,
+          city: id,
+          feeds: {
+            vehicle_positions: { ...baseFeed, family: "vehicle_positions" },
+            trip_updates: { ...baseFeed, family: "trip_updates" },
+          },
+        });
+      }
+      if (endpoint === "live-trips") {
+        tripsSeen.add(id);
+        return Response.json({
+          version: 2,
+          city: id,
+          feed: { ...baseFeed, family: "trip_updates" },
+          trip_updates: [],
+        });
+      }
+      if (endpoint === "download") {
+        downloadsSeen.add(id);
+        return Response.json({ city: id, service_date: "2026-12-06", status: "complete", files: [{}] });
+      }
+      recordSeen.add(id);
+      return Response.json({
+        city: id,
+        from: "2026-12-06",
+        to: "2026-12-06",
+        days: [{ service_date: "2026-12-06" }],
+      });
+    };
+
+    await verifyPolicyAndSmoke(target, sha, fetcher, {
+      now: () => clock,
+      wait: async (ms) => {
+        // Match real timers: let microtasks released at the current timestamp start before advancing clock.
+        await new Promise((resolve) => setImmediate(resolve));
+        clock += ms;
+      },
+    });
+
+    const label = `${target} (${recordedCount} recorded + ${withFirstDay ? 1 : 0} first-day)`;
+    assert.equal(retiredRedirectChecked, indexable, label);
+    assert.equal(retiredKpisChecked, indexable, label);
+    assert.equal(liveSeen.size, providers.length, label);
+    assert.equal(tripsSeen.size, providers.length, label);
+    assert.equal(basemapSeen.size, providers.length, label);
+    assert.equal(downloadsSeen.size, recordedCount, label);
+    assert.equal(recordSeen.size, recordedCount, label);
+    assert.ok(maxWindow <= 80, `${label}: expected <= 80 admissions per 60 s, got ${maxWindow}`);
+    assert.ok(
+      clock - startClock < (recordedCount === 61 ? 300_000 : indexable ? 200_000 : 165_000),
+      `${label}: unexpected duration ${clock - startClock} ms`,
+    );
+  }
+});
+
+test("production policy-smoke does not throw when public city count reaches 80 or more", async () => {
+  const sha = "a".repeat(40);
+  let clock = Date.parse("2026-12-07T14:00:00Z");
+  const providers = Array.from({ length: 85 }, (_, i) => ({
+    id: `city-${String(i + 1).padStart(2, "0")}`,
+    inputs: { static_schedule: true },
+    record_through: "2026-12-06",
+  }));
+  const admissions = [];
+  let maxWindow = 0;
+  const admit = (count) => {
+    while (admissions.length > 0 && admissions[0] < clock - 60_000) admissions.shift();
+    for (let i = 0; i < count; i += 1) {
+      if (admissions.length >= 100) {
+        return Response.json(
+          { message: "question limit exceeded" },
+          { status: 503, headers: { "retry-after": "60" } },
+        );
+      }
+      admissions.push(clock);
+      maxWindow = Math.max(maxWindow, admissions.length);
+    }
+    return null;
+  };
+  const fetcher = async (url, options = {}) => {
+    const { origin, pathname, search } = new URL(url instanceof Request ? url.url : url);
+    if (origin === "https://transit.yesid.dev") {
+      if (pathname === "/api/v1/kpis") {
+        const denied = admit(1);
+        return denied ?? Response.json({});
+      }
+      return new Response(null, {
+        status: 302,
+        headers: { location: `https://transitstats.ca${pathname}${search}`, "cache-control": "no-store" },
+      });
+    }
+    if (origin === "https://transitstats.ca") {
+      if (pathname === "/health") {
+        return Response.json({
+          status: "ok",
+          engine: "ok",
+          proxy: "ok",
+          service: "transit1-web",
+          commit: sha,
+          branch: "main",
+        });
+      }
+      if (pathname === "/robots.txt") {
+        return new Response("Allow: /\nSitemap: https://transitstats.ca/sitemap.xml\n");
+      }
+      if (pathname === "/sitemap.xml") {
+        const denied = admit(1 + providers.length);
+        return denied ?? new Response("<urlset><loc>https://transitstats.ca/</loc></urlset>");
+      }
+      if (pathname === "/relay/e") {
+        assert.equal(options.method, "POST");
+        return new Response(null, { status: 400 });
+      }
+      const denied = admit(9);
+      return (
+        denied ??
+        new Response(
+          `<!doctype html><html><head><title>Transit</title><link rel="canonical" href="https://transitstats.ca/${search}"><link rel="alternate" hreflang="fr" href="https://transitstats.ca/fr${search}"><meta name="robots" content="max-image-preview:large"></head><body></body></html>`,
+          { headers: { "content-type": "text/html; charset=utf-8" } },
+        )
+      );
+    }
+    const denied = admit(1);
+    if (denied) return denied;
+    if (pathname === "/v2/cities") {
+      return Response.json({ default_provider: "city-01", providers });
+    }
+    const [, , id] = pathname.split("/");
+    return Response.json({
+      city: id,
+      from: "2026-12-06",
+      to: "2026-12-06",
+      days: [{ service_date: "2026-12-06" }],
+    });
+  };
+
+  await verifyPolicyAndSmoke("production", sha, fetcher, {
+    now: () => clock,
+    wait: async (ms) => {
+      await new Promise((resolve) => setImmediate(resolve));
+      clock += ms;
+    },
+  });
+  // /v2/cities (1) + /sitemap.xml (86) = 87 in the first 60 s; policy page waits past 60 s.
+  assert.equal(maxWindow, 87);
 });

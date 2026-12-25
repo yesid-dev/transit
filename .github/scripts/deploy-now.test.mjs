@@ -152,7 +152,7 @@ test("production changes only by a person promoting a staging-verified build of 
     "Verify web indexing policy, public v2 and city pages",
   ].map((name) => promote.indexOf(`- name: ${name}\n`));
   assert.ok(order.every((index, i) => index > 0 && (i === 0 || index > order[i - 1])), String(order));
-  assert.match(promote, /post-deploy-layout\.mjs" smoke/);
+  assert.match(promote, /post-deploy-layout\.mjs" policy-smoke/);
   // Only a production web deploy redirects the old address, so only it needs the loop check.
   const [, guard] = promote.split("- name: Check that the main address does not forward to the old one\n");
   assert.match(guard, /^ {8}if: steps\.locked_scope\.outputs\.deploy_web == 'true'\n {8}run: node .*post-deploy-layout\.mjs" address\n/);
@@ -332,13 +332,12 @@ test("web promotions check production with main's scripts, whatever commit they 
   const promote = jobIn("promote-web");
   const control = '"$RUNNER_TEMP/transit-web-checks/.github/scripts';
   // Every production check after the checkout runs main's copy, never the promoted commit's.
-  assert.doesNotMatch(promote, /node \.github\/scripts\/(?:post-deploy-layout|deploy-scope)\.mjs (?:locked|address|verify|policy|smoke|report)/);
+  assert.doesNotMatch(promote, /node \.github\/scripts\/(?:post-deploy-layout|deploy-scope)\.mjs (?:locked|address|verify|policy|smoke|policy-smoke|report)/);
   for (const check of [
     "deploy-scope.mjs\" locked",
     "post-deploy-layout.mjs\" address",
     "post-deploy-layout.mjs\" verify",
-    "post-deploy-layout.mjs\" policy",
-    "post-deploy-layout.mjs\" smoke",
+    "post-deploy-layout.mjs\" policy-smoke",
     "post-deploy-layout.mjs\" report",
   ]) {
     assert.ok(promote.includes(`node ${control}/${check}`), check);
