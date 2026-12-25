@@ -33,6 +33,7 @@ const baseURL = `http://127.0.0.1:${port}`;
 const dataURL = `http://127.0.0.1:${dataPort}`;
 
 const httpSpecs = /(?:^|[\\/])(?:head-ssr|health|favicon|finder-fixture-isolation)\.spec\.ts$/;
+const lineRecordEditionSpec = /(?:^|[\\/])line-record-edition\.spec\.ts$/;
 const jsonReporter: ['json'][] = process.env.PLAYWRIGHT_JSON_OUTPUT_NAME ? [['json']] : [];
 
 export default defineConfig({
@@ -71,7 +72,15 @@ export default defineConfig({
 		},
 		...yesidProjects(baseURL).map((project) => ({
 			...project,
-			testIgnore: [/layout.*\.spec\.ts/, httpSpecs],
+			testIgnore: [
+				/layout.*\.spec\.ts/,
+				httpSpecs,
+				// CI runs line-record-edition in its own single-worker pass: December's 320 px tile-raster
+				// freezes all overlapped a second worker loading /lines/24, strongly suggesting contention.
+				...(process.env.TRANSIT_E2E_EXCLUDE_LINE_RECORD_EDITION === '1'
+					? [lineRecordEditionSpec]
+					: []),
+			],
 		})),
 		...(['chromium', 'webkit'] as const).flatMap((browserName) =>
 			(
