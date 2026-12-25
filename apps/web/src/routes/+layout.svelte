@@ -595,7 +595,10 @@
 								>
 							</p>
 						{/if}
-						<p class="mt-2 text-xs text-muted-foreground" data-slot="footer-tagline">
+						<p
+							class="mt-2 font-(family-name:--site-footer-tagline-font) text-xs text-muted-foreground"
+							data-slot="footer-tagline"
+						>
 							{footerWords.tagline}
 						</p>
 						<p class="mt-2 text-xs text-pretty text-muted-foreground" data-slot="ai-note">
