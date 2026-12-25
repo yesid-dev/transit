@@ -167,13 +167,14 @@ for (const locale of PUBLISHED_LOCALES)
 test('a card keeps its height whatever its title, its sentence and its picture', async ({
 	page,
 }) => {
-	const heightWith = (title: string, sentence: string) =>
+	const sizeWith = (title: string, sentence: string) =>
 		card.evaluate(
 			(card, [title, sentence]) => {
 				const link = card.querySelector('a')!;
 				link.textContent = title!;
 				document.getElementById(link.getAttribute('aria-describedby')!)!.textContent = sentence!;
-				return card.getBoundingClientRect().height;
+				const { width, height } = card.getBoundingClientRect();
+				return { width, height };
 			},
 			[title, sentence],
 		);
@@ -182,7 +183,7 @@ test('a card keeps its height whatever its title, its sentence and its picture',
 	const late = `${t.furthestBehind} 12,5 min${t.nextStop('Édouard-Montpetit / Vincent-d’Indy')}`;
 
 	const card = page.locator('[data-slot="map-entry"]');
-	const heights: Record<string, number[]> = {};
+	const sizes: Record<string, { width: number; height: number }[]> = {};
 	for (const state of ['pictured', 'failed', 'words only']) {
 		// A picture that fails keeps its room. A card that never had one is words alone.
 		if (state === 'failed') await page.route('**/map/*.avif', (route) => route.abort());
@@ -195,7 +196,7 @@ test('a card keeps its height whatever its title, its sentence and its picture',
 				node.querySelector('.credit')!.remove();
 				node.querySelector('.pictured')!.classList.remove('pictured');
 			});
-		const measured: number[] = (heights[state] = []);
+		const measured: { width: number; height: number }[] = (sizes[state] = []);
 		for (const density of ['compact', 'default'])
 			for (const [width, text] of [
 				[360, 100],
@@ -213,17 +214,31 @@ test('a card keeps its height whatever its title, its sentence and its picture',
 					},
 					[density, text],
 				);
+				// Its text wraps by its own width, which can follow the window a moment later.
+				await card.evaluate(
+					(card) =>
+						new Promise<void>((settled) => {
+							let last = '';
+							const compare = () => {
+								const { width, height } = card.getBoundingClientRect();
+								if (last === `${width} ${height}`) return settled();
+								last = `${width} ${height}`;
+								requestAnimationFrame(compare);
+							};
+							requestAnimationFrame(compare);
+						}),
+				);
 				for (const line of [line24, named]) {
 					const title = t.on.live(t.line.name(line));
-					const plain = await heightWith(title, t.line.live);
+					const plain = await sizeWith(title, t.line.live);
 					measured.push(plain);
 					const where = [width, text, density, state, title].join(', ');
-					expect(await heightWith(title, late), where).toBe(plain);
-					expect(await heightWith(title, `${late} ${late}`), where).toBe(plain);
+					expect(await sizeWith(title, late), where).toEqual(plain);
+					expect(await sizeWith(title, `${late} ${late}`), where).toEqual(plain);
 				}
 			}
 	}
-	expect(heights.failed).toEqual(heights.pictured);
+	expect(sizes.failed).toEqual(sizes.pictured);
 });
 
 test('a long stop name is cut before the card grows, never its figure', async ({ page }) => {
