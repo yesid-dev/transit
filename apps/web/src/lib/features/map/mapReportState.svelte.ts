@@ -30,6 +30,7 @@ import {
 } from './mapReports';
 import { buildMapReportLiveViewHref } from './mapReportsLink';
 import type { MapSelectionDetail } from './mapSelectionSession.svelte';
+import { usesNeutralLabels } from '#lib/providers/neutralLabels.ts';
 import { recordPeekReading, type RecordMapLayer } from './recordMap';
 
 export interface MapReportCameraTarget extends MapReportCameraSource {
@@ -365,7 +366,17 @@ export function createMapReportState(dependencies: MapReportStateDependencies): 
 			return mode + ' · ' + tr('Nearby stops', 'Arrêts à proximité');
 		}
 		if (layer !== 'live' && recordHeadline !== null) {
-			return mode + ' · ' + recordPeekReading(layer, recordHeadline, locale, compact);
+			return (
+				mode +
+				' · ' +
+				recordPeekReading(
+					layer,
+					recordHeadline,
+					locale,
+					compact,
+					usesNeutralLabels(dependencies.providerId),
+				)
+			);
 		}
 		if (isReadingsLayer(layer)) {
 			const label = filters.recordOptions.find(({ key }) => key === layer)?.label ?? listTabLabel;

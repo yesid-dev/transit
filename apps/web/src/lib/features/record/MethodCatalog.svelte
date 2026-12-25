@@ -26,7 +26,7 @@
 	import RecordAnswer from './RecordAnswer.svelte';
 	import RecordPending from './RecordPending.svelte';
 	import StateMark from './StateMark.svelte';
-	import { methodCopy, methodReferenceStates } from './methodCatalog.copy.ts';
+	import { methodCopy, methodRangeOrdering, methodReferenceStates } from './methodCatalog.copy.ts';
 	import { buildMethodViews, dataUserFields, methodGroups, methodName } from './methodCatalogText';
 	import { recordSectionLinks } from './recordLinks.ts';
 	import { pinnedRecordUrl } from './recordScreen.ts';
@@ -247,7 +247,11 @@
 						{#each dataUserFields as field (field)}
 							<div>
 								<dt>{copy[field]}</dt>
-								<dd>{copy.range.dataUsers[field]}</dd>
+								<dd>
+									{field === 'ordering'
+										? methodRangeOrdering(locale, city)
+										: copy.range.dataUsers[field]}
+								</dd>
 							</div>
 						{/each}
 					</dl>

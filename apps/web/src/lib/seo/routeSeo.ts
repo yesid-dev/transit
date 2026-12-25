@@ -3,6 +3,13 @@ import { delocalizePath, localizeHref } from '../i18n/routing';
 import type { Locale } from '../i18n/config';
 import cards from '../../../static/og/manifest.json';
 import { mapLayerFor } from '#lib/site/mapFrame.ts';
+import { usesNeutralLabels } from '#lib/providers/neutralLabels.ts';
+import {
+	neutralRankingCardTitle,
+	rankingPath,
+	rankingSelection,
+	rankingTitle,
+} from '#lib/features/rankings/rankingUrls.ts';
 import {
 	canonicalPathForRoute,
 	frameRouteForPath,
@@ -113,21 +120,35 @@ export function resolveRouteSeo(
 	const copy = shareCopy(path, locale);
 	const description = entry.description?.[locale] ?? `${copy.support}.`;
 	const key = route?.seo.shareKey ?? shareKey(path);
+	const neutralRankings =
+		key === rankingPath &&
+		usesNeutralLabels(providerId ?? (requested.length === 1 ? requested[0] : undefined));
 	const defaultImage =
 		key === '/'
 			? `/og/${locale}.png`
 			: `/og/pages/${key.slice(1).replaceAll('/', '-')}.${locale}.png`;
-	const variant = homeProvider ? `/og/home/${homeProvider.id}.${locale}.png` : defaultImage;
+	const variant = homeProvider
+		? `/og/home/${homeProvider.id}.${locale}.png`
+		: neutralRankings
+			? `/og/pages/rankings-neutral.${locale}.png`
+			: defaultImage;
 	const image = Object.hasOwn(cards.outputs, variant) ? variant : defaultImage;
 	const fingerprint = cards.outputs[image as keyof typeof cards.outputs];
 	const imagePath = `${image}?v=${fingerprint.slice(0, 16)}`;
+	const selection = neutralRankings ? rankingSelection(rankingPath, request.searchParams) : null;
+	const title =
+		neutralRankings && selection
+			? rankingTitle(selection.kind, selection.measure, locale, providerId ?? requested[0])
+			: entry.title[locale];
 	const imageAlt = homeProvider
 		? `${homeProvider.labels[locale].operator} · ${homeProvider.labels[locale].city} · ${PRODUCT_NAME}`
-		: entry.title[locale];
+		: neutralRankings
+			? neutralRankingCardTitle[locale]
+			: entry.title[locale];
 	if (path === '/' && providerId && resolved) {
-		const title = homeKeywordTitle(resolved);
+		const homeTitle = homeKeywordTitle(resolved);
 		return {
-			title: title[locale],
+			title: homeTitle[locale],
 			description: `${resolved.shortName} · ${resolved.city}. ${description}`,
 			siteName: PRODUCT_NAME,
 			providerId,
@@ -136,7 +157,7 @@ export function resolveRouteSeo(
 		};
 	}
 	return {
-		title: entry.title[locale],
+		title,
 		description,
 		siteName: PRODUCT_NAME,
 		providerId,

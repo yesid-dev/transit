@@ -68,7 +68,9 @@
 		enabled: () => providerId !== '',
 		key: () => providerId,
 	});
-	const pages = $derived(sitePages({ alerts: provider ? providerHasAlerts(provider) : null }));
+	const pages = $derived(
+		sitePages({ alerts: provider ? providerHasAlerts(provider) : null, providerId }),
+	);
 	const examples = $derived.by(() => {
 		const schedule = index.error ? null : index.data?.schedule;
 		// A surface route first (GTFS type 3): a rail line may publish only its timetable, and the

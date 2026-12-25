@@ -1,4 +1,5 @@
 import { defineCopy, type Locale } from '#lib/i18n/copy.ts';
+import { usesNeutralLabels } from '#lib/providers/neutralLabels.ts';
 import { PRODUCT_NAME, REPOSITORY_URL } from '#lib/site/deployment.ts';
 
 export type RoadmapState = 'done' | 'in-progress' | 'next';
@@ -290,6 +291,27 @@ export const ROADMAP_ENTRIES: readonly RoadmapEntry[] = [
 		},
 	},
 ];
+
+export const NEUTRAL_ROADMAP_DESCRIPTIONS: Readonly<
+	Partial<Record<string, Readonly<Record<Locale, string>>>>
+> = {
+	rankings: {
+		en: 'Lines, stops, trips and vehicles ranked across the dates you choose, each with the count it rests on, and a report you can print or cite.',
+		fr: 'Les lignes, arrêts, trajets et véhicules classés aux dates choisies, chacun avec le décompte sur lequel il repose, et un rapport à imprimer ou à citer.',
+	},
+};
+
+export function roadmapEntryDescription(
+	entry: RoadmapEntry,
+	locale: Locale,
+	providerId?: string | null,
+): string {
+	if (usesNeutralLabels(providerId)) {
+		const neutral = NEUTRAL_ROADMAP_DESCRIPTIONS[entry.id];
+		if (neutral) return neutral[locale];
+	}
+	return entry.description[locale];
+}
 
 export const roadmapLinks = {
 	contact: { en: 'https://yesid.dev/contact', fr: 'https://yesid.dev/fr/contact' },

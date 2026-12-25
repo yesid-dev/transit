@@ -5,12 +5,13 @@
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
 	import { ReadingFrame, Surface } from '@yesid/ui/layout';
 	import { getLocale, localizeHref } from '#lib/i18n/index.ts';
-	import { NAV_ITEMS, SEARCH_LABEL } from '#lib/content/nav.ts';
+	import { NAV_ITEMS, SEARCH_LABEL, navItemLabel } from '#lib/content/nav.ts';
 	import { ROADMAP_NETWORKS } from 'virtual:roadmap-networks';
 	import {
 		ROADMAP_STATES,
 		roadmapCopy,
 		roadmapEntries,
+		roadmapEntryDescription,
 		roadmapTitle,
 		roadmapLinks,
 		type RoadmapScreen,
@@ -26,7 +27,9 @@
 			key === 'search'
 				? { href: '/search', label: SEARCH_LABEL }
 				: NAV_ITEMS.find((entry) => entry.key === key)!;
-		return { href: localizeHref(item.href, locale, provider), label: item.label[locale] };
+		const label =
+			key === 'search' ? item.label : navItemLabel(item as (typeof NAV_ITEMS)[number], provider);
+		return { href: localizeHref(item.href, locale, provider), label: label[locale] };
 	}
 </script>
 
@@ -49,7 +52,7 @@
 								<li id={entry.id}>
 									{#if index > 0}<Separator decorative />{/if}
 									<h3>{entry.title[locale]}</h3>
-									<p>{entry.description[locale]}</p>
+									<p>{roadmapEntryDescription(entry, locale, provider)}</p>
 									{#if entry.screens}
 										<ul class="screens" role="list" aria-label={copy.screensLabel}>
 											{#each entry.screens.map(screenLink) as link (link.href)}

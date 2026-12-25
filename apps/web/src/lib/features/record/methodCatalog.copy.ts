@@ -1,5 +1,7 @@
 import type { RecordState } from './recordStates';
 import { FIRST_SITE_NAME, PRODUCT_NAME } from '#lib/site/deployment.ts';
+import { usesNeutralLabels } from '#lib/providers/neutralLabels.ts';
+import type { Locale } from '#lib/i18n/index.ts';
 
 export const methodReferenceStates = [
 	'no_live_data',
@@ -286,3 +288,11 @@ export const methodCopy = {
 		},
 	},
 } as const;
+
+const NEUTRAL_RANGE_ORDERING_EN =
+	'Share rankings sort by the cautious end of the 95% Wilson interval (the upper end for on-time and delivered shares, the lower end for early, late, cancelled, missing, bunched and full shares), while displaying the exact observed share on the row. Ties break by larger sample size, then entity ID. Excess wait, reporting-gap rates and total vehicle-minutes lost show no uncertainty range.';
+
+export function methodRangeOrdering(locale: Locale, providerId?: string | null): string {
+	if (locale === 'en' && usesNeutralLabels(providerId)) return NEUTRAL_RANGE_ORDERING_EN;
+	return methodCopy[locale].range.dataUsers.ordering;
+}

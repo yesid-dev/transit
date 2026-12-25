@@ -575,12 +575,18 @@ export function recordPeekReading(
 	reading: string,
 	locale: Locale,
 	compact = false,
+	neutral = false,
 ): string {
 	const fr = locale === 'fr';
 	const colon = fr ? '\u00a0: ' : ': ';
 	const inView = compact ? '' : fr ? ' en vue' : ' in view';
 	switch (layer) {
 		case 'stops':
+			if (neutral) {
+				return fr
+					? `Arrêt le plus en retard${inView}${colon}${reading}`
+					: `Highest late share${inView}${colon}${reading}`;
+			}
 			return fr
 				? `Pire arrêt${inView}${colon}${reading} en retard`
 				: `Worst stop${inView}${colon}${reading} late`;
@@ -591,6 +597,11 @@ export function recordPeekReading(
 		case 'speed':
 			return fr ? `Plus lent${inView}${colon}${reading}` : `Slowest${inView}${colon}${reading}`;
 		default:
+			if (neutral) {
+				return fr
+					? `Plus de temps perdu${inView}${colon}${reading}`
+					: `Most time lost${inView}${colon}${reading}`;
+			}
 			return fr
 				? `Pire${inView}${colon}${reading} perdues`
 				: `Worst${inView}${colon}${reading} lost`;

@@ -17,12 +17,23 @@ const EXPLAINS: Partial<Record<NavItem['key'], (terms: Terms) => readonly string
 		t.percentagePoints,
 		t.crowding,
 	],
+	hotspots: (t) => [t.band.onTime, t.band.late, 'rankings', 'classement', 'ponctualité'],
+	repeatOffenders: (t) => [
+		t.trip.cancelled,
+		t.trip.missing,
+		'rankings',
+		'classement',
+		'ponctualité',
+	],
 	receipt: (t) => [t.trip.cancelled, t.trip.silent, t.trip.missing, t.completeDay],
 	status: (t) => [t.noLiveData],
 };
 
 /** The pages search can find: the menu's pages this network has, then the footer information pages. */
-export function sitePages(capabilities: { readonly alerts: boolean | null }): SitePage[] {
+export function sitePages(capabilities: {
+	readonly alerts: boolean | null;
+	readonly providerId?: string | null;
+}): SitePage[] {
 	return [
 		...visibleNav(capabilities).map((item) => ({
 			href: item.href,

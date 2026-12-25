@@ -2,6 +2,7 @@ import { ogFontFiles } from '@yesid/seo-kit/og/files';
 import { createOgCardRenderer } from '../src/lib/og/render';
 import { resolveCardTitle } from '../src/lib/seo/routeSeo';
 import { SHARE_COPY, shareCopy } from '../src/lib/seo/share-copy';
+import { neutralRankingCardTitle } from '../src/lib/features/rankings/rankingUrls';
 import { isLegalRoute } from '../src/lib/site/frameRoutes';
 import { NAV_GROUPS, NAV_ITEMS, type NavGroupKey } from '../src/lib/content/nav';
 import { createHash } from 'node:crypto';
@@ -37,7 +38,7 @@ function pageKind(path: string, locale: 'en' | 'fr'): string {
 	return group.label[locale];
 }
 
-const card = (path: string, locale: 'en' | 'fr', network?: { title: string; city: string }) => ({
+const card = (path: string, locale: 'en' | 'fr', network?: { title: string; city?: string }) => ({
 	eyebrow: (network?.city ?? pageKind(path, locale)).toLocaleUpperCase(locale),
 	credit: credit[locale],
 	title: network?.title ?? resolveCardTitle(path, locale),
@@ -80,7 +81,7 @@ function save(file: string, bytes: Buffer): void {
 }
 
 for (const locale of ['en', 'fr'] as const) {
-	const output = (file: string, path: string, network?: { title: string; city: string }) => {
+	const output = (file: string, path: string, network?: { title: string; city?: string }) => {
 		const png = Buffer.from(renderer.png(card(path, locale, network)));
 		if (png.length >= 150_000) throw new Error('OG card exceeds 150KB: ' + file);
 		save(file, png);
@@ -89,6 +90,9 @@ for (const locale of ['en', 'fr'] as const) {
 	output(locale + '.png', '/');
 	for (const path of Object.keys(SHARE_COPY).filter((path) => path !== '/'))
 		output('pages/' + path.slice(1).replaceAll('/', '-') + '.' + locale + '.png', path);
+	output('pages/rankings-neutral.' + locale + '.png', '/rankings', {
+		title: neutralRankingCardTitle[locale],
+	});
 	const operatorCounts = new Map<string, number>();
 	for (const provider of providers) {
 		const op = provider.labels[locale].operator;

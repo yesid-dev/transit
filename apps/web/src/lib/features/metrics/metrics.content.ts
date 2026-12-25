@@ -1,5 +1,6 @@
 import { serviceComparisonCopy } from '#lib/providers/serviceComparison.ts';
 import { METRIC_SUMMARIES, type MetricKey } from '#lib/metrics.ts';
+import { usesNeutralLabels } from '#lib/providers/neutralLabels.ts';
 import { METRIC_SQL_SOURCES } from './metrics.sql.ts';
 export { metricInfoFor } from '#lib/metrics.ts';
 export type { MetricKey, SupplementalMetricKey } from '#lib/metrics.ts';
@@ -628,4 +629,89 @@ export function methodologyNoteFor(
 	if (!provKey) return null;
 	const value = methodology[provKey];
 	return typeof value === 'string' && value.trim().length > 0 ? value : null;
+}
+
+/**
+ * Archived v1 method notes adapted only when a neutral-label network is selected,
+ * keeping every other network's archived prose unchanged.
+ */
+export function metricsForProvider(providerId?: string | null): readonly MetricEntry[] {
+	if (!usesNeutralLabels(providerId)) return METRICS;
+	return METRICS.map((entry) => {
+		switch (entry.key) {
+			case 'avgDelay':
+				return {
+					...entry,
+					caveats: {
+						fr: entry.caveats.fr.map((line) =>
+							line.includes('classement de la pire ligne')
+								? 'Le classement des lignes par retard est indisponible si la comparaison quotidienne contient une ligne admissible dont la moyenne est inconnue.'
+								: line,
+						),
+						en: entry.caveats.en.map((line) =>
+							line.includes('worst-route ranking')
+								? 'The route-delay ranking is unavailable when the daily comparison includes an eligible route with an unknown mean.'
+								: line,
+						),
+					},
+				};
+			case 'severe':
+				return {
+					...entry,
+					definition: {
+						fr: entry.definition.fr.replace(
+							'Les classements des points chauds et des récidivistes utilisent aussi cette plage.',
+							'Les classements par arrêt et par trajet utilisent aussi cette plage.',
+						),
+						en: entry.definition.en.replace(
+							'Hotspot and repeat-offender rankings also use that range.',
+							'Stop and trip rankings also use that range.',
+						),
+					},
+				};
+			case 'weakStops':
+				return {
+					...entry,
+					name: { ...entry.name, en: 'Most-delayed stops' },
+					notReally: {
+						fr: 'Ce classement ne prédit pas votre prochain trajet et ne mesure pas les arrivées réelles. Une borne de Wilson basse peut aussi traduire un petit échantillon\u00a0; elle ne prouve pas qu’un arrêt est systématiquement le plus en retard.',
+						en: 'This ranking does not predict your next trip or measure actual arrivals. A low Wilson bound can also reflect a small sample; it does not prove a stop is consistently the most delayed.',
+					},
+				};
+			case 'habits':
+				return {
+					...entry,
+					notReally: {
+						fr: 'Un score de 1 ne prédit pas le retard d’un futur trajet et ne désigne pas l’arrêt ou la ligne le plus en retard du réseau. Un score de 0 ne prouve pas que ce créneau est toujours calme\u00a0; il indique seulement que le score fourni est nul. Une case indisponible ne prouve pas l’absence de service.',
+						en: 'A score of 1 does not predict a future trip’s delay or identify the network’s most delayed stop or line. A score of 0 does not establish that a slot is consistently calm; it only means the supplied score is zero. An unavailable cell does not establish that no service ran.',
+					},
+				};
+			case 'seasonality':
+				return {
+					...entry,
+					definition: {
+						fr: entry.definition.fr.replace(
+							'régulièrement pire le vendredi que le mardi',
+							'régulièrement plus en retard le vendredi que le mardi',
+						),
+						en: entry.definition.en.replace(
+							'consistently worse on Fridays than on Tuesdays',
+							'consistently more delayed on Fridays than on Tuesdays',
+						),
+					},
+					notReally: {
+						fr: entry.notReally.fr.replace(
+							'toujours pire le vendredi',
+							'toujours plus en retard le vendredi',
+						),
+						en: entry.notReally.en.replace(
+							'always worse on Fridays',
+							'always more delayed on Fridays',
+						),
+					},
+				};
+			default:
+				return entry;
+		}
+	});
 }

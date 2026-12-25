@@ -45,6 +45,7 @@
 		NAV_GROUPS,
 		YESID_HOUSE_LINK,
 		isSurfaceActive,
+		navItemLabel,
 	} from '#lib/content/nav.ts';
 	import { navPillCopy } from '#lib/i18n/messages.ts';
 	import HeaderBrand from '#lib/components/brand/HeaderBrand.svelte';
@@ -103,7 +104,7 @@
 	const home = $derived(hrefFor('/'));
 	const toItem = (item: NavItem) => ({
 		href: hrefFor(item.href),
-		label: item.label[locale],
+		label: navItemLabel(item, providerId)[locale],
 		current: isSurfaceActive(item, currentPath, url.searchParams),
 	});
 	const MENU_ICONS: Record<NavItem['key'], Component<{ class?: string }>> = {
