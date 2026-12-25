@@ -89,7 +89,7 @@ const budgets: Partial<Record<Screen, Budget>> = {
 	},
 	'data-health': {
 		// Includes the closed agency capability checklist and About these figures summary (Slice 8.8e).
-		390: { height: 5835, beforeFigure: 2 },
+		390: { height: 5927, beforeFigure: 2 },
 		1440: { height: 3309, beforeFigure: 2 },
 	},
 	'data-health-live': {
@@ -119,19 +119,21 @@ const budgets: Partial<Record<Screen, Budget>> = {
 	},
 	'how-we-measure': {
 		// Includes the collapsed Live vehicle positions card alongside the No information state definition.
-		390: { height: 8200, beforeFigure: 3 },
+		390: { height: 8300, beforeFigure: 3 },
 		1440: { height: 5520, beforeFigure: 3 },
 	},
 };
 // Reading pages vary by city and language, so each case keeps its own ceiling: the height
 // measured by hosted CI plus 1%, never above the debt value it replaced (STM English). Privacy
 // grew on 2026-12-07 with the data address request count paragraphs, and on 2026-12-24 with the
-// map card (#1816) and browser error-report sentences; its ceilings were re-measured on hosted CI
-// (run 51669912787).
+// map card (#1816) and browser error-report sentences (run 51669912787). With the name
+// transitstats.ca (#1852) it gained a notice of what changed, what the site does with a location,
+// other companies and cookies, and the footer a line on who wrote the code. Hosted CI measured all
+// of it but the last texts (run 51817153328); what those add was measured before and after them.
 const caseBudgets: Partial<Record<string, Budget>> = {
 	'privacy/stm/en': {
-		390: { height: 14072, beforeFigure: 0 },
-		1440: { height: 8248, beforeFigure: 0 },
+		390: { height: 15957, beforeFigure: 0 },
+		1440: { height: 9237, beforeFigure: 0 },
 	},
 	'terms/stm/en': {
 		390: { height: 6090, beforeFigure: 0 },
@@ -146,8 +148,8 @@ const caseBudgets: Partial<Record<string, Budget>> = {
 		1440: { height: 1360, beforeFigure: 0 },
 	},
 	'privacy/octranspo/en': {
-		390: { height: 14019, beforeFigure: 0 },
-		1440: { height: 8196, beforeFigure: 0 },
+		390: { height: 15904, beforeFigure: 0 },
+		1440: { height: 9185, beforeFigure: 0 },
 	},
 	'terms/octranspo/en': {
 		390: { height: 6040, beforeFigure: 0 },
@@ -162,8 +164,8 @@ const caseBudgets: Partial<Record<string, Budget>> = {
 		1440: { height: 1310, beforeFigure: 0 },
 	},
 	'privacy/stm/fr': {
-		390: { height: 16481, beforeFigure: 0 },
-		1440: { height: 9327, beforeFigure: 0 },
+		390: { height: 18670, beforeFigure: 0 },
+		1440: { height: 10589, beforeFigure: 0 },
 	},
 	'terms/stm/fr': {
 		390: { height: 6920, beforeFigure: 0 },
@@ -171,15 +173,15 @@ const caseBudgets: Partial<Record<string, Budget>> = {
 	},
 	'accessibility/stm/fr': {
 		390: { height: 3660, beforeFigure: 0 },
-		1440: { height: 1930, beforeFigure: 0 },
+		1440: { height: 1960, beforeFigure: 0 },
 	},
 	'error/stm/fr': {
 		390: { height: 2350, beforeFigure: 0 },
 		1440: { height: 1360, beforeFigure: 0 },
 	},
 	'privacy/octranspo/fr': {
-		390: { height: 16428, beforeFigure: 0 },
-		1440: { height: 9274, beforeFigure: 0 },
+		390: { height: 18617, beforeFigure: 0 },
+		1440: { height: 10536, beforeFigure: 0 },
 	},
 	'terms/octranspo/fr': {
 		390: { height: 6870, beforeFigure: 0 },
