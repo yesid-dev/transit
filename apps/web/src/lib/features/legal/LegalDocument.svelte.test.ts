@@ -235,18 +235,38 @@ describe('LegalDocument', () => {
 		expect(fr).toContain('les coordonnées approximatives, le pays, la province et la ville');
 		expect(fr).toContain('ou le réseau le plus proche si aucune zone ne correspond');
 		for (const text of [en, fr]) expect(text.match(/jsDelivr/g)).toHaveLength(2);
+		// The log names pages that were slow, not only those that failed.
+		expect(en).toContain(
+			'Application log entries describe which page or request failed or was slow to load,',
+		);
+		expect(fr).toContain('décrivent quelle page ou demande a échoué ou tardé à se charger,');
 		// Error reports are limited by IP address, as analytics requests are.
 		expect(en).toContain(
 			'receives analytics requests or error reports, it uses Cloudflare’s rate limiter',
 		);
 		expect(fr).toContain('reçoit des requêtes d’analyse ou des rapports d’erreur');
+		// Both policies end what stays on the device with Cloudflare's robot check outside Canada.
+		const lastOnDevice = (locale: 'en' | 'fr') =>
+			legalDocument(locale, 'privacy')
+				.sections.find(({ id }) => id === 'device-storage')!
+				.paragraphs.at(-1);
+		expect(lastOnDevice('en')).toBe(
+			'If you visit from outside Canada, Cloudflare may first check that you are not a robot. Once you pass, it places a cookie in your browser, for about 30 minutes, so that it does not ask again.',
+		);
+		expect(lastOnDevice('fr')).toBe(
+			'Si vous visitez le site depuis l’extérieur du Canada, Cloudflare peut d’abord vérifier que vous n’êtes pas un robot. Une fois la vérification réussie, l’entreprise dépose un témoin dans votre navigateur, pendant environ 30 minutes, pour ne pas vous demander de la refaire.',
+		);
 		// Both policies name everything the browser keeps.
 		expect(en).toMatch(/localStorage to remember [^.]*which panels you left open or closed\./u);
-		expect(en).toContain('It also notes, while the tab is open, that a page was just reloaded.');
+		expect(en).toContain(
+			'It also notes, while the tab is open, the address of a page that was just reloaded, and when.',
+		);
 		expect(fr).toMatch(
 			/localStorage pour mémoriser [^.]*les panneaux laissés ouverts ou fermés\./u,
 		);
-		expect(fr).toContain('tant que l’onglet est ouvert, qu’une page vient d’être rechargée.');
+		expect(fr).toContain(
+			'tant que l’onglet est ouvert, l’adresse d’une page qui vient d’être rechargée et le moment du rechargement.',
+		);
 	});
 
 	it('describes only what this app stores and sends, without the old site', () => {
@@ -350,11 +370,11 @@ describe('generated source credits', () => {
 it.each([
 	[
 		'en',
-		`Changed on ${longDate(RENAMED_ON, 'en')}: this site is now called transitstats.ca and has moved to that address. Since 24 December, it also receives a short technical report when a page fails or retries in your browser, counts clicks that open the map from a map card, and uses the country, province and city of your connection to pick your first network. Since 25 December, it also counts when a map card is seen. Since 4 December, the SQL Explorer downloads its program from jsDelivr and DuckDB. Nothing else about what it collects, why, or who handles it has changed. Choices saved in your browser at the old address, such as the theme, do not carry over.`,
+		`Changed on ${longDate(RENAMED_ON, 'en')}: this site is now called transitstats.ca and has moved to that address. Since 24 December, it also receives a short technical report when a page fails or retries in your browser, counts clicks that open the map from a map card, and uses the country, province and city of your connection to pick your first network. Since 25 December, it also counts when a map card is seen. Since 17 December, visitors from outside Canada may go through a Cloudflare robot check, which sets a short-lived cookie. Since 4 December, the SQL Explorer downloads its program from jsDelivr and DuckDB. Nothing else about what it collects, why, or who handles it has changed. Choices saved in your browser at the old address, such as the theme, do not carry over.`,
 	],
 	[
 		'fr',
-		`Modifié le ${longDate(RENAMED_ON, 'fr')}\u00a0: ce site s’appelle maintenant transitstats.ca et se trouve à cette adresse. Depuis le 24 décembre, il reçoit aussi un court rapport technique lorsqu’une page échoue ou redemande des données dans votre navigateur, compte les clics qui ouvrent la carte depuis une vignette et utilise le pays, la province et la ville de votre connexion pour choisir votre premier réseau. Depuis le 25 décembre, il compte aussi l’affichage de ces vignettes. Depuis le 4 décembre, l’explorateur SQL télécharge son programme depuis jsDelivr et DuckDB. Rien d’autre n’a changé dans les renseignements recueillis, leur utilisation ou les fournisseurs. Les choix enregistrés dans votre navigateur à l’ancienne adresse, comme le thème, ne suivent pas.`,
+		`Modifié le ${longDate(RENAMED_ON, 'fr')}\u00a0: ce site s’appelle maintenant transitstats.ca et se trouve à cette adresse. Depuis le 24 décembre, il reçoit aussi un court rapport technique lorsqu’une page échoue ou redemande des données dans votre navigateur, compte les clics qui ouvrent la carte depuis une vignette et utilise le pays, la province et la ville de votre connexion pour choisir votre premier réseau. Depuis le 25 décembre, il compte aussi l’affichage de ces vignettes. Depuis le 17 décembre, les personnes qui visitent le site depuis l’extérieur du Canada peuvent passer par une vérification antirobot de Cloudflare, qui dépose un témoin de courte durée. Depuis le 4 décembre, l’explorateur SQL télécharge son programme depuis jsDelivr et DuckDB. Rien d’autre n’a changé dans les renseignements recueillis, leur utilisation ou les fournisseurs. Les choix enregistrés dans votre navigateur à l’ancienne adresse, comme le thème, ne suivent pas.`,
 	],
 ] as const)('says what the last privacy amendment changed, in %s', (locale, notice) => {
 	const { container, unmount } = render(LegalDocument, { props: { kind: 'privacy', locale } });
