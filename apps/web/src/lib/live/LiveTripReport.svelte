@@ -31,7 +31,7 @@
 		/** Drawn until the report arrives. Without it, the children are drawn once and told they wait. */
 		pending?: Snippet;
 	} & CaptureScope = $props();
-	const first = arrival(() => seed);
+	const first = arrival(() => (pending ? null : seed));
 
 	const scopeKey = $derived(`${city}:${kind}:${id}`);
 	let result = $state.raw<{

@@ -343,109 +343,116 @@
 			{@const vehicles = hydrated ? (rows ?? []) : []}
 			<LineMapEntry {entry} {city} {line} {vehicles} fact={furthestBehindFact(vehicles, locale)} />
 		{/if}
-		{#if !limits}
-			<!-- The answer above carries this feed's Live stamp: one stamp per screen and feed. -->
-			<div id="line-detail-live" class="min-w-0">
-				<RecordCard interactive {title}>
-					{#if waiting}
-						<RecordSkeleton shape="bands" />
-						<RecordPending
-							{locale}
-							live
-							shape={{ shape: 'rows', count: 3, lines: 1, lead: 'none' }}
-						/>
-					{:else if rows?.length}
-						<div class="mb-4">
-							<RecordBandBar
-								label={bands.map(({ label, valueLabel }) => `${label}, ${valueLabel}`).join('. ')}
-								{bands}
+		<!-- Only what is above stays drawn. From here down each part is drawn again for its reading,
+		     whose length nobody knows before it is here. -->
+		{#key waiting}
+			{#if !limits}
+				<!-- The answer above carries this feed's Live stamp: one stamp per screen and feed. -->
+				<div id="line-detail-live" class="min-w-0">
+					<RecordCard interactive {title}>
+						{#if waiting}
+							<RecordSkeleton shape="bands" />
+							<RecordPending
+								{locale}
+								live
+								shape={{ shape: 'rows', count: 3, lines: 1, lead: 'none' }}
 							/>
-						</div>
-						<LiveVehicleTable
-							{rows}
-							{agency}
-							unpublished={page.data.provider?.unpublished_vehicle_fields}
-							{locale}
-							{now}
-							{title}
-							noHeading={rows.some(({ toward }) => toward !== null)
-								? undefined
-								: noHeadingNote(
-										locale,
-										rows.every(({ stop }) => stop === null),
-									)}
-						/>
-					{:else if live}
-						<p>
-							{t(
-								'No vehicles are reporting on this line.',
-								'Aucun véhicule ne transmet sa position sur cette ligne.',
-							)}
-						</p>
-					{:else}
-						<p>
-							{t(
-								'Live vehicle positions are temporarily unavailable.',
-								'Les positions des véhicules en direct sont temporairement indisponibles.',
-							)}
-						</p>
-					{/if}
-					{#snippet evidence()}
-						{#if silent !== null}
-							<p>{terms.silent}{t(': ', '\u00a0: ')}{tally(silent, locale)}</p>
+						{:else if rows?.length}
+							<div class="mb-4">
+								<RecordBandBar
+									label={bands.map(({ label, valueLabel }) => `${label}, ${valueLabel}`).join('. ')}
+									{bands}
+								/>
+							</div>
+							<LiveVehicleTable
+								{rows}
+								{agency}
+								unpublished={page.data.provider?.unpublished_vehicle_fields}
+								{locale}
+								{now}
+								{title}
+								noHeading={rows.some(({ toward }) => toward !== null)
+									? undefined
+									: noHeadingNote(
+											locale,
+											rows.every(({ stop }) => stop === null),
+										)}
+							/>
+						{:else if live}
+							<p>
+								{t(
+									'No vehicles are reporting on this line.',
+									'Aucun véhicule ne transmet sa position sur cette ligne.',
+								)}
+							</p>
+						{:else}
+							<p>
+								{t(
+									'Live vehicle positions are temporarily unavailable.',
+									'Les positions des véhicules en direct sont temporairement indisponibles.',
+								)}
+							</p>
 						{/if}
-					{/snippet}
-				</RecordCard>
-			</div>
-		{/if}
-		{#if !limits && trips && mainStops.length}
-			<div id="line-detail-directions">
-				<LineLivePredictions
-					{city}
-					{line}
-					stops={mainStops}
-					headsigns={predictionHeadsigns}
-					seed={trips}
-					{refreshed}
-					{now}
-					{locale}
-					{timeZone}
-					{stopHref}
-				/>
-			</div>
-		{/if}
+						{#snippet evidence()}
+							{#if silent !== null}
+								<p>{terms.silent}{t(': ', '\u00a0: ')}{tally(silent, locale)}</p>
+							{/if}
+						{/snippet}
+					</RecordCard>
+				</div>
+			{/if}
+			{#if !limits && trips && mainStops.length}
+				<div id="line-detail-directions">
+					<LineLivePredictions
+						{city}
+						{line}
+						stops={mainStops}
+						headsigns={predictionHeadsigns}
+						seed={trips}
+						{refreshed}
+						waiting={!snapshot && waiting}
+						{now}
+						{locale}
+						{timeZone}
+						{stopHref}
+					/>
+				</div>
+			{/if}
+		{/key}
 	</RecordGroup>
-	<RecordGroup class="gap-(--space-card-gap) py-(--space-card-gap)">
-		{#if !limits}
-			<div id="alerts">
-				<LineLiveNotices
-					scope={{ kind: 'line', id: line }}
-					{snapshot}
-					{now}
+	{#key waiting}
+		<RecordGroup class="gap-(--space-card-gap) py-(--space-card-gap)">
+			{#if !limits}
+				<div id="alerts">
+					<LineLiveNotices
+						scope={{ kind: 'line', id: line }}
+						{snapshot}
+						{now}
+						{locale}
+						{timeZone}
+						{operator}
+						{stopNames}
+						pending={waiting && hasAlerts}
+						tracked={hasAlerts}
+						href={link('/alerts', { mode: 'live', params: { route: line } })}
+					/>
+				</div>
+			{/if}
+			{@render schedule()}
+		</RecordGroup>
+		<RecordGroup class="gap-(--space-card-gap) py-(--space-card-gap)">
+			{#if limits}
+				<LineMeasurementLimits {locale} methodHref={link('/metrics')} scheduleOnly={false} />
+			{:else}
+				<AboutLiveFigures
 					{locale}
-					{timeZone}
 					{operator}
-					{stopNames}
-					pending={waiting && hasAlerts}
-					tracked={hasAlerts}
-					href={link('/alerts', { mode: 'live', params: { route: line } })}
+					healthLink={link('/status', { mode: 'live' })}
+					captureAge={age}
 				/>
-			</div>
-		{/if}
-		{@render schedule()}
-	</RecordGroup>
-	<RecordGroup class="gap-(--space-card-gap) py-(--space-card-gap)">
-		{#if limits}
-			<LineMeasurementLimits {locale} methodHref={link('/metrics')} scheduleOnly={false} />
-		{:else}
-			<AboutLiveFigures
-				{locale}
-				{operator}
-				healthLink={link('/status', { mode: 'live' })}
-				captureAge={age}
-			/>
-		{/if}
-	</RecordGroup>
+			{/if}
+		</RecordGroup>
+	{/key}
 {/snippet}
 
 <div data-slot="screen-content" class="min-w-0">
@@ -488,10 +495,25 @@
 </div>
 
 <style>
-	@media (width >= 80rem) {
-		/* One reading row, with the same room for delayed status as the waiting view. */
+	/* The room of a figure, its sentence, its stamp and its buttons, whatever the answer says and
+	   while it waits, so the map card under it stays where it is. Beside the controls rail, from
+	   64rem to 80rem, the sentence has a line of its own. */
+	.live-answer {
+		min-block-size: 13.28125rem;
+	}
+	@media (width >= 40rem) {
 		.live-answer {
-			min-block-size: 5.125rem;
+			min-block-size: 7.8125rem;
+		}
+	}
+	@media (64rem <= width < 80rem) {
+		.live-answer {
+			min-block-size: 10.84375rem;
+		}
+	}
+	@media print {
+		.live-answer {
+			min-block-size: 0;
 		}
 	}
 </style>

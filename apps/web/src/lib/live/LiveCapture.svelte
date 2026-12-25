@@ -31,7 +31,7 @@
 		/** Drawn until the capture arrives. Without it, the children are drawn once and told they wait. */
 		pending?: Snippet;
 	} = $props();
-	const first = arrival(() => capture);
+	const first = arrival(() => (pending ? null : capture));
 
 	const v1 = getV1Context(true);
 	let seedResolved = $state.raw<{

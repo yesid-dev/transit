@@ -700,9 +700,13 @@
 					{@const report = liveTrips()}
 					{@const trips = report?.value?.trips ?? []}
 					{@const selected = report?.value?.selected ?? (trips.length === 1 ? trips[0] : null)}
-					<div data-slot="screen-answer" class="min-[1280px]:-mb-4">
+					<div data-slot="screen-answer" class="live-answer min-[1280px]:-mb-4">
 						{#if !report}
-							<RecordPending locale={data.lang} shape="answer" live />
+							<RecordPending
+								locale={data.lang}
+								shape={{ shape: 'answer', actions: false, stamp: false }}
+								live
+							/>
 						{:else if selected && data.v1}
 							<RecordAnswer
 								value={clock}
@@ -840,6 +844,22 @@
 	/* Paper holds the answer itself; nothing waits there. */
 	@media print {
 		.departure-answer {
+			min-block-size: 0;
+		}
+	}
+	/* The Live answer keeps the room of its figure and one sentence, whatever it says and while it
+	   waits, so the map card under it stays where it is. */
+	.live-answer {
+		--figure: calc(clamp(2.25rem, var(--text-display), 2.875rem) * 1.5);
+		min-block-size: calc(var(--figure) + 2.25rem);
+	}
+	@media (width >= 36rem) {
+		.live-answer {
+			min-block-size: var(--figure);
+		}
+	}
+	@media print {
+		.live-answer {
 			min-block-size: 0;
 		}
 	}

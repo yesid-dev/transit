@@ -88,7 +88,9 @@ async function boxOf(page: Page, selector = '[data-slot="map-entry"]') {
 		(selector) =>
 			[...document.querySelectorAll(selector)].map((node) => {
 				const { x, y, width, height } = node.getBoundingClientRect();
-				return { box: { x, y, width, height }, drawn: node.getClientRects().length > 0 };
+				const drawn =
+					node.getClientRects().length > 0 && getComputedStyle(node).visibility === 'visible';
+				return { box: { x, y, width, height }, drawn };
 			}),
 		selector,
 	);
@@ -350,10 +352,10 @@ test('a line’s card is in the first HTML of a cold visit, and stays for every 
 	}
 });
 
-test('a Live page keeps the card it was sent, on every frame', async ({ page }) => {
+test('a Live page keeps the card it was sent, in its place, on every frame', async ({ page }) => {
 	await page.addInitScript(() => {
 		const cards = new Set<Element>();
-		const watch = { cards: 0, frames: 0, without: 0 };
+		const watch = { cards: 0, frames: 0, without: 0, tops: [] as number[] };
 		Object.assign(window, { watch });
 		const look = () => {
 			const found = [...document.querySelectorAll('[data-slot="map-entry"]')];
@@ -365,20 +367,30 @@ test('a Live page keeps the card it was sent, on every frame', async ({ page }) 
 			if (!look().length && cards.size) watch.without += 1;
 		}).observe(document, { childList: true, subtree: true });
 		requestAnimationFrame(function frame() {
-			const drawn = look().some((card) => card.getBoundingClientRect().height > 0);
+			const boxes = look().map((card) => card.getBoundingClientRect());
+			const drawn = boxes.find(({ width, height }) => width > 0 && height > 0);
 			if (cards.size) watch.frames += 1;
 			if (cards.size && !drawn) watch.without += 1;
+			const top = drawn && Math.round(drawn.top + scrollY);
+			if (top !== undefined && top !== watch.tops.at(-1)) watch.tops.push(top);
 			requestAnimationFrame(frame);
 		});
 	});
-	for (const path of ['/lines/9003', '/lines/24', '/stop/S1', '/departure/24-0-0700']) {
-		await page.goto(`${path}?provider=stm&frameMode=live`, { waitUntil: 'commit' });
-		await settled(page);
-		await expect(page.getByRole('main').locator('[data-record-pending]')).toHaveCount(0);
-		const watch = await page.evaluate(() => Reflect.get(window, 'watch'));
-		expect(watch, path).toEqual({ cards: 1, frames: expect.any(Number), without: 0 });
-		expect(watch.frames, path).toBeGreaterThan(0);
-	}
+	for (const width of [390, 768, 1024, 1440])
+		for (const path of ['/lines/9003', '/lines/24', '/stop/S1', '/departure/24-0-0700']) {
+			await page.setViewportSize({ width, height: 900 });
+			await page.goto(`${path}?provider=stm&frameMode=live`, { waitUntil: 'commit' });
+			await settled(page);
+			await expect(page.getByRole('main').locator('[data-record-pending]')).toHaveCount(0);
+			const { frames, tops, ...watch } = await page.evaluate(async () => {
+				await new Promise(requestAnimationFrame);
+				return Reflect.get(window, 'watch');
+			});
+			const where = `${path} at ${width}px`;
+			expect(watch, where).toEqual({ cards: 1, without: 0 });
+			expect(frames, where).toBeGreaterThan(0);
+			expect(tops, `${where}: every place the card was in`).toHaveLength(1);
+		}
 });
 
 test('a departure opens the same live map as its line, without the dates of its record', async ({

@@ -187,7 +187,7 @@
 		<div data-screen-intro>{@render heading()}</div>
 		<div id="stop-detail-departures" class="stop-live-answer" data-slot="screen-answer">
 			{#if waiting}
-				<RecordPending {locale} live shape="reading" />
+				<RecordPending {locale} live shape={{ shape: 'answer', actions: false }} />
 			{:else if readings?.count}
 				<RecordAnswer
 					{locale}
@@ -230,112 +230,119 @@
 					: null}
 			/>
 		{/if}
-		<div class="min-w-0" data-slot="stop-live-predictions">
-			<!-- The answer above carries this feed's Live stamp. The card holds the table's height
+		<!-- Only what is above stays drawn. From here down each part is drawn again for its reading,
+		     whose length nobody knows before it is here. -->
+		{#key waiting}
+			<div class="min-w-0" data-slot="stop-live-predictions">
+				<!-- The answer above carries this feed's Live stamp. The card holds the table's height
 			     only while it waits, never around a short settled list. -->
-			<RecordCard
-				{title}
-				reserve={waiting ? predictionsShape : undefined}
-				interactive={!!readings?.rows.some(({ line }) => line !== null) ||
-					(readings?.rows.length ?? 0) > predictionPageSize}
-			>
-				{#if waiting}
-					<RecordPending {locale} live shape={predictionsShape} />
-				{:else if readings?.rows.length}
-					<StopPredictionTable
-						rows={readings.rows}
-						pageSize={predictionPageSize}
-						caption={title}
-						{locale}
-						{city}
-						{url}
-						{timeZone}
-						{now}
-						{patterns}
-					/>
-				{:else if late && !scheduleOnly}
-					<StateMark {locale} state="not_reporting" />
-				{:else}
-					<p>
-						{#if emptyState}<StateMark {locale} state={emptyState} hiddenLabel />{/if}
-						{emptySentence}
-					</p>
-				{/if}
-				{#snippet evidence()}
-					{#if readings?.rows.length}<p class="text-small text-muted-foreground">
-							{t(
-								`A prediction is ${possessive(agency.name)} estimate.`,
-								`Une prévision est une estimation ${frenchAgency(agency).of}.`,
-							)}
-							{#if readings.rows.some(({ delay }) => delay === null)}{delayUnknownNote(
-									'stop',
-									locale,
-								)}{/if}
-							{t(
-								'Trips with no prediction are not listed.',
-								'Les trajets sans prévision ne sont pas affichés.',
-							)}
-							{#if !readings.rows.some(({ toward }) => toward)}{noHeadingNote(locale)}{/if}
-						</p>{/if}
-				{/snippet}
-			</RecordCard>
-		</div>
-	</RecordGroup>
-	<RecordGroup class="gap-[var(--space-card-gap)]">
-		<div
-			id="stop-detail-notices"
-			data-testid="stop-alerts"
-			class="grid min-w-0 gap-[var(--space-card-gap)]"
-		>
-			{#if waiting && hasAlerts}
-				<RecordCard title={t('Notices for this stop', 'Avis pour cet arrêt')}>
-					<RecordPending {locale} live shape={noticeShape} />
+				<RecordCard
+					{title}
+					reserve={predictionsShape}
+					reserveFor={trips ?? capture}
+					interactive={!!readings?.rows.some(({ line }) => line !== null) ||
+						(readings?.rows.length ?? 0) > predictionPageSize}
+				>
+					{#if waiting}
+						<RecordPending {locale} live shape={predictionsShape} />
+					{:else if readings?.rows.length}
+						<StopPredictionTable
+							rows={readings.rows}
+							pageSize={predictionPageSize}
+							caption={title}
+							{locale}
+							{city}
+							{url}
+							{timeZone}
+							{now}
+							{patterns}
+						/>
+					{:else if late && !scheduleOnly}
+						<StateMark {locale} state="not_reporting" />
+					{:else}
+						<p>
+							{#if emptyState}<StateMark {locale} state={emptyState} hiddenLabel />{/if}
+							{emptySentence}
+						</p>
+					{/if}
+					{#snippet evidence()}
+						{#if readings?.rows.length}<p class="text-small text-muted-foreground">
+								{t(
+									`A prediction is ${possessive(agency.name)} estimate.`,
+									`Une prévision est une estimation ${frenchAgency(agency).of}.`,
+								)}
+								{#if readings.rows.some(({ delay }) => delay === null)}{delayUnknownNote(
+										'stop',
+										locale,
+									)}{/if}
+								{t(
+									'Trips with no prediction are not listed.',
+									'Les trajets sans prévision ne sont pas affichés.',
+								)}
+								{#if !readings.rows.some(({ toward }) => toward)}{noHeadingNote(locale)}{/if}
+							</p>{/if}
+					{/snippet}
 				</RecordCard>
-			{:else}
-				<LineLiveNotices
-					{snapshot}
-					{now}
+			</div>
+		{/key}
+	</RecordGroup>
+	{#key waiting}
+		<RecordGroup class="gap-[var(--space-card-gap)]">
+			<div
+				id="stop-detail-notices"
+				data-testid="stop-alerts"
+				class="grid min-w-0 gap-[var(--space-card-gap)]"
+			>
+				{#if waiting && hasAlerts}
+					<RecordCard title={t('Notices for this stop', 'Avis pour cet arrêt')}>
+						<RecordPending {locale} live shape={noticeShape} />
+					</RecordCard>
+				{:else}
+					<LineLiveNotices
+						{snapshot}
+						{now}
+						{locale}
+						{timeZone}
+						{operator}
+						stopNames={{ [id]: name }}
+						scope={{ kind: 'stop', id, lines }}
+						tracked={hasAlerts}
+						href={link('/alerts', 'live')}
+					/>
+				{/if}
+			</div>
+		</RecordGroup>
+		<RecordGroup class="gap-[var(--space-card-gap)]">
+			<div id="stop-detail-facts">
+				<AboutLiveFigures
 					{locale}
-					{timeZone}
 					{operator}
-					stopNames={{ [id]: name }}
-					scope={{ kind: 'stop', id, lines }}
-					tracked={hasAlerts}
-					href={link('/alerts', 'live')}
+					healthLink={link('/status', 'live')}
+					errorLink={aboutTransitHref(link('/metrics'))}
+					scope={t(
+						'Agency predictions for this stop. The count includes trips expected here in the next 15 minutes.',
+						'Prévisions de la société de transport pour cet arrêt. Le décompte couvre les trajets attendus ici dans les 15 prochaines minutes.',
+					)}
+					statusLabel={t(
+						'How a prediction gets its status',
+						'Comment est déterminé l’état d’une prévision',
+					)}
+					definition={t(
+						'From the predicted delay at this stop: early is more than 1 minute ahead, late is more than 5 minutes behind, and on time is between those limits.',
+						'Selon le retard prévu à cet arrêt\u00a0: en avance signifie plus d’une minute avant l’heure prévue, en retard signifie plus de 5 minutes après, et à l’heure se situe entre ces seuils.',
+					)}
+					captureText={waiting
+						? ''
+						: age === null
+							? t('Trip updates unavailable.', 'Mises à jour des trajets indisponibles.')
+							: t(
+									`Trip updates: ${relativeReportAge(age, locale)}.`,
+									`Mises à jour des trajets\u00a0: ${relativeReportAge(age, locale)}.`,
+								)}
 				/>
-			{/if}
-		</div>
-	</RecordGroup>
-	<RecordGroup class="gap-[var(--space-card-gap)]">
-		<div id="stop-detail-facts">
-			<AboutLiveFigures
-				{locale}
-				{operator}
-				healthLink={link('/status', 'live')}
-				errorLink={aboutTransitHref(link('/metrics'))}
-				scope={t(
-					'Agency predictions for this stop. The count includes trips expected here in the next 15 minutes.',
-					'Prévisions de la société de transport pour cet arrêt. Le décompte couvre les trajets attendus ici dans les 15 prochaines minutes.',
-				)}
-				statusLabel={t(
-					'How a prediction gets its status',
-					'Comment est déterminé l’état d’une prévision',
-				)}
-				definition={t(
-					'From the predicted delay at this stop: early is more than 1 minute ahead, late is more than 5 minutes behind, and on time is between those limits.',
-					'Selon le retard prévu à cet arrêt\u00a0: en avance signifie plus d’une minute avant l’heure prévue, en retard signifie plus de 5 minutes après, et à l’heure se situe entre ces seuils.',
-				)}
-				captureText={waiting
-					? ''
-					: age === null
-						? t('Trip updates unavailable.', 'Mises à jour des trajets indisponibles.')
-						: t(
-								`Trip updates: ${relativeReportAge(age, locale)}.`,
-								`Mises à jour des trajets\u00a0: ${relativeReportAge(age, locale)}.`,
-							)}
-			/>
-		</div>
-	</RecordGroup>
+			</div>
+		</RecordGroup>
+	{/key}
 {/snippet}
 
 <div class="stop-cards min-w-0" data-slot="screen-content">
