@@ -276,6 +276,44 @@ for (const locale of ['en', 'fr'] as const) {
 		await expect(errorPage(page)).toHaveCount(0);
 	});
 
+	test(`${locale} a newer version opens the page an old address leads to as a document`, async ({
+		page,
+	}) => {
+		const fixture = `detail:${randomUUID()}:identity`;
+		const hold = new URLSearchParams({ fixture });
+		await page.request.post(`${data}/__overview/hold?${hold}`, { failOnStatusCode: true });
+		await page.setExtraHTTPHeaders({ 'x-transit-fixture-hold': fixture });
+		const current = `${prefix}/departure/24-0-0700`;
+		const documents: string[] = [];
+		page.on('request', (request) => {
+			if (request.resourceType() === 'document') documents.push(new URL(request.url()).pathname);
+		});
+		await page.route('**/__data.json*', async (route) => {
+			const response = await route.fetch();
+			const headers = { ...response.headers(), 'x-sveltekit-version': 'new-deployment' };
+			await route.fulfill({ response, headers });
+		});
+		try {
+			const old = encodeURIComponent('["24",0,"07:00:00"]');
+			await page.goto(`${prefix}/departure/${old}?provider=stm&frameMode=record&${dates}`, {
+				waitUntil: 'commit',
+			});
+			await expect(page.locator('html[data-hydrated]')).toBeAttached();
+			await page.evaluate(() => Object.assign(window, { oldTab: true }));
+			documents.length = 0;
+		} finally {
+			await page.request.post(`${data}/__overview/release?${hold}`);
+		}
+		await expect.poll(() => documents).toEqual([current]);
+		await expect(
+			page.getByRole('article', { name: fr ? 'Arrêt par arrêt' : 'Stop by stop' }),
+		).toBeVisible();
+		expect(new URL(page.url()).pathname).toBe(current);
+		expect(await page.evaluate(() => 'oldTab' in window)).toBe(false);
+		await expect(errorPage(page)).toHaveCount(0);
+		expect(documents).toEqual([current]);
+	});
+
 	test(`${locale} a trip opens its vehicle only once that page can be loaded`, async ({ page }) => {
 		const asked = listenToAsks(page);
 		await page.clock.install();

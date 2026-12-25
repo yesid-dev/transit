@@ -1,101 +1,156 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { pageDataFetch } from './pageDataFetch.ts';
 import { reloadPage } from './pageReload.ts';
 
-const { refreshAll, preloadCode } = vi.hoisted(() => ({
+const { refreshAll, preloadCode, navigateDocument } = vi.hoisted(() => ({
 	refreshAll: vi.fn<() => Promise<void>>(),
 	preloadCode: vi.fn<(id: string) => Promise<void>>(),
+	navigateDocument: vi.fn<(href: string, mode: string) => void>(),
 }));
+vi.mock('$app/env', () => ({ version: 'this-version' }));
 vi.mock('$app/navigation', () => ({ refreshAll, preloadCode }));
 vi.mock('$app/paths', () => ({ match: async (url: URL) => ({ id: url.pathname, params: {} }) }));
+vi.mock('#lib/pwa/appVersion.ts', async (original) => ({
+	...(await original<typeof import('#lib/pwa/appVersion.ts')>()),
+	navigateDocument,
+}));
 
-const href = 'https://transit.test/fr/lines/24?provider=stm&frameMode=record#late';
-const address =
-	'https://transit.test/fr/lines/24/__data.json?provider=stm&frameMode=record&x-sveltekit-invalidated=11';
-const network = vi.fn<typeof fetch>();
+const site = 'https://transit.test';
+const href = `${site}/fr/lines/24?provider=stm&frameMode=record#late`;
+const address = `${site}/fr/lines/24/__data.json?provider=stm&frameMode=record&x-sveltekit-invalidated=11`;
+const target = `${site}/fr/lines/25/__data.json?provider=stm&x-sveltekit-invalidated=11`;
 const wanted = () => true;
 const page = (nodes: unknown[]) => JSON.stringify({ type: 'data', nodes });
 const loaded = page([{ type: 'data' }, { type: 'data' }]);
-/** What SvelteKit does on a refresh: ask for the data, which throws on anything but a good answer. */
-let received: string | undefined;
+const redirect = (location?: unknown) =>
+	JSON.stringify({ type: 'redirect', status: 308, location });
+const moved = redirect('/fr/lines/25?provider=stm');
+const version = (served: string) => ({ headers: { 'x-sveltekit-version': served } });
+
+const network = vi.fn<typeof fetch>();
+/** The one wrapper the app installs at start. Nothing may ever take its place. */
+let wrapper: typeof fetch;
+const answers = (byAddress: Record<string, () => Response | Promise<Response>>) =>
+	network.mockImplementation(async (input) => byAddress[String(input)]!());
+const asked = () => network.mock.calls.map(([input]) => String(input));
+/** What SvelteKit does on a refresh: ask for the data, as it asks for each page it is sent to. */
+let received: string[] = [];
+const sveltekitAsks =
+	(...addresses: string[]) =>
+	async () => {
+		for (const next of addresses) received.push(await (await fetch(next, {})).text());
+	};
 
 beforeEach(() => {
-	received = undefined;
-	preloadCode.mockReset().mockResolvedValue();
+	received = [];
+	sessionStorage.clear();
 	network.mockReset();
-	vi.stubGlobal('fetch', network);
-	refreshAll.mockReset().mockImplementation(async () => {
-		received = await (await fetch(address)).text();
-	});
+	navigateDocument.mockReset();
+	preloadCode.mockReset().mockResolvedValue();
+	refreshAll.mockReset().mockImplementation(sveltekitAsks(address));
+	wrapper = pageDataFetch(network, site);
+	vi.stubGlobal('fetch', wrapper);
 });
 afterEach(() => {
+	expect(globalThis.fetch).toBe(wrapper);
 	vi.unstubAllGlobals();
 	vi.useRealTimers();
 });
 
 it('hands SvelteKit the answer it has already checked, so nothing is asked twice', async () => {
 	const late = JSON.stringify({ type: 'chunk', id: 1, data: [1] });
-	network.mockResolvedValueOnce(new Response(`${loaded}\n${late}\n`));
+	answers({ [address]: () => new Response(`${loaded}\n${late}\n`) });
 	await expect(reloadPage(href, wanted)).resolves.toBe(true);
-	expect(received).toBe(`${loaded}\n${late}\n`);
-	expect(network).toHaveBeenCalledExactlyOnceWith(address, expect.anything());
-	expect(globalThis.fetch).toBe(network);
+	expect(received).toEqual([`${loaded}\n${late}\n`]);
+	expect(asked()).toEqual([address]);
 });
 
 it('does not wait for the late readings of the page', async () => {
 	const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
-	const writer = writable.getWriter();
-	void writer.write(new TextEncoder().encode(`${loaded}\n`));
+	void writable.getWriter().write(new TextEncoder().encode(`${loaded}\n`));
 	refreshAll.mockResolvedValue();
-	network.mockResolvedValueOnce(new Response(readable));
+	answers({ [address]: () => new Response(readable) });
 	await expect(reloadPage(href, wanted)).resolves.toBe(true);
 });
 
 it('lets every other request through while SvelteKit loads the page', async () => {
-	network.mockImplementation(async (input) => new Response(input === address ? loaded : 'other'));
-	refreshAll.mockImplementation(async () => {
-		received = await (await fetch('https://transit.test/api/live')).text();
-	});
+	const live = `${site}/api/live`;
+	answers({ [address]: () => new Response(loaded), [live]: () => new Response('other') });
+	refreshAll.mockImplementation(sveltekitAsks(live));
 	await expect(reloadPage(href, wanted)).resolves.toBe(true);
-	expect(received).toBe('other');
+	expect(received).toEqual(['other']);
 });
 
 it.each([
+	['trailing slash', '/?provider=stm', '/__data.json?provider=stm&x-sveltekit-trailing-slash=1&'],
+	['French home', '/fr/', '/fr/__data.json?x-sveltekit-trailing-slash=1&'],
+	['.html', '/lines/24.html', '/lines/24.html__data.json?'],
+	['fragment', '/lines/24#schedule', '/lines/24/__data.json?'],
+])('asks for the same address as SvelteKit: %s', async (_, from, data) => {
+	const expected = `${site}${data}x-sveltekit-invalidated=11`;
+	answers({ [expected]: () => new Response(loaded) });
+	refreshAll.mockImplementation(sveltekitAsks(expected));
+	await expect(reloadPage(site + from, wanted)).resolves.toBe(true);
+	expect(asked()).toEqual([expected]);
+});
+
+it('only leads to pages with one root layout, which is what it asks for', () => {
+	const files = Object.keys(import.meta.glob('/src/routes/**/+*.{ts,svelte}'));
+	const layouts = files.filter((file) => file.includes('/+layout'));
+	expect(layouts.map((file) => file.slice(0, file.lastIndexOf('/')))).toEqual(
+		layouts.map(() => '/src/routes'),
+	);
+	expect(layouts).toContain('/src/routes/+layout.server.ts');
+	for (const route of [
+		'',
+		'/lines/[id]',
+		'/stop/[id]',
+		'/departure/[key]',
+		'/vehicle/[id]',
+		'/trip/[id]',
+	])
+		expect(files).toContain(`/src/routes/[[lang=locale]]${route}/+page.server.ts`);
+});
+
+const invalidBytes = new Uint8Array([
+	...new TextEncoder().encode('{"type":"data","nodes":["'),
+	0xff,
+]);
+it.each<[string, () => Response | Promise<Response>]>([
 	['the visitor is offline', () => Promise.reject(new TypeError('Failed to fetch'))],
-	['the server answers 502', async () => new Response('<html>', { status: 502 })],
-	['the answer is a page, not data', async () => new Response('<!doctype html>')],
-	['the answer is cut', async () => new Response(loaded.slice(0, 20))],
+	['the server answers 502', () => new Response('<html>', { status: 502 })],
+	['the answer is a page, not data', () => new Response('<!doctype html>')],
+	['the answer is cut', () => new Response(loaded.slice(0, 20))],
 	[
 		'the page itself failed',
-		async () => new Response(page([{ type: 'data' }, { type: 'error', error: { status: 500 } }])),
+		() => new Response(page([{ type: 'data' }, { type: 'error', error: { status: 500 } }])),
 	],
+	['the answer is not UTF-8', () => new Response(new Blob([invalidBytes, '"]}\n']))],
+	['a redirect says no address', () => new Response(redirect())],
+	['a redirect leads to an address that is none', () => new Response(redirect('http://['))],
 ])('leaves the page alone when %s', async (_, answer) => {
-	network.mockImplementationOnce(answer);
+	answers({ [address]: answer });
 	await expect(reloadPage(href, wanted)).resolves.toBe(false);
 	expect(refreshAll).not.toHaveBeenCalled();
-	expect(globalThis.fetch).toBe(network);
 });
 
-it.each([
-	['is not data', '<!doctype html>\n', wanted],
-	['is no longer wanted', `${loaded}\n`, () => false],
-])('stops the download when the answer %s', async (_, start, stillWanted) => {
+it.each<[string, (string | Uint8Array)[], () => boolean]>([
+	['is not data', ['<!doctype html>\n'], wanted],
+	['is not UTF-8', [invalidBytes], wanted],
+	['is no longer wanted', [`${loaded}\n`], vi.fn(() => false).mockReturnValueOnce(true)],
+])('stops the download when the answer %s', async (_, chunks, stillWanted) => {
 	const cancel = vi.fn();
 	const body = new ReadableStream<Uint8Array>({
-		start: (controller) => controller.enqueue(new TextEncoder().encode(start)),
+		start(controller) {
+			for (const chunk of chunks)
+				controller.enqueue(typeof chunk === 'string' ? new TextEncoder().encode(chunk) : chunk);
+		},
 		cancel,
 	});
-	network.mockResolvedValueOnce(new Response(body));
+	answers({ [address]: () => new Response(body) });
 	await expect(reloadPage(href, stillWanted)).resolves.toBe(false);
 	await vi.waitFor(() => expect(cancel).toHaveBeenCalledOnce());
-});
-
-it('asks for the data of an address that ends in .html as SvelteKit does', async () => {
-	network.mockResolvedValue(new Response(null, { status: 502 }));
-	await reloadPage('https://transit.test/lines/24.html', wanted);
-	expect(network).toHaveBeenCalledExactlyOnceWith(
-		'https://transit.test/lines/24.html__data.json?x-sveltekit-invalidated=11',
-		expect.anything(),
-	);
+	expect(refreshAll).not.toHaveBeenCalled();
 });
 
 it('gives up on a silent server after 20 s', async () => {
@@ -112,76 +167,144 @@ it('gives up on a silent server after 20 s', async () => {
 	expect(refreshAll).not.toHaveBeenCalled();
 });
 
-const moved = JSON.stringify({
-	type: 'redirect',
-	status: 308,
-	location: '/fr/lines/25?provider=stm',
+it.each([
+	['a missing page', page([{ type: 'data' }, { type: 'error', error: { status: 404 } }])],
+	['an address on another site', redirect('https://elsewhere.test/lines/24')],
+])('still hands over %s, which is an answer', async (_, body) => {
+	answers({ [address]: () => new Response(body) });
+	await expect(reloadPage(href, wanted)).resolves.toBe(true);
+	expect(received).toEqual([body]);
 });
-const target =
-	'https://transit.test/fr/lines/25/__data.json?provider=stm&x-sveltekit-invalidated=11';
-const answers = (byAddress: Record<string, () => Promise<Response>>) =>
-	network.mockImplementation((input) => byAddress[String(input)]!());
 
 it('checks the page a redirect leads to before it moves, and asks for it once', async () => {
-	answers({
-		[address]: async () => new Response(moved),
-		[target]: async () => new Response(loaded),
-	});
-	const seen: string[] = [];
-	refreshAll.mockImplementation(async () => {
-		for (const next of [address, target]) seen.push(await (await fetch(next)).text());
-	});
+	answers({ [address]: () => new Response(moved), [target]: () => new Response(loaded) });
+	refreshAll.mockImplementation(sveltekitAsks(address, target));
 	await expect(reloadPage(href, wanted)).resolves.toBe(true);
-	expect(seen).toEqual([moved, loaded]);
-	expect(network).toHaveBeenCalledTimes(2);
-	expect(preloadCode).toHaveBeenCalledExactlyOnceWith('/fr/lines/25');
+	expect(received).toEqual([moved, loaded]);
+	expect(asked()).toEqual([address, target]);
 });
 
-it.each([
+it('loads the code of the last page only', async () => {
+	const last = `${site}/fr/stop/S1/__data.json?x-sveltekit-invalidated=11`;
+	answers({
+		[address]: () => new Response(moved),
+		[target]: () => new Response(redirect('/fr/stop/S1')),
+		[last]: () => new Response(loaded),
+	});
+	refreshAll.mockImplementation(sveltekitAsks(address, target, last));
+	await expect(reloadPage(href, wanted)).resolves.toBe(true);
+	expect(preloadCode).toHaveBeenCalledExactlyOnceWith('/fr/stop/S1');
+	expect(asked()).toHaveLength(3);
+});
+
+it.each<[string, () => Response | Promise<Response>]>([
 	['cannot be reached', () => Promise.reject(new TypeError('Failed to fetch'))],
-	['answers 502', async () => new Response('<html>', { status: 502 })],
+	['answers 502', () => new Response('<html>', { status: 502 })],
 	[
 		'leads back in a circle',
-		async () =>
-			new Response(
-				JSON.stringify({
-					type: 'redirect',
-					location: '/fr/lines/24?provider=stm&frameMode=record',
-				}),
-			),
+		() => new Response(redirect('/fr/lines/24?provider=stm&frameMode=record')),
 	],
 ])('stays on its page when the page it leads to %s', async (_, answer) => {
-	answers({ [address]: async () => new Response(moved), [target]: answer });
+	answers({ [address]: () => new Response(moved), [target]: answer });
 	await expect(reloadPage(href, wanted)).resolves.toBe(false);
 	expect(refreshAll).not.toHaveBeenCalled();
-	expect(network).toHaveBeenCalledTimes(2);
-	expect(globalThis.fetch).toBe(network);
+	// Neither checked answer is left for a later request.
+	answers({ [address]: () => new Response('asked again') });
+	await expect((await fetch(address, {})).text()).resolves.toBe('asked again');
 });
 
 it('stays on its page when the code of the next one cannot be loaded', async () => {
-	answers({
-		[address]: async () => new Response(moved),
-		[target]: async () => new Response(loaded),
-	});
+	answers({ [address]: () => new Response(moved), [target]: () => new Response(loaded) });
 	preloadCode.mockRejectedValue(new TypeError('Failed to fetch dynamically imported module'));
 	await expect(reloadPage(href, wanted)).resolves.toBe(false);
 	expect(refreshAll).not.toHaveBeenCalled();
 });
 
-it.each([
-	['a missing page', page([{ type: 'data' }, { type: 'error', error: { status: 404 } }])],
-	[
-		'an address on another site',
-		JSON.stringify({ type: 'redirect', location: 'https://elsewhere.test/lines/24' }),
-	],
-])('still hands over %s, which is an answer', async (_, body) => {
-	network.mockResolvedValueOnce(new Response(body));
-	await expect(reloadPage(href, wanted)).resolves.toBe(true);
-	expect(received).toBe(body);
+it('gives the code of the next page what is left of the 20 s', async () => {
+	vi.useFakeTimers();
+	answers({ [address]: () => new Response(moved), [target]: () => new Response(loaded) });
+	preloadCode.mockReturnValue(new Promise(() => {}));
+	const done = vi.fn();
+	void reloadPage(href, wanted).then(done);
+	await vi.advanceTimersByTimeAsync(19_999);
+	expect(preloadCode).toHaveBeenCalledOnce();
+	expect(done).not.toHaveBeenCalled();
+	await vi.advanceTimersByTimeAsync(1);
+	expect(done).toHaveBeenCalledExactlyOnceWith(false);
+	expect(refreshAll).not.toHaveBeenCalled();
 });
 
-it('drops the answer when the visitor has moved on', async () => {
-	network.mockResolvedValueOnce(new Response(loaded));
-	await expect(reloadPage(href, () => false)).resolves.toBe(false);
+it('asks for no further page once the visitor has left', async () => {
+	let left = false;
+	answers({
+		[address]: () => {
+			left = true;
+			return new Response(moved);
+		},
+	});
+	await expect(reloadPage(href, () => !left)).resolves.toBe(false);
+	expect(asked()).toEqual([address]);
 	expect(refreshAll).not.toHaveBeenCalled();
+});
+
+it('lets a second reload overtake the first, and leaves nothing of either behind', async () => {
+	let served = 0;
+	answers({ [address]: () => new Response(`${loaded}\n${(served += 1)}`) });
+	const first = Promise.withResolvers<void>();
+	// SvelteKit gives the first refresh up without having asked for its data.
+	refreshAll.mockImplementationOnce(() => first.promise);
+	const overtaken = reloadPage(href, wanted);
+	await vi.waitFor(() => expect(refreshAll).toHaveBeenCalledOnce());
+
+	await expect(reloadPage(href, wanted)).resolves.toBe(true);
+	expect(received).toEqual([`${loaded}\n2`]);
+	first.resolve();
+	await overtaken;
+	// A later request is a new question: no answer of a finished reload may serve it.
+	await sveltekitAsks(address)();
+	expect(received).toEqual([`${loaded}\n2`, `${loaded}\n3`]);
+});
+
+it('keeps working when a refresh never ends', async () => {
+	answers({ [address]: () => new Response(loaded), [target]: () => new Response(loaded) });
+	refreshAll.mockReturnValueOnce(new Promise(() => {}));
+	void reloadPage(href, wanted);
+	await vi.waitFor(() => expect(refreshAll).toHaveBeenCalledOnce());
+	expect(globalThis.fetch).toBe(wrapper);
+	refreshAll.mockImplementation(sveltekitAsks(target));
+	await expect(reloadPage(`${site}/fr/lines/25?provider=stm`, wanted)).resolves.toBe(true);
+	expect(received).toEqual([loaded]);
+});
+
+it('opens the checked page as a document when a newer version answers, once a minute', async () => {
+	vi.useFakeTimers();
+	answers({
+		[address]: () => new Response(redirect('/fr/lines/25?provider=stm#schedule'), version('newer')),
+		[target]: () => new Response(loaded, version('newer')),
+	});
+	const done = vi.fn();
+	void reloadPage(href, wanted).then(done);
+	await vi.advanceTimersByTimeAsync(1);
+	expect(navigateDocument).toHaveBeenCalledExactlyOnceWith(
+		`${site}/fr/lines/25?provider=stm#schedule`,
+		'replace',
+	);
+	// The old tab neither draws the new version's data nor asks for code that may be gone.
+	expect(refreshAll).not.toHaveBeenCalled();
+	expect(preloadCode).not.toHaveBeenCalled();
+	// A document that never arrives does not leave the visitor waiting for ever.
+	await vi.advanceTimersByTimeAsync(20_000);
+	expect(done).toHaveBeenCalledExactlyOnceWith(false);
+
+	// Asked again within the minute, it stays in this tab instead of loading in a circle.
+	refreshAll.mockImplementation(sveltekitAsks(address, target));
+	await expect(reloadPage(href, wanted)).resolves.toBe(true);
+	expect(navigateDocument).toHaveBeenCalledOnce();
+	expect(received).toHaveLength(2);
+});
+
+it('treats its own version as nothing new', async () => {
+	answers({ [address]: () => new Response(loaded, version('this-version')) });
+	await expect(reloadPage(href, wanted)).resolves.toBe(true);
+	expect(navigateDocument).not.toHaveBeenCalled();
 });
