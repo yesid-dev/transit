@@ -161,11 +161,13 @@ export async function installStopCapture(page: Page, city: string, stop: string,
 	});
 	await page.route(`**/api/live-trips?city=${city}&stop=${stop}`, async (route) => {
 		const current = await page.evaluate(() => Date.now());
+		// The page counts from the capture it received before asking for these trips, and rounds up.
+		// Mid-minute arrivals keep their "N min" when a new second begins between the two answers.
 		const calls = [5, 9, 17, 19, 20, 21].map((minutes, index) => ({
 			...captureTrip(`stop-trip-${index}`, index % 2 ? '80' : '24', [
 				{
 					stop,
-					eta_utc: new Date(current + minutes * 60_000).toISOString(),
+					eta_utc: new Date(current + minutes * 60_000 - 30_000).toISOString(),
 					delay_min: [0, 6, 4, -2, 5, null][index],
 					scheduled_utc:
 						index === 0 ? new Date(at + 180_000).toISOString() : index === 1 ? null : undefined,
