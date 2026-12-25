@@ -31,7 +31,7 @@ export const footerCopy = defineCopy({
 	},
 	en: {
 		tagline: 'An independent public record of the transit service delivered. Not a trip planner.',
-		/** The README opens with this line too; a test keeps the two the same. */
+		/** The README has two more sentences between these; a test keeps the shared ones equal. */
 		aiNote: {
 			before: 'AI built most of the code. I made the decisions. Happy to explain, and ',
 			link: 'the code is open',
