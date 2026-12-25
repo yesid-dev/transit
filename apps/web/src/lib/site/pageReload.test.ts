@@ -42,9 +42,17 @@ const sveltekitAsks =
 		for (const next of addresses) received.push(await (await fetch(next, {})).text());
 	};
 
+/** The tab's storage. The Node of .nvmrc has none, so the test brings its own. */
+const stored = new Map<string, string>();
+const storage = {
+	getItem: (key: string) => stored.get(key) ?? null,
+	setItem: (key: string, value: string) => void stored.set(key, value),
+};
+
 beforeEach(() => {
 	received = [];
-	sessionStorage.clear();
+	stored.clear();
+	vi.stubGlobal('sessionStorage', storage);
 	network.mockReset();
 	navigateDocument.mockReset();
 	preloadCode.mockReset().mockResolvedValue();
@@ -310,7 +318,7 @@ it.each([
 	[
 		'the page was opened again within the minute',
 		() =>
-			sessionStorage.setItem(
+			storage.setItem(
 				'transit:version-reload',
 				JSON.stringify({ url: `${site}/fr/lines/25?provider=stm`, at: Date.now() }),
 			),
@@ -318,7 +326,7 @@ it.each([
 	[
 		'the browser blocks storage',
 		() => {
-			vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+			vi.spyOn(storage, 'getItem').mockImplementation(() => {
 				throw new DOMException('denied', 'SecurityError');
 			});
 		},
