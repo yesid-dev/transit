@@ -38,8 +38,8 @@ LEGACY = {
 }
 
 LEGAL_COPY = (
-    r"'To choose the initial transit network, [^']+',",
-    r"'Pour choisir le réseau de transport initial, [^']+',",
+    r"(['`])To choose the initial transit network, [^'`]+\1,",
+    r"(['`])Pour choisir le réseau de transport initial, [^'`]+\1,",
 )
 # Every line exception, by file. Both tests below read only this mapping.
 EXCEPTIONS = {name: patterns for name, (_, patterns) in LEGACY.items()}
