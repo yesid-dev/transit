@@ -534,6 +534,13 @@ def test_live_playback_resolves_prefixed_realtime_routes(tmp_path: Path) -> None
         path.write_bytes(body)
     publisher = LivePublisher(manifest, LocalBronzeStorage("local", root))
     try:
+        # Even before a schedule edition finishes loading, prefixed realtime route IDs strip.
+        initial = publisher.poll(now)
+        assert [(row.trip_id, row.route_id) for row in initial.trip_updates or ()] == [
+            ("20270422-12-12481", "LW")
+        ]
+        assert [row.route_id for row in initial.vehicle_positions or ()] == ["LW"]
+
         publisher.use_schedule({today: schedule}, today)
         snapshot = publisher.poll(now)
     finally:

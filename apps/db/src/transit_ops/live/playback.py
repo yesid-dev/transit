@@ -81,6 +81,7 @@ from transit_ops.live.trip_schedule import (
 from transit_ops.providers.alert_record import AlertRecord
 from transit_ops.providers.declaration import Declaration
 from transit_ops.providers.schedule import service_day_start
+from transit_ops.providers.schedule_ids import ScheduleIdNormalizer
 from transit_ops.raw_capture import (
     LIVE_BACKOFF_SECONDS,
     SOURCE_UNREACHABLE,
@@ -526,7 +527,9 @@ class LivePublisher:
         self._trip_routes: Mapping[str, str] = {}
         # Trips of lines without live data, so trip-only gap vehicles stay out.
         self._excluded_trips: frozenset[str] = frozenset()
-        self._route_identity = RouteIdentity()
+        self._route_identity = RouteIdentity(
+            route_prefix=ScheduleIdNormalizer.from_pattern(manifest.route_id_prefix_pattern)
+        )
         # With realtime_scope "static", the loaded editions' routes and stops that
         # alerts must name; vehicles and trip updates must name a scheduled trip.
         self._static_scope = manifest.realtime_scope == "static"
