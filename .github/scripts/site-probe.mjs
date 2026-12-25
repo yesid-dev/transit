@@ -5,13 +5,14 @@ import {
   DATA_ORIGIN,
   RECORDED_PAGE_ADMISSION_COST,
   RECORD_ROTATION_COUNT,
+  SITE_NAMES,
   WEB_ORIGIN,
   createPacer,
   probeV2,
   probeWebHealth,
 } from "../../apps/data-proxy/scripts/probe-v2.mjs";
 
-/** @typedef {{ name: string, url: string, kind: 'health' | 'data-v2' } | { name: string, url: string, kind: 'html', marker: string }} SiteCheck */
+/** @typedef {{ name: string, url: string, kind: 'health' | 'data-v2' } | { name: string, url: string, kind: 'html', markers: readonly string[] }} SiteCheck */
 
 // Fixed public targets only. No credentials, visitor input, analytics or database access.
 /** @type {SiteCheck[]} */
@@ -21,13 +22,13 @@ export const SITE_CHECKS = [
     name: "transit-home",
     url: "https://transit.yesid.dev/",
     kind: "html",
-    marker: "Transit",
+    markers: SITE_NAMES,
   },
   {
     name: "yesid-home",
     url: "https://yesid.dev/",
     kind: "html",
-    marker: "Yesid",
+    markers: ["Yesid"],
   },
   { name: "transit-data", url: DATA_ORIGIN, kind: "data-v2" },
 ];
@@ -77,7 +78,8 @@ async function checkSite(check, fetchFn, { now, pause, pacer, rotationSlot }) {
     if (!response.headers.get("content-type")?.includes("text/html"))
       return "not HTML";
     const body = await response.text();
-    return check.kind === "html" && body.includes("<html") && body.includes(check.marker)
+    return check.kind === "html" && body.includes("<html") &&
+      check.markers.some((marker) => body.includes(marker))
       ? null
       : "missing page content";
   } catch {

@@ -7,6 +7,7 @@ import {
   probeV2,
   probeWebHealth,
   probeWebPages,
+  SITE_NAMES,
 } from "../scripts/probe-v2.mjs";
 
 type ProbeFetch = typeof fetch;
@@ -318,7 +319,9 @@ test("web health requires the new worker and the deployed SHA when supplied", as
 });
 
 test("web pages probe loads the default recorded-day city and first live first-day city while following redirects", async () => {
-  const html = () => new Response("<!doctype html><html><head><title>Transit</title></head><body></body></html>", {
+  // Pages take turns between the accepted names, so each one is probed.
+  let served = 0;
+  const html = () => new Response(`<!doctype html><html><head><title>${SITE_NAMES[served++ % SITE_NAMES.length]}</title></head><body></body></html>`, {
     status: 200,
     headers: { "content-type": "text/html; charset=utf-8" },
   });
