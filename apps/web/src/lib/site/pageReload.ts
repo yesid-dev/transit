@@ -137,8 +137,15 @@ async function checkedAnswers(href: string, stillWanted: () => boolean) {
  * when a refresh gets no usable answer (the visitor is offline, the tab just woke, a 5xx). So the
  * answer is fetched and checked first, then prepared for SvelteKit's own request.
  * Returns false, with the page untouched, when there was no usable answer.
+ *
+ * This tab never draws the data of a newer version: that page is opened as a document. A page that
+ * reloads by itself may do so once a minute; when the visitor `pressed` for it, always.
  */
-export async function reloadPage(href: string, stillWanted: () => boolean): Promise<boolean> {
+export async function reloadPage(
+	href: string,
+	stillWanted: () => boolean,
+	pressed = false,
+): Promise<boolean> {
 	const checked = await checkedAnswers(href, stillWanted);
 	if (!checked) return false;
 	const { answers, target, newer } = checked;
@@ -146,8 +153,9 @@ export async function reloadPage(href: string, stillWanted: () => boolean): Prom
 		dropAnswers(answers);
 		return false;
 	}
-	if (newer && claimFreshnessReload(target)) {
+	if (newer) {
 		dropAnswers(answers);
+		if (!pressed && !claimFreshnessReload(target)) return false;
 		navigateDocument(target, 'replace');
 		// This page ends when the document arrives. If it never does, the visitor is told.
 		await new Promise((resolve) => setTimeout(resolve, ANSWER_LIMIT_MS));

@@ -133,15 +133,15 @@
 				release?.();
 				gaveUp = undefined;
 				refreshes = 0;
-				void refresh();
+				void refresh(true);
 			});
 		}
-		async function refresh() {
+		async function refresh(pressed = false) {
 			refreshes += 1;
 			const { href } = page.url;
 			// Never draw this page over the one the visitor is opening, or under a changed address.
 			const here = () => current && !navigating.to && page.url.href === href;
-			await reloadPage(href, here);
+			await reloadPage(href, here, pressed);
 			const left = !here();
 			// A visitor on the way to another page must not see this one fail behind them.
 			await arrival();

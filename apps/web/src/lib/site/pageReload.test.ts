@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { pageDataFetch } from './pageDataFetch.ts';
 import { reloadPage } from './pageReload.ts';
@@ -54,6 +55,7 @@ beforeEach(() => {
 afterEach(() => {
 	expect(globalThis.fetch).toBe(wrapper);
 	vi.unstubAllGlobals();
+	vi.restoreAllMocks();
 	vi.useRealTimers();
 });
 
@@ -110,6 +112,13 @@ it('only leads to pages with one root layout, which is what it asks for', () => 
 		'/trip/[id]',
 	])
 		expect(files).toContain(`/src/routes/[[lang=locale]]${route}/+page.server.ts`);
+	const source = (file: string) => readFileSync(`.${file}`, 'utf8');
+	const waiting = files.filter(
+		(file) => file.endsWith('/+page.svelte') && source(file).includes('<ConfirmSubject'),
+	);
+	expect(waiting).not.toHaveLength(0);
+	for (const file of waiting)
+		expect(source(file.replace('.svelte', '.server.ts')), file).toContain('export const load');
 });
 
 const invalidBytes = new Uint8Array([
@@ -295,12 +304,47 @@ it('opens the checked page as a document when a newer version answers, once a mi
 	// A document that never arrives does not leave the visitor waiting for ever.
 	await vi.advanceTimersByTimeAsync(20_000);
 	expect(done).toHaveBeenCalledExactlyOnceWith(false);
+});
 
-	// Asked again within the minute, it stays in this tab instead of loading in a circle.
-	refreshAll.mockImplementation(sveltekitAsks(address, target));
-	await expect(reloadPage(href, wanted)).resolves.toBe(true);
-	expect(navigateDocument).toHaveBeenCalledOnce();
-	expect(received).toHaveLength(2);
+it.each([
+	[
+		'the page was opened again within the minute',
+		() =>
+			sessionStorage.setItem(
+				'transit:version-reload',
+				JSON.stringify({ url: `${site}/fr/lines/25?provider=stm`, at: Date.now() }),
+			),
+	],
+	[
+		'the browser blocks storage',
+		() => {
+			vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+				throw new DOMException('denied', 'SecurityError');
+			});
+		},
+	],
+])('never draws a newer version here, and leaves it to the visitor when %s', async (_, refuse) => {
+	vi.useFakeTimers();
+	refuse();
+	answers({
+		[address]: () => new Response(moved, version('newer')),
+		[target]: () => new Response(loaded, version('newer')),
+	});
+	await expect(reloadPage(href, wanted)).resolves.toBe(false);
+	expect(navigateDocument).not.toHaveBeenCalled();
+	expect(refreshAll).not.toHaveBeenCalled();
+	// Its answers are gone: the next request is a new question.
+	await sveltekitAsks(address)();
+	expect(asked()).toEqual([address, target, address]);
+
+	// A press cannot go round in a circle, so it needs no permission.
+	void reloadPage(href, wanted, true);
+	await vi.advanceTimersByTimeAsync(1);
+	expect(navigateDocument).toHaveBeenCalledExactlyOnceWith(
+		`${site}/fr/lines/25?provider=stm`,
+		'replace',
+	);
+	expect(refreshAll).not.toHaveBeenCalled();
 });
 
 it('treats its own version as nothing new', async () => {

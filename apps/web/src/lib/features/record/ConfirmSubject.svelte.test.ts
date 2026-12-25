@@ -15,7 +15,8 @@ const { language, reloadPage, navigating, page, reportClientError } = vi.hoisted
 	},
 	reportClientError: vi.fn(),
 	language: { value: 'en' as 'en' | 'fr' },
-	reloadPage: vi.fn<(href: string, stillWanted: () => boolean) => Promise<boolean>>(),
+	reloadPage:
+		vi.fn<(href: string, stillWanted: () => boolean, pressed?: boolean) => Promise<boolean>>(),
 }));
 vi.mock('#lib/i18n/index.ts', async (importOriginal) => ({
 	...(await importOriginal<typeof import('#lib/i18n/index.ts')>()),
@@ -215,6 +216,17 @@ it.each([
 	identity.resolve({ kind: 'answer', answer: { state: 'missing' } });
 	await vi.advanceTimersByTimeAsync(1);
 	expect(screen.getByTestId('page-title')).toHaveTextContent(expected);
+});
+
+it('tells a press on Try again from its own reloads', async () => {
+	reloadPage.mockResolvedValue(false);
+	render(ConfirmSubjectHarness, subject(Promise.resolve(available(true))));
+	await vi.advanceTimersByTimeAsync(1);
+	expect(reloadPage.mock.lastCall?.[2]).toBeFalsy();
+	screen.getByRole('button', { name: 'Try again' }).click();
+	await vi.advanceTimersByTimeAsync(1);
+	expect(reloadPage).toHaveBeenCalledTimes(2);
+	expect(reloadPage.mock.lastCall?.[2]).toBe(true);
 });
 
 it('gives way to the loaded page while the layout still reads its title', async () => {
