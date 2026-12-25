@@ -1,4 +1,5 @@
 import { render } from '@testing-library/svelte';
+import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, expect, it, vi } from 'vitest';
 import { parseCityId } from '#lib/engine/cityId.ts';
 import type { CaptureSnapshot } from './captureSnapshot.ts';
@@ -171,4 +172,25 @@ it('answers the layout with no date when the next route has no capture and nothi
 	});
 	await rerender({ capture: undefined });
 	expect(liveSourceDate(CITY)).toBeNull();
+});
+
+it('answers the layout from the capture it holds, not from the page it is leaving', async () => {
+	vi.useFakeTimers();
+	let page = $state.raw<{ capture: Promise<null> } | undefined>({ capture: Promise.resolve(null) });
+	const live = mount(LiveCaptureHarness, {
+		target: document.body,
+		props: {
+			city: CITY,
+			get capture() {
+				return page!.capture;
+			},
+		},
+	});
+	flushSync();
+	await vi.advanceTimersByTimeAsync(0);
+
+	// The next page is being drawn: this one still answers, and its own data is already gone.
+	page = undefined;
+	expect(liveSourceDate(CITY)).toBeNull();
+	await unmount(live);
 });

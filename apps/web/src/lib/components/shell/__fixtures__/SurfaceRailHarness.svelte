@@ -3,8 +3,18 @@
 	import AppShell from '../AppShell.svelte';
 	import SurfaceRailChild from './SurfaceRailChild.svelte';
 
-	// `record` is typed as the ranking's, as the page that lends the controls sees it.
-	let { routeId, record }: { routeId: string; record: { selection: { kind: string } } } = $props();
+	// `record` is typed as the page that lends its controls sees it.
+	let {
+		lender,
+		lends = 'rail',
+		routeId,
+		record,
+	}: {
+		lender: string;
+		lends?: 'rail' | 'extension';
+		routeId: string;
+		record: { selection: { kind: string } };
+	} = $props();
 	const navigation = createNavigationLifecycle({
 		beforeNavigate: () => {},
 		onNavigate: () => {},
@@ -16,15 +26,15 @@
 	{navigation}
 	{routeId}
 	locale="en"
-	url={new URL(`https://transit.example${routeId}?provider=stm`)}
-	providerId="stm"
+	url={new URL(`https://transit.example${routeId}?provider=city-a`)}
+	providerId="city-a"
 	provider={null}
 >
 	{#snippet main()}
-		{#if routeId === '/rankings'}
-			<SurfaceRailChild {record} />
+		{#if routeId === lender}
+			<SurfaceRailChild {record} {lends} />
 		{:else}
-			<h1>Network</h1>
+			<h1>The next page</h1>
 		{/if}
 	{/snippet}
 </AppShell>

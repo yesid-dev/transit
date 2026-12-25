@@ -102,7 +102,8 @@
 	// A different line or direction must never inherit the old readings.
 	let settled = $state.raw<{ source: typeof requested; record: typeof requested }>();
 	const sameLine = $derived(
-		settled?.record.city === requested.city &&
+		settled &&
+			settled.record.city === requested.city &&
 			settled.record.line === requested.line &&
 			settled.record.direction === requested.direction,
 	);
