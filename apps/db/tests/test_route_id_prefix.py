@@ -221,7 +221,7 @@ def test_go_transit_declares_its_route_prefix_and_measured_lags() -> None:
         "roam": 30,
     }
     for city in lags:
-        assert providers[city].stage == "capturing"
+        assert providers[city].stage == ("capturing" if city == "translink" else "public")
     go = ScheduleIdNormalizer.from_pattern(providers["gotransit"].route_id_prefix_pattern)
     assert go is not None
     stripped = {raw: go.strip(raw) for raw in ("11260127-LW", "01270427-21", "457280")}
