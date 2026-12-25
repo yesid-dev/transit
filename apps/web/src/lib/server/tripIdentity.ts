@@ -27,11 +27,12 @@ export type FoundTrip =
 	 */
 	| { kind: 'unconfirmed'; late?: boolean };
 
+/**
+ * What a feed says now. The feed's own times decide whether that is current: the few seconds the
+ * proxy may keep a live answer do not. An answer left from before an outage says nothing.
+ */
 function currentAnswer<T extends { city: string }>(result: EngineResult<T> | null, city: string) {
-	return result?.kind === 'answer' &&
-		result.answer.city === city &&
-		!result.lastGood &&
-		!result.cacheStale
+	return result?.kind === 'answer' && result.answer.city === city && !result.lastGood
 		? result.answer
 		: null;
 }

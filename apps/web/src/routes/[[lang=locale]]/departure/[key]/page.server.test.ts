@@ -406,10 +406,10 @@ it.each([
 );
 
 it.each([
-	['a last-good answer', { lastGood: true }],
-	['a kept answer past its time', { cacheStale: true }],
-	['a current answer', {}],
-])('takes no for a trip-only live departure from a current answer only: %s', async (_, kept) => {
+	['a last-good answer', { lastGood: true }, 'waits'],
+	['an answer the proxy kept a few seconds', { cacheStale: true }, '404'],
+	['a new answer', {}, '404'],
+])('decides on a trip-only live departure by the feed’s own times: %s', async (_, kept, no) => {
 	vi.useFakeTimers({ toFake: ['Date'], now: new Date(at) });
 	const answer = { ...liveTrips(at), ...kept };
 	query.mockReset().mockResolvedValueOnce(answer);
@@ -418,8 +418,13 @@ it.each([
 	const loading = Promise.resolve(
 		load({ ...event('frameMode=live&trip=T1', 'trip'), fetch } as never),
 	);
-	if (!Object.keys(kept).length) return expect(loading).rejects.toMatchObject({ status: 404 });
-	await expect((await loading)?.confirming?.identity).resolves.toEqual({ kind: 'busy' });
+	if (no === '404') await expect(loading).rejects.toMatchObject({ status: 404 });
+	else await expect((await loading)?.confirming?.identity).resolves.toEqual({ kind: 'busy' });
+
+	query.mockReset().mockResolvedValueOnce({ ...liveTrips(at, [reported]), ...kept });
+	const data = await load(event('frameMode=live&trip=T1', 'trip'));
+	if (no === '404') expect(data?.confirming).toBeUndefined();
+	else await expect(data?.confirming?.identity).resolves.toEqual({ kind: 'busy' });
 });
 
 it('knows whether the live map can show the departure’s line', async () => {

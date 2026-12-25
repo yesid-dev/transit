@@ -254,8 +254,8 @@ export async function reportedDeparture(
 					row.direction_id === identity.direction &&
 					row.start_time === identity.departure)),
 	);
-	const current =
-		!result.lastGood && !result.cacheStale && captureFeedHealth(feed, Date.now()).state === 'live';
+	// The feed's own times decide, not the few seconds the proxy may keep a live answer.
+	const current = !result.lastGood && captureFeedHealth(feed, Date.now()).state === 'live';
 	// A page known only by its trip has nothing to show from an old report.
 	if (reported && (identity || current)) return 'available';
 	return current ? 'missing' : 'unconfirmed';

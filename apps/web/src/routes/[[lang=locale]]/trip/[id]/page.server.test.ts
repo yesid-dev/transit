@@ -10,19 +10,21 @@ const trip = { trip_id: '123', route_id: '24', start_time: '10:00:00', direction
 
 const setHeaders = vi.fn();
 function loadTrip({
+	id = '123',
 	lang = 'en',
 	discoveryError = false,
 	known = !discoveryError,
 	inputs = { trip_updates: true, vehicle_positions: false },
 }: {
+	id?: string;
 	lang?: 'en' | 'fr';
 	discoveryError?: boolean;
 	known?: boolean;
 	inputs?: { trip_updates: boolean; vehicle_positions: boolean };
 } = {}) {
-	const url = new URL(`https://transit.yesid.dev${lang === 'fr' ? '/fr' : ''}/trip/123`);
+	const url = new URL(`https://transit.yesid.dev${lang === 'fr' ? '/fr' : ''}/trip/${id}`);
 	return load({
-		params: { id: '123', ...(lang === 'fr' ? { lang } : {}) },
+		params: { id, ...(lang === 'fr' ? { lang } : {}) },
 		parent: async () => ({
 			providerId: 'stm',
 			lang,
@@ -111,11 +113,14 @@ it.each([
 
 const both = { trip_updates: true, vehicle_positions: true };
 const ago = (seconds: number) => new Date(Date.parse(now) - seconds * 1000).toISOString();
+interface Published {
+	age: number;
+	rows?: readonly object[];
+	/** What the proxy says of an answer that is not new. */
+	kept?: { cacheStale?: true; lastGood?: true };
+}
 /** The city's two feeds: `null` is a feed that did not answer. */
-function publish(
-	trips: { age: number; rows?: readonly object[]; fresh?: number } | null,
-	positions: { age: number; rows?: readonly object[] } | null,
-) {
+function publish(trips: (Published & { fresh?: number }) | null, positions: Published | null) {
 	query.mockImplementation(async ({ path }: { path: string }) => {
 		const asked = path.endsWith('/live-trips') ? trips : positions;
 		if (!asked) return { kind: 'busy' };
@@ -123,6 +128,7 @@ function publish(
 		if (asked === trips)
 			return {
 				kind: 'answer',
+				...asked.kept,
 				answer: {
 					city: 'stm',
 					feed: tripFeed({ captured_at, fresh_for_seconds: trips.fresh ?? 60 }),
@@ -132,6 +138,7 @@ function publish(
 		const feed = tripFeed({ family: 'vehicle_positions', captured_at, expected_every_seconds: 30 });
 		return {
 			kind: 'answer',
+			...asked.kept,
 			answer: {
 				city: 'stm',
 				published_at: captured_at,
@@ -169,6 +176,41 @@ it.each([
 	publish(trips, positions);
 	const data = await loadTrip({ inputs: both });
 	await expect(data?.confirming.identity).resolves.toEqual(reading);
+});
+
+// The proxy keeps a live answer a few seconds past its time while it reads the next one.
+const kept = { cacheStale: true } as const;
+const running = '301452207';
+const onVehicle = {
+	...seen,
+	id: '39076',
+	vehicle_id: '39076',
+	trip_id: running,
+	observed_at: ago(10),
+};
+
+it('says no at once from kept answers whose feeds are current', async () => {
+	publish({ age: 20, kept }, { age: 20, kept });
+	await expect(
+		loadTrip({ id: 'no-such-trip-777777', lang: 'fr', inputs: both }),
+	).rejects.toMatchObject({ status: 404, body: { code: 'TRIP_UNAVAILABLE' } });
+});
+
+it('opens the vehicle of a running trip from a kept answer', async () => {
+	publish({ age: 5, rows: [{ ...trip, trip_id: running }] }, { age: 10, rows: [onVehicle], kept });
+	await expect(loadTrip({ id: running, inputs: both })).rejects.toMatchObject({
+		status: 307,
+		location: expect.stringContaining('/vehicle/39076'),
+	});
+});
+
+it.each([
+	['kept answers whose feeds are late', 300, kept],
+	['answers left from before an outage', 10, { lastGood: true }],
+] as const)('does not call a trip gone from %s', async (_, age, kept) => {
+	publish({ age, kept }, { age, kept });
+	const data = await loadTrip({ inputs: both });
+	await expect(data?.confirming.identity).resolves.toEqual(waits);
 });
 
 it('says a trip ended once both feeds are current and only an old position names it', async () => {
