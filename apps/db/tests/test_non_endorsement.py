@@ -39,6 +39,14 @@ def test_no_statement_names_another_citys_agency() -> None:
             assert not named, f"{city} {lang} names {named}: {text}"
 
 
+def test_every_statement_names_the_product_by_its_public_name() -> None:
+    for city, _, statement in _statements():
+        for lang, opening in (("en", " is independent of "), ("fr", " est indépendant ")):
+            text = statement[lang]
+            assert text.startswith(f"transitstats.ca{opening}"), f"{city} {lang}: {text}"
+            assert text.endswith(" transitstats.ca."), f"{city} {lang}: {text}"
+
+
 def test_neither_takes_nor() -> None:
     for city, _, statement in _statements():
         english = statement["en"]

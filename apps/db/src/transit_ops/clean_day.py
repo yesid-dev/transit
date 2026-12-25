@@ -1029,7 +1029,8 @@ def _build_clean_day(
     # One identity per service day: route IDs may be versioned per edition.
     identities = {
         d: RouteIdentity.from_routes(
-            (route["id"], route["short"] or None) for route in context.search_routes
+            ((route["id"], route["short"] or None) for route in context.search_routes),
+            route_prefix=context.route_id_prefix,
         )
         for d, context in schedules.items()
     }

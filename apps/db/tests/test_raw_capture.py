@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from threading import Thread
 from urllib.parse import parse_qs, urlsplit
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 from zoneinfo import ZoneInfo
 
 import duckdb
@@ -31,6 +31,8 @@ from transit_ops.providers.display import provider_display
 from transit_ops.raw_capture import (
     CaptureError,
     CaptureRunner,
+    _already_stored,
+    _static_content_digest,
     family_endpoints,
     in_local_hour_window,
     main,
@@ -492,6 +494,160 @@ def test_static_schedule_conditional_get_skips_download_and_storage_on_304(
         finally:
             server.shutdown()
             thread.join()
+
+
+def _rebuilt(data, when, *, compression=ZIP_DEFLATED, reverse=False):
+    """The same archive members written again with a new entry timestamp, as a dynamic
+    download produces on every request."""
+    with ZipFile(BytesIO(data)) as source:
+        members = [(info.filename, source.read(info)) for info in source.infolist()]
+    if reverse:
+        members.reverse()
+    rebuilt = BytesIO()
+    with ZipFile(rebuilt, "w") as target:
+        for name, body in members:
+            target.writestr(ZipInfo(name, date_time=when), body, compress_type=compression)
+    return rebuilt.getvalue()
+
+
+def _changed(data):
+    rebuilt = BytesIO()
+    with ZipFile(BytesIO(data)) as source, ZipFile(rebuilt, "w") as target:
+        for info in source.infolist():
+            target.writestr(info, source.read(info))
+        target.writestr("feed_info.txt", "feed_version\nnext\n")
+    return rebuilt.getvalue()
+
+
+def test_static_content_digest_ignores_zip_metadata_but_not_content(feeds):
+    _, _, _, _, paths, _ = feeds
+    original = paths["/GTFS.zip"]
+    regenerated = _rebuilt(original, (2026, 12, 23, 1, 0, 0))
+    later = _rebuilt(original, (2026, 12, 23, 2, 0, 0), compression=ZIP_STORED, reverse=True)
+    assert len({sha256(body).digest() for body in (original, regenerated, later)}) == 3
+    digests = {_static_content_digest(body) for body in (original, regenerated, later)}
+    assert len(digests) == 1
+    assert _static_content_digest(_changed(original)) not in digests
+    # A member renamed with identical bytes is a change too.
+    renamed = BytesIO()
+    with ZipFile(BytesIO(original)) as source, ZipFile(renamed, "w") as target:
+        for index, info in enumerate(source.infolist()):
+            name = "extra.txt" if index == 0 else info.filename
+            target.writestr(name, source.read(info))
+    assert _static_content_digest(renamed.getvalue()) not in digests
+    # Bytes that are not a readable archive keep their raw digest.
+    for body in (b"not a zip", original[: len(original) // 2]):
+        assert _static_content_digest(body) == sha256(body).hexdigest()
+
+
+def _check_static(manifest, storage, clock, state=None):
+    return CaptureRunner(
+        manifest,
+        storage,
+        static_state=state,
+        clock=clock,
+        wall=clock.wall,
+        endpoints=frozenset({"static_schedule"}),
+        once=True,
+    ).run()
+
+
+@pytest.mark.parametrize("with_state", [True, False])
+def test_regenerated_schedule_archive_with_new_entry_timestamps_is_stored_once(
+    feeds, tmp_path, monkeypatch, with_state
+):
+    # roam, saguenay, medicinehat, linter and rouynnoranda rebuild their archive on
+    # every request: byte-identical CSV files under new ZIP entry timestamps.
+    manifest, clock, calls, _, paths, _ = feeds
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    storage = LocalBronzeStorage("local", raw)
+    state = tmp_path / "static-state.json" if with_state else None
+    reads = []
+    read_bytes = LocalBronzeStorage.read_bytes
+
+    def counted(self, path):
+        reads.append(path)
+        return read_bytes(self, path)
+
+    monkeypatch.setattr(LocalBronzeStorage, "read_bytes", counted)
+
+    def zips():
+        return sorted(p.name for p in raw.rglob("*.zip"))
+
+    original = paths["/GTFS.zip"]
+    assert _check_static(manifest, storage, clock, state) == 0
+    first = zips()
+    assert len(first) == 1
+    if state is not None:
+        saved = json.loads(state.read_text(encoding="utf-8"))["feeds"]["static_schedule"]
+        assert saved["content_sha256"] == _static_content_digest(original)
+        assert saved["sha256"] == sha256(original).hexdigest()
+
+    for hour in range(1, 5):
+        paths["/GTFS.zip"] = _rebuilt(original, (2026, 12, 23, hour, 0, 0))
+        clock.elapsed = 3600 * hour
+        assert _check_static(manifest, storage, clock, state) == 0
+        assert zips() == first
+    assert len(calls) == 5
+    # With a state file the content digest settles it; a cold start reads the
+    # newest stored capture once per check.
+    assert len(reads) == (0 if with_state else 4)
+    if state is not None:
+        saved = json.loads(state.read_text(encoding="utf-8"))["feeds"]["static_schedule"]
+        assert saved["sha256"] == sha256(paths["/GTFS.zip"]).hexdigest()
+        assert saved["content_sha256"] == _static_content_digest(original)
+
+    paths["/GTFS.zip"] = _rebuilt(_changed(original), (2026, 12, 23, 5, 0, 0))
+    clock.elapsed = 3600 * 5
+    assert _check_static(manifest, storage, clock, state) == 0
+    second = zips()
+    assert len(second) == 2 and set(first) < set(second)
+    stored = [p for p in raw.rglob("*.zip") if p.name not in first]
+    assert stored[0].read_bytes() == paths["/GTFS.zip"]
+
+
+def test_state_without_content_digest_compares_the_newest_capture_once(feeds, tmp_path):
+    # A static-state.json written before content digests carries only the raw digest.
+    manifest, clock, _, _, paths, _ = feeds
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    storage = LocalBronzeStorage("local", raw)
+    state = tmp_path / "static-state.json"
+    original = paths["/GTFS.zip"]
+    assert _check_static(manifest, storage, clock, state) == 0
+    first = sorted(p.name for p in raw.rglob("*.zip"))
+    document = json.loads(state.read_text(encoding="utf-8"))
+    del document["feeds"]["static_schedule"]["content_sha256"]
+    state.write_text(json.dumps(document), encoding="utf-8")
+
+    paths["/GTFS.zip"] = _rebuilt(original, (2026, 12, 23, 1, 0, 0))
+    clock.elapsed = 3600
+    assert _check_static(manifest, storage, clock, state) == 0
+    assert sorted(p.name for p in raw.rglob("*.zip")) == first
+    saved = json.loads(state.read_text(encoding="utf-8"))["feeds"]["static_schedule"]
+    assert saved["content_sha256"] == _static_content_digest(original)
+
+
+def test_unreadable_newest_capture_stores_rather_than_skips(feeds, tmp_path, monkeypatch):
+    _, _, _, _, paths, _ = feeds
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    storage = LocalBronzeStorage("local", raw)
+    original = paths["/GTFS.zip"]
+    key = f"sto/static_schedule/ingested_at_utc=2026-12-23/20261223T010000Z__{'a' * 12}__GTFS.zip"
+    storage.put_bytes_if_absent(original, key, sha256_hex=sha256(original).hexdigest())
+    content = _static_content_digest(original)
+    probe = key.replace("2026-12-23", "2026-12-24")
+    assert _already_stored(storage, probe, "b" * 64, content)
+    assert not _already_stored(storage, probe, "b" * 64)
+    assert not _already_stored(storage, probe, "b" * 64, _static_content_digest(_changed(original)))
+
+    def broken(self, path):
+        raise OSError("read failed")
+
+    monkeypatch.setattr(LocalBronzeStorage, "read_bytes", broken)
+    assert not _already_stored(storage, probe, "b" * 64, content)
 
 
 def test_static_schedule_check_needs_no_rate_state_for_a_limited_provider(

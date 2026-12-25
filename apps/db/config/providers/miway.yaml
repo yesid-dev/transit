@@ -35,8 +35,8 @@ download_licence:
     en: "The data is provided as is, without warranty, under the City of Mississauga Open Data Terms of Use (available at https://data.mississauga.ca/ and http://www5.mississauga.ca/research_catalogue/CityofMississauga_TermsofUse.pdf)."
     fr: "Les données sont fournies telles quelles, sans garantie, selon les conditions d'utilisation des données ouvertes de la Ville de Mississauga (accessibles à https://data.mississauga.ca/ et http://www5.mississauga.ca/research_catalogue/CityofMississauga_TermsofUse.pdf)."
   non_endorsement:
-    en: "Transit is independent of the City of Mississauga and MiWay. Neither sponsors nor endorses Transit."
-    fr: "Transit est indépendant de la Ville de Mississauga et de MiWay. Aucun de ces organismes ne commandite ni n'approuve Transit."
+    en: "transitstats.ca is independent of the City of Mississauga and MiWay. Neither sponsors nor endorses transitstats.ca."
+    fr: "transitstats.ca est indépendant de la Ville de Mississauga et de MiWay. Aucun de ces organismes ne commandite ni n'approuve transitstats.ca."
   source: {en: "MiWay (City of Mississauga)", fr: "de MiWay (Ville de Mississauga)"}
 attribution:
   en: Contains MiWay data provided by the City of Mississauga under the City of Mississauga Terms of Use.

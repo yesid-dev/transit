@@ -37,8 +37,8 @@ download_licence:
     en: "The RTL grants a non-exclusive right to use its GTFS data without altering or distorting it, as is and without warranty, with no right to use RTL trademarks or logos; users assume responsibility and indemnify the RTL for use of derived products."
     fr: "Le RTL accorde un droit non exclusif d'utiliser ses données GTFS sans les altérer ni les dénaturer, telles quelles et sans garantie, sans droit d'utilisation des marques de commerce ou logos du RTL\u00a0; l'utilisateur assume la responsabilité et indemnise le RTL quant aux produits dérivés."
   non_endorsement:
-    en: "Transit is independent of the RTL. The RTL does not sponsor or endorse Transit."
-    fr: "Transit est indépendant du RTL. Le RTL ne commandite ni n'approuve Transit."
+    en: "transitstats.ca is independent of the RTL. The RTL does not sponsor or endorse transitstats.ca."
+    fr: "transitstats.ca est indépendant du RTL. Le RTL ne commandite ni n'approuve transitstats.ca."
   source: {en: "the RTL", fr: "du RTL"}
 attribution:
   en: "Contains open data provided by the Réseau de transport de Longueuil (RTL)."

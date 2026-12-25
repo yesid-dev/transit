@@ -43,13 +43,15 @@ download_licence:
     en: "The information is licensed as is, without warranty, under the Open Government Licence - City of Cornwall. Personal information, third-party rights and City of Cornwall symbols, marks and logos are excluded."
     fr: "L’information est offerte sous licence « telle quelle », sans garantie, selon l’Open Government Licence - City of Cornwall. Les renseignements personnels, les droits de tiers ainsi que les symboles, marques et logos de la Ville de Cornwall sont exclus."
   non_endorsement:
-    en: "Transit is independent of the City of Cornwall and Cornwall Transit. Neither sponsors nor endorses Transit."
-    fr: "Transit est indépendant de la Ville de Cornwall et de Cornwall Transit. Aucun de ces organismes ne commandite ni n’approuve Transit."
+    en: "transitstats.ca is independent of the City of Cornwall and Cornwall Transit. Neither sponsors nor endorses transitstats.ca."
+    fr: "transitstats.ca est indépendant de la Ville de Cornwall et de Cornwall Transit. Aucun de ces organismes ne commandite ni n’approuve transitstats.ca."
   source: {en: "Cornwall Transit (City of Cornwall)", fr: "de Cornwall Transit (Ville de Cornwall)"}
 attribution:
   en: "Contains information licensed under the Open Government Licence - City of Cornwall."
   fr: "Contient de l’information visée par l’Open Government Licence - City of Cornwall."
 reading_population: vehicle_evidence
+# Vehicle GPS lag measured 2026-12-23: p50 8.8 s, p95 30.8 s.
+live_source_lag_seconds: 30
 realtime_scope: static
 
 feeds:

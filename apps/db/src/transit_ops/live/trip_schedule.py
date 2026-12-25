@@ -208,11 +208,20 @@ def _selected_trips(
     id_normalizer: Callable[[str], str] | None = None,
 ) -> tuple[dict[str, ScheduledTrip], Mapping[str, int], RouteIdentity, frozenset[str]]:
     norm = id_normalizer if id_normalizer is not None else (lambda value: value)
+    route_prefix = ScheduleIdNormalizer.from_pattern(manifest.route_id_prefix_pattern)
+    route_tracker = route_prefix.route_tracker() if route_prefix is not None else None
+    route_norm = route_tracker.strip if route_tracker is not None else (lambda value: value)
     routes: dict[str, int] = {}
     aliases = []
     for row in _archive_rows(archive, "routes.txt"):
-        route_id = norm(_require_field(row, "route_id"))
-        routes[route_id] = normalize_route_type(int(_require_field(row, "route_type")))
+        raw_route = norm(_require_field(row, "route_id"))
+        route_id = route_norm(raw_route)
+        route_type = normalize_route_type(int(_require_field(row, "route_type")))
+        if route_tracker is not None and not route_tracker.keep_route(
+            raw_route, route_id, route_type
+        ):
+            continue
+        routes[route_id] = route_type
         aliases.append((route_id, (row.get("route_short_name") or "").strip() or None))
     excluded_routes = manifest.excluded_route_ids(routes)
     selected = {}
@@ -221,7 +230,7 @@ def _selected_trips(
         service = norm(_require_field(row, "service_id"))
         raw_trip = _require_field(row, "trip_id")
         trip = norm(raw_trip) if raw_trip else ""
-        route = norm(_require_field(row, "route_id"))
+        route = route_norm(norm(_require_field(row, "route_id")))
         if route in excluded_routes:
             # Exclusion follows the route, whatever day the trip runs.
             if trip:
@@ -244,10 +253,12 @@ def _selected_trips(
         for r in _archive_rows(archive, "frequencies.txt", optional=True)
     ):
         raise ValueError("Trip templates do not identify single scheduled journeys")
+    if route_tracker is not None:
+        route_tracker.finish(LOGGER, provider_id=manifest.id)
     return (
         selected,
         MappingProxyType(routes),
-        RouteIdentity.from_routes(aliases),
+        RouteIdentity.from_routes(aliases, route_prefix=route_prefix),
         frozenset(excluded_trips),
     )
 

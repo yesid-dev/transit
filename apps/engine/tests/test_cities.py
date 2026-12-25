@@ -101,6 +101,26 @@ def test_public_cities_shape_declaration_v2(tmp_path: Path) -> None:
     assert asyncio.run(http(app, "/cities", "city=stm"))[0] == 400
 
 
+def test_catalog_keeps_schedule_id_prefix_declarations_private(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "declarations"
+    shutil.copytree(DECLARATIONS, target)
+    declaration = target / "stm.yaml"
+    declaration.write_text(
+        declaration.read_text(encoding="utf-8")
+        + 'route_id_prefix_pattern: "^[0-9]{8}-"\n'
+        + 'schedule_id_prefix_pattern: "^[A-Z]{3,6}[0-9]{2}"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("ENGINE_PROVIDER_DECLARATIONS", str(target))
+    catalog = json.dumps(city_catalog())
+    assert '"stm"' in catalog
+    assert "route_id_prefix_pattern" not in catalog
+    assert "schedule_id_prefix_pattern" not in catalog
+    assert "[0-9]{8}-" not in catalog
+
+
 def test_city_catalog_supplies_the_approved_download_licences() -> None:
     golden = json.loads(LICENCE_GOLDEN.read_text(encoding="utf-8"))["licences"]
     cities = {city["id"]: city for city in city_catalog()["providers"]}

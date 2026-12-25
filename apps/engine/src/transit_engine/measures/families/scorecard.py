@@ -39,6 +39,7 @@ from transit_engine.measures.model import (
     FEED_MEASURES,
     MIN_PREDICTION_SAMPLES,
     PARTIAL,
+    PRODUCT_NAME,
     SCORECARD,
     STATES,
     Family,
@@ -784,10 +785,10 @@ SCORECARD_FAMILY = Family(
         "Les jours sans les données quotidiennes requises sont exclus.",
     ),
     limits=Text(
-        "This scorecard reflects only the public feeds Transit received, not internal agency "
-        "systems.",
-        "Ce bilan porte uniquement sur les flux publics reçus par Transit, et non sur les systèmes "
-        "internes de la société de transport.",
+        f"This scorecard reflects only the public feeds {PRODUCT_NAME} received, not internal "
+        "agency systems.",
+        f"Ce bilan porte uniquement sur les flux publics reçus par {PRODUCT_NAME}, et non sur les "
+        "systèmes internes de la société de transport.",
     ),
     measures=(
         Measure(
@@ -836,11 +837,11 @@ SCORECARD_FAMILY = Family(
                 "repérer les interruptions.",
             ),
             limits=Text(
-                "How often data is received limits the updates Transit can see: faster feeds "
-                "appear to update each time data is received. " + _FEED_HISTOGRAM_LIMITS.en,
-                "Transit ne peut pas observer de mises à jour plus rapides que sa propre "
-                "fréquence de réception\u00a0: un flux plus rapide semble se mettre à jour à "
-                "chaque réception. " + _FEED_HISTOGRAM_LIMITS.fr,
+                f"How often data is received limits the updates {PRODUCT_NAME} can see: faster "
+                "feeds appear to update each time data is received. " + _FEED_HISTOGRAM_LIMITS.en,
+                f"La fréquence de réception limite les mises à jour que {PRODUCT_NAME} peut "
+                "observer\u00a0: un flux plus rapide semble se mettre à jour à chaque réception. "
+                + _FEED_HISTOGRAM_LIMITS.fr,
             ),
             extra_tables=(FEED_POLLS,),
         ),
@@ -848,8 +849,10 @@ SCORECARD_FAMILY = Family(
             "feed_age_at_capture",
             "seconds",
             Text(
-                "Elapsed time from when a feed says it was published to when Transit received it.",
-                "Temps écoulé entre l’horodatage publié par un flux et sa réception par Transit.",
+                "Elapsed time from when a feed says it was published to when "
+                f"{PRODUCT_NAME} received it.",
+                "Temps écoulé entre l’horodatage publié par un flux et sa réception par "
+                f"{PRODUCT_NAME}.",
             ),
             counts=Text(
                 "Counts valid timestamped files received, measured ages and values over 10 "

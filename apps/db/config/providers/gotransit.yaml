@@ -37,16 +37,23 @@ download_licence:
     en: "The information is licensed as is, without warranty or liability for errors or omissions, under the Open Government Licence - Ontario - Metrolinx. Metrolinx names, crests, logos, trademarks and official marks are excluded."
     fr: "L’information est offerte sous licence « telle quelle », sans garantie ni responsabilité pour les erreurs ou omissions, selon la Licence du gouvernement ouvert - Ontario - Metrolinx. Les noms, emblèmes, logos, marques de commerce et marques officielles de Metrolinx sont exclus."
   non_endorsement:
-    en: "Transit is independent of Metrolinx and GO Transit. Neither sponsors nor endorses Transit."
-    fr: "Transit est indépendant de Metrolinx et de GO Transit. Aucun de ces organismes ne commandite ni n’approuve Transit."
+    en: "transitstats.ca is independent of Metrolinx and GO Transit. Neither sponsors nor endorses transitstats.ca."
+    fr: "transitstats.ca est indépendant de Metrolinx et de GO Transit. Aucun de ces organismes ne commandite ni n’approuve transitstats.ca."
   source: {en: "GO Transit (Metrolinx)", fr: "de GO Transit (Metrolinx)"}
 attribution:
   en: "Contains information licensed under the Open Government Licence - Ontario - Metrolinx."
   fr: "Contient de l’information visée par la Licence du gouvernement ouvert - Ontario - Metrolinx."
 reading_population: vehicle_evidence
+# Vehicle GPS lag measured 2026-12-23: p50 20.5 s, p95 31.8 s.
+live_source_lag_seconds: 30
 alert_links:
   en: https://www.gotransit.com/en/service-updates
   fr: https://www.gotransit.com/fr/mises-a-jour-des-services
+# GO-GTFS.zip and its realtime feeds prefix route_id alone with the timetable period
+# (11260127-LW, then 01270427-LW); trip, stop, service and shape IDs stay bare, and a
+# transition edition lists every route under both prefixes. Strip the prefix so one
+# line keeps one route ID across timetable periods.
+route_id_prefix_pattern: "^[0-9]{8}-"
 
 feeds:
   - family: schedule

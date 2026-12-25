@@ -3,6 +3,8 @@ import { serviceDate } from "./question-params.ts";
 
 export type { DownloadFileEntry, DownloadLicence } from "../../../contracts/v2.ts";
 
+/** The product's public name, always in lower case, in English and French. */
+const PRODUCT_NAME = "transitstats.ca";
 const LANGUAGES = ["en", "fr"] as const;
 const LICENCE_FIELDS = ["name", "attribution", "url", "limits", "non_endorsement", "source"] as const;
 
@@ -39,8 +41,8 @@ export function downloadLicence(provider: PublicCityProvider, date: string): Dow
     url: localized(licence.url),
     limits: localized(licence.limits),
     changes: {
-      en: `Transit cleaned and derived these tables from ${en} feeds for the ${date} service day. The data was modified and is unofficial.`,
-      fr: `Transit a nettoyé et dérivé ces tables à partir des flux ${fr} pour la journée de service du ${date}. Les données ont été modifiées et sont non officielles.`,
+      en: `${PRODUCT_NAME} cleaned and derived these tables from ${en} feeds for the ${date} service day. The data was modified and is unofficial.`,
+      fr: `${PRODUCT_NAME} a nettoyé et dérivé ces tables à partir des flux ${fr} pour la journée de service du ${date}. Les données ont été modifiées et sont non officielles.`,
     },
   };
 }
@@ -52,7 +54,7 @@ export function downloadReadme(
   files: DownloadFileEntry[],
 ): string {
   return [
-    `Transit | ${date} | Cleaning version / Version du nettoyage ${version}`,
+    `${PRODUCT_NAME} | ${date} | Cleaning version / Version du nettoyage ${version}`,
     ...LANGUAGES.map((lang) => [
       licence.attribution[lang], licence.url[lang], licence.changes[lang],
       licence.non_endorsement[lang], licence.limits[lang],
