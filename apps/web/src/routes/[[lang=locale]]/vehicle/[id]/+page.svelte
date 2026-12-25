@@ -6,7 +6,8 @@
 
 	let { data }: { data: PageData } = $props();
 	const readings = recoverReadings(
-		() => data,
+		// Until the vehicle is confirmed its page has asked nothing.
+		() => (data.confirming ? null : data),
 		({ period, id, city }) =>
 			period && id
 				? {

@@ -74,22 +74,8 @@ it('keeps expected client errors quiet but reports deliberate server failures', 
 		error: { status: 503, message: 'private detail' },
 		event: requestEvent,
 	});
-	handleError({
-		kind: 'app',
-		error: { status: 503, code: 'TEMPORARILY_UNAVAILABLE', message: 'private detail' },
-		event: { ...requestEvent, route: { id: '/[[lang=locale]]/stop/[id]' } },
-	});
 	expect(log.mock.calls).toEqual([
 		[{ event: 'server_error', route: '/[[lang=locale]]', kind: 'app', status: 503 }],
-		[
-			{
-				event: 'server_error',
-				route: '/[[lang=locale]]/stop/[id]',
-				kind: 'app',
-				status: 503,
-				code: 'TEMPORARILY_UNAVAILABLE',
-			},
-		],
 	]);
 	expect(JSON.stringify(log.mock.calls)).not.toContain('private');
 });
@@ -810,6 +796,55 @@ describe('server HTML edge cache', () => {
 			}
 		},
 	);
+
+	it.each([
+		['a vehicle that is still waiting', true, 'no-store, no-transform', 'identity'],
+		['any other streamed page', undefined, 'no-store', null],
+	])('keeps the first byte of %s from being held back', async (_, waiting, control, encoding) => {
+		const cache = cacheHarness();
+		const request = event(`${DEFAULT_SITE_ORIGIN}/vehicle/40067?frameMode=live`, {
+			routeId: '/[[lang=locale]]/vehicle/[id]',
+			cache,
+		});
+		const response = await handle({
+			event: request,
+			resolve: vi.fn(async () => {
+				// The page's load says so before the document is rendered.
+				if (waiting) request.locals.waiting = waiting;
+				return html('<script nonce="test">start()</script>', {
+					headers: { 'content-security-policy': "script-src 'self' 'nonce-test'" },
+				});
+			}),
+		});
+		expect(response.headers.get('cache-control')).toBe(control);
+		expect(response.headers.get('content-encoding')).toBe(encoding);
+		expect(cache.put).not.toHaveBeenCalled();
+	});
+
+	it('keeps a Live vehicle page that arrives whole at the edge and in the browser', async () => {
+		const cache = cacheHarness();
+		const request = event(`${DEFAULT_SITE_ORIGIN}/vehicle/40067?frameMode=live`, {
+			routeId: '/[[lang=locale]]/vehicle/[id]',
+			cache,
+		});
+		const response = await handle({
+			event: request,
+			resolve: vi.fn(async () =>
+				html('<script nonce="abc">start()</script>', {
+					headers: {
+						'content-security-policy': "script-src 'self' 'nonce-abc'",
+						etag: '"per-render"',
+					},
+				}),
+			),
+		});
+		await Promise.all(cache.writes);
+		expect(response.headers.get('cache-control')).toBe('public, max-age=0, must-revalidate');
+		expect(response.headers.get('etag')).toBeTruthy();
+		expect(response.headers.get('content-encoding')).toBeNull();
+		expect(response.headers.get('x-transit-edge-cache')).toBe('MISS');
+		expect(cache.put).toHaveBeenCalledOnce();
+	});
 
 	it('delivers each gzip chunk while the next section is still pending', async () => {
 		const request = event('https://transit1.yesid.dev/stops', {

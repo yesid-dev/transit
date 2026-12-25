@@ -1,20 +1,50 @@
-function isPageDataGet(
+/** The address of a page-data GET without its fragment, or null for any other request. */
+function pageDataAddress(
 	input: RequestInfo | URL,
 	init: RequestInit | undefined,
 	origin: string,
-): boolean {
+): string | null {
 	const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
-	if (method !== 'GET') return false;
+	if (method !== 'GET') return null;
 	let url: URL;
 	try {
 		url = new URL(input instanceof Request ? input.url : input, origin);
 	} catch {
-		return false;
+		return null;
 	}
-	return (
-		url.origin === origin &&
+	url.hash = '';
+	return url.origin === origin &&
 		(url.pathname.endsWith('/__data.json') || url.pathname.endsWith('.html__data.json'))
-	);
+		? url.href
+		: null;
+}
+
+/** Stops a download nobody will read. One that already broke has nothing left to stop. */
+export function cancelBody(body: { cancel: () => Promise<void> } | null | undefined): void {
+	void body?.cancel().catch(() => {});
+}
+
+/** Page data already fetched and checked, by its exact address. */
+export type PageAnswers = Map<string, Response>;
+/** What the latest reload prepared. SvelteKit's request for one of them gets it, once. */
+let prepared: PageAnswers = new Map();
+
+/** Cancels the answers nobody took and forgets them, so that none can be served afterwards. */
+export function dropAnswers(answers: PageAnswers): void {
+	for (const { body } of answers.values()) cancelBody(body);
+	answers.clear();
+}
+
+/** Lends checked answers to SvelteKit's next requests. A reload overtakes the one before it. */
+export function prepareAnswers(answers: PageAnswers): void {
+	if (prepared !== answers) dropAnswers(prepared);
+	prepared = answers;
+}
+
+function takePrepared(address: string): Response | undefined {
+	const answer = prepared.get(address);
+	prepared.delete(address);
+	return answer;
 }
 
 function isRequestAborted(input: RequestInfo | URL, init: RequestInit | undefined): boolean {
@@ -90,6 +120,9 @@ export interface PageDataFetchObservers {
  * after the second attempt is reported here because SvelteKit skips handleError for
  * non-OK data answers. Never navigate from this wrapper because it also serves
  * preloads and invalidateAll().
+ *
+ * An answer a reload has already checked (`prepareAnswers`) is served from here, so no
+ * other code ever has to replace `fetch`.
  */
 export function pageDataFetch(
 	fetcher: typeof fetch,
@@ -97,14 +130,18 @@ export function pageDataFetch(
 	observers?: PageDataFetchObservers,
 ): typeof fetch {
 	return async (input, init) => {
-		if (!isPageDataGet(input, init, origin)) return fetcher(input, init);
+		const address = pageDataAddress(input, init, origin);
+		if (address === null) return fetcher(input, init);
+		// SvelteKit asks without a signal. A request with one is a reload checking an answer itself.
+		const ready = init?.signal ? undefined : takePrepared(address);
+		if (ready) return ready;
 		let retryCause: unknown;
 		try {
 			const first = await fetchPageData(fetcher, input, init);
 			if (!isPlatformErrorResponse(first) || isRequestAborted(input, init)) {
 				return first;
 			}
-			void first.body?.cancel().catch(() => {});
+			cancelBody(first.body);
 			retryCause = first;
 		} catch (error) {
 			if (isAborted(error, input, init)) throw error;

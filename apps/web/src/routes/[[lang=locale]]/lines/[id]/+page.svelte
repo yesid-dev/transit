@@ -85,8 +85,10 @@
 		waiting={data.frameLive
 			? { shape: 'answer', liveAnswer: true }
 			: { shape: { shape: 'answer', comparison: true } }}
-		heading={{ ...title, awaits: data.schedule ? undefined : 'plate' }}
 	>
+		{#snippet heading()}
+			<ScreenTitle {...title} awaits={data.schedule ? undefined : 'plate'} dot={false} />
+		{/snippet}
 		{@render content()}
 	</ConfirmSubject>
 {:else}

@@ -19,10 +19,12 @@
 		frameSurfaceRailContext,
 		mapControlsSheetContext,
 		mapControlsVisibilityContext,
+		missingSubjectContext,
 		type AboutRailContext,
 		type MapControlsSheetContext,
 		type RegisterFrameSurfaceRail,
 		type RegisterMapControlsVisibility,
+		type RegisterMissingSubject,
 	} from './shellContext.ts';
 	import FrameControls, {
 		FrameControlsExtensionContext,
@@ -95,7 +97,16 @@
 	let announcementHeight = $state(0);
 	let now = $state(new Date());
 	const clock = $derived(frameClock(provider, now));
-	const frame = $derived(frameControlsState(url, clock, errorPage, routeTypes));
+	let missingSubject = $state.raw<() => boolean>();
+	const registerMissingSubject: RegisterMissingSubject = (missing) => {
+		missingSubject = missing;
+		return () => {
+			if (missingSubject === missing) missingSubject = undefined;
+		};
+	};
+	setContext(missingSubjectContext, registerMissingSubject);
+	const notFound = $derived(errorPage || (missingSubject?.() ?? false));
+	const frame = $derived(frameControlsState(url, clock, notFound, routeTypes));
 	// An agency that publishes no notices has no period or view to choose on Service alerts.
 	const noAlertChoices = $derived(
 		provider != null &&
@@ -450,7 +461,7 @@
 				<RecordPatience
 					{locale}
 					period={frame.period}
-					scope={url.pathname + url.search}
+					scope={(notFound ? 'error ' : '') + url.pathname + url.search}
 					mode={frame.mode}
 				>
 					{@render main()}

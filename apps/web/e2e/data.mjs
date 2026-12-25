@@ -154,11 +154,19 @@ const COLD_CITIES = 300;
 let coldCitiesTaken = 0;
 const isColdCity = (city) => /^cold_\d+$/.test(city);
 
+// A hold named "...:identity" keeps only the question that says whether a departure or a vehicle
+// exists; no other hold touches it.
+function identityHold(request) {
+	const key = request.headers['x-transit-fixture-hold'];
+	return key?.endsWith(':identity') && fixtureHolds.has(key) ? key : undefined;
+}
+
 // A Record question carries the hold its test named (x-transit-fixture-hold); only that test's
 // questions wait, whatever other tests ask for the same dates.
 function activeTestHold(request, question, group) {
 	const key = request.headers['x-transit-fixture-hold'];
-	if (typeof key !== 'string' || !fixtureHolds.has(key)) return undefined;
+	if (typeof key !== 'string' || !fixtureHolds.has(key) || key.endsWith(':identity'))
+		return undefined;
 	if (key.endsWith(':hour-grid')) return group === 'weekday_hour' ? key : undefined;
 	// A hold named "...:measure" keeps only measure questions waiting, such as a ranking's network
 	// reference, while the ranking itself answers.
@@ -405,6 +413,13 @@ const server = createServer((request, response) => {
 			if (tripScope === 'unavailable-trip') {
 				response.statusCode = 503;
 				response.end('{}');
+				return;
+			}
+			if (tripScope === 'hours-late-trip') {
+				const captured_at = new Date(Date.now() - 3 * 3_600_000).toISOString();
+				const late = { ...feed('trip_updates', 60), captured_at, source_at: captured_at };
+				response.writeHead(200, { 'content-type': 'application/json' });
+				response.end(JSON.stringify({ version: 2, city, feed: late, trip_updates: [] }));
 				return;
 			}
 			const lineScope = url.searchParams.get('line');
@@ -1007,11 +1022,15 @@ const server = createServer((request, response) => {
 			url.searchParams.has('departure') &&
 			url.searchParams.get('measure') === 'trips_run' &&
 			url.searchParams.get('group') === 'departure';
+		const vehicleIdentity =
+			url.searchParams.has('vehicle') &&
+			url.searchParams.get('measure') === 'vehicle_days_in_service';
 		const heldBy = holdStopSearch
 			? scope
 			: (richMessageHold ??
+				(vehicleIdentity ? identityHold(request) : undefined) ??
 				(departureIdentity
-					? undefined
+					? identityHold(request)
 					: activeTestHold(request, question[2], url.searchParams.get('group'))) ??
 				(hold === true ? 'overview' : hold));
 		response.writeHead(status, { 'content-type': 'application/json', ...headers });

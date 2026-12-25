@@ -1,8 +1,12 @@
 <script lang="ts">
-	import { onDestroy, untrack, type ComponentProps, type Snippet } from 'svelte';
+	import { getContext, onDestroy, untrack, type ComponentProps, type Snippet } from 'svelte';
 	import { browser } from '$app/env';
 	import { navigating, page } from '$app/state';
 	import { ErrorPage, Surface } from '@yesid/ui/layout';
+	import {
+		missingSubjectContext,
+		type RegisterMissingSubject,
+	} from '#lib/components/shell/shellContext.ts';
 	import { getLocale, localizeHref } from '#lib/i18n/index.ts';
 	import type { CityId } from '#lib/engine/cityId.ts';
 	import type { Confirming, IdentityReading } from '#lib/server/lateIdentity.ts';
@@ -12,6 +16,7 @@
 		errorPageCopy,
 		type ConfirmedDetail,
 	} from '#lib/site/errorPage.ts';
+	import { usePageTitle } from '#lib/seo/pageTitle.ts';
 	import { reportClientError } from '#lib/site/clientReport.ts';
 	import { reloadPage } from '#lib/site/pageReload.ts';
 	import { isSettled, type Awaitable, type Ready } from '#lib/site/ready.ts';
@@ -19,7 +24,7 @@
 	import RecordGroup from './RecordGroup.svelte';
 	import RecordPending from './RecordPending.svelte';
 	import RecordScreen from './RecordScreen.svelte';
-	import ScreenTitle from './ScreenTitle.svelte';
+
 	import { getRecordRetry } from './recordPatience.ts';
 	import { recoverReadings } from './recordRecovery.svelte.ts';
 
@@ -34,20 +39,27 @@
 		city,
 		confirming,
 		heading,
+		tight = true,
 		view: mode,
 		waiting,
+		parameters,
 		children,
 	}: {
 		kind: ConfirmedDetail;
 		id: string;
 		city: CityId;
 		confirming: Ready<Confirming>;
-		heading: Omit<ComponentProps<typeof ScreenTitle>, 'dot'>;
+		/** The page's own title block. */
+		heading: Snippet;
+		/** On a wide screen the answer sits close under the title, as the page itself sets it. */
+		tight?: boolean;
 		view: 'live' | 'record';
 		/** What the page itself draws at its top while it waits, so nothing moves when it comes. */
 		waiting: Pick<ComponentProps<typeof RecordPending>, 'shape' | 'live' | 'liveAnswer'>;
-		/** The page itself, drawn once its subject is confirmed. */
-		children: Snippet;
+		/** The page's own address parameters, when they name the subject too. */
+		parameters?: string;
+		/** The page itself, drawn once confirmed. A page without one is always loaded again. */
+		children?: Snippet;
 	} = $props();
 
 	/** The server stops at 20 s; a stream still silent then was cut, and is asked again. */
@@ -73,7 +85,7 @@
 	const asked = $derived({ ...confirming, identity: limited(confirming.identity) });
 	const readings = recoverReadings(
 		() => asked,
-		({ from, to }) => ({ screen: kind, city, id, from, to }),
+		({ from, to }) => ({ screen: kind, city, id, from, to, page: parameters }),
 		// The cards of the page drawn inside ask with the page's own direction, days and hours.
 		false,
 	);
@@ -94,7 +106,18 @@
 		isSettled(identity) ? identity : arrived?.from === identity ? arrived.result : null,
 	);
 
-	const subject = $derived([city, kind, id, mode, confirming.from, confirming.to].join('/'));
+	/** Settles once the visitor has stopped going elsewhere: a second click replaces the first. */
+	async function arrival() {
+		let waited: Promise<void> | null = null;
+		while (navigating.complete && navigating.complete !== waited) {
+			waited = navigating.complete;
+			await waited.catch(() => {});
+		}
+	}
+
+	const subject = $derived(
+		[city, kind, id, parameters, mode, confirming.from, confirming.to].join('/'),
+	);
 	let refreshes = 0;
 	/** The answer whose page could not be loaded again: it ends in the sentence, not in a wait. */
 	let gaveUp = $state.raw<IdentityReading>();
@@ -114,19 +137,25 @@
 				release?.();
 				gaveUp = undefined;
 				refreshes = 0;
-				void refresh();
+				void refresh(true);
 			});
 		}
-		async function refresh() {
+		async function refresh(pressed = false) {
 			refreshes += 1;
-			await reloadPage(page.url.href, () => current);
+			const { href } = page.url;
+			// Never draw this page over the one the visitor is opening, or under a changed address.
+			const here = () => current && !navigating.to && page.url.href === href;
+			await reloadPage(href, here, pressed);
+			const left = !here();
 			// A visitor on the way to another page must not see this one fail behind them.
-			await navigating.complete?.catch(() => {});
+			await arrival();
 			// A new answer ends this effect; without one the page would wait for nothing.
-			if (current) giveUp();
+			if (!current) return;
+			if (left && refreshes < REFRESH_LIMIT) void refresh();
+			else giveUp();
 		}
 		untrack(() => {
-			if (refreshes < REFRESH_LIMIT) void refresh();
+			if (!answered.answer.late && refreshes < REFRESH_LIMIT) void refresh();
 			else giveUp();
 		});
 		return () => {
@@ -145,22 +174,32 @@
 	$effect(() => {
 		if (view !== 'unavailable') return;
 		// The page itself answered 200, so nothing else tells us that a visitor ended here.
-		const name = gaveUp === result ? 'detail_page_reload_failed' : 'detail_page_unanswered';
+		const reloaded = result?.kind === 'answer' && !result.answer.late;
+		const name = reloaded ? 'detail_page_reload_failed' : 'detail_page_unanswered';
 		untrack(() => reportClientError({ kind: 'app', name, route: page.route.id, city }));
 	});
-	const missing = $derived(detailMissingCopy(kind, locale));
+	// A trip's address always leads elsewhere, and only that page can say the trip is gone.
+	const missing = $derived(
+		view === 'missing' && kind !== 'trip' ? detailMissingCopy(kind, locale) : null,
+	);
+	// The layout reads both once more after the loaded page has no subject left to confirm.
+	usePageTitle(() => (confirming && missing ? `404 · ${missing.heading}` : null));
+	const registerMissing = getContext<RegisterMissingSubject | undefined>(missingSubjectContext);
+	$effect(() => registerMissing?.(() => Boolean(confirming && missing)));
 	const unavailable = $derived(detailUnavailableCopy[kind][locale]);
 </script>
 
 <svelte:head>
 	<!-- Only an answer keeps a page out of an index: a crawler that met a cold server must not drop
-	     a real page because it was still waiting. -->
-	{#if view === 'missing' || view === 'unavailable'}<meta name="robots" content="noindex" />{/if}
+	     a real page because it was still waiting. A trip's address is never indexed at all. -->
+	{#if missing || (view === 'unavailable' && kind !== 'trip')}
+		<meta name="robots" content="noindex" />
+	{/if}
 </svelte:head>
 
 {#if view === 'available'}
-	{@render children()}
-{:else if view === 'missing'}
+	{@render children?.()}
+{:else if missing}
 	<ErrorPage
 		status={404}
 		heading={missing.heading}
@@ -176,11 +215,17 @@
 	<Surface>
 		<RecordScreen>
 			<!-- Waiting for a turn is still waiting: the shell keeps the rail and the footer's place. -->
-			<div data-slot="screen-content" data-record-pending={view === 'unavailable' ? undefined : ''}>
+			<div
+				data-slot="screen-content"
+				data-record-pending={view === 'unavailable' ? undefined : ''}
+				class:ended={view === 'unavailable'}
+			>
 				<RecordGroup class="gap-(--space-card-gap) py-(--space-card-gap)">
-					<div data-screen-intro class="min-[1280px]:-mb-4">
-						<ScreenTitle {...heading} dot={false} />
-					</div>
+					{#if tight}
+						<div data-screen-intro class="min-[1280px]:-mb-4">{@render heading()}</div>
+					{:else}
+						{@render heading()}
+					{/if}
 					<div data-slot="screen-answer">
 						{#if view === 'unavailable'}
 							<RecordAnswer {locale} value={null} state="unknown" sentence={unavailable} />
@@ -212,6 +257,10 @@
 {/if}
 
 <style>
+	/* Nothing is on its way any more: the title's placeholders keep their room, so nothing moves. */
+	.ended :global([data-slot='skeleton']) {
+		visibility: hidden;
+	}
 	@media (scripting: none) {
 		.scripted {
 			display: none;

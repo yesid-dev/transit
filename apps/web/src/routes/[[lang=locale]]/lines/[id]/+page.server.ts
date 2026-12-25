@@ -3,6 +3,7 @@ import { subjectPicture } from '#lib/server/cityPicture.ts';
 import { loadLineRecord, lineDirection } from '#lib/server/lineRecord.ts';
 import { validLineId } from '#lib/server/entityIdentity.ts';
 import {
+	confirmationSignal,
 	confirmedHere,
 	confirmInBudget,
 	listedIdentity,
@@ -66,7 +67,7 @@ export const load: PageServerLoad = async (event) => {
 				listedIdentity(
 					{ kind: 'line', id },
 					clock,
-					{ city: providerId, visitorIp },
+					{ city: providerId, visitorIp, signal: confirmationSignal(event.request, started) },
 					{
 						current: schedule,
 						late: lateScheduleEdition(event.request),
@@ -82,10 +83,11 @@ export const load: PageServerLoad = async (event) => {
 	const confirming = subject?.state === 'pending' ? subject.confirming : undefined;
 	const confirmed = confirming && confirmedHere(confirming.identity);
 	if (confirming)
-		logPending({ kind: 'line', id }, providerId, {
-			cityKnown: provider !== null,
-			timetable: schedule !== null,
-		});
+		logPending(
+			{ kind: 'line', id },
+			providerId,
+			provider === null ? 'city_list' : schedule ? 'record' : 'timetable',
+		);
 	/** A live reading, asked once the page may draw it. */
 	const live = <T>(ask: () => Promise<T>) =>
 		streamed(

@@ -1,4 +1,4 @@
-import type { LineId, StopId, VehicleId } from '../../../../../contracts/v2.ts';
+import type { LineId, StopId, TripId, VehicleId } from '../../../../../contracts/v2.ts';
 import type { RecoveryScreen } from '#lib/features/record/recordReadings.ts';
 import { rankingPath } from '#lib/features/rankings/rankingSelection.ts';
 import { fleetView, projectFleetAnswer } from '#lib/features/vehicles/vehicleFleet.ts';
@@ -21,6 +21,7 @@ import {
 import {
 	dailyDirectory,
 	departureDay,
+	departureReading,
 	loadDailyRecord,
 	loadDepartureRecord,
 } from './departureDailyRecord.ts';
@@ -29,7 +30,15 @@ import { readHealthRecord } from './healthRecord.ts';
 import { lineDirection, loadLineRecord } from './lineRecord.ts';
 import { loadNetworkRecord } from './networkRecord.ts';
 import { getDownloadWindow } from './downloads.ts';
-import { listedIdentity, type IdentityReading } from './lateIdentity.ts';
+import { vehicleIdentity } from './entityIdentity.ts';
+import {
+	identityReading,
+	listedIdentity,
+	reloading,
+	type IdentityReading,
+} from './lateIdentity.ts';
+import { findTrip, tripReading } from './tripIdentity.ts';
+import { fetchCaptureSnapshot } from '#lib/live/captureSnapshot.ts';
 import { loadAlertRecord } from './alertRecord.ts';
 import { readOverviewRecord } from './overviewRecord.ts';
 import { loadRankingsRecord } from './rankingsRecord.ts';
@@ -41,7 +50,8 @@ export type ScreenTarget =
 	| { screen: 'line'; id: LineId }
 	| { screen: 'stop'; id: StopId }
 	| { screen: 'vehicle'; id: VehicleId }
-	| { screen: Exclude<RecoveryScreen, 'line' | 'stop' | 'vehicle'>; id: string };
+	| { screen: 'trip'; id: TripId }
+	| { screen: Exclude<RecoveryScreen, 'line' | 'stop' | 'vehicle' | 'trip'>; id: string };
 
 export type ScreenAgain = ScreenTarget & {
 	/** The period, city and visitor of the page that asked first. */
@@ -50,6 +60,8 @@ export type ScreenAgain = ScreenTarget & {
 	page: URLSearchParams;
 	lang: Locale;
 	request: Request;
+	/** The request's own fetch, for live readings served by this app. */
+	fetch: typeof fetch;
 };
 
 /** The page's address with its dates pinned, for screens that read their choices from it. */
@@ -84,20 +96,45 @@ async function identityAgain(again: ScreenAgain): Promise<IdentityReading> {
 	const provider = await publicCity(city, visitorIp);
 	if (!provider) return { kind: 'busy' };
 	const clock = frameClock(provider);
-	const scope = { city, visitorIp };
-	let reading: IdentityReading = { kind: 'busy' };
-	if (again.screen === 'line' || again.screen === 'stop') {
-		const edition = await getScheduleEdition(city, visitorIp).catch(() => null);
-		reading = await listedIdentity(
-			again.screen === 'line' ? { kind: 'line', id: again.id } : { kind: 'stop', id: again.id },
-			clock,
-			scope,
-			{ current: edition },
-		);
+	const { page, request, fetch } = again;
+	const { signal } = request;
+	const scope = { city, visitorIp, signal };
+	switch (again.screen) {
+		case 'line':
+		case 'stop': {
+			const current = await getScheduleEdition(city, visitorIp).catch(() => null);
+			const entity =
+				again.screen === 'line'
+					? ({ kind: 'line', id: again.id } as const)
+					: ({ kind: 'stop', id: again.id } as const);
+			return reloading(await listedIdentity(entity, clock, scope, { current }));
+		}
+		case 'departure':
+			return reloading(
+				await departureReading(
+					{
+						identity: departureFromKey(again.id),
+						trip: page.get('trip'),
+						live: asksForLive(page),
+						provider,
+					},
+					clock,
+					scope,
+				),
+			);
+		case 'vehicle':
+			return reloading(
+				identityReading(
+					await vehicleIdentity(again.id, clock, scope, provider.inputs.vehicle_positions, () =>
+						fetchCaptureSnapshot(city, signal, fetch),
+					),
+				),
+			);
+		case 'trip':
+			return tripReading(await findTrip(again.id, city, provider, visitorIp, signal));
+		default:
+			return { kind: 'busy' };
 	}
-	return reading.kind === 'answer' && reading.answer.state === 'available'
-		? { ...reading, answer: { ...reading.answer, refresh: true } }
-		: reading;
 }
 
 /**
@@ -170,6 +207,9 @@ export async function readScreenAgain(again: ScreenAgain, only: ReadonlySet<stri
 					: [],
 			};
 		}
+		case 'trip':
+			// Its address always leads elsewhere: the page has no readings of its own.
+			return {};
 		case 'vehicles': {
 			const fleet = readVehicleSections(await fleetCutScope(), undefined, only).sections[0]?.answer;
 			return { fleet: fleet?.then((result) => projectFleetAnswer(result, fleetView(page), lang)) };

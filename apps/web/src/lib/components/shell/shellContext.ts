@@ -24,6 +24,10 @@ export interface MapControlsSheetContext {
 export const mapControlsVisibilityContext = Symbol('map controls visibility');
 export type RegisterMapControlsVisibility = (visible: () => boolean) => () => void;
 
+/** A page that found out in place that its subject does not exist: the shell then draws it as an error page. */
+export const missingSubjectContext = Symbol('missing subject');
+export type RegisterMissingSubject = (missing: () => boolean) => () => void;
+
 export const mapRecordSourceDateContext = Symbol('map record source date');
 export const mapSourceCreditContext = Symbol('map source credit');
 

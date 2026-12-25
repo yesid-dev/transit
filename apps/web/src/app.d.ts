@@ -8,13 +8,14 @@ declare global {
 				| 'VEHICLE_NOT_FOUND'
 				| 'DEPARTURE_NOT_FOUND'
 				| 'TRIP_ENDED'
-				| 'TRIP_UNAVAILABLE'
-				| 'TEMPORARILY_UNAVAILABLE';
+				| 'TRIP_UNAVAILABLE';
 			/** The ended trip's line page, when the live feed still names its line. */
 			line?: string;
 		}
 		interface Locals {
 			locale?: 'en' | 'fr';
+			/** The page is sent before its subject is confirmed: its first byte must not be held back. */
+			waiting?: boolean;
 			approximateLocation?: import('#lib/providers/requestLocation').ApproximateLocation | null;
 		}
 		/** What every page receives: the root layout's city selection, plus a page's own title. */

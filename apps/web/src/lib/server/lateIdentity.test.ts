@@ -99,20 +99,29 @@ it('stops the whole confirmation 20 s after the request started', async () => {
 	}
 });
 
-it.each([
-	['city_list', { cityKnown: false, timetable: false }],
-	['timetable', { cityKnown: true, timetable: false }],
-	['record', { cityKnown: true, timetable: true }],
-])('logs what a waiting page waits for: %s', (reason, known) => {
+it.each(['41 or 1=1', 'a@b.ca', '<b>41</b>', '4'.repeat(33)])(
+	'keeps an ID that is not short and plain out of the log: %j',
+	(id) => {
+		const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		logPending({ kind: 'line', id: lineIdSchema().parse(id) }, scope.city, 'record');
+		expect(log).toHaveBeenCalledExactlyOnceWith({
+			event: 'detail_page_pending',
+			city: 'demo',
+			kind: 'line',
+			reason: 'record',
+		});
+		log.mockRestore();
+	},
+);
+
+it('logs what a waiting page waits for, and names only lines and stops', () => {
 	const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
-	logPending(line, scope.city, known);
-	expect(log).toHaveBeenCalledExactlyOnceWith({
-		event: 'detail_page_pending',
-		city: 'demo',
-		kind: 'line',
-		id: '41',
-		reason,
-	});
+	logPending(line, scope.city, 'timetable');
+	logPending({ kind: 'vehicle' }, scope.city, 'record');
+	expect(log.mock.calls).toEqual([
+		[{ event: 'detail_page_pending', city: 'demo', kind: 'line', id: '41', reason: 'timetable' }],
+		[{ event: 'detail_page_pending', city: 'demo', kind: 'vehicle', reason: 'record' }],
+	]);
 	log.mockRestore();
 });
 

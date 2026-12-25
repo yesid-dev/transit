@@ -17,14 +17,16 @@ import { groupAlertCards, recordAlertCards } from '#lib/features/alerts/alertCar
 import { readingFilter } from './readingFilter.ts';
 import { dailyQuestions, type DailySection } from './screenQuestions.ts';
 import {
+	absentFrom,
 	archivePeriod,
 	validTripId,
-	type CityId,
 	type EntityIdentity,
 	type IdentityScope,
-	type TripId,
 } from './entityIdentity.ts';
 import type { FrameClock } from '#lib/site/frameState.ts';
+import type { PublicCity } from '#lib/schemas/providers.ts';
+import { identityReading, type IdentityReading } from './lateIdentity.ts';
+import { captureFeedHealth } from '#lib/live/feedHealth.ts';
 export { dailyQuery, type DailySection } from './screenQuestions.ts';
 
 const departure = {
@@ -46,13 +48,16 @@ export async function identifyDeparture(
 	scope: IdentityScope,
 ): Promise<EntityIdentity> {
 	const period = archivePeriod(clock, scope);
-	if (!period) return 'unconfirmed';
+	// A city whose catalog reports no complete day has no published Record that could hold it.
+	if (!period) return clock.noPublishedRecord === true ? 'missing' : 'unconfirmed';
 	const result = await getRecordAnswer(
 		{
 			path: '/measure',
 			parameters: { measure: 'trips_run', group: 'departure', ...departureCut(identity) },
 		},
 		period,
+		undefined,
+		scope.signal,
 	);
 	if (result.kind !== 'answer' || result.answer.form !== 'series') return 'unconfirmed';
 	if (
@@ -61,9 +66,29 @@ export async function identifyDeparture(
 		)
 	)
 		return 'available';
-	if (result.lastGood || result.cacheStale || !result.answer.evidence.days_included.length)
-		return 'unconfirmed';
-	return 'missing';
+	return absentFrom(result, result.answer.evidence);
+}
+
+/**
+ * Whether a departure can be shown: the Record holds it, or in Live the trip its address names is
+ * reported for it. A departure known only by its trip ("/departure/trip") needs a current feed.
+ */
+export async function departureReading(
+	asked: {
+		identity: DepartureIdentity | null;
+		trip: string | null;
+		live: boolean;
+		provider: Pick<PublicCity, 'inputs'> | null | undefined;
+	},
+	clock: FrameClock,
+	scope: IdentityScope,
+): Promise<IdentityReading> {
+	const { identity, trip, live, provider } = asked;
+	const state = identity ? await identifyDeparture(identity, clock, scope) : 'missing';
+	// Only a departure the Record does not hold needs the live feed to vouch for it.
+	const asksLive =
+		state === 'missing' && live && trip !== null && provider?.inputs.trip_updates !== false;
+	return identityReading(asksLive ? await reportedDeparture(trip, identity, scope) : state);
 }
 
 export function departureQuery(section: string, identity: DepartureIdentity): RecordQuery | null {
@@ -208,25 +233,30 @@ export async function loadDepartureLive(period: EnginePeriod, identity: Departur
 	return result.answer.evidence.trip_ids ?? [];
 }
 
-export async function publishedDepartureTrip(
-	city: CityId,
+/** What the live feed says of a trip, as this departure or, without one, whichever it is. */
+export async function reportedDeparture(
 	trip: string,
-	identity: DepartureIdentity,
-	visitorIp?: string | null,
-): Promise<TripId | null> {
-	if (!validTripId(trip)) return null;
+	identity: DepartureIdentity | null,
+	{ city, visitorIp, signal }: IdentityScope,
+): Promise<EntityIdentity> {
+	if (!validTripId(trip)) return 'missing';
+	if (signal?.aborted) return 'unconfirmed';
 	const question = cityQuestion(city, '/live-trips');
 	question.parameters.trip = trip;
-	const result = await query(question, captureTripScopeSchema, visitorIp);
-	return result.kind === 'answer' &&
-		result.answer.city === city &&
-		result.answer.trip_updates.some(
-			(row) =>
-				row.trip_id === trip &&
-				row.route_id === identity.line &&
-				row.direction_id === identity.direction &&
-				row.start_time === identity.departure,
-		)
-		? trip
-		: null;
+	const result = await query(question, captureTripScopeSchema, visitorIp, false, signal);
+	if (result.kind !== 'answer' || result.answer.city !== city) return 'unconfirmed';
+	const { feed, trip_updates } = result.answer;
+	const reported = trip_updates.some(
+		(row) =>
+			row.trip_id === trip &&
+			(!identity ||
+				(row.route_id === identity.line &&
+					row.direction_id === identity.direction &&
+					row.start_time === identity.departure)),
+	);
+	// The feed's own times decide, not the few seconds the proxy may keep a live answer.
+	const current = !result.lastGood && captureFeedHealth(feed, Date.now()).state === 'live';
+	// A page known only by its trip has nothing to show from an old report.
+	if (reported && (identity || current)) return 'available';
+	return current ? 'missing' : 'unconfirmed';
 }

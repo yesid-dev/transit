@@ -9,6 +9,8 @@ const engine = vi.hoisted(() => ({
 	getRanking: vi.fn(async () => ({ kind: 'busy' })),
 	getScheduleEdition: vi.fn(async () => null),
 	getCityCatalog: vi.fn(),
+	getCachedVehicleIndex: vi.fn(async () => ({ kind: 'busy' })),
+	query: vi.fn(async (): Promise<unknown> => ({ kind: 'busy' })),
 }));
 vi.mock('#lib/server/engine.ts', () => engine);
 
@@ -17,8 +19,9 @@ beforeEach(() => vi.clearAllMocks());
 function ask(parameters: string) {
 	const url = new URL(`https://test.invalid/api/record-recovery?${parameters}`);
 	const request = new Request(url, { headers: { 'cf-connecting-ip': '192.0.2.1' } });
-	return GET({ request, url } as Parameters<typeof GET>[0]);
+	return GET({ request, url, fetch: liveFetch } as unknown as Parameters<typeof GET>[0]);
 }
+const liveFetch = vi.fn(async () => new Response(null, { status: 503 }));
 
 const scope = { city: 'demo', from: '2026-11-17', to: '2026-11-23', visitorIp: '192.0.2.1' };
 
@@ -50,6 +53,8 @@ it('re-reads only the selected Departure card and preserves its service day', as
 it.each([
 	['line', '41', { line: '41' }],
 	['stop', 'S1', { stop: 'S1' }],
+	['vehicle', '101', { vehicle: '101' }],
+	['departure', JSON.stringify(['41', 1, '07:42:00']), { departure: '07:42:00', direction: 1 }],
 ])(
 	'asks again whether a %s exists, and reloads its page only when it does',
 	async (screen, id, key) => {
@@ -67,7 +72,8 @@ it.each([
 				answer: { form: 'series', cells, evidence: { days_included: ['2026-11-18'] } },
 			}) as never;
 		const edition = { date: '2026-11-23', routes: [], stops: [] } as never;
-		const inputs = { vehicle_positions: true, trip_updates: true };
+		// A city with no live positions: only the record can know its vehicles.
+		const inputs = { vehicle_positions: false, trip_updates: true };
 		engine.getCityCatalog.mockResolvedValue({ providers: [{ id: 'demo', inputs }] });
 		expect(await (await ask(asked)).json()).toEqual({ identity: { kind: 'busy' } });
 
@@ -77,7 +83,8 @@ it.each([
 		});
 
 		// Proven missing: the page says so where it stands.
-		engine.getScheduleEdition.mockResolvedValueOnce(edition);
+		if (screen === 'line' || screen === 'stop')
+			engine.getScheduleEdition.mockResolvedValueOnce(edition);
 		engine.getRecordAnswer.mockResolvedValueOnce(answer([]));
 		expect(await (await ask(asked)).json()).toEqual({
 			identity: { kind: 'answer', answer: { state: 'missing' } },
@@ -87,6 +94,39 @@ it.each([
 		expect(await (await ask(asked)).json()).toEqual({ identity: { kind: 'busy' } });
 	},
 );
+
+const identityOf = async (id: string, screen: string, page = '') => {
+	const parameters = { screen, id, page, city: 'demo', from: scope.from, to: scope.to };
+	const asked = new URLSearchParams({ ...parameters, readings: 'identity' });
+	return (await ask(asked.toString())).json();
+};
+const city = (published: boolean) => ({
+	providers: [{ id: 'demo', inputs: { vehicle_positions: published, trip_updates: published } }],
+});
+
+it('asks again where a trip is, and loads its address again once that is known', async () => {
+	engine.getCityCatalog.mockResolvedValueOnce(city(true));
+	expect(await identityOf('T1', 'trip')).toEqual({ identity: { kind: 'busy' } });
+	engine.getCityCatalog.mockResolvedValueOnce(city(false));
+	expect(await identityOf('T1', 'trip')).toEqual({
+		identity: { kind: 'answer', answer: { state: 'available', refresh: true } },
+	});
+});
+
+it('asks the live reports again for a departure known only by its trip', async () => {
+	engine.getCityCatalog.mockResolvedValueOnce(city(true));
+	expect(await identityOf('trip', 'departure', 'trip=T1&frameMode=live')).toEqual({
+		identity: { kind: 'busy' },
+	});
+	expect(engine.query).toHaveBeenCalledExactlyOnceWith(
+		expect.objectContaining({ path: '/demo/live-trips', parameters: { trip: 'T1' } }),
+		expect.anything(),
+		'192.0.2.1',
+		false,
+		expect.any(AbortSignal),
+	);
+	expect(engine.getRecordAnswer).not.toHaveBeenCalled();
+});
 
 it('reads only the missing Vehicle readings with the original cut and visitor', async () => {
 	const response = await ask(

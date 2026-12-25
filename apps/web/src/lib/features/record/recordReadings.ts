@@ -20,6 +20,7 @@ export const recoveryScreens = [
 	'status',
 	'receipt',
 	'departure',
+	'trip',
 	'metrics',
 	'download',
 ] as const;
