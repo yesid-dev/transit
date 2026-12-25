@@ -34,6 +34,7 @@ describe('Transit locale routing wrapper', () => {
 			['/api/', '/api/'],
 			['/api/weather', '/api/weather'],
 			['/sitemap.xml', '/sitemap.xml'],
+			['/sitemaps/stm.xml', '/sitemaps/stm.xml'],
 			['/robots.txt', '/robots.txt'],
 			['/manifest.webmanifest', '/manifest.webmanifest'],
 			['/v1/network.json', '/v1/network.json'],

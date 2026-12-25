@@ -188,6 +188,7 @@ describe('retired site address', () => {
 		'/route/10?provider=stm',
 		'/lines/10/record.csv?provider=stm',
 		'/sitemap.xml',
+		'/sitemaps/stm.xml',
 		'/robots.txt',
 		'/llms.txt',
 		// Pages that only start like an excluded path.
@@ -327,7 +328,7 @@ describe('server request locale', () => {
 });
 
 describe('server HTML edge cache', () => {
-	it.each(['/sitemap.xml', '/api/stops/slim'])(
+	it.each(['/sitemap.xml', '/sitemaps/stm.xml', '/api/stops/slim'])(
 		'preserves %s caching when location is irrelevant',
 		async (path) => {
 			const cacheControl = 'public, max-age=300, s-maxage=3600';

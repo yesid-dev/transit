@@ -14,10 +14,12 @@ import {
 	emitAlternateSitemapEntries,
 	emitSitemapDocument,
 	robotsTxt,
+	toW3CDate,
+	xmlEscape,
 } from '@yesid/seo-kit/sitemap';
 import { PRODUCT_NAME } from './deployment.ts';
 
-export { toW3CDate } from '@yesid/seo-kit/sitemap';
+export { toW3CDate };
 
 export const PATHS = [
 	'/',
@@ -43,12 +45,22 @@ export const PATHS = [
 ] as const;
 
 export const SITEMAP_URL_CAP = 50_000;
+export const SITEMAP_CACHE_CONTROL = 'public, max-age=3600, s-maxage=14400';
 
 const ROUTE_PREFIX = '/lines/';
 const STOP_PREFIX = '/stop/';
 
 function entityPath(prefix: string, id: string): string {
 	return `${prefix}${encodeURIComponent(id)}`;
+}
+
+export function citySitemapPath(cityId: string): string {
+	return `/sitemaps/${encodeURIComponent(cityId)}.xml`;
+}
+
+export interface SitemapIndexEntry {
+	readonly id: string;
+	readonly lastmod?: string | null;
 }
 
 export interface SitemapEntities {
@@ -182,6 +194,32 @@ export function _entitySitemapEntries(
 ): string[] {
 	return ids.flatMap((id) =>
 		localizedEntries(siteOrigin, entityPath(prefix, id), entityLastmod, providerId),
+	);
+}
+
+export function buildSitemapIndexXml(
+	config: PublicSiteConfig,
+	cities: readonly SitemapIndexEntry[] = [],
+): string {
+	const origin = config.siteOrigin.replace(/\/$/, '');
+	const seen = new Set<string>();
+	const entries: string[] = [];
+	if (config.indexing) {
+		for (const city of cities) {
+			if (seen.has(city.id)) continue;
+			seen.add(city.id);
+			const loc = xmlEscape(`${origin}${citySitemapPath(city.id)}`);
+			const lastmod = toW3CDate(city.lastmod);
+			const lastmodLine = lastmod === null ? '' : `\n    <lastmod>${lastmod}</lastmod>`;
+			entries.push(`  <sitemap>\n    <loc>${loc}</loc>${lastmodLine}\n  </sitemap>`);
+		}
+	}
+	const body = entries.length ? `\n${entries.join('\n')}\n` : '\n';
+	return (
+		'<?xml version="1.0" encoding="UTF-8"?>\n' +
+		'<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
+		body +
+		'</sitemapindex>\n'
 	);
 }
 

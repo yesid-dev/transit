@@ -33,16 +33,20 @@ export const SITE_NAMES = ["transitstats.ca", "Transit"];
 export const RECORD_ROTATION_COUNT = 5;
 export const ROTATION_WINDOW_MS = 15 * 60_000;
 
+// Worst-case cold /sitemaps/<city>.xml admissions on an indexable host (production):
+// /v2/cities (1) plus that city's /schedule-index (1) = 2.
+export const CITY_SITEMAP_ADMISSION_COST = 2;
+
 /**
  * Worst-case cold /sitemap.xml admissions on an indexable host (production):
- * /v2/cities (1) plus one /schedule-index per public city (apps/web/src/routes/sitemap.xml/+server.ts).
- * @param {number} cityCount
+ * /v2/cities (1) only; the index never reads a timetable (apps/web/src/routes/sitemap.xml/+server.ts).
+ * @param {number} [cityCount]
  */
-export function sitemapAdmissionCost(cityCount) {
+export function sitemapAdmissionCost(cityCount = 0) {
   if (typeof cityCount !== "number" || !Number.isFinite(cityCount) || cityCount < 0) {
     throw new RangeError(`Expected a non-negative finite city count, got ${cityCount}`);
   }
-  return 1 + Math.ceil(cityCount);
+  return 1;
 }
 
 /** @typedef {{ acquire: (cost?: number, options?: { priority?: boolean }) => Promise<void> | undefined }} RequestPacer */

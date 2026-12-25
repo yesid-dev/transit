@@ -100,9 +100,21 @@ test('documents carry the security headers and robots matches the indexing polic
 	const sitemap = await (await request.get('/sitemap.xml')).text();
 	if (!/^Sitemap:/m.test(robots)) {
 		expect(headers['x-robots-tag']).toContain('noindex');
+		expect(sitemap).toContain('<sitemapindex');
 		expect(sitemap).not.toContain('<loc>');
+		const citySitemap = await (await request.get('/sitemaps/stm.xml')).text();
+		expect(citySitemap).toContain('<urlset');
+		expect(citySitemap).not.toContain('<loc>');
 	} else {
-		const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, loc]) =>
+		expect(sitemap).toContain('<sitemapindex');
+		const cityUrls = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(
+			([, loc]) => new URL(defined(loc, 'a city sitemap address')).pathname,
+		);
+		expect(cityUrls.length).toBeGreaterThan(0);
+		const firstCity = await (
+			await request.get(defined(cityUrls[0], 'the first city sitemap path'))
+		).text();
+		const locs = [...firstCity.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, loc]) =>
 			pathOf(defined(loc, 'a sitemap address')),
 		);
 		for (const { href } of destinations) {
