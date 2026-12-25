@@ -72,8 +72,53 @@ it('stops waiting for a timetable read that never settles', async () => {
 	const boot = readTimetable(options);
 	await boot.loadCatalog();
 	const late = boot.lateEdition(DEMO);
-	await vi.advanceTimersByTimeAsync(20_000);
+	await vi.advanceTimersByTimeAsync(10_000);
 	await expect(late).resolves.toBeNull();
+});
+
+it('starts its own read once an earlier request left one that never settles', async () => {
+	let schedule: Promise<unknown> = new Promise(() => {});
+	let cities: Promise<unknown> = new Promise(() => {});
+	query.mockImplementation(({ path }) => (path === '/cities' ? cities : schedule));
+	const asked = (path: string) => query.mock.calls.filter(([question]) => question.path === path);
+	const waitUntil = vi.fn();
+	readTimetable(options);
+	// A request that arrives meanwhile shares both reads, and keeps them alive too.
+	readTimetable({ ...options, waitUntil });
+	expect(waitUntil).toHaveBeenCalled();
+	expect(asked('/cities')).toHaveLength(1);
+
+	await vi.advanceTimersByTimeAsync(20_000);
+	cities = Promise.resolve(answer(catalog));
+	schedule = Promise.resolve(answer({ schedule: edition }));
+	const next = readTimetable(options);
+	await expect(next.loadCatalog()).resolves.toBe(catalog);
+	await expect(next.loadEdition(DEMO)).resolves.toBe(edition);
+	expect(asked('/cities')).toHaveLength(2);
+});
+
+it('shares a timetable read until it is older than any answer may take', async () => {
+	let schedule: Promise<unknown> = new Promise(() => {});
+	query.mockImplementation(({ path }) =>
+		path === '/cities' ? Promise.resolve(answer(catalog)) : schedule,
+	);
+	const reads = () =>
+		query.mock.calls.filter(([question]) => question.path === '/demo/schedule-index').length;
+	const open = async () => {
+		const boot = readTimetable(options);
+		await boot.loadCatalog();
+		const first = boot.loadEdition(DEMO);
+		await vi.advanceTimersByTimeAsync(1500);
+		return first;
+	};
+	await expect(open()).resolves.toBeNull();
+	const before = reads();
+	await expect(open()).resolves.toBeNull();
+	expect(reads()).toBe(before);
+	await vi.advanceTimersByTimeAsync(20_000);
+	schedule = Promise.resolve(answer({ schedule: edition }));
+	await expect(open()).resolves.toBe(edition);
+	expect(reads()).toBe(before + 1);
 });
 
 it('keeps the checked timetable through ordinary requests and during a revision refresh', async () => {

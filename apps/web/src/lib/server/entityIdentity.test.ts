@@ -197,15 +197,14 @@ it('declares an ID missing before a city has any published Record, on fresh evid
 	await expect(stopIdentity(S9, firstDay, scope, timetable)).resolves.toBe('missing');
 	await expect(lineIdentity(L1, firstDay, scope, timetable)).resolves.toBe('available');
 	await expect(lineIdentity(L9, firstDay, scope, null)).resolves.toBe('unconfirmed');
-	// However the catalog came to leave no day to ask about, nothing but the timetable can answer.
+	// Any other catalog that leaves no day to ask about is a mistake in it, not a missing line.
 	for (const city of [
 		{ timezone: 'America/Toronto', record_from: '2026-11-27' },
 		{ timezone: 'America/Toronto', record_from: '2026-12-01' },
 		{ timezone: 'America/Toronto', record_through: '2026-11-20', record_from: '2026-11-27' },
 	]) {
 		const noDays = frameClock(city, now);
-		await expect(lineIdentity(L9, noDays, scope, timetable)).resolves.toBe('missing');
-		await expect(lineIdentity(L9, noDays, scope, null)).resolves.toBe('unconfirmed');
+		await expect(lineIdentity(L9, noDays, scope, timetable)).resolves.toBe('unconfirmed');
 	}
 	expect(engine.getRecordAnswer).not.toHaveBeenCalled();
 });
@@ -223,7 +222,10 @@ it('lets the timetable decide when the Record includes no day, unless some are s
 	await expect(lineIdentity(L9, clock, scope, timetable)).resolves.toBe('missing');
 	record({ days_pending: ['2026-11-24'] });
 	await expect(lineIdentity(L9, clock, scope, timetable)).resolves.toBe('unconfirmed');
-	record({ days_excluded_low_coverage: ['2026-11-24'] }, { cacheStale: true });
+	// An answer that does not say whether days are still to come settles nothing.
+	record({ days_excluded_low_coverage: ['2026-11-24'] });
+	await expect(lineIdentity(L9, clock, scope, timetable)).resolves.toBe('unconfirmed');
+	record({ days_excluded_low_coverage: ['2026-11-24'], days_pending: [] }, { cacheStale: true });
 	await expect(lineIdentity(L9, clock, scope, timetable)).resolves.toBe('unconfirmed');
 });
 

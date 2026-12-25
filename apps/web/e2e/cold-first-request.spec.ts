@@ -10,6 +10,16 @@ test.beforeEach(async ({ page }, info) => {
 const data = `http://127.0.0.1:${process.env.TRANSIT_E2E_DATA_PORT ?? '4318'}`;
 const dates = 'recordFrom=2026-11-08&recordTo=2026-11-14';
 const errorPage = (page: Page) => page.locator('[data-slot="error-page"]');
+/** Where the title and the answer stand: they stay there when the page fills in. */
+const places = (page: Page) =>
+	page.evaluate(() =>
+		['h1', '[data-slot="screen-answer"]'].map((selector) => {
+			const { x, y } = document.querySelector(selector)!.getBoundingClientRect();
+			return [Math.round(x), Math.round(y)];
+		}),
+	);
+const waitingState = (page: Page) =>
+	page.getByRole('main').locator('[data-slot="record-pending-words"]').first();
 const noindex = (page: Page) => page.locator('meta[name="robots"][content="noindex"]');
 
 /** A city whose timetable the web server has never read: its first reading is held or refused. */
@@ -20,12 +30,14 @@ async function coldCity(page: Page, answer: 'held' | 'refused') {
 	const fixture = `schedule:${randomUUID()}${answer === 'refused' ? ':refused' : ''}`;
 	const hold = new URLSearchParams({ fixture });
 	await page.request.post(`${data}/__overview/hold?${hold}`, { failOnStatusCode: true });
-	await page.setExtraHTTPHeaders({
+	const headers = {
 		'x-transit-fixture-scope': 'cold-city',
 		'x-transit-fixture-schedule-hold': fixture,
-	});
+	};
+	await page.setExtraHTTPHeaders(headers);
 	return {
 		city,
+		headers,
 		release: () => page.request.post(`${data}/__overview/release?${hold}`),
 	};
 }
@@ -56,6 +68,7 @@ for (const locale of ['en', 'fr'] as const) {
 			page.on('pageerror', (error) => pageErrors.push(error));
 			const cold = await coldCity(page, 'held');
 			const heading = page.getByRole('heading', { level: 1 });
+			let before: number[][];
 			try {
 				const response = await page.goto(
 					`${prefix}${path}?provider=${cold.city}&frameMode=record&${dates}`,
@@ -63,21 +76,79 @@ for (const locale of ['en', 'fr'] as const) {
 				);
 				expect(response?.status()).toBe(200);
 				await expect(heading).toHaveText(waiting[fr ? 1 : 0]);
-				await expect(page.getByRole('main').locator('[data-record-pending]')).toBeVisible();
+				await expect(page).toHaveTitle(new RegExp(waiting[fr ? 1 : 0]));
+				await expect(waitingState(page)).toBeVisible();
 				await expect(noindex(page)).toHaveCount(0);
 				await expect(errorPage(page)).toHaveCount(0);
 				await expect(page.locator('html[data-hydrated]')).toBeAttached();
+				await page.evaluate(() => document.fonts.ready);
+				before = await places(page);
 			} finally {
 				await cold.release();
 			}
 			await expect(page.locator(content).first()).toBeVisible();
 			if (arrived) await expect(heading).toContainText(arrived);
 			else await expect(heading).not.toHaveText(waiting[fr ? 1 : 0]);
+			expect(await places(page)).toEqual(before);
 			await expect(noindex(page)).toHaveCount(0);
 			await expect(errorPage(page)).toHaveCount(0);
 			expect(pageErrors).toEqual([]);
 		});
 	}
+
+	const lost = fr ? 'a 502 page' : 'no connection';
+	test(`${locale} a page that cannot be loaded again says so in place: ${lost}`, async ({
+		page,
+	}) => {
+		const cold = await coldCity(page, 'held');
+		try {
+			await page.goto(`${prefix}/lines/24?provider=${cold.city}&frameMode=record&${dates}`, {
+				waitUntil: 'commit',
+			});
+			await expect(page.locator('html[data-hydrated]')).toBeAttached();
+			await page.route('**/__data.json*', (route) =>
+				fr
+					? route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>Bad gateway</h1>' })
+					: route.abort('internetdisconnected'),
+			);
+		} finally {
+			await cold.release();
+		}
+		await expect(
+			page.getByText(
+				fr
+					? 'Transit n’a pas pu charger cette ligne pour le moment.'
+					: 'Transit could not load this line right now.',
+			),
+		).toBeVisible();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(fr ? 'Ligne 24' : 'Line 24');
+		await expect(errorPage(page)).toHaveCount(0);
+		await expect(noindex(page)).toHaveCount(1);
+
+		await page.unroute('**/__data.json*');
+		await page.getByRole('button', { name: fr ? 'Réessayer' : 'Try again' }).click();
+		await expect(page.locator('#punctuality')).toBeVisible();
+		await expect(errorPage(page)).toHaveCount(0);
+		await expect(noindex(page)).toHaveCount(0);
+	});
+
+	test(`${locale} without scripts the page says it could not load, with a way to ask again`, async ({
+		page,
+	}) => {
+		const cold = await coldCity(page, 'refused');
+		const address = `${prefix}/lines/unknown-entity?provider=${cold.city}&frameMode=record&${dates}`;
+		// Chromium keeps <noscript> closed even with scripts turned off by the test, so read what is sent.
+		const response = await page.request.get(address, { headers: cold.headers });
+		expect(response.status()).toBe(200);
+		const [, plain] = (await response.text()).match(/<noscript>(<p>.*?<\/p>)<\/noscript>/s) ?? [];
+		expect(plain).toContain(
+			fr
+				? 'Transit n’a pas pu charger cette ligne pour le moment.'
+				: 'Transit could not load this line right now.',
+		);
+		expect(plain).toContain(`href="${address.replaceAll('&', '&amp;')}"`);
+		expect(plain).toContain(fr ? 'Réessayer' : 'Try again');
+	});
 
 	test(`${locale} a line the Record holds is drawn even when its timetable never comes`, async ({
 		page,

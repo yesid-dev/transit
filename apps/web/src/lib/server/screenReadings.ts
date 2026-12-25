@@ -75,8 +75,8 @@ const samePeriod = (period: { from: string; to: string } | null, scope: EnginePe
 	period?.from === scope.from && period.to === scope.to;
 
 /**
- * Whether a detail page's subject exists, asked again. The page was drawn without it, so an
- * answer always has the browser load the page's own data.
+ * Whether a detail page's subject exists, asked again. The page was drawn without it, so once it
+ * is confirmed the browser loads the page's own data. A missing one needs nothing more.
  */
 async function identityAgain(again: ScreenAgain): Promise<IdentityReading> {
 	const { city, visitorIp } = again.scope;
@@ -92,10 +92,10 @@ async function identityAgain(again: ScreenAgain): Promise<IdentityReading> {
 			again.screen === 'line' ? { kind: 'line', id: again.id } : { kind: 'stop', id: again.id },
 			clock,
 			scope,
-			edition,
+			{ current: edition },
 		);
 	}
-	return reading.kind === 'answer'
+	return reading.kind === 'answer' && reading.answer.state === 'available'
 		? { ...reading, answer: { ...reading.answer, refresh: true } }
 		: reading;
 }

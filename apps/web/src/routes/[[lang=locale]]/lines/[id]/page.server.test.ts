@@ -78,7 +78,7 @@ describe('Line Record and Schedule on transit1', () => {
 	});
 
 	it.each([
-		['no complete day to ask about', { record_from: '2099-01-01' }, null],
+		['no complete day to ask about', { record_from: '2099-01-01', record_through: null }, null],
 		[
 			'only days below their coverage floor',
 			{ record_from: '2026-11-01', record_through: '2026-11-15' },

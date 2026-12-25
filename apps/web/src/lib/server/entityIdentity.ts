@@ -89,8 +89,8 @@ export async function archivedIdentity<K extends keyof ArchivedEntityIdMap>(
 	onLabel?: (label: string) => void,
 ): Promise<EntityIdentity> {
 	const period = archivePeriod(clock, scope);
-	// A city with no complete day to ask about has no published Record that could hold the ID.
-	if (!period) return 'missing';
+	// A city whose catalog reports no complete day has no published Record that could hold the ID.
+	if (!period) return clock.noPublishedRecord === true ? 'missing' : 'unconfirmed';
 	const result = await getRecordAnswer(
 		{ path: '/measure', parameters: { ...lookups[kind], [kind]: id } },
 		period,
@@ -103,10 +103,10 @@ export async function archivedIdentity<K extends keyof ArchivedEntityIdMap>(
 		return 'available';
 	}
 	if (result.lastGood || result.cacheStale) return 'unconfirmed';
-	// Days still being prepared may hold the ID. With none left to come, a Record that includes no
-	// day (each one below its coverage floor) will never confirm it, now or on a reload.
+	// Days still being prepared may hold the ID. Only when the answer says none are left to come will
+	// a Record that includes no day (each one below its coverage floor) never confirm it.
 	const { days_included, days_pending } = result.answer.evidence;
-	return !days_included.length && days_pending?.length ? 'unconfirmed' : 'missing';
+	return days_included.length || days_pending?.length === 0 ? 'missing' : 'unconfirmed';
 }
 
 export async function lineIdentity(

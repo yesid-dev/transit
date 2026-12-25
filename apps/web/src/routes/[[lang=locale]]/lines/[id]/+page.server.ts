@@ -2,7 +2,12 @@ import { directionHeadsigns } from '#lib/features/lines/directions.ts';
 import { subjectPicture } from '#lib/server/cityPicture.ts';
 import { loadLineRecord, lineDirection } from '#lib/server/lineRecord.ts';
 import { validLineId } from '#lib/server/entityIdentity.ts';
-import { confirmedHere, confirmInBudget, listedIdentity } from '#lib/server/lateIdentity.ts';
+import {
+	confirmedHere,
+	confirmInBudget,
+	listedIdentity,
+	logPending,
+} from '#lib/server/lateIdentity.ts';
 import { lateScheduleEdition } from '#lib/server/timetable.ts';
 import { detailNotFoundCopy } from '#lib/site/errorPage.ts';
 import { frameClock, parseAnswerFrameState, setFrameMode } from '#lib/site/frameState.ts';
@@ -62,8 +67,11 @@ export const load: PageServerLoad = async (event) => {
 					{ kind: 'line', id },
 					clock,
 					{ city: providerId, visitorIp },
-					schedule,
-					lateScheduleEdition(event.request),
+					{
+						current: schedule,
+						late: lateScheduleEdition(event.request),
+						cityKnown: provider !== null,
+					},
 				),
 				started,
 				period,
@@ -73,6 +81,11 @@ export const load: PageServerLoad = async (event) => {
 	// Not confirmed yet: the page is drawn at once and its readings wait for the line.
 	const confirming = subject?.state === 'pending' ? subject.confirming : undefined;
 	const confirmed = confirming && confirmedHere(confirming.identity);
+	if (confirming)
+		logPending({ kind: 'line', id }, providerId, {
+			cityKnown: provider !== null,
+			timetable: schedule !== null,
+		});
 	/** A live reading, asked once the page may draw it. */
 	const live = <T>(ask: () => Promise<T>) =>
 		streamed(
@@ -104,59 +117,62 @@ export const load: PageServerLoad = async (event) => {
 		showLiveReadings && !scheduleOnly && provider
 			? live(() => fetchCaptureSnapshot(providerId, event.request.signal, event.fetch))
 			: null;
-	return readyAnswers({
-		confirming,
-		seed: { id, name: name.label },
-		knownLine,
-		outsideCurrentTimetable,
-		scheduleOnly,
-		directionHeadsigns: directionHeadsigns(riderDirections),
-		predictionHeadsigns: uniqueDirectionHeadsigns(riderDirections),
-		stopNames: Object.fromEntries(stops.map((stop) => [stop.id, stop.name])),
-		stopCodes: Object.fromEntries(
-			stops.flatMap((stop) => (stop.code ? [[stop.id, stop.code]] : [])),
-		),
-		// The Record map shows a line by its stops, so a line with none left has nothing there.
-		realTime:
-			(frameLive || stops.length > 0) &&
-			linesHaveRealTime(provider, [{ id, type: directory.type(id) }]),
-		mapPicture: subjectPicture(provider, stops),
-		seoTitle: linePageTitle(name),
-		record:
-			period && (!frameLive || showLiveReadings)
-				? loadLineRecord(
-						period,
-						providerId,
-						id,
-						lineDirection(url.searchParams),
-						visitorIp,
-						scheduleOnly,
-						frameLive
-							? new Set(
-									scheduleOnly
-										? ['frequency', 'directionalFrequency', 'boundaries']
-										: ['frequency', 'directionalFrequency', 'boundaries', 'punctuality'],
-								)
-							: undefined,
-						frameLive ? undefined : { day_type, time_band },
-						confirmed,
-					)
-				: null,
-		frameLive,
-		capture,
-		canPredict,
-		mainStops: showLiveReadings && !scheduleOnly ? selectMainStops(stops, directions ?? []) : [],
-		trips:
-			showLiveReadings && canPredict
-				? live(() =>
-						fetchCaptureTripScope(
+	return readyAnswers(
+		{
+			confirming,
+			seed: { id, name: name.label },
+			knownLine,
+			outsideCurrentTimetable,
+			scheduleOnly,
+			directionHeadsigns: directionHeadsigns(riderDirections),
+			predictionHeadsigns: uniqueDirectionHeadsigns(riderDirections),
+			stopNames: Object.fromEntries(stops.map((stop) => [stop.id, stop.name])),
+			stopCodes: Object.fromEntries(
+				stops.flatMap((stop) => (stop.code ? [[stop.id, stop.code]] : [])),
+			),
+			// The Record map shows a line by its stops, so a line with none left has nothing there.
+			realTime:
+				(frameLive || stops.length > 0) &&
+				linesHaveRealTime(provider, [{ id, type: directory.type(id) }]),
+			mapPicture: subjectPicture(provider, stops),
+			seoTitle: linePageTitle(name),
+			record:
+				period && (!frameLive || showLiveReadings)
+					? loadLineRecord(
+							period,
 							providerId,
-							{ kind: 'line', id },
-							event.request.signal,
-							event.fetch,
-						),
-					)
-				: null,
-		hasAlerts: providerHasAlerts(provider),
-	});
+							id,
+							lineDirection(url.searchParams),
+							visitorIp,
+							scheduleOnly,
+							frameLive
+								? new Set(
+										scheduleOnly
+											? ['frequency', 'directionalFrequency', 'boundaries']
+											: ['frequency', 'directionalFrequency', 'boundaries', 'punctuality'],
+									)
+								: undefined,
+							frameLive ? undefined : { day_type, time_band },
+							confirmed,
+						)
+					: null,
+			frameLive,
+			capture,
+			canPredict,
+			mainStops: showLiveReadings && !scheduleOnly ? selectMainStops(stops, directions ?? []) : [],
+			trips:
+				showLiveReadings && canPredict
+					? live(() =>
+							fetchCaptureTripScope(
+								providerId,
+								{ kind: 'line', id },
+								event.request.signal,
+								event.fetch,
+							),
+						)
+					: null,
+			hasAlerts: providerHasAlerts(provider),
+		},
+		confirming ? 0 : undefined,
+	);
 };

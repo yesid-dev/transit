@@ -3,17 +3,29 @@ import { createRawSnippet, type ComponentProps } from 'svelte';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { IdentityReading } from '#lib/server/lateIdentity.ts';
 import { parseCityId } from '#lib/engine/cityId.ts';
+import ConfirmSubjectCutHarness from './ConfirmSubjectCutHarness.svelte';
 import ConfirmSubjectHarness from './ConfirmSubjectHarness.svelte';
 
-const { language, refreshAll } = vi.hoisted(() => ({
+const { language, reloadPage, navigating, reportClientError } = vi.hoisted(() => ({
+	navigating: { complete: null as Promise<void> | null },
+	reportClientError: vi.fn(),
 	language: { value: 'en' as 'en' | 'fr' },
-	refreshAll: vi.fn<() => Promise<void>>(),
+	reloadPage: vi.fn<(href: string, stillWanted: () => boolean) => Promise<boolean>>(),
 }));
 vi.mock('#lib/i18n/index.ts', async (importOriginal) => ({
 	...(await importOriginal<typeof import('#lib/i18n/index.ts')>()),
 	getLocale: () => language.value,
 }));
-vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn(), refreshAll }));
+vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn() }));
+vi.mock('$app/state', () => ({
+	navigating,
+	page: {
+		url: new URL('https://transit.test/lines/41?provider=demo'),
+		route: { id: '/[[lang=locale]]/lines/[id]' },
+	},
+}));
+vi.mock('#lib/site/pageReload.ts', () => ({ reloadPage }));
+vi.mock('#lib/site/clientReport.ts', () => ({ reportClientError }));
 
 const fetcher = vi.fn(async (_url: string) => Response.json({}));
 const available = (refresh?: true): IdentityReading => ({
@@ -31,6 +43,8 @@ function subject(identity: Promise<IdentityReading>): Props {
 		city: parseCityId('demo'),
 		confirming: { from: '2026-11-08', to: '2026-11-14', identity },
 		heading: { title: 'Line 41' },
+		view: 'record',
+		waiting: { shape: 'answer' },
 		children: createRawSnippet(() => ({ render: () => '<p>The page itself</p>' })),
 	};
 }
@@ -41,7 +55,9 @@ beforeEach(() => {
 	vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
 	vi.stubGlobal('fetch', fetcher);
 	fetcher.mockReset().mockImplementation(async () => Response.json({}));
-	refreshAll.mockReset().mockReturnValue(new Promise(() => {}));
+	navigating.complete = null;
+	reportClientError.mockReset();
+	reloadPage.mockReset().mockReturnValue(new Promise(() => {}));
 });
 afterEach(() => {
 	vi.unstubAllGlobals();
@@ -62,34 +78,83 @@ it('keeps the title and the waiting state until the subject is confirmed', async
 	await vi.advanceTimersByTimeAsync(1);
 	expect(screen.getByText('The page itself')).toBeInTheDocument();
 	expect(noindex()).toBeNull();
-	expect(refreshAll).not.toHaveBeenCalled();
+	expect(reloadPage).not.toHaveBeenCalled();
 });
 
 it('loads the page again when what it was built without has arrived, and stops at last', async () => {
 	const { rerender } = render(ConfirmSubjectHarness, subject(Promise.resolve(available(true))));
 	await vi.advanceTimersByTimeAsync(1);
-	expect(refreshAll).toHaveBeenCalledTimes(1);
+	expect(reloadPage).toHaveBeenCalledTimes(1);
 	expect(screen.queryByText('The page itself')).toBeNull();
 	// Each new answer comes from a server that had no timetable either.
 	for (let lap = 0; lap < 4; lap += 1) {
 		await rerender(subject(Promise.resolve(available(true))));
 		await vi.advanceTimersByTimeAsync(1);
 	}
-	expect(refreshAll).toHaveBeenCalledTimes(3);
+	expect(reloadPage).toHaveBeenCalledTimes(3);
 	expect(screen.getByText('Transit could not load this line right now.')).toBeInTheDocument();
 	screen.getByRole('button', { name: 'Try again' }).click();
 	await vi.advanceTimersByTimeAsync(1);
-	expect(refreshAll).toHaveBeenCalledTimes(4);
+	expect(reloadPage).toHaveBeenCalledTimes(4);
 	expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
 });
 
-it('says so in place when loading the page again brings nothing new', async () => {
-	refreshAll.mockResolvedValue();
+it('starts a new count for the other view of the same line', async () => {
+	const { rerender } = render(ConfirmSubjectHarness, subject(Promise.resolve(available(true))));
+	for (let lap = 0; lap < 4; lap += 1) {
+		await vi.advanceTimersByTimeAsync(1);
+		await rerender(subject(Promise.resolve(available(true))));
+	}
+	await vi.advanceTimersByTimeAsync(1);
+	expect(reloadPage).toHaveBeenCalledTimes(3);
+	await rerender({ ...subject(Promise.resolve(available(true))), view: 'live' });
+	await vi.advanceTimersByTimeAsync(1);
+	expect(reloadPage).toHaveBeenCalledTimes(4);
+});
+
+it('shows no failure to a visitor who is leaving while the page reloads', async () => {
+	const leaving = Promise.withResolvers<void>();
+	navigating.complete = leaving.promise;
+	reloadPage.mockResolvedValue(false);
+	const { unmount } = render(ConfirmSubjectHarness, subject(Promise.resolve(available(true))));
+	await vi.advanceTimersByTimeAsync(1);
+	expect(screen.queryByText('Transit could not load this line right now.')).toBeNull();
+	unmount();
+	leaving.resolve();
+	await vi.advanceTimersByTimeAsync(1);
+	expect(reportClientError).not.toHaveBeenCalled();
+});
+
+it('leaves no timer behind once it has its answer or is gone', async () => {
+	const { unmount } = render(ConfirmSubjectHarness, subject(new Promise(() => {})));
+	await vi.advanceTimersByTimeAsync(3_001);
+	unmount();
+	expect(vi.getTimerCount()).toBe(0);
+});
+
+it('keeps the shell waiting while it waits for a turn, and says so without scripts', async () => {
+	const { container } = render(ConfirmSubjectHarness, subject(Promise.resolve({ kind: 'busy' })));
+	await vi.advanceTimersByTimeAsync(1);
+	expect(container.querySelector('[data-record-busy]')).toBeInTheDocument();
+	expect(container.querySelector('[data-record-pending]')).toBeInTheDocument();
+});
+
+it.each([
+	['offline, cut or refused', false],
+	['answered with nothing new', true],
+])('says so in place when loading the page again is %s', async (_, loaded) => {
+	reloadPage.mockResolvedValue(loaded);
 	render(ConfirmSubjectHarness, subject(Promise.resolve(available(true))));
 	await vi.advanceTimersByTimeAsync(1);
-	expect(refreshAll).toHaveBeenCalledTimes(1);
+	expect(reloadPage).toHaveBeenCalledTimes(1);
 	expect(screen.getByText('Transit could not load this line right now.')).toBeInTheDocument();
 	expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1);
+	expect(reportClientError).toHaveBeenCalledExactlyOnceWith({
+		kind: 'app',
+		name: 'detail_page_reload_failed',
+		route: '/[[lang=locale]]/lines/[id]',
+		city: 'demo',
+	});
 });
 
 it.each([
@@ -123,11 +188,22 @@ it.each([
 		fetcher.mockImplementation(async () => Response.json({ identity: available(true) }));
 		screen.getByRole('button', { name: retry }).click();
 		await vi.advanceTimersByTimeAsync(1);
-		expect(refreshAll).toHaveBeenCalledTimes(1);
+		expect(reloadPage).toHaveBeenCalledTimes(1);
 		expect(screen.queryByText(sentence)).toBeNull();
 		expect(noindex()).toBeNull();
 	},
 );
+
+it('leaves the page’s cards their own direction and days when they ask', async () => {
+	const { locale: _locale, children: _children, ...props } = subject(Promise.resolve(available()));
+	render(ConfirmSubjectCutHarness, props);
+	await vi.advanceTimersByTimeAsync(1);
+	screen.getByRole('button', { expanded: false }).click();
+	await vi.advanceTimersByTimeAsync(1);
+	const asked = new URL(String(fetcher.mock.calls[0]?.[0]), location.origin).searchParams;
+	expect(asked.get('readings')).toBe('delayDistribution');
+	expect(asked.get('page')).toBe('direction=1&day_type=weekday');
+});
 
 it('asks again when the stream never brings an answer', async () => {
 	render(ConfirmSubjectHarness, subject(new Promise(() => {})));

@@ -77,6 +77,14 @@
 			label: locale === 'fr' ? 'Tous les arrêts' : 'All stops',
 		};
 	});
+	const title = $derived({
+		id: 'stop-title',
+		title: name ?? stopLabel,
+		stopCode: name ? code : undefined,
+		subtitle,
+		hideSubtitle: data.frameLive && data.outsideCurrentTimetable,
+		back,
+	});
 	const archive = $derived(
 		data.outsideCurrentTimetable && stopRecord ? stopArchiveAvailability(stopRecord) : null,
 	);
@@ -111,8 +119,11 @@
 		id={data.seed.id}
 		city={data.providerId}
 		confirming={data.confirming}
-		live={data.frameLive}
-		heading={{ id: 'stop-title', title: stopLabel, back }}
+		view={data.frameLive ? 'live' : 'record'}
+		waiting={data.frameLive
+			? { shape: 'reading', live: true }
+			: { shape: { shape: 'answer', comparison: true } }}
+		heading={{ ...title, awaits: data.schedule ? undefined : 'stopCode' }}
 	>
 		{@render stopContent()}
 	</ConfirmSubject>
@@ -121,15 +132,7 @@
 {/if}
 
 {#snippet heading()}
-	<ScreenTitle
-		id="stop-title"
-		title={name ?? stopLabel}
-		stopCode={name ? code : undefined}
-		{subtitle}
-		hideSubtitle={data.frameLive && data.outsideCurrentTimetable}
-		{back}
-		dot={false}
-	/>
+	<ScreenTitle {...title} dot={false} />
 {/snippet}
 
 {#snippet stopContent()}

@@ -2,6 +2,7 @@ import { json } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
 import { admitTelemetry, readTelemetryJson } from '#lib/server/telemetry.ts';
+import { validCityId } from '#lib/engine/cityId.ts';
 
 export const prerender = false;
 
@@ -25,6 +26,7 @@ const clientErrorSchema = z.object({
 		.nullable()
 		.optional()
 		.default(null),
+	city: z.string().refine(validCityId).optional(),
 	version: z
 		.string()
 		.regex(/^[\w.-]{0,32}$/)
@@ -45,7 +47,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		return json({ error: 'invalid_shape' }, { status: 400 });
 	}
 
-	const { kind, status, name, route, where, version } = parsed.data;
+	const { kind, status, name, route, where, city, version } = parsed.data;
 	console.error({
 		event: 'client_error',
 		kind,
@@ -53,6 +55,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		name,
 		route,
 		where,
+		...(city === undefined ? {} : { city }),
 		version,
 	});
 	return NO_CONTENT();

@@ -61,18 +61,18 @@
 			compactLabel: locale === 'fr' ? 'Lignes' : 'Lines',
 		};
 	});
+	const title = $derived({
+		id: 'line-title',
+		title: lineRecordHeading(name, locale),
+		plate: name.number ?? undefined,
+		subtitle: subtitle ?? (data.outsideCurrentTimetable ? timetableNotice : undefined),
+		hideSubtitle: data.frameLive && data.outsideCurrentTimetable && !subtitle,
+		back,
+	});
 </script>
 
 {#snippet heading()}
-	<ScreenTitle
-		id="line-title"
-		title={lineRecordHeading(name, locale)}
-		plate={name.number ?? undefined}
-		subtitle={subtitle ?? (data.outsideCurrentTimetable ? timetableNotice : undefined)}
-		hideSubtitle={data.frameLive && data.outsideCurrentTimetable && !subtitle}
-		{back}
-		dot={false}
-	/>
+	<ScreenTitle {...title} dot={false} />
 {/snippet}
 
 {#if data.confirming}
@@ -81,13 +81,11 @@
 		id={data.seed.id}
 		city={data.providerId}
 		confirming={data.confirming}
-		live={data.frameLive}
-		heading={{
-			id: 'line-title',
-			title: lineRecordHeading(name, locale),
-			plate: name.number ?? undefined,
-			back,
-		}}
+		view={data.frameLive ? 'live' : 'record'}
+		waiting={data.frameLive
+			? { shape: 'answer', liveAnswer: true }
+			: { shape: { shape: 'answer', comparison: true } }}
+		heading={{ ...title, awaits: data.schedule ? undefined : 'plate' }}
 	>
 		{@render content()}
 	</ConfirmSubject>

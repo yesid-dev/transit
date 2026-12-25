@@ -206,7 +206,9 @@ describe('Stop capture and Record loading', () => {
 	);
 
 	it('answers 404 for a stop outside the timetable when no recorded day can confirm it', async () => {
-		harness.getRecordAnswer.mockResolvedValueOnce(identity(null, []));
+		const answer = identity(null, []);
+		Object.assign(answer.answer.evidence, { days_pending: [] });
+		harness.getRecordAnswer.mockResolvedValueOnce(answer);
 		await expect(load(event({ id: '57135', query: dated }))).rejects.toMatchObject({
 			status: 404,
 			body: { code: 'STOP_NOT_FOUND' },
@@ -215,12 +217,14 @@ describe('Stop capture and Record loading', () => {
 
 	it.each([
 		['the engine is unreachable', { kind: 'unreachable' }, true],
+		['the record does not say whether days are still to come', identity(null, []), true],
 		['the timetable is unavailable', identity(null), false],
 	])('draws the page at once and waits for the stop when %s', async (_, answer, timetable) => {
 		harness.getRecordAnswer.mockResolvedValueOnce(answer);
 		const data = await load(event({ id: '57135', query: dated, timetable }));
 		expect(data).toMatchObject({
 			seed: { id: '57135' },
+			seoTitle: 'Stop 57135',
 			confirming: { from: '2026-10-20', to: '2026-10-21', identity: expect.any(Promise) },
 		});
 		await expect(data?.confirming?.identity).resolves.toEqual({ kind: 'busy' });

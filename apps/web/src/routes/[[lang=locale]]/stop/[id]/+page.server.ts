@@ -6,7 +6,12 @@ import { canonicalDetailTabLocation } from '#lib/site/detailTabs.ts';
 import { subjectPicture } from '#lib/server/cityPicture.ts';
 import { loadStopRecord } from '#lib/server/stopRecord.ts';
 import { validStopId } from '#lib/server/entityIdentity.ts';
-import { confirmedHere, confirmInBudget, listedIdentity } from '#lib/server/lateIdentity.ts';
+import {
+	confirmedHere,
+	confirmInBudget,
+	listedIdentity,
+	logPending,
+} from '#lib/server/lateIdentity.ts';
 import { lateScheduleEdition } from '#lib/server/timetable.ts';
 import { frameClock, parseAnswerFrameState } from '#lib/site/frameState.ts';
 import { stopFrameView, stopViewHref } from '#lib/site/stopFrame.ts';
@@ -55,13 +60,11 @@ export const load: PageServerLoad = async (event) => {
 	const subject = scheduledStop
 		? null
 		: await confirmInBudget(
-				listedIdentity(
-					{ kind: 'stop', id },
-					clock,
-					scope,
-					schedule,
-					lateScheduleEdition(event.request),
-				),
+				listedIdentity({ kind: 'stop', id }, clock, scope, {
+					current: schedule,
+					late: lateScheduleEdition(event.request),
+					cityKnown: provider !== null,
+				}),
 				started,
 				period,
 				clock,
@@ -74,49 +77,62 @@ export const load: PageServerLoad = async (event) => {
 	// Not confirmed yet: the page is drawn at once and its readings wait for the stop.
 	const confirming = subject?.state === 'pending' ? subject.confirming : undefined;
 	const confirmed = confirming && confirmedHere(confirming.identity);
+	if (confirming)
+		logPending({ kind: 'stop', id }, providerId, {
+			cityKnown: provider !== null,
+			timetable: schedule !== null,
+		});
 	/** A live reading, asked once the page may draw it. */
 	const whenShown = <T>(ask: () => Promise<T>) =>
 		streamed(
 			(confirmed ? confirmed.then((shown) => (shown ? ask() : null)) : ask()).catch(() => null),
 		);
-	return readyAnswers({
-		seed: { id, name: name || id },
-		stopCode: scheduledStop?.code,
-		stopLines: lines,
-		// Only this stop's lines, read by the layout from the whole timetable: their termini name
-		// where a compass headsign goes.
-		linePatterns: patterns,
-		outsideCurrentTimetable,
-		frameLive,
-		scheduleOnly,
-		tripUpdatesPublished,
-		hasAlerts,
-		realTime: linesHaveRealTime(provider, servedBy),
-		mapPicture: subjectPicture(provider, scheduledStop ? [scheduledStop] : []),
-		...(name ? { seoTitle: stopPageTitle(stopDisplayName(name), scheduledStop?.code, lang) } : {}),
-		confirming,
-		record: period
-			? loadStopRecord(
-					{
-						...scope,
-						...period,
-						day_type: answerFrame?.day_type,
-						time_band: answerFrame?.time_band,
-					},
-					id,
-					undefined,
-					confirmed,
-				)
-			: null,
-		capture:
-			live && (hasAlerts || (tripUpdatesPublished && !scheduleOnly))
-				? whenShown(() => fetchCaptureSnapshot(providerId, signal, event.fetch))
-				: null,
-		trips:
-			live && tripUpdatesPublished && !scheduleOnly
-				? whenShown(() =>
-						fetchCaptureTripScope(providerId, { kind: 'stop', id }, signal, event.fetch),
+	return readyAnswers(
+		{
+			seed: { id, name: name || id },
+			stopCode: scheduledStop?.code,
+			stopLines: lines,
+			// Only this stop's lines, read by the layout from the whole timetable: their termini name
+			// where a compass headsign goes.
+			linePatterns: patterns,
+			outsideCurrentTimetable,
+			frameLive,
+			scheduleOnly,
+			tripUpdatesPublished,
+			hasAlerts,
+			realTime: linesHaveRealTime(provider, servedBy),
+			mapPicture: subjectPicture(provider, scheduledStop ? [scheduledStop] : []),
+			// Without its name a stop is titled by its ID, as its heading is.
+			seoTitle: name
+				? stopPageTitle(stopDisplayName(name), scheduledStop?.code, lang)
+				: lang === 'fr'
+					? `Arrêt ${id}`
+					: `Stop ${id}`,
+			confirming,
+			record: period
+				? loadStopRecord(
+						{
+							...scope,
+							...period,
+							day_type: answerFrame?.day_type,
+							time_band: answerFrame?.time_band,
+						},
+						id,
+						undefined,
+						confirmed,
 					)
 				: null,
-	});
+			capture:
+				live && (hasAlerts || (tripUpdatesPublished && !scheduleOnly))
+					? whenShown(() => fetchCaptureSnapshot(providerId, signal, event.fetch))
+					: null,
+			trips:
+				live && tripUpdatesPublished && !scheduleOnly
+					? whenShown(() =>
+							fetchCaptureTripScope(providerId, { kind: 'stop', id }, signal, event.fetch),
+						)
+					: null,
+		},
+		confirming ? 0 : undefined,
+	);
 };

@@ -10,6 +10,8 @@ export interface ClientErrorReport {
 	readonly name: string;
 	readonly route?: string | null;
 	readonly where?: string | null;
+	/** The city's own ID, when the report is about one city's data. */
+	readonly city?: string;
 }
 
 /**
@@ -23,6 +25,7 @@ export function reportClientError(report: ClientErrorReport): void {
 		name: report.name,
 		route: report.route ?? null,
 		where: report.where ?? null,
+		...(report.city === undefined ? {} : { city: report.city }),
 		version: typeof version === 'string' && SAFE_VERSION.test(version) ? version : '',
 	});
 
