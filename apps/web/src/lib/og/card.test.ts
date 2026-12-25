@@ -69,10 +69,18 @@ describe('share card', () => {
 		expect(conversion).toContain(`data-cta="1" fill="${OG_CTA_TONES.conversion}"`);
 	});
 
-	it('signs a card with the product wordmark and an orange dot', () => {
-		const signature = (mark: string) => `>${mark}<tspan fill="${ORANGE}">.</tspan></text>`;
-		expect(renderer.svg(card())).toContain(signature(DEPLOYMENT_IDENTITY.wordmark));
-		expect(renderer.svg(card({ wordmark: 'r&d' }))).toContain(signature('r&amp;d'));
+	it('signs a card with the product wordmark, its last dot in orange', () => {
+		const dot = `<tspan fill="${ORANGE}">.</tspan>`;
+		expect(DEPLOYMENT_IDENTITY.wordmark).toBe('transitstats.ca');
+		expect(renderer.svg(card())).toContain(`>transitstats${dot}ca</text>`);
+		expect(renderer.svg(card({ wordmark: 'r&d' }))).toContain(`>r&amp;d${dot}</text>`);
+	});
+
+	it('credits the maker at the top right, only when asked', () => {
+		expect(renderer.svg(card({ credit: 'by yesid.dev' }))).toMatch(
+			/<text x="1120" y="104"[^>]*text-anchor="end">by yesid\.dev<\/text>/,
+		);
+		expect(renderer.svg(card())).not.toContain('text-anchor="end"');
 	});
 
 	it('escapes copy that would break the SVG', () => {

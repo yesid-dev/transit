@@ -2,7 +2,7 @@ import { ogFontFiles } from '@yesid/seo-kit/og/files';
 import { createOgCardRenderer } from '../src/lib/og/render';
 import { resolveCardTitle } from '../src/lib/seo/routeSeo';
 import { SHARE_COPY, shareCopy } from '../src/lib/seo/share-copy';
-import { DEPLOYMENT_IDENTITY } from '../src/lib/site/deployment';
+import { NAV_GROUPS, NAV_ITEMS, type NavGroupKey } from '../src/lib/content/nav';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -13,14 +13,33 @@ import { PublicProviderSchema } from '../src/lib/schemas/providers';
 const OUT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../static/og');
 
 const renderer = createOgCardRenderer(ogFontFiles);
-const card = (path: string, locale: 'en' | 'fr', title?: string) => ({
-	eyebrow: DEPLOYMENT_IDENTITY.name,
-	hostname: DEPLOYMENT_IDENTITY.name,
-	title: title ?? resolveCardTitle(path, locale),
+
+/** The menu group of each page the menu does not list. */
+const unlisted: Record<string, NavGroupKey> = {
+	'/search': 'explore',
+	'/lines/detail': 'explore',
+	'/stop/detail': 'explore',
+	'/metrics/archive': 'about',
+	'/roadmap': 'about',
+};
+const allNetworks = { en: 'All networks', fr: 'Tous les réseaux' };
+const legal = { en: 'Legal', fr: 'Juridique' };
+const credit = { en: 'by yesid.dev', fr: 'par yesid.dev' };
+
+/** What a page is about, for the small line over its title: its menu group in the site's own words. */
+function pageKind(path: string, locale: 'en' | 'fr'): string {
+	if (path === '/') return allNetworks[locale];
+	const key = NAV_ITEMS.find((item) => item.href === path)?.group ?? unlisted[path];
+	return (NAV_GROUPS.find((group) => group.key === key)?.label ?? legal)[locale];
+}
+
+const card = (path: string, locale: 'en' | 'fr', network?: { title: string; city: string }) => ({
+	eyebrow: (network?.city ?? pageKind(path, locale)).toLocaleUpperCase(locale),
+	credit: credit[locale],
+	title: network?.title ?? resolveCardTitle(path, locale),
 	subtitle: shareCopy(path, locale).support,
 	cta: shareCopy(path, locale).cta,
 	ctaTone: 'action' as const,
-	wordmark: DEPLOYMENT_IDENTITY.wordmark,
 });
 
 const checkOnly = process.argv.includes('--check');
@@ -57,8 +76,8 @@ function save(file: string, bytes: Buffer): void {
 }
 
 for (const locale of ['en', 'fr'] as const) {
-	const output = (file: string, path: string, title?: string) => {
-		const png = Buffer.from(renderer.png(card(path, locale, title)));
+	const output = (file: string, path: string, network?: { title: string; city: string }) => {
+		const png = Buffer.from(renderer.png(card(path, locale, network)));
 		if (png.length >= 150_000) throw new Error('OG card exceeds 150KB: ' + file);
 		save(file, png);
 		outputs['/og/' + file] = createHash('sha256').update(png).digest('hex');
@@ -78,7 +97,7 @@ for (const locale of ['en', 'fr'] as const) {
 				? `${label.operator} (${label.city})`
 				: label.operator;
 		const title = locale === 'en' ? display + ' network overview' : 'Vue du réseau ' + display;
-		output('home/' + provider.id + '.' + locale + '.png', '/', title);
+		output('home/' + provider.id + '.' + locale + '.png', '/', { title, city: label.city });
 	}
 }
 save('manifest.json', Buffer.from(JSON.stringify({ providers, outputs }, null, 2) + '\n'));

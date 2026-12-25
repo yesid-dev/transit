@@ -65,11 +65,11 @@ export const SHARE_COPY = {
 	'/search': {
 		en: {
 			support: 'Find the record of a line, a stop or a vehicle',
-			cta: `Search ${PRODUCT_NAME}`,
+			cta: 'Search the record',
 		},
 		fr: {
 			support: 'Trouver le bilan d’une ligne, d’un arrêt ou d’un véhicule',
-			cta: `Chercher dans ${PRODUCT_NAME}`,
+			cta: 'Chercher dans le bilan',
 		},
 	},
 	'/metrics': {

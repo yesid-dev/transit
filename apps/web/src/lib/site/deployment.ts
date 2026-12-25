@@ -16,6 +16,6 @@ export const DEPLOYMENT_IDENTITY = {
 	name: PRODUCT_NAME,
 	/** The label under an installed app's icon. */
 	shortName: PRODUCT_NAME,
-	/** The mark on the share cards, drawn before an orange dot. */
+	/** The mark on the share cards, drawn with its last dot in orange. */
 	wordmark: PRODUCT_NAME,
 } as const;
