@@ -41,7 +41,8 @@
 	}>();
 
 	function snapshotFor(seed: typeof capture): CaptureSnapshot | null {
-		// An absent capture (another route's data) must not match a reading that is not held yet.
+		// The reading held for one capture. A page drawn without a capture has an absent seed, which
+		// must not match a reading that has not arrived.
 		if (refreshed && refreshed.seed === seed) return refreshed.snapshot;
 		if (seedResolved && seedResolved.seed === seed) return seedResolved.snapshot;
 		return null;

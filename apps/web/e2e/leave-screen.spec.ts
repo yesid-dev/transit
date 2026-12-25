@@ -41,10 +41,8 @@ const test = base.extend<{ visit: Visit }>({
 test.describe.configure({ mode: 'parallel' });
 
 test.beforeEach(({ browserName }, info) => {
-	test.skip(
-		browserName !== 'chromium' || info.project.name === 'tablet',
-		'the phone draws the same compact frame',
-	);
+	test.skip(browserName !== 'chromium', 'the core browser projects run Chromium only');
+	test.skip(info.project.name === 'tablet', 'the phone draws the same compact frame');
 });
 
 async function open(page: Page, path: string) {
