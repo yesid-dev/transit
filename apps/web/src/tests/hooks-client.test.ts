@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
 	preciseClock: vi.fn((clock: unknown) => ({ precise: clock })),
 	navigating: {
 		to: null as { url: URL; route: { id: string | null } } | null,
+		type: null as string | null,
 	},
 	page: {
 		url: new URL('a:'),
@@ -31,6 +32,7 @@ import { handleError, init } from '../hooks.client';
 beforeEach(() => {
 	vi.clearAllMocks();
 	mocks.navigating.to = null;
+	mocks.navigating.type = null;
 	mocks.page.url = new URL('a:');
 	mocks.page.route = { id: null };
 });
@@ -187,13 +189,11 @@ describe('client init', () => {
 		expect(await window.fetch('https://transit.test/lines/24/__data.json')).toBe(second);
 		expect(fetcher).toHaveBeenCalledTimes(2);
 		expect(reportFetch).toHaveBeenCalledTimes(2);
-		expect(JSON.parse(String((reportFetch.mock.calls[0]?.[1] as RequestInit).body))).toMatchObject(
-			{
-				kind: 'retry',
-				status: 502,
-				name: 'page_data_platform_error',
-			},
-		);
+		expect(JSON.parse(String((reportFetch.mock.calls[0]?.[1] as RequestInit).body))).toMatchObject({
+			kind: 'retry',
+			status: 502,
+			name: 'page_data_platform_error',
+		});
 		expect(JSON.parse(lastReportCall(reportFetch))).toEqual({
 			kind: 'framework',
 			status: 502,
@@ -450,6 +450,7 @@ describe('client init', () => {
 		const rewritten = new URL('https://transit.yesid.dev/lines?provider=stm&q=sher');
 		const loaded = new URL('https://transit.yesid.dev/lines?provider=stm');
 		vi.stubGlobal('window', { location: rewritten });
+		mocks.navigating.type = 'popstate';
 		mocks.navigating.to = {
 			url: rewritten,
 			route: { id: '/[[lang=locale]]/lines' },
@@ -532,7 +533,13 @@ describe('client init', () => {
 		mocks.page.url = linesUrl;
 		mocks.page.route = { id: '/[[lang=locale]]/lines' };
 		vi.stubGlobal('window', {
-			location: { origin: linesUrl.origin, pathname: linesUrl.pathname, href: linesUrl.href, assign },
+			location: {
+				origin: linesUrl.origin,
+				pathname: linesUrl.pathname,
+				search: linesUrl.search,
+				href: linesUrl.href,
+				assign,
+			},
 		});
 		expect(
 			handleError({
@@ -619,7 +626,13 @@ describe('client init', () => {
 		mocks.page.url = new URL('a:');
 		mocks.page.route = { id: null };
 		vi.stubGlobal('window', {
-			location: { origin: lineUrl.origin, pathname: lineUrl.pathname, href: lineUrl.href, assign },
+			location: {
+				origin: lineUrl.origin,
+				pathname: lineUrl.pathname,
+				search: lineUrl.search,
+				href: lineUrl.href,
+				assign,
+			},
 		});
 		const firstLoadPending = handleError({
 			kind: 'unknown',
@@ -665,6 +678,190 @@ describe('client init', () => {
 			kind: 'unknown',
 			status: 500,
 			name: 'page_chunk_load_failed',
+		});
+	});
+
+	it('classifies all eight seen vs unseen navigation states accurately for reporting and chunk reload', () => {
+		const store = new Map<string, string>();
+		vi.stubGlobal('sessionStorage', {
+			getItem: (key: string) => store.get(key) ?? null,
+			setItem: (key: string, value: string) => {
+				store.set(key, value);
+			},
+		});
+		const assign = vi.fn();
+		const reportFetch = stubReportFetch();
+		const locationOf = (url: URL) => ({
+			origin: url.origin,
+			pathname: url.pathname,
+			search: url.search,
+			href: url.href,
+			assign,
+		});
+
+		// 1. Failed preload to the same pathname with a different query: unseen (no report, no reload).
+		const rankLine = new URL('https://transit.yesid.dev/rankings?kind=line');
+		const rankDeparture = new URL('https://transit.yesid.dev/rankings?kind=departure');
+		mocks.page.url = rankLine;
+		mocks.page.route = { id: '/[[lang=locale]]/rankings' };
+		mocks.navigating.to = null;
+		mocks.navigating.type = null;
+		vi.stubGlobal('window', { location: locationOf(rankLine) });
+		handleError({
+			kind: 'unknown',
+			error: new TypeError('Failed to fetch dynamically imported module: /_app/immutable/n.js'),
+			event: {
+				params: {},
+				route: { id: '/rankings?kind=departure' as unknown as '/[[lang=locale]]/rankings' },
+				url: rankDeparture,
+			},
+		});
+		expect(reportFetch).not.toHaveBeenCalled();
+		expect(assign).not.toHaveBeenCalled();
+
+		// 2. Abandoned move to the same pathname with another query: unseen (no report, no reload).
+		const rankStop = new URL('https://transit.yesid.dev/rankings?kind=stop');
+		mocks.navigating.type = 'link';
+		mocks.navigating.to = { url: rankStop, route: { id: '/[[lang=locale]]/rankings' } };
+		handleError({
+			kind: 'unknown',
+			error: new TypeError('Failed to fetch dynamically imported module: /_app/immutable/n.js'),
+			event: {
+				params: {},
+				route: { id: '/rankings?kind=departure' as unknown as '/[[lang=locale]]/rankings' },
+				url: rankDeparture,
+			},
+		});
+		expect(reportFetch).not.toHaveBeenCalled();
+		expect(assign).not.toHaveBeenCalled();
+
+		// 3. Current page crashes while a move to another page is in flight: seen (reports current route).
+		const currentLines = new URL('https://transit.yesid.dev/lines?provider=demo');
+		const nextLine = new URL('https://transit.yesid.dev/lines/24?provider=demo');
+		mocks.page.url = currentLines;
+		mocks.page.route = { id: '/[[lang=locale]]/lines' };
+		mocks.navigating.type = 'link';
+		mocks.navigating.to = { url: nextLine, route: { id: '/[[lang=locale]]/lines/[id]' } };
+		vi.stubGlobal('window', { location: locationOf(currentLines) });
+		handleError({
+			kind: 'unknown',
+			error: new TypeError('render crash'),
+			event: {
+				params: {},
+				route: { id: '/lines?provider=demo' as unknown as '/[[lang=locale]]/lines' },
+				url: currentLines,
+			},
+		});
+		expect(reportFetch).toHaveBeenCalledOnce();
+		expect(JSON.parse(lastReportCall(reportFetch))).toMatchObject({
+			kind: 'unknown',
+			status: 500,
+			name: 'TypeError',
+			route: '/[[lang=locale]]/lines',
+		});
+
+		// 4. Back (popstate) to a self-rewritten list: seen via popstate pathname match.
+		reportFetch.mockClear();
+		const rewrittenLines = new URL('https://transit.yesid.dev/lines?provider=demo&q=sher');
+		mocks.page.url = nextLine;
+		mocks.page.route = { id: '/[[lang=locale]]/lines/[id]' };
+		mocks.navigating.type = 'popstate';
+		mocks.navigating.to = { url: rewrittenLines, route: { id: '/[[lang=locale]]/lines' } };
+		vi.stubGlobal('window', { location: locationOf(rewrittenLines) });
+		handleError({
+			kind: 'unknown',
+			error: new TypeError('Failed to fetch'),
+			event: {
+				params: {},
+				route: { id: '/lines?provider=demo' as unknown as '/[[lang=locale]]/lines' },
+				url: currentLines,
+			},
+		});
+		expect(reportFetch).toHaveBeenCalledOnce();
+		expect(JSON.parse(lastReportCall(reportFetch))).toMatchObject({
+			route: '/[[lang=locale]]/lines',
+		});
+
+		// 5. Failed first document: page.url is uninitialized, window.location matches key -> seen.
+		reportFetch.mockClear();
+		mocks.page.url = new URL('a:');
+		mocks.page.route = { id: null };
+		mocks.navigating.to = null;
+		mocks.navigating.type = null;
+		vi.stubGlobal('window', { location: locationOf(nextLine) });
+		handleError({
+			kind: 'unknown',
+			error: new TypeError('hydration failed'),
+			event: {
+				params: { id: '24' },
+				route: { id: '/[[lang=locale]]/lines/[id]' },
+				url: nextLine,
+			},
+		});
+		expect(reportFetch).toHaveBeenCalledOnce();
+		expect(JSON.parse(lastReportCall(reportFetch))).toMatchObject({
+			route: '/[[lang=locale]]/lines/[id]',
+		});
+
+		// 6. Programmatic goto navigation: navigating.to key matches -> seen.
+		reportFetch.mockClear();
+		mocks.page.url = currentLines;
+		mocks.page.route = { id: '/[[lang=locale]]/lines' };
+		mocks.navigating.type = 'goto';
+		mocks.navigating.to = { url: nextLine, route: { id: '/[[lang=locale]]/lines/[id]' } };
+		vi.stubGlobal('window', { location: locationOf(currentLines) });
+		handleError({
+			kind: 'unknown',
+			error: new TypeError('Failed to fetch'),
+			event: {
+				params: { id: '24' },
+				route: { id: '/lines/24?provider=demo' as unknown as '/[[lang=locale]]/lines/[id]' },
+				url: nextLine,
+			},
+		});
+		expect(reportFetch).toHaveBeenCalledOnce();
+		expect(JSON.parse(lastReportCall(reportFetch))).toMatchObject({
+			route: '/[[lang=locale]]/lines/[id]',
+		});
+
+		// 7. Redirect target failure: SvelteKit updates navigating.to to the redirect destination -> seen.
+		reportFetch.mockClear();
+		const redirected = new URL('https://transit.yesid.dev/vehicle/900?provider=demo');
+		mocks.navigating.type = 'link';
+		mocks.navigating.to = { url: redirected, route: { id: '/[[lang=locale]]/vehicle/[id]' } };
+		handleError({
+			kind: 'unknown',
+			error: new TypeError('Failed to fetch'),
+			event: {
+				params: { id: '900' },
+				route: { id: '/vehicle/900?provider=demo' as unknown as '/[[lang=locale]]/vehicle/[id]' },
+				url: redirected,
+			},
+		});
+		expect(reportFetch).toHaveBeenCalledOnce();
+		expect(JSON.parse(lastReportCall(reportFetch))).toMatchObject({
+			route: '/[[lang=locale]]/vehicle/[id]',
+		});
+
+		// 8. Same-page refresh (invalidateAll) after a shallow rewrite: page.url key matches -> seen.
+		reportFetch.mockClear();
+		mocks.navigating.to = null;
+		mocks.navigating.type = null;
+		mocks.page.url = currentLines;
+		mocks.page.route = { id: '/[[lang=locale]]/lines' };
+		vi.stubGlobal('window', { location: locationOf(rewrittenLines) });
+		handleError({
+			kind: 'unknown',
+			error: new TypeError('Failed to fetch'),
+			event: {
+				params: {},
+				route: { id: '/lines?provider=demo' as unknown as '/[[lang=locale]]/lines' },
+				url: currentLines,
+			},
+		});
+		expect(reportFetch).toHaveBeenCalledOnce();
+		expect(JSON.parse(lastReportCall(reportFetch))).toMatchObject({
+			route: '/[[lang=locale]]/lines',
 		});
 	});
 });

@@ -53,25 +53,37 @@ function safeRouteTemplate(id: string | null | undefined): string | null {
 	return typeof id === 'string' && ROUTE_TEMPLATE.test(id) ? id : null;
 }
 
-// SvelteKit 3.1.1 calls handleError for failed tap preloads without setting navigating.to
-// and without drawing an error page. Pages that rewrite their own query via shallow routing
-// differ from event.url in search params, so compare pathnames instead of full keys.
+function pageKey(url: { pathname: string; search?: string }): string {
+	return url.pathname + (url.search ?? '');
+}
+
+// SvelteKit 3.1.1 calls handleError for failed preloads and abandoned navigations without
+// drawing an error page. Count a failure as seen when its full path+query key matches
+// page.url, window.location, or navigating.to.url, or on a popstate navigation whose
+// pathname matches (covering Back to a shallow-rewritten address).
 function isUncommittedNavigation(url: URL): boolean {
-	if (navigating.to) return navigating.to.url.pathname !== url.pathname;
-	if (page.url.pathname === url.pathname) return false;
+	const key = pageKey(url);
+	if (pageKey(page.url) === key) return false;
+	if (navigating.to) {
+		if (pageKey(navigating.to.url) === key) return false;
+		if (navigating.type === 'popstate' && navigating.to.url.pathname === url.pathname) return false;
+	}
 	if (typeof window === 'undefined' || typeof window.location?.pathname !== 'string') return false;
-	return window.location.pathname !== url.pathname;
+	return pageKey(window.location) !== key;
 }
 
 function errorRoute(event: { route: { id: string | null }; url: URL }): string | null {
 	const direct = safeRouteTemplate(event.route.id);
 	if (direct) return direct;
-	if (navigating.to) {
-		return navigating.to.url.pathname === event.url.pathname
-			? safeRouteTemplate(navigating.to.route.id)
-			: null;
+	const key = pageKey(event.url);
+	if (
+		navigating.to &&
+		(pageKey(navigating.to.url) === key ||
+			(navigating.type === 'popstate' && navigating.to.url.pathname === event.url.pathname))
+	) {
+		return safeRouteTemplate(navigating.to.route.id);
 	}
-	if (page.url.pathname === event.url.pathname) {
+	if (pageKey(page.url) === key) {
 		return safeRouteTemplate(page.route.id);
 	}
 	return null;
