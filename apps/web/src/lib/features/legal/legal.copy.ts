@@ -30,6 +30,8 @@ export interface LegalDocumentCopy {
 	readonly kicker: string;
 	readonly title: string;
 	readonly effectiveLabel: string;
+	/** What the last amendment changed, as the privacy policy promises: shown after the effective date. */
+	readonly amendment?: { readonly lead: string; readonly text: string };
 	readonly summary: string;
 	readonly sections: readonly LegalSectionCopy[];
 }
@@ -54,6 +56,10 @@ const documents = {
 			kicker: 'LEGAL',
 			title: 'Privacy Policy',
 			effectiveLabel: 'Effective and last updated',
+			amendment: {
+				lead: 'Changed on',
+				text: `this site is now called ${PRODUCT_NAME} and has moved to that address. What it collects, why, and who handles it have not changed. Choices saved in your browser at the old address, such as the theme, do not carry over.`,
+			},
 			summary: `This policy explains the limited personal information processing involved when you use ${PRODUCT_NAME}. The site has no user accounts, payments, advertising, newsletter or direct marketing.`,
 			sections: [
 				{
@@ -309,6 +315,10 @@ const documents = {
 			kicker: 'JURIDIQUE',
 			title: 'Politique de confidentialité',
 			effectiveLabel: 'Entrée en vigueur et dernière mise à jour',
+			amendment: {
+				lead: 'Modifié le',
+				text: `ce site s’appelle maintenant ${PRODUCT_NAME} et se trouve à cette adresse. Les renseignements recueillis, leur utilisation et les fournisseurs n’ont pas changé. Les choix enregistrés dans votre navigateur à l’ancienne adresse, comme le thème, ne suivent pas.`,
+			},
 			summary: `La présente politique explique le traitement limité de renseignements personnels lié à l’utilisation de ${PRODUCT_NAME}. Le site ne propose aucun compte, paiement, publicité, infolettre ni marketing direct.`,
 			sections: [
 				{

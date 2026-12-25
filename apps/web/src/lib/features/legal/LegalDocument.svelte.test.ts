@@ -67,6 +67,12 @@ describe('LegalDocument', () => {
 				'cloudflareinsights.',
 				'com, 2.5 km. Next',
 			]);
+			// The product's name is never cut at its dot.
+			expect(addressParts('Email transitstats.ca at contact@yesid.dev')).toEqual([
+				'Email transitstats.ca at contact@',
+				'yesid.',
+				'dev',
+			]);
 		},
 	);
 
@@ -317,4 +323,22 @@ describe('generated source credits', () => {
 			'https://creativecommons.org/licenses/by/4.0/',
 		);
 	});
+});
+
+it.each([
+	[
+		'en',
+		`Changed on ${longDate(RENAMED_ON, 'en')}: this site is now called transitstats.ca and has moved to that address. What it collects, why, and who handles it have not changed. Choices saved in your browser at the old address, such as the theme, do not carry over.`,
+	],
+	[
+		'fr',
+		`Modifié le ${longDate(RENAMED_ON, 'fr')}\u00a0: ce site s’appelle maintenant transitstats.ca et se trouve à cette adresse. Les renseignements recueillis, leur utilisation et les fournisseurs n’ont pas changé. Les choix enregistrés dans votre navigateur à l’ancienne adresse, comme le thème, ne suivent pas.`,
+	],
+] as const)('says what the last privacy amendment changed, in %s', (locale, notice) => {
+	const { container, unmount } = render(LegalDocument, { props: { kind: 'privacy', locale } });
+	const shown = container.querySelector('[data-slot="legal-amendment"]')!;
+	expect(shown.textContent!.replace(/[ \n\t]+/g, ' ').trim()).toBe(notice);
+	unmount();
+	const terms = render(LegalDocument, { props: { kind: 'terms', locale } });
+	expect(terms.container.querySelector('[data-slot="legal-amendment"]')).toBeNull();
 });

@@ -1,8 +1,14 @@
 <script lang="ts" module>
+	import { markAroundDot, PRODUCT_NAME } from '#lib/site/deployment.ts';
+
 	// Offer a line break after "@" or "." inside an address, so enlarged text wraps
-	// "contact@yesid.dev" between its parts instead of inside a word. Copying is unchanged.
+	// "contact@yesid.dev" between its parts instead of inside a word. Copying is unchanged. The
+	// product's name is an address as well, but it is read and drawn as one word, so it stays whole.
+	const insideAddress = new RegExp(
+		`(?<=[a-z0-9][@.])(?<!${markAroundDot(PRODUCT_NAME)[0]}\\.)(?=[a-z])`,
+	);
 	export function addressParts(text: string) {
-		return text.split(/(?<=[a-z0-9][@.])(?=[a-z])/);
+		return text.split(insideAddress);
 	}
 </script>
 
@@ -45,6 +51,13 @@
 		}}
 	>
 		{#snippet summary()}
+			{#if document.amendment}
+				<p data-slot="legal-amendment">
+					{document.amendment.lead}
+					{document.effectiveDate}{locale === 'fr' ? '\u00a0:' : ':'}
+					{@render wrapping(document.amendment.text)}
+				</p>
+			{/if}
 			<p>{document.summary}</p>
 		{/snippet}
 
