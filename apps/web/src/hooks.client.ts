@@ -13,6 +13,34 @@ import { configureV1Runtime } from '#lib/live/runtime.ts';
 const IMMUTABLE_FRAME = /\/_app\/immutable\/[\w./-]{1,120}\.js:\d{1,7}:\d{1,7}/;
 const ROUTE_TEMPLATE =
 	/^\/\[\[lang=locale\]\](?:\/(?:[a-z]{1,24}(?:-[a-z]{1,24}){0,3}|\[[a-z]{1,24}\])){0,6}$/;
+const MODULE_LOAD_FAILURE =
+	/dynamically imported module|error loading module|importing a module script failed/iu;
+const CHUNK_RELOAD_KEY = 'transit:load-failed-reload';
+const CHUNK_RELOAD_WINDOW_MS = 60_000;
+
+function isModuleLoadError(error: unknown): boolean {
+	return error instanceof Error && MODULE_LOAD_FAILURE.test(error.message);
+}
+
+function claimChunkReload(href: string): boolean {
+	if (typeof sessionStorage === 'undefined') return false;
+	try {
+		const raw = sessionStorage.getItem(CHUNK_RELOAD_KEY);
+		const last = raw ? (JSON.parse(raw) as { url?: unknown; at?: unknown }) : null;
+		const now = Date.now();
+		if (
+			last?.url === href &&
+			typeof last.at === 'number' &&
+			now - last.at < CHUNK_RELOAD_WINDOW_MS
+		) {
+			return false;
+		}
+		sessionStorage.setItem(CHUNK_RELOAD_KEY, JSON.stringify({ url: href, at: now }));
+		return true;
+	} catch {
+		return false;
+	}
+}
 
 function errorWhere(error: unknown): string | null {
 	if (!(error instanceof Error) || typeof error.stack !== 'string') return null;
@@ -73,11 +101,38 @@ export const init: ClientInit = () => {
 export const handleError: HandleClientError = ({ kind, error, event }) => {
 	if (kind !== 'unknown' && error.status < 500) return;
 	if (isUncommittedNavigation(event.url)) return;
+	const route = errorRoute(event);
+	const where = errorWhere(error);
+	if (kind === 'unknown' && isModuleLoadError(error)) {
+		if (
+			typeof window !== 'undefined' &&
+			typeof window.location?.assign === 'function' &&
+			event.url.origin === window.location.origin &&
+			claimChunkReload(event.url.href)
+		) {
+			reportClientError({
+				kind: 'retry',
+				name: 'page_chunk_reload',
+				route,
+				where,
+			});
+			window.location.assign(event.url.href);
+			return new Promise<never>(() => {});
+		}
+		reportClientError({
+			kind: 'unknown',
+			status: 500,
+			name: 'page_chunk_load_failed',
+			route,
+			where,
+		});
+		return;
+	}
 	reportClientError({
 		kind,
 		status: kind === 'unknown' ? 500 : error.status,
 		name: errorName(error),
-		route: errorRoute(event),
-		where: errorWhere(error),
+		route,
+		where,
 	});
 };

@@ -452,4 +452,158 @@ describe('client init', () => {
 			route: '/[[lang=locale]]/lines',
 		});
 	});
+
+	it('reloads once on a lost page chunk for committed navigations and first loads, never for preloads', async () => {
+		const store = new Map<string, string>();
+		vi.stubGlobal('sessionStorage', {
+			getItem: (key: string) => store.get(key) ?? null,
+			setItem: (key: string, value: string) => {
+				store.set(key, value);
+			},
+		});
+		const assign = vi.fn();
+		const reportFetch = stubReportFetch();
+		const lineUrl = new URL('https://transit.yesid.dev/lines/24?provider=demo');
+		const linesUrl = new URL('https://transit.yesid.dev/lines?provider=demo');
+
+		// Failed tap preload for a lost chunk must not navigate or report.
+		mocks.navigating.to = null;
+		mocks.page.url = linesUrl;
+		mocks.page.route = { id: '/[[lang=locale]]/lines' };
+		vi.stubGlobal('window', {
+			location: { origin: linesUrl.origin, pathname: linesUrl.pathname, href: linesUrl.href, assign },
+		});
+		expect(
+			handleError({
+				kind: 'unknown',
+				error: new TypeError(
+					'Failed to fetch dynamically imported module: https://transit.yesid.dev/_app/immutable/nodes/18.js',
+				),
+				event: {
+					params: { id: '24' },
+					route: { id: '/[[lang=locale]]/lines/[id]' },
+					url: lineUrl,
+				},
+			}),
+		).toBeUndefined();
+		expect(assign).not.toHaveBeenCalled();
+		expect(reportFetch).not.toHaveBeenCalled();
+		expect(store.size).toBe(0);
+
+		// Committed navigation chunk failure reports under its own name, navigates once, and stays pending.
+		mocks.navigating.to = {
+			url: lineUrl,
+			route: { id: '/[[lang=locale]]/lines/[id]' },
+		};
+		const pending = handleError({
+			kind: 'unknown',
+			error: new TypeError(
+				'Failed to fetch dynamically imported module: https://transit.yesid.dev/_app/immutable/nodes/18.js',
+			),
+			event: {
+				params: { id: '24' },
+				route: { id: '/[[lang=locale]]/lines/[id]' },
+				url: lineUrl,
+			},
+		});
+		expect(pending).toBeInstanceOf(Promise);
+		const settled = await Promise.race([
+			Promise.resolve(pending).then(() => 'settled'),
+			Promise.resolve('pending'),
+		]);
+		expect(settled).toBe('pending');
+		expect(assign).toHaveBeenCalledExactlyOnceWith(lineUrl.href);
+		expect(reportFetch).toHaveBeenCalledOnce();
+		const reloadRaw = lastReportCall(reportFetch);
+		expect(reloadRaw).not.toContain('24');
+		expect(reloadRaw).not.toContain('dynamically imported');
+		expect(JSON.parse(reloadRaw)).toEqual({
+			kind: 'retry',
+			name: 'page_chunk_reload',
+			route: '/[[lang=locale]]/lines/[id]',
+			where: null,
+			version: '1798141110099',
+		});
+
+		// Second chunk failure for the same address within 60 s must not loop; falls back to error page.
+		assign.mockClear();
+		reportFetch.mockClear();
+		expect(
+			handleError({
+				kind: 'unknown',
+				error: new TypeError('Importing a module script failed.'),
+				event: {
+					params: { id: '24' },
+					route: { id: '/[[lang=locale]]/lines/[id]' },
+					url: lineUrl,
+				},
+			}),
+		).toBeUndefined();
+		expect(assign).not.toHaveBeenCalled();
+		expect(reportFetch).toHaveBeenCalledOnce();
+		expect(JSON.parse(lastReportCall(reportFetch))).toEqual({
+			kind: 'unknown',
+			status: 500,
+			name: 'page_chunk_load_failed',
+			route: '/[[lang=locale]]/lines/[id]',
+			where: null,
+			version: '1798141110099',
+		});
+
+		// First-load hydration failure on the current page reloads once when outside the 60 s window.
+		assign.mockClear();
+		reportFetch.mockClear();
+		store.clear();
+		mocks.navigating.to = null;
+		mocks.page.url = new URL('a:');
+		mocks.page.route = { id: null };
+		vi.stubGlobal('window', {
+			location: { origin: lineUrl.origin, pathname: lineUrl.pathname, href: lineUrl.href, assign },
+		});
+		const firstLoadPending = handleError({
+			kind: 'unknown',
+			error: new TypeError('error loading module'),
+			event: {
+				params: { id: '24' },
+				route: { id: '/[[lang=locale]]/lines/[id]' },
+				url: lineUrl,
+			},
+		});
+		expect(firstLoadPending).toBeInstanceOf(Promise);
+		expect(assign).toHaveBeenCalledExactlyOnceWith(lineUrl.href);
+		expect(JSON.parse(lastReportCall(reportFetch))).toMatchObject({
+			kind: 'retry',
+			name: 'page_chunk_reload',
+			route: '/[[lang=locale]]/lines/[id]',
+		});
+
+		// Blocked sessionStorage fails closed (no reload loop) and still reports the failure.
+		assign.mockClear();
+		reportFetch.mockClear();
+		vi.stubGlobal('sessionStorage', {
+			getItem: () => {
+				throw new Error('storage disabled');
+			},
+			setItem: () => {
+				throw new Error('storage disabled');
+			},
+		});
+		expect(
+			handleError({
+				kind: 'unknown',
+				error: new TypeError('Failed to fetch dynamically imported module: /_app/immutable/a.js'),
+				event: {
+					params: { id: '24' },
+					route: { id: '/[[lang=locale]]/lines/[id]' },
+					url: lineUrl,
+				},
+			}),
+		).toBeUndefined();
+		expect(assign).not.toHaveBeenCalled();
+		expect(JSON.parse(lastReportCall(reportFetch))).toMatchObject({
+			kind: 'unknown',
+			status: 500,
+			name: 'page_chunk_load_failed',
+		});
+	});
 });
