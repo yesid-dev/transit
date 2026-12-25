@@ -5,6 +5,7 @@ import { clock } from '@yesid/ui/state';
 import { reportClientError } from '#lib/site/clientReport.ts';
 import { errorName } from '#lib/site/errorName.ts';
 import { pageDataFetch } from '#lib/site/pageDataFetch.ts';
+import { navigateDocument } from '#lib/pwa/appVersion.ts';
 import { configureTransitUi } from '#lib/ui/configure.ts';
 import { dataRefresh } from '#lib/stores/index.ts';
 import { preciseServerClock } from '#lib/live/preciseClock.ts';
@@ -14,7 +15,7 @@ const IMMUTABLE_FRAME = /\/_app\/immutable\/[\w./-]{1,120}\.js:\d{1,7}:\d{1,7}/;
 const ROUTE_TEMPLATE =
 	/^\/\[\[lang=locale\]\](?:\/(?:[a-z]{1,24}(?:-[a-z]{1,24}){0,3}|\[[a-z]{1,24}\])){0,6}$/;
 const MODULE_LOAD_FAILURE =
-	/dynamically imported module|error loading module|importing a module script failed/iu;
+	/dynamically imported module|error loading module|importing a module script failed|unable to preload css/iu;
 const CHUNK_RELOAD_KEY = 'transit:load-failed-reload';
 const CHUNK_RELOAD_WINDOW_MS = 60_000;
 
@@ -23,8 +24,8 @@ function isModuleLoadError(error: unknown): boolean {
 }
 
 function claimChunkReload(href: string): boolean {
-	if (typeof sessionStorage === 'undefined') return false;
 	try {
+		if (typeof sessionStorage === 'undefined') return false;
 		const raw = sessionStorage.getItem(CHUNK_RELOAD_KEY);
 		const last = raw ? (JSON.parse(raw) as { url?: unknown; at?: unknown }) : null;
 		const now = Date.now();
@@ -124,9 +125,13 @@ export const handleError: HandleClientError = ({ kind, error, event }) => {
 	const route = errorRoute(event);
 	const where = errorWhere(error);
 	if (kind === 'unknown' && isModuleLoadError(error)) {
+		if (typeof document !== 'undefined' && document.documentElement?.dataset?.reloading === '1') {
+			return new Promise<never>(() => {});
+		}
 		if (
 			typeof window !== 'undefined' &&
 			typeof window.location?.assign === 'function' &&
+			typeof window.location?.reload === 'function' &&
 			event.url.origin === window.location.origin &&
 			claimChunkReload(event.url.href)
 		) {
@@ -136,7 +141,7 @@ export const handleError: HandleClientError = ({ kind, error, event }) => {
 				route,
 				where,
 			});
-			window.location.assign(event.url.href);
+			navigateDocument(event.url.href, 'assign');
 			return new Promise<never>(() => {});
 		}
 		reportClientError({

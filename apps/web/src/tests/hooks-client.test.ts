@@ -38,6 +38,14 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+async function expectPending(value: unknown) {
+	expect(value).toBeInstanceOf(Promise);
+	const settled = vi.fn();
+	void (value as Promise<unknown>).then(settled, settled);
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	expect(settled).not.toHaveBeenCalled();
+}
+
 function stubReportFetch() {
 	const reportFetch = vi.fn<typeof fetch>(() =>
 		Promise.resolve(new Response(null, { status: 204 })),
@@ -524,6 +532,10 @@ describe('client init', () => {
 			},
 		});
 		const assign = vi.fn();
+		const reload = vi.fn();
+		const pushState = vi.fn();
+		const replaceState = vi.fn();
+		vi.stubGlobal('history', { pushState, replaceState });
 		const reportFetch = stubReportFetch();
 		const lineUrl = new URL('https://transit.yesid.dev/lines/24?provider=demo');
 		const linesUrl = new URL('https://transit.yesid.dev/lines?provider=demo');
@@ -539,6 +551,7 @@ describe('client init', () => {
 				search: linesUrl.search,
 				href: linesUrl.href,
 				assign,
+				reload,
 			},
 		});
 		expect(
@@ -555,6 +568,7 @@ describe('client init', () => {
 			}),
 		).toBeUndefined();
 		expect(assign).not.toHaveBeenCalled();
+		expect(reload).not.toHaveBeenCalled();
 		expect(reportFetch).not.toHaveBeenCalled();
 		expect(store.size).toBe(0);
 
@@ -574,13 +588,9 @@ describe('client init', () => {
 				url: lineUrl,
 			},
 		});
-		expect(pending).toBeInstanceOf(Promise);
-		const settled = await Promise.race([
-			Promise.resolve(pending).then(() => 'settled'),
-			Promise.resolve('pending'),
-		]);
-		expect(settled).toBe('pending');
+		await expectPending(pending);
 		expect(assign).toHaveBeenCalledExactlyOnceWith(lineUrl.href);
+		expect(reload).not.toHaveBeenCalled();
 		expect(reportFetch).toHaveBeenCalledOnce();
 		const reloadRaw = lastReportCall(reportFetch);
 		expect(reloadRaw).not.toContain('24');
@@ -595,6 +605,7 @@ describe('client init', () => {
 
 		// Second chunk failure for the same address within 60 s must not loop; falls back to error page.
 		assign.mockClear();
+		reload.mockClear();
 		reportFetch.mockClear();
 		expect(
 			handleError({
@@ -608,6 +619,7 @@ describe('client init', () => {
 			}),
 		).toBeUndefined();
 		expect(assign).not.toHaveBeenCalled();
+		expect(reload).not.toHaveBeenCalled();
 		expect(reportFetch).toHaveBeenCalledOnce();
 		expect(JSON.parse(lastReportCall(reportFetch))).toEqual({
 			kind: 'unknown',
@@ -620,6 +632,7 @@ describe('client init', () => {
 
 		// First-load hydration failure on the current page reloads once when outside the 60 s window.
 		assign.mockClear();
+		reload.mockClear();
 		reportFetch.mockClear();
 		store.clear();
 		mocks.navigating.to = null;
@@ -632,6 +645,7 @@ describe('client init', () => {
 				search: lineUrl.search,
 				href: lineUrl.href,
 				assign,
+				reload,
 			},
 		});
 		const firstLoadPending = handleError({
@@ -643,42 +657,169 @@ describe('client init', () => {
 				url: lineUrl,
 			},
 		});
-		expect(firstLoadPending).toBeInstanceOf(Promise);
-		expect(assign).toHaveBeenCalledExactlyOnceWith(lineUrl.href);
+		await expectPending(firstLoadPending);
+		expect(reload).toHaveBeenCalledOnce();
+		expect(assign).not.toHaveBeenCalled();
 		expect(JSON.parse(lastReportCall(reportFetch))).toMatchObject({
 			kind: 'retry',
 			name: 'page_chunk_reload',
 			route: '/[[lang=locale]]/lines/[id]',
 		});
 
-		// Blocked sessionStorage fails closed (no reload loop) and still reports the failure.
+		// Lost route stylesheet (Vite preload helper) is handled the same way as a lost script.
 		assign.mockClear();
+		reload.mockClear();
 		reportFetch.mockClear();
-		vi.stubGlobal('sessionStorage', {
-			getItem: () => {
-				throw new Error('storage disabled');
-			},
-			setItem: () => {
-				throw new Error('storage disabled');
+		store.clear();
+		mocks.navigating.to = {
+			url: lineUrl,
+			route: { id: '/[[lang=locale]]/lines/[id]' },
+		};
+		mocks.page.url = linesUrl;
+		mocks.page.route = { id: '/[[lang=locale]]/lines' };
+		vi.stubGlobal('window', {
+			location: {
+				origin: linesUrl.origin,
+				pathname: linesUrl.pathname,
+				search: linesUrl.search,
+				href: linesUrl.href,
+				assign,
+				reload,
 			},
 		});
-		expect(
-			handleError({
+		const cssPending = handleError({
+			kind: 'unknown',
+			error: new Error(
+				'Unable to preload CSS for https://transit.yesid.dev/_app/immutable/assets/18.css',
+			),
+			event: {
+				params: { id: '24' },
+				route: { id: '/[[lang=locale]]/lines/[id]' },
+				url: lineUrl,
+			},
+		});
+		await expectPending(cssPending);
+		expect(assign).toHaveBeenCalledExactlyOnceWith(lineUrl.href);
+		expect(reload).not.toHaveBeenCalled();
+		expect(JSON.parse(lastReportCall(reportFetch))).toMatchObject({
+			kind: 'retry',
+			name: 'page_chunk_reload',
+			route: '/[[lang=locale]]/lines/[id]',
+		});
+
+		// First load and Back to an address with a #fragment must call reload(), never assign().
+		for (const scenario of ['first-load', 'popstate'] as const) {
+			assign.mockClear();
+			reload.mockClear();
+			reportFetch.mockClear();
+			store.clear();
+			const hashUrl = new URL('https://transit.yesid.dev/lines/24?provider=demo#schedule');
+			mocks.page.url = scenario === 'first-load' ? new URL('a:') : linesUrl;
+			mocks.page.route = { id: scenario === 'first-load' ? null : '/[[lang=locale]]/lines' };
+			mocks.navigating.type = scenario === 'popstate' ? 'popstate' : null;
+			mocks.navigating.to =
+				scenario === 'popstate'
+					? { url: hashUrl, route: { id: '/[[lang=locale]]/lines/[id]' } }
+					: null;
+			vi.stubGlobal('window', {
+				location: {
+					origin: hashUrl.origin,
+					pathname: hashUrl.pathname,
+					search: hashUrl.search,
+					href: hashUrl.href,
+					assign,
+					reload,
+				},
+			});
+			const hashPending = handleError({
 				kind: 'unknown',
-				error: new TypeError('Failed to fetch dynamically imported module: /_app/immutable/a.js'),
+				error: new TypeError(
+					'Failed to fetch dynamically imported module: https://transit.yesid.dev/_app/immutable/nodes/18.js',
+				),
 				event: {
 					params: { id: '24' },
 					route: { id: '/[[lang=locale]]/lines/[id]' },
-					url: lineUrl,
+					url: hashUrl,
 				},
-			}),
-		).toBeUndefined();
-		expect(assign).not.toHaveBeenCalled();
-		expect(JSON.parse(lastReportCall(reportFetch))).toMatchObject({
-			kind: 'unknown',
-			status: 500,
-			name: 'page_chunk_load_failed',
+			});
+			await expectPending(hashPending);
+			expect(reload).toHaveBeenCalledOnce();
+			expect(assign).not.toHaveBeenCalled();
+		}
+
+		// When reloadNotice.js has already claimed the cap and started location.reload(), stay pending
+		// so SvelteKit does not flash the error page or send a false page_chunk_load_failed report.
+		assign.mockClear();
+		reload.mockClear();
+		reportFetch.mockClear();
+		store.set('transit:load-failed-reload', JSON.stringify({ url: lineUrl.href, at: Date.now() }));
+		mocks.navigating.type = null;
+		mocks.navigating.to = null;
+		mocks.page.url = new URL('a:');
+		vi.stubGlobal('document', { documentElement: { dataset: { reloading: '1' } } });
+		vi.stubGlobal('window', {
+			location: {
+				origin: lineUrl.origin,
+				pathname: lineUrl.pathname,
+				search: lineUrl.search,
+				href: lineUrl.href,
+				assign,
+				reload,
+			},
 		});
+		const alreadyReloading = handleError({
+			kind: 'unknown',
+			error: new TypeError('Failed to fetch dynamically imported module: /_app/immutable/a.js'),
+			event: {
+				params: { id: '24' },
+				route: { id: '/[[lang=locale]]/lines/[id]' },
+				url: lineUrl,
+			},
+		});
+		await expectPending(alreadyReloading);
+		expect(assign).not.toHaveBeenCalled();
+		expect(reload).not.toHaveBeenCalled();
+		expect(reportFetch).not.toHaveBeenCalled();
+		vi.stubGlobal('document', undefined);
+
+		// Blocked sessionStorage (both throwing methods and a throwing property getter) fails closed
+		// without throwing and still reports the failure.
+		assign.mockClear();
+		reload.mockClear();
+		reportFetch.mockClear();
+		const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+		Object.defineProperty(globalThis, 'sessionStorage', {
+			configurable: true,
+			get() {
+				throw new DOMException('storage disabled', 'SecurityError');
+			},
+		});
+		try {
+			expect(
+				handleError({
+					kind: 'unknown',
+					error: new TypeError('Failed to fetch dynamically imported module: /_app/immutable/a.js'),
+					event: {
+						params: { id: '24' },
+						route: { id: '/[[lang=locale]]/lines/[id]' },
+						url: lineUrl,
+					},
+				}),
+			).toBeUndefined();
+			expect(assign).not.toHaveBeenCalled();
+			expect(reload).not.toHaveBeenCalled();
+			expect(JSON.parse(lastReportCall(reportFetch))).toMatchObject({
+				kind: 'unknown',
+				status: 500,
+				name: 'page_chunk_load_failed',
+			});
+		} finally {
+			if (originalDescriptor) {
+				Object.defineProperty(globalThis, 'sessionStorage', originalDescriptor);
+			} else {
+				delete (globalThis as Record<string, unknown>).sessionStorage;
+			}
+		}
 	});
 
 	it('classifies all eight seen vs unseen navigation states accurately for reporting and chunk reload', () => {
@@ -697,6 +838,7 @@ describe('client init', () => {
 			search: url.search,
 			href: url.href,
 			assign,
+			reload: vi.fn(),
 		});
 
 		// 1. Failed preload to the same pathname with a different query: unseen (no report, no reload).

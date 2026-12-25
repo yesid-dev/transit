@@ -22,7 +22,63 @@ export function decideFreshnessReload(input: {
 type ReloadStorage = Pick<Storage, 'getItem' | 'setItem'>;
 
 function defaultStorage(): ReloadStorage | undefined {
-	return typeof sessionStorage === 'undefined' ? undefined : sessionStorage;
+	try {
+		return typeof sessionStorage === 'undefined' ? undefined : sessionStorage;
+	} catch {
+		return undefined;
+	}
+}
+
+export interface DocumentNavigationTarget {
+	readonly location: Pick<Location, 'href' | 'assign' | 'replace' | 'reload'>;
+	readonly history?: Pick<History, 'pushState' | 'replaceState'> | null;
+}
+
+function withoutFragment(href: string): string {
+	const hash = href.indexOf('#');
+	return hash === -1 ? href : href.slice(0, hash);
+}
+
+/**
+ * Always initiates a real document request for `href`, even when the current address
+ * already matches `href` apart from a `#fragment` (where `location.assign` and
+ * `location.replace` would only perform a same-document fragment scroll).
+ */
+export function navigateDocument(
+	href: string,
+	mode: 'assign' | 'replace',
+	target?: DocumentNavigationTarget,
+): void {
+	const loc = target?.location ?? window.location;
+	const hist =
+		target !== undefined ? target.history : typeof history === 'undefined' ? null : history;
+	if (withoutFragment(href) === withoutFragment(loc.href)) {
+		if (href !== loc.href) {
+			try {
+				if (hist) {
+					if (mode === 'replace') hist.replaceState(null, '', href);
+					else hist.pushState(null, '', href);
+				} else if (mode === 'replace') {
+					loc.replace(href);
+				} else {
+					loc.assign(href);
+				}
+			} catch {
+				// Still reload below even if history rewriting is unavailable.
+			}
+		} else if (mode === 'replace') {
+			try {
+				// Clear SvelteKit's history state so the reloaded document does not restore old scroll.
+				hist?.replaceState(null, '', href);
+			} catch {
+				// Still reload below.
+			}
+		}
+		loc.reload();
+		return;
+	}
+	if (mode === 'replace') loc.replace(href);
+	else loc.assign(href);
 }
 
 /**

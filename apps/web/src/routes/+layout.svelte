@@ -74,9 +74,9 @@
 	import { dataPulse } from '#lib/stores/index.ts';
 	import { registerServiceWorker } from '#lib/pwa/register.ts';
 	import {
-		claimFreshnessReload,
 		createFreshnessOnNavigate,
 		decideFreshnessReload,
+		navigateDocument,
 	} from '#lib/pwa/appVersion.ts';
 	import { startVitals } from '#lib/site/vitals.ts';
 
@@ -400,7 +400,7 @@
 	onNavigate(
 		createFreshnessOnNavigate({
 			hasNewVersion: () => updated.current,
-			replace: (href) => location.replace(href),
+			replace: (href) => navigateDocument(href, 'replace'),
 			currentOrigin: () => location.origin,
 			fallback: viewTransition,
 		}),
@@ -442,11 +442,11 @@
 			willUnload: navigation.willUnload,
 			toHref: navigation.to?.url.href ?? null,
 		});
-		if (decision.reload && decision.href && claimFreshnessReload(decision.href)) {
+		if (decision.reload && decision.href) {
 			navigationSeq += 1;
 			routeLoading = true;
 			navigation.cancel();
-			location.href = decision.href;
+			navigateDocument(decision.href, 'assign');
 			return;
 		}
 		if (navigation.willUnload || navigation.type === 'leave' || !navigation.to) return;

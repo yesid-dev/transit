@@ -4,8 +4,17 @@ import {
 	claimFreshnessReload,
 	createFreshnessOnNavigate,
 	decideFreshnessReload,
+	navigateDocument,
 	VERSION_POLL_INTERVAL_MS,
 } from './appVersion';
+
+async function expectPending(value: unknown) {
+	expect(value).toBeInstanceOf(Promise);
+	const settled = vi.fn();
+	void (value as Promise<unknown>).then(settled, settled);
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	expect(settled).not.toHaveBeenCalled();
+}
 
 describe('decideFreshnessReload', () => {
 	it('does not reload when no new version is detected', () => {
@@ -95,17 +104,12 @@ describe('createFreshnessOnNavigate', () => {
 		updated = true;
 		fallback.mockClear();
 		const pending = handler({ willUnload: false, type: 'link', to: { url: destination } });
-		expect(pending).toBeInstanceOf(Promise);
-		const settled = await Promise.race([
-			Promise.resolve(pending).then(() => 'settled'),
-			Promise.resolve('pending'),
-		]);
-		expect(settled).toBe('pending');
+		await expectPending(pending);
 		expect(replace).toHaveBeenCalledExactlyOnceWith(destination.href);
 		expect(fallback).not.toHaveBeenCalled();
 	});
 
-	it('does not loop on the same address within the poll window when the version check stays stale', () => {
+	it('does not loop on the same address within the poll window when the version check stays stale', async () => {
 		let clock = 10_000;
 		const replace = vi.fn();
 		const fallback = vi.fn(() => 'transition');
@@ -120,9 +124,7 @@ describe('createFreshnessOnNavigate', () => {
 		});
 
 		const destination = new URL('https://transit.test/lines/24');
-		expect(handler({ willUnload: false, type: 'link', to: { url: destination } })).toBeInstanceOf(
-			Promise,
-		);
+		await expectPending(handler({ willUnload: false, type: 'link', to: { url: destination } }));
 		expect(replace).toHaveBeenCalledOnce();
 
 		// Still stale 10 s later on the same URL: must not loop.
@@ -135,9 +137,7 @@ describe('createFreshnessOnNavigate', () => {
 
 		// After the 60 s poll window passes, one fresh reload is allowed again.
 		clock += VERSION_POLL_INTERVAL_MS;
-		expect(handler({ willUnload: false, type: 'link', to: { url: destination } })).toBeInstanceOf(
-			Promise,
-		);
+		await expectPending(handler({ willUnload: false, type: 'link', to: { url: destination } }));
 		expect(replace).toHaveBeenCalledTimes(2);
 	});
 
@@ -191,5 +191,106 @@ describe('createFreshnessOnNavigate', () => {
 		expect(
 			claimFreshnessReload('https://transit.test/lines/24', { now: 5_000, storage: broken }),
 		).toBe(false);
+
+		// Reading window.sessionStorage itself throws SecurityError when site storage is blocked.
+		const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+		Object.defineProperty(globalThis, 'sessionStorage', {
+			configurable: true,
+			get() {
+				throw new DOMException('storage disabled', 'SecurityError');
+			},
+		});
+		try {
+			expect(claimFreshnessReload('https://transit.test/lines/24', { now: 5_000 })).toBe(false);
+			const guarded = createFreshnessOnNavigate({
+				hasNewVersion: () => true,
+				replace,
+				fallback,
+				currentOrigin: () => 'https://transit.test',
+				now: () => 5_000,
+			});
+			expect(
+				guarded({
+					willUnload: false,
+					type: 'link',
+					to: { url: new URL('https://transit.test/lines/24') },
+				}),
+			).toBe('transition');
+			expect(replace).not.toHaveBeenCalled();
+		} finally {
+			if (originalStorage) {
+				Object.defineProperty(globalThis, 'sessionStorage', originalStorage);
+			} else {
+				delete (globalThis as Record<string, unknown>).sessionStorage;
+			}
+		}
+	});
+});
+
+describe('navigateDocument', () => {
+	function makeTarget(href: string) {
+		const calls: string[] = [];
+		const target = {
+			location: {
+				href,
+				assign: vi.fn((url: string) => {
+					calls.push(`assign:${url}`);
+				}),
+				replace: vi.fn((url: string) => {
+					calls.push(`replace:${url}`);
+				}),
+				reload: vi.fn(() => {
+					calls.push('reload');
+				}),
+			},
+			history: {
+				pushState: vi.fn((_state: unknown, _title: string, url?: string | URL | null) => {
+					calls.push(`pushState:${String(url)}`);
+				}),
+				replaceState: vi.fn((_state: unknown, _title: string, url?: string | URL | null) => {
+					calls.push(`replaceState:${String(url)}`);
+				}),
+			},
+		};
+		return { target, calls };
+	}
+
+	it('reloads instead of scrolling when targeting the same address with a fragment', () => {
+		const assignCase = makeTarget('https://transit.test/metrics#about-transit');
+		navigateDocument('https://transit.test/metrics#about-transit', 'assign', assignCase.target);
+		expect(assignCase.calls).toEqual(['reload']);
+
+		const replaceCase = makeTarget('https://transit.test/metrics#about-transit');
+		navigateDocument('https://transit.test/metrics#about-transit', 'replace', replaceCase.target);
+		expect(replaceCase.calls).toEqual([
+			'replaceState:https://transit.test/metrics#about-transit',
+			'reload',
+		]);
+	});
+
+	it('updates the fragment first and then reloads when only the fragment differs', () => {
+		const assignCase = makeTarget('https://transit.test/metrics#live-positions');
+		navigateDocument('https://transit.test/metrics#about-transit', 'assign', assignCase.target);
+		expect(assignCase.calls).toEqual([
+			'pushState:https://transit.test/metrics#about-transit',
+			'reload',
+		]);
+
+		const replaceCase = makeTarget('https://transit.test/metrics');
+		navigateDocument('https://transit.test/metrics#about-transit', 'replace', replaceCase.target);
+		expect(replaceCase.calls).toEqual([
+			'replaceState:https://transit.test/metrics#about-transit',
+			'reload',
+		]);
+	});
+
+	it('assigns or replaces normally when moving to another page or query', () => {
+		const assignCase = makeTarget('https://transit.test/lines');
+		navigateDocument('https://transit.test/metrics#about-transit', 'assign', assignCase.target);
+		expect(assignCase.calls).toEqual(['assign:https://transit.test/metrics#about-transit']);
+
+		const replaceCase = makeTarget('https://transit.test/lines?provider=demo');
+		navigateDocument('https://transit.test/lines/24?provider=demo', 'replace', replaceCase.target);
+		expect(replaceCase.calls).toEqual(['replace:https://transit.test/lines/24?provider=demo']);
 	});
 });
