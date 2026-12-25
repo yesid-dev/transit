@@ -25,7 +25,10 @@ export function selectSilentTripRows(
 	if (network?.silent_trips == null) return null;
 	const lines = new Map(schedule?.routes.map((route) => [route.id, route.short]));
 	return network.silent_trips.map((trip) => {
-		const branches = schedule?.route_directions?.[trip.route_id] ?? [];
+		const branches =
+			(schedule?.route_directions && Object.hasOwn(schedule.route_directions, trip.route_id)
+				? schedule.route_directions[trip.route_id]
+				: undefined) ?? [];
 		const names = new Set(
 			branches
 				.filter((branch) => branch.dir === trip.direction_id)

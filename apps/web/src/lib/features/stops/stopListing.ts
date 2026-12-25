@@ -38,7 +38,11 @@ export function listStops(schedule: ScheduleEdition, params: URLSearchParams, lo
 	const folded = foldSearchText(query);
 	const lines = new Map(schedule.routes.map((line) => [line.id, line]));
 	const order = new Map<string, number>();
-	for (const direction of (route && schedule.route_directions?.[route]) || []) {
+	const routeDirections =
+		(route && schedule.route_directions && Object.hasOwn(schedule.route_directions, route)
+			? schedule.route_directions[route]
+			: undefined) ?? [];
+	for (const direction of routeDirections) {
 		for (const stop of [...(direction.stops ?? [])].sort((a, b) => a.seq - b.seq)) {
 			if (!order.has(stop.id)) order.set(stop.id, order.size);
 		}

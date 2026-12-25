@@ -75,7 +75,14 @@ function rankingIdentities(
 				.map(({ id, name, code }) => [id, { name, code }]),
 		),
 		headsigns: Object.fromEntries(
-			[...lines].map((line) => [line, rankingHeadsigns(schedule?.route_directions?.[line])]),
+			[...lines].map((line) => [
+				line,
+				rankingHeadsigns(
+					schedule?.route_directions && Object.hasOwn(schedule.route_directions, line)
+						? schedule.route_directions[line]
+						: undefined,
+				),
+			]),
 		),
 	};
 }

@@ -137,7 +137,7 @@ export function methodGroups(entries: MethodEntry[], locale: Locale) {
 	).map(([id, members = []]) => ({
 		id: 'family-' + id,
 		name: members[0]?.family_text?.[locale] ?? id,
-		summary: familySummaries[id]?.[locale],
+		summary: Object.hasOwn(familySummaries, id) ? familySummaries[id]?.[locale] : undefined,
 		entries: members,
 	}));
 	return { groups, extra };
@@ -145,12 +145,17 @@ export function methodGroups(entries: MethodEntry[], locale: Locale) {
 
 export function methodName(entry: MethodEntry, locale: Locale) {
 	return (
-		names[entry.id]?.[locale === 'en' ? 0 : 1] ?? methodSummary(entry, locale).replace(/\.$/u, '')
+		(Object.hasOwn(names, entry.id) ? names[entry.id]?.[locale === 'en' ? 0 : 1] : undefined) ??
+		methodSummary(entry, locale).replace(/\.$/u, '')
 	);
 }
 
 export function sameAsName(entry: MethodEntry, locale: Locale) {
-	return sameAsNames[entry.id]?.[locale === 'en' ? 0 : 1] ?? methodName(entry, locale);
+	return (
+		(Object.hasOwn(sameAsNames, entry.id)
+			? sameAsNames[entry.id]?.[locale === 'en' ? 0 : 1]
+			: undefined) ?? methodName(entry, locale)
+	);
 }
 
 export const proseFields = ['counts', 'exclusions', 'limits'] as const;

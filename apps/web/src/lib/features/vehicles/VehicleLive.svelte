@@ -244,7 +244,11 @@
 			timeZone,
 		),
 	);
-	const departureOrigin = $derived(departure.origin ? stopNames[departure.origin] : undefined);
+	const departureOrigin = $derived(
+		departure.origin && Object.hasOwn(stopNames, departure.origin)
+			? stopNames[departure.origin]
+			: undefined,
+	);
 	const departureLink = $derived.by(() => {
 		const trip = liveReading?.trip;
 		if (!trip) return null;

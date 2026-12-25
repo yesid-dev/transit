@@ -44,7 +44,7 @@ export function formatTripState(state: string, locale: Locale): string {
 		not_measured: ['Not measured', 'Non mesuré'],
 		added: ['Added', 'Ajouté'],
 	};
-	const pair = labels[state];
+	const pair = Object.hasOwn(labels, state) ? labels[state] : undefined;
 	return pair ? choose(locale, ...pair) : state;
 }
 

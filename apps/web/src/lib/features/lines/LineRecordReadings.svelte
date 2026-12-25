@@ -94,7 +94,8 @@
 		return `${target.pathname}${target.search}`;
 	});
 	const provider = $derived(page.data.provider);
-	const stopName = (id: string) => (stopNames[id] ? display.readName(stopNames[id], locale) : id);
+	const stopName = (id: string) =>
+		Object.hasOwn(stopNames, id) && stopNames[id] ? display.readName(stopNames[id], locale) : id;
 	let noticeLimit = $state(3);
 	const count = (cell: RecordCell, key: string, trip = false) => {
 		const value = cell.evidence.counts[key];

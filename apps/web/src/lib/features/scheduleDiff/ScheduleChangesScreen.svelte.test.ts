@@ -208,6 +208,29 @@ describe('ScheduleChangesScreen', () => {
 		expect(view.queryByText(/Short Turn|Midway|Not In Service/)).toBeNull();
 	});
 
+	it.each(['constructor', 'toString', '__proto__'] as const)(
+		'renders safely when line names an inherited Object property (%s)',
+		(protoKey) => {
+			const view = render(ScheduleChangesScreen, {
+				props: {
+					city: 'demo',
+					provider,
+					before: '2026-10-29',
+					after: '2026-11-26',
+					line: protoKey,
+					direction: null,
+					diff: { kind: 'answer', answer: { ...measuredNetworkDiff, cuts: { line: protoKey } } },
+					routes: [{ id: '5', short: '5', long: 'Example' }],
+					routeDirections: {},
+					locale: 'en',
+				},
+			});
+
+			expect(view.getAllByText('Direction 0').length).toBeGreaterThan(0);
+			expect(view.getAllByText('Direction 1').length).toBeGreaterThan(0);
+		},
+	);
+
 	it('renders unmeasured state honestly in French with translated receipt status', () => {
 		const missingDiff: ScheduleDiff = {
 			...measuredNetworkDiff,

@@ -275,7 +275,9 @@
 		const clock = scheduledClock(row.departure, locale);
 		const sign = display.directory.headsign(
 			row.line,
-			row.direction == null || !row.line ? null : identities.headsigns[row.line]?.[row.direction],
+			row.direction == null || !row.line || !Object.hasOwn(identities.headsigns, row.line)
+				? null
+				: identities.headsigns[row.line]?.[row.direction],
 		);
 		const label = [clock, sign ? display.toward(sign, locale, false) : null]
 			.filter(Boolean)
@@ -769,7 +771,9 @@
 								'The line is the range in which the value would fall about 95 times in 100 for another equal period.',
 								'Le trait indique l’intervalle où la valeur se situerait environ 95 fois sur 100 sur une autre période de même durée.',
 							)
-						: bounded[0] && data.range_notes[bounded[0].entry.range.method]?.[locale]}
+						: bounded[0] && Object.hasOwn(data.range_notes, bounded[0].entry.range.method)
+							? data.range_notes[bounded[0].entry.range.method]?.[locale]
+							: undefined}
 					{#if bounded.length < rows.length}{t(
 							'A blank range means none is available for that rank.',
 							'Une plage vide signifie qu’aucune n’est disponible pour ce rang.',

@@ -244,8 +244,11 @@
 		return departureLateStatement(answer, data.lang);
 	}
 	const stop = (id: string) => ({
-		name: data.stopNames[id] ? stopDisplayName(data.stopNames[id]) : id,
-		code: data.stopCodes[id],
+		name:
+			Object.hasOwn(data.stopNames, id) && data.stopNames[id]
+				? stopDisplayName(data.stopNames[id])
+				: id,
+		code: Object.hasOwn(data.stopCodes, id) ? data.stopCodes[id] : undefined,
 		href: stopHref(id),
 	});
 	type MissedRow = { id: string; label: string; cancelled: number | null; missing: number | null };

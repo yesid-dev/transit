@@ -344,7 +344,10 @@ export function createMapRecordPresentation(
 
 	function readingDirection(mark: Pick<RecordMark, 'line' | 'direction'>): string {
 		if (!mark.line) return '';
-		const scheduled = routeDirections?.[mark.line] ?? [];
+		const scheduled =
+			(routeDirections && Object.hasOwn(routeDirections, mark.line)
+				? routeDirections[mark.line]
+				: undefined) ?? [];
 		const directions =
 			mark.line === line ? [...(route?.directions ?? []), ...scheduled] : scheduled;
 		return display.directionLabel(
