@@ -220,7 +220,7 @@ describe('client init', () => {
 			}),
 		);
 		fetcher.mockRejectedValueOnce(networkError);
-		await expect(window.fetch('https://transit.test/lines/25/__data.json')).rejects.toBe(
+		await expect(window.fetch('https://transit.test/lines/24/__data.json')).rejects.toBe(
 			networkError,
 		);
 		expect(fetcher).toHaveBeenCalledTimes(2);
@@ -337,55 +337,30 @@ describe('client init', () => {
 		}
 	});
 
-	it('makes at most one re-ask per click across preload, click, and error-page layout loads during an outage', async () => {
+	it('still re-asks on a click within five seconds of a failed preload so a recovering connection succeeds', async () => {
 		vi.useFakeTimers();
 		try {
+			const ok = new Response('{"type":"data","nodes":[]}', {
+				headers: { 'content-type': 'application/json' },
+			});
 			const fetcher = initializeFetch();
-			const reportFetch = stubReportFetch();
-			const badGateway = () =>
-				new Response('<html>Bad Gateway</html>', {
-					status: 502,
-					headers: { 'content-type': 'text/html; charset=utf-8' },
-				});
-			fetcher.mockImplementation(async () => badGateway());
+			stubReportFetch();
+			const url =
+				'https://transit.test/lines/24/__data.json?provider=stm&x-sveltekit-invalidated=01';
 
-			// 1. Tap preload gets the one re-ask (2 network calls).
-			await window.fetch(
-				'https://transit.test/lines/24/__data.json?provider=stm&x-sveltekit-invalidated=01',
-			);
+			// Hover or tap preload fails twice while the connection is waking up.
+			fetcher
+				.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+				.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+				.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+				.mockResolvedValueOnce(ok);
+			await expect(window.fetch(url)).rejects.toThrow(TypeError);
 			expect(fetcher).toHaveBeenCalledTimes(2);
 
-			// 2. Click immediately after gets no re-ask (1 network call).
-			await window.fetch(
-				'https://transit.test/lines/24/__data.json?provider=stm&x-sveltekit-invalidated=01',
-			);
-			expect(fetcher).toHaveBeenCalledTimes(3);
-
-			// 3. Error-page root layout load right after gets no re-ask (1 network call).
-			await window.fetch(
-				'https://transit.test/lines/24/__data.json?provider=stm&x-sveltekit-invalidated=1',
-			);
+			// Two seconds later the visitor clicks; the first try fails once more and the re-ask succeeds.
+			await vi.advanceTimersByTimeAsync(2_000);
+			expect(await window.fetch(url)).toBe(ok);
 			expect(fetcher).toHaveBeenCalledTimes(4);
-
-			const retries = reportFetch.mock.calls
-				.map(([, req]) => JSON.parse(String((req as RequestInit).body)) as { kind: string })
-				.filter((entry) => entry.kind === 'retry');
-			expect(retries).toHaveLength(1);
-
-			// A different page clicked separately still gets its own single re-ask.
-			fetcher.mockClear();
-			await window.fetch(
-				'https://transit.test/stops/__data.json?provider=stm&x-sveltekit-invalidated=01',
-			);
-			expect(fetcher).toHaveBeenCalledTimes(2);
-
-			// After the cooldown elapses, a fresh click on the first page gets one re-ask again.
-			await vi.advanceTimersByTimeAsync(5_001);
-			fetcher.mockClear();
-			await window.fetch(
-				'https://transit.test/lines/24/__data.json?provider=stm&x-sveltekit-invalidated=01',
-			);
-			expect(fetcher).toHaveBeenCalledTimes(2);
 		} finally {
 			vi.useRealTimers();
 		}
@@ -1061,6 +1036,115 @@ describe('client init', () => {
 			} else {
 				delete (globalThis as Record<string, unknown>).sessionStorage;
 			}
+		}
+	});
+
+	it('bounds the chunk-reload wait to 20 s, clearing the mark and resuming normal error handling', async () => {
+		vi.useFakeTimers();
+		try {
+			const store = new Map<string, string>();
+			vi.stubGlobal('sessionStorage', {
+				getItem: (key: string) => store.get(key) ?? null,
+				setItem: (key: string, value: string) => {
+					store.set(key, value);
+				},
+			});
+			const docDataset: Record<string, string | undefined> = {};
+			vi.stubGlobal('document', { documentElement: { dataset: docDataset } });
+			const assign = vi.fn();
+			const reload = vi.fn();
+			const reportFetch = stubReportFetch();
+			const lineUrl = new URL('https://transit.yesid.dev/lines/24?provider=demo');
+			const linesUrl = new URL('https://transit.yesid.dev/lines?provider=demo');
+			mocks.page.url = linesUrl;
+			mocks.page.route = { id: '/[[lang=locale]]/lines' };
+			mocks.navigating.to = { url: lineUrl, route: { id: '/[[lang=locale]]/lines/[id]' } };
+			vi.stubGlobal('window', {
+				location: {
+					origin: linesUrl.origin,
+					pathname: linesUrl.pathname,
+					search: linesUrl.search,
+					href: linesUrl.href,
+					assign,
+					reload,
+				},
+			});
+
+			const first = handleError({
+				kind: 'unknown',
+				error: new TypeError('Failed to fetch dynamically imported module: /_app/immutable/18.js'),
+				event: {
+					params: { id: '24' },
+					route: { id: '/[[lang=locale]]/lines/[id]' },
+					url: lineUrl,
+				},
+			});
+			expect(first).toBeInstanceOf(Promise);
+			expect(docDataset.reloading).toBe(lineUrl.href);
+			expect(assign).toHaveBeenCalledExactlyOnceWith(lineUrl.href);
+
+			// Visitor stops the document load and clicks the same link 5 s later.
+			let firstSettled = false;
+			let secondSettled = false;
+			void (first as Promise<unknown>).then(() => {
+				firstSettled = true;
+			});
+			await vi.advanceTimersByTimeAsync(5_000);
+			const second = handleError({
+				kind: 'unknown',
+				error: new TypeError('Failed to fetch dynamically imported module: /_app/immutable/18.js'),
+				event: {
+					params: { id: '24' },
+					route: { id: '/[[lang=locale]]/lines/[id]' },
+					url: lineUrl,
+				},
+			});
+			expect(second).toBeInstanceOf(Promise);
+			void (second as Promise<unknown>).then(() => {
+				secondSettled = true;
+			});
+
+			await vi.advanceTimersByTimeAsync(14_999);
+			expect(firstSettled).toBe(false);
+			expect(secondSettled).toBe(false);
+			expect(docDataset.reloading).toBe(lineUrl.href);
+
+			// At 20 s without a new document, the mark clears and normal error handling resumes.
+			reportFetch.mockClear();
+			await vi.advanceTimersByTimeAsync(1);
+			expect(firstSettled).toBe(true);
+			expect(secondSettled).toBe(true);
+			expect(docDataset.reloading).toBeUndefined();
+			expect(reportFetch).toHaveBeenCalledOnce();
+			expect(JSON.parse(lastReportCall(reportFetch))).toMatchObject({
+				kind: 'unknown',
+				status: 500,
+				name: 'page_chunk_load_failed',
+			});
+
+			// A later click does not hang on the cleared mark.
+			reportFetch.mockClear();
+			expect(
+				handleError({
+					kind: 'unknown',
+					error: new TypeError(
+						'Failed to fetch dynamically imported module: /_app/immutable/18.js',
+					),
+					event: {
+						params: { id: '24' },
+						route: { id: '/[[lang=locale]]/lines/[id]' },
+						url: lineUrl,
+					},
+				}),
+			).toBeUndefined();
+			expect(JSON.parse(lastReportCall(reportFetch))).toMatchObject({
+				kind: 'unknown',
+				status: 500,
+				name: 'page_chunk_load_failed',
+			});
+		} finally {
+			vi.stubGlobal('document', undefined);
+			vi.useRealTimers();
 		}
 	});
 

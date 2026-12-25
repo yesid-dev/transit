@@ -18,6 +18,13 @@ const MODULE_LOAD_FAILURE =
 	/dynamically imported module|error loading module|importing a module script failed|unable to preload css/iu;
 const CHUNK_RELOAD_KEY = 'transit:load-failed-reload';
 const CHUNK_RELOAD_WINDOW_MS = 60_000;
+const CHUNK_RELOAD_WAIT_MS = 20_000;
+
+let pendingChunkReload: {
+	readonly href: string;
+	readonly promise: Promise<undefined>;
+	readonly timer: ReturnType<typeof setTimeout>;
+} | null = null;
 
 function isModuleLoadError(error: unknown): boolean {
 	return error instanceof Error && MODULE_LOAD_FAILURE.test(error.message);
@@ -90,10 +97,42 @@ function errorRoute(event: { route: { id: string | null }; url: URL }): string |
 	return null;
 }
 
+function clearPendingChunkReload(): void {
+	if (!pendingChunkReload) return;
+	clearTimeout(pendingChunkReload.timer);
+	pendingChunkReload = null;
+}
+
 function clearReloadingOnBfcache(event: Event): void {
 	if ((event as PageTransitionEvent).persisted && typeof document !== 'undefined') {
+		clearPendingChunkReload();
 		delete document.documentElement?.dataset?.reloading;
 	}
+}
+
+function waitForChunkReload(
+	href: string,
+	rootDataset: DOMStringMap | undefined,
+	reportFailure: () => void,
+	reuseExisting: boolean,
+): Promise<undefined> {
+	if (reuseExisting && pendingChunkReload?.href === href) {
+		return pendingChunkReload.promise;
+	}
+	clearPendingChunkReload();
+	let resolve!: (value: undefined) => void;
+	const promise = new Promise<undefined>((done) => {
+		resolve = done;
+	});
+	const timer = setTimeout(() => {
+		pendingChunkReload = null;
+		if (rootDataset?.reloading === href) delete rootDataset.reloading;
+		reportFailure();
+		resolve(undefined);
+	}, CHUNK_RELOAD_WAIT_MS);
+	(timer as { unref?: () => void }).unref?.();
+	pendingChunkReload = { href, promise, timer };
+	return promise;
 }
 
 export const init: ClientInit = () => {
@@ -134,8 +173,16 @@ export const handleError: HandleClientError = ({ kind, error, event }) => {
 	if (kind === 'unknown' && isModuleLoadError(error)) {
 		const rootDataset =
 			typeof document !== 'undefined' ? document.documentElement?.dataset : undefined;
+		const reportFailed = () =>
+			reportClientError({
+				kind: 'unknown',
+				status: 500,
+				name: 'page_chunk_load_failed',
+				route,
+				where,
+			});
 		if (rootDataset?.reloading === event.url.href) {
-			return new Promise<never>(() => {});
+			return waitForChunkReload(event.url.href, rootDataset, reportFailed, true);
 		}
 		if (
 			typeof window !== 'undefined' &&
@@ -152,15 +199,9 @@ export const handleError: HandleClientError = ({ kind, error, event }) => {
 			});
 			if (rootDataset) rootDataset.reloading = event.url.href;
 			navigateDocument(event.url.href, 'assign');
-			return new Promise<never>(() => {});
+			return waitForChunkReload(event.url.href, rootDataset, reportFailed, false);
 		}
-		reportClientError({
-			kind: 'unknown',
-			status: 500,
-			name: 'page_chunk_load_failed',
-			route,
-			where,
-		});
+		reportFailed();
 		return;
 	}
 	reportClientError({

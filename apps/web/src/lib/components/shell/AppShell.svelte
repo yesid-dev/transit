@@ -113,32 +113,18 @@
 	);
 	const notFound = $derived(errorPage || missingInPlace);
 
-	let wasMissingInPlace = false;
 	let displacedFocus: Element | null = null;
 	$effect.pre(() => {
-		const nowMissing = missingInPlace;
-		if (nowMissing && !wasMissingInPlace && typeof document !== 'undefined') {
-			const active = document.activeElement;
-			displacedFocus =
-				active instanceof Element &&
-				active !== document.body &&
-				active !== document.documentElement &&
-				!active.closest('[data-slot="app-frame-header"], .streaming-footer, footer')
-					? active
-					: null;
-		} else {
-			displacedFocus = null;
-		}
-		wasMissingInPlace = nowMissing;
+		const active = missingInPlace ? document.activeElement : null;
+		displacedFocus =
+			active && active !== document.body && active !== document.documentElement ? active : null;
 	});
 	$effect(() => {
-		if (!missingInPlace || !displacedFocus || typeof document === 'undefined') return;
+		if (!missingInPlace || !displacedFocus) return;
 		const previous = displacedFocus;
 		displacedFocus = null;
 		const active = document.activeElement;
-		const fellToDocument =
-			active === null || active === document.body || active === document.documentElement;
-		if (!previous.isConnected && fellToDocument) {
+		if (!previous.isConnected && (!active || active === document.body)) {
 			shellRoot?.querySelector<HTMLElement>('#main')?.focus({ preventScroll: true });
 		}
 	});
