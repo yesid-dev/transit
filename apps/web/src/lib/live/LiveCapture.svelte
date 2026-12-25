@@ -45,10 +45,11 @@
 		receivedAt: number;
 	}>();
 
-	function currentSnapshot(): CaptureSnapshot | null {
-		// An absent capture (another route's data) must not match a reading that is not held yet.
-		if (refreshed && refreshed.seed === capture) return refreshed.snapshot;
-		if (seedResolved && seedResolved.seed === capture) return seedResolved.snapshot;
+	function snapshotFor(seed: typeof capture): CaptureSnapshot | null {
+		// The reading held for one capture. A page drawn without a capture has an absent seed, which
+		// must not match a reading that has not arrived.
+		if (refreshed && refreshed.seed === seed) return refreshed.snapshot;
+		if (seedResolved && seedResolved.seed === seed) return seedResolved.snapshot;
 		return null;
 	}
 
@@ -84,8 +85,10 @@
 			v1 && v1.manifest.provider === currentCity
 				? (v1.manifest.tz ?? v1.provider?.timezone)
 				: undefined;
+		// The layout reads this while the next page is being drawn, when this page's props already
+		// hold the next page's data. So it answers from the capture held here, never from the prop.
 		const releaseSourceDate = registerLiveSourceDate(currentCity, () =>
-			latestCaptureDate(currentSnapshot(), tz),
+			latestCaptureDate(snapshotFor(seed), tz),
 		);
 		let disposed = false;
 		let activeController: AbortController | null = null;

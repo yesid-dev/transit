@@ -4,7 +4,7 @@ export const fixture = (name: string) =>
 	JSON.parse(readFileSync(new URL(`./${name}.json`, import.meta.url), 'utf8'));
 export const epoch = Date.parse(fixture('departures').generated_utc);
 export const line = fixture('routes-index').routes[0].id;
-const stop = Object.keys(fixture('departures').stops)[0];
+export const stop = Object.keys(fixture('departures').stops)[0];
 
 /** The screens the layout grid draws; `leave-screen.spec.ts` leaves each of them. */
 export const pages = [
