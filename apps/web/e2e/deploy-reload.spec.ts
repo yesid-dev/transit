@@ -228,6 +228,8 @@ test('keeps browser history aligned when Back and Forward reload after a new dep
 
 	await page.goBack();
 	await expect(page).toHaveURL(/\/lines\/24(?:\?|$)/);
+	// The address changes first. A deploy found before the page is drawn reloads this step instead of the next one.
+	await expect(page.getByRole('heading', { level: 1 })).toContainText('Sherbrooke');
 	const backHistoryLength = await page.evaluate(() => history.length);
 	await page.evaluate(() => {
 		(window as unknown as { __deployMarker?: string }).__deployMarker = 'old-tab';
@@ -256,6 +258,7 @@ test('keeps browser history aligned when Back and Forward reload after a new dep
 	await expect(page).toHaveURL(/\/lines\/24(?:\?|$)/);
 	await page.goBack();
 	await expect(page).toHaveURL(/\/lines(?:\?|$)/);
+	await expect(page.getByRole('heading', { level: 1 })).toContainText('Lines');
 	const forwardHistoryLength = await page.evaluate(() => history.length);
 	await page.evaluate(() => {
 		(window as unknown as { __deployMarker?: string }).__deployMarker = 'old-tab';
