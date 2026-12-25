@@ -328,11 +328,11 @@ describe('generated source credits', () => {
 it.each([
 	[
 		'en',
-		`Changed on ${longDate(RENAMED_ON, 'en')}: this site is now called transitstats.ca and has moved to that address. What it collects, why, and who handles it have not changed. Choices saved in your browser at the old address, such as the theme, do not carry over.`,
+		`Changed on ${longDate(RENAMED_ON, 'en')}: this site is now called transitstats.ca and has moved to that address. Since 24 December, it also receives a short technical report when a page fails or retries in your browser, and counts clicks that open the map from a map card. Nothing else about what it collects, why, or who handles it has changed. Choices saved in your browser at the old address, such as the theme, do not carry over.`,
 	],
 	[
 		'fr',
-		`Modifié le ${longDate(RENAMED_ON, 'fr')}\u00a0: ce site s’appelle maintenant transitstats.ca et se trouve à cette adresse. Les renseignements recueillis, leur utilisation et les fournisseurs n’ont pas changé. Les choix enregistrés dans votre navigateur à l’ancienne adresse, comme le thème, ne suivent pas.`,
+		`Modifié le ${longDate(RENAMED_ON, 'fr')}\u00a0: ce site s’appelle maintenant transitstats.ca et se trouve à cette adresse. Depuis le 24 décembre, il reçoit aussi un court rapport technique lorsqu’une page échoue ou redemande des données dans votre navigateur, et compte les clics qui ouvrent la carte depuis une vignette. Rien d’autre n’a changé dans les renseignements recueillis, leur utilisation ou les fournisseurs. Les choix enregistrés dans votre navigateur à l’ancienne adresse, comme le thème, ne suivent pas.`,
 	],
 ] as const)('says what the last privacy amendment changed, in %s', (locale, notice) => {
 	const { container, unmount } = render(LegalDocument, { props: { kind: 'privacy', locale } });
