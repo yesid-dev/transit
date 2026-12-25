@@ -797,6 +797,30 @@ describe('server HTML edge cache', () => {
 		},
 	);
 
+	it.each([
+		['a vehicle that is still waiting', true, 'no-store, no-transform', 'identity'],
+		['any other streamed page', undefined, 'no-store', null],
+	])('keeps the first byte of %s from being held back', async (_, waiting, control, encoding) => {
+		const cache = cacheHarness();
+		const request = event('https://transit.yesid.dev/vehicle/40067?frameMode=live', {
+			routeId: '/[[lang=locale]]/vehicle/[id]',
+			cache,
+		});
+		const response = await handle({
+			event: request,
+			resolve: vi.fn(async () => {
+				// The page's load says so before the document is rendered.
+				if (waiting) request.locals.waiting = waiting;
+				return html('<script nonce="test">start()</script>', {
+					headers: { 'content-security-policy': "script-src 'self' 'nonce-test'" },
+				});
+			}),
+		});
+		expect(response.headers.get('cache-control')).toBe(control);
+		expect(response.headers.get('content-encoding')).toBe(encoding);
+		expect(cache.put).not.toHaveBeenCalled();
+	});
+
 	it('delivers each gzip chunk while the next section is still pending', async () => {
 		const request = event('https://transit1.yesid.dev/stops', {
 			routeId: '/[[lang=locale]]/stops',

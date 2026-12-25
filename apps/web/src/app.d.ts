@@ -14,6 +14,8 @@ declare global {
 		}
 		interface Locals {
 			locale?: 'en' | 'fr';
+			/** The page is sent before its subject is confirmed: its first byte must not be held back. */
+			waiting?: boolean;
 			approximateLocation?: import('#lib/providers/requestLocation').ApproximateLocation | null;
 		}
 		/** What every page receives: the root layout's city selection, plus a page's own title. */

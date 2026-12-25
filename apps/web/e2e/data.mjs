@@ -415,6 +415,13 @@ const server = createServer((request, response) => {
 				response.end('{}');
 				return;
 			}
+			if (tripScope === 'hours-late-trip') {
+				const captured_at = new Date(Date.now() - 3 * 3_600_000).toISOString();
+				const late = { ...feed('trip_updates', 60), captured_at, source_at: captured_at };
+				response.writeHead(200, { 'content-type': 'application/json' });
+				response.end(JSON.stringify({ version: 2, city, feed: late, trip_updates: [] }));
+				return;
+			}
 			const lineScope = url.searchParams.get('line');
 			const tripUpdate = (id, route, delay, stops) => ({
 				trip_id: id,

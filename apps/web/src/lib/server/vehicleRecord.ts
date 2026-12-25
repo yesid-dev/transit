@@ -207,10 +207,9 @@ export function vehicleCsv(
 							vehicleIdentity(
 								id,
 								frameClock(provider),
-								scope,
+								{ ...scope, signal: request.signal },
 								provider.inputs.vehicle_positions,
 								() => fetchCaptureSnapshot(scope.city, request.signal, fetcher),
-								request.signal,
 							),
 					},
 				}

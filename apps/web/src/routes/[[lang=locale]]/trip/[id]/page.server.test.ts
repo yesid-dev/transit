@@ -32,6 +32,7 @@ function loadTrip({
 		url,
 		request: new Request(url),
 		setHeaders,
+		locals: {},
 	} as unknown as Parameters<typeof load>[0]);
 }
 
@@ -95,7 +96,7 @@ it.each([
 		answer: {
 			city: 'stm',
 			published_at: captured_at,
-			feeds: [tripFeed({ family, captured_at })],
+			feeds: { [family]: tripFeed({ family, captured_at }) },
 			feed: tripFeed({ family, captured_at }),
 			trip_updates: [],
 			vehicle_positions: [],
@@ -106,6 +107,95 @@ it.each([
 		kind: 'answer',
 		answer: { state: 'available', refresh: true, late: true },
 	});
+});
+
+const both = { trip_updates: true, vehicle_positions: true };
+const ago = (seconds: number) => new Date(Date.parse(now) - seconds * 1000).toISOString();
+/** The city's two feeds: `null` is a feed that did not answer. */
+function publish(
+	trips: { age: number; rows?: readonly object[]; fresh?: number } | null,
+	positions: { age: number; rows?: readonly object[] } | null,
+) {
+	query.mockImplementation(async ({ path }: { path: string }) => {
+		const asked = path.endsWith('/live-trips') ? trips : positions;
+		if (!asked) return { kind: 'busy' };
+		const captured_at = ago(asked.age);
+		if (asked === trips)
+			return {
+				kind: 'answer',
+				answer: {
+					city: 'stm',
+					feed: tripFeed({ captured_at, fresh_for_seconds: trips.fresh ?? 60 }),
+					trip_updates: trips.rows ?? [],
+				},
+			};
+		const feed = tripFeed({ family: 'vehicle_positions', captured_at, expected_every_seconds: 30 });
+		return {
+			kind: 'answer',
+			answer: {
+				city: 'stm',
+				published_at: captured_at,
+				feeds: { vehicle_positions: feed },
+				vehicle_positions: asked.rows ?? [],
+			},
+		};
+	});
+}
+const hours = 3 * 3600;
+const seen = {
+	id: 'v1',
+	vehicle_id: 'v1',
+	trip_id: '123',
+	route_id: '24',
+	observed_at: ago(hours),
+};
+const waits = { kind: 'busy' };
+const stops = { kind: 'answer', answer: { state: 'available', refresh: true, late: true } };
+
+it.each([
+	['the positions did not answer', { age: 0 }, null, waits],
+	[
+		'the positions are hours late and still name it',
+		{ age: 0 },
+		{ age: hours, rows: [seen] },
+		stops,
+	],
+	['the trip reports are hours late and the positions did not answer', { age: hours }, null, waits],
+	['the trip reports are hours late and the positions lack it', { age: hours }, { age: 0 }, stops],
+	['both are hours late', { age: hours }, { age: hours }, stops],
+	['a feed read every 5 minutes has just gone stale', { age: 901, fresh: 900 }, { age: 0 }, waits],
+	['that feed is 10 more minutes late', { age: 1501, fresh: 900 }, { age: 0 }, stops],
+] as const)('does not call a trip gone when %s', async (_, trips, positions, reading) => {
+	publish(trips, positions);
+	const data = await loadTrip({ inputs: both });
+	await expect(data?.confirming.identity).resolves.toEqual(reading);
+});
+
+it('says a trip ended once both feeds are current and only an old position names it', async () => {
+	publish({ age: 0 }, { age: 0, rows: [seen] });
+	await expect(loadTrip({ inputs: both })).rejects.toMatchObject({
+		status: 404,
+		body: { code: 'TRIP_ENDED', line: expect.stringContaining('/lines/24') },
+	});
+});
+
+it.each([
+	['en', 'Trip 123'],
+	['fr', 'Trajet 123'],
+] as const)('names the trip in the title of its waiting page (%s)', async (lang, seoTitle) => {
+	await expect(loadTrip({ lang, discoveryError: true })).resolves.toMatchObject({ seoTitle });
+});
+
+it('stops its questions when the 20 s are over', async () => {
+	vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'] });
+	query.mockReturnValue(new Promise(() => {}));
+	const loading = Promise.resolve(loadTrip());
+	await vi.advanceTimersByTimeAsync(1_501);
+	await loading;
+	const signal = query.mock.calls[0]?.at(-1) as AbortSignal | undefined;
+	expect(signal?.aborted).toBe(false);
+	await vi.advanceTimersByTimeAsync(18_500);
+	expect(signal?.aborted).toBe(true);
 });
 
 it('waits for the city list instead of failing, and sets the cache header once', async () => {

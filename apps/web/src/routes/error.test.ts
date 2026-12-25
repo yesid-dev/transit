@@ -92,17 +92,28 @@ describe('error route', () => {
 	});
 
 	it.each([
-		['/network?provider=stm', 'Try again', 'Back to the overview', '/'],
-		['/fr/network?provider=stm', 'Réessayer', 'Retour à l’aperçu', '/fr'],
-	])('reloads the failed page with its query at %s', (path, retry, home, homePath) => {
-		const url = new URL(path, 'https://transit.yesid.dev');
-		pageState.value = { status: 503, error: null, url };
-		render(ErrorPage);
-		const link = screen.getByRole('link', { name: retry });
-		expect(link).toHaveAttribute('href', url.href);
-		expect(link.closest('[data-sveltekit-reload]')).not.toBeNull();
-		expect(screen.getByRole('link', { name: home })).toHaveAttribute('href', homePath);
-	});
+		['/network?provider=stm', 'This page could not load', 'Try again', 'Back to the overview', '/'],
+		[
+			'/fr/network?provider=stm',
+			'Cette page n’a pas pu se charger',
+			'Réessayer',
+			'Retour à l’aperçu',
+			'/fr',
+		],
+	])(
+		'names and reloads the failed page with its query at %s',
+		(path, heading, retry, home, homePath) => {
+			const url = new URL(path, 'https://transit.yesid.dev');
+			pageState.value = { status: 503, error: null, url };
+			render(ErrorPage);
+			expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
+			expect(document.title).toContain(`503 · ${heading}`);
+			const link = screen.getByRole('link', { name: retry });
+			expect(link).toHaveAttribute('href', url.href);
+			expect(link.closest('[data-sveltekit-reload]')).not.toBeNull();
+			expect(screen.getByRole('link', { name: home })).toHaveAttribute('href', homePath);
+		},
+	);
 
 	it('preserves the generic error treatment and never presents a 500 as a 404 construction sign', () => {
 		pageState.value = {

@@ -366,7 +366,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 		streamedRecord ? resolved : await replaceNonceWithHashes(resolved),
 		event.request.method === 'HEAD',
 	);
-	if (streamedRecord && response.ok) {
+	if ((streamedRecord || event.locals.waiting) && response.ok) {
 		response = streamedResponse(response, event.request);
 	} else if (automaticSelection || response.status === 307 || hasScriptNonce(response)) {
 		// Temporary redirects (geo selection, Day-1 Live default) and streamed pages that still

@@ -3,13 +3,20 @@ import { departureByTripHref, departureHref } from '#lib/features/record/departu
 import { localizeHref } from '#lib/i18n/index.ts';
 import { vehicleLiveHref } from '#lib/features/vehicles/vehicleLinks.ts';
 import { validTripId } from '#lib/server/entityIdentity.ts';
-import { confirmInBudget, logPending } from '#lib/server/lateIdentity.ts';
+import { confirmationSignal, confirmInBudget, logPending } from '#lib/server/lateIdentity.ts';
 import { withinBootBudget } from '#lib/server/timetable.ts';
 import { findTrip, tripReading, type FoundTrip } from '#lib/server/tripIdentity.ts';
 import { frameClock } from '#lib/site/frameState.ts';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ params, parent, url, request, setHeaders }) => {
+export const load: PageServerLoad = async ({
+	params,
+	parent,
+	url,
+	request,
+	setHeaders,
+	locals,
+}) => {
 	const started = performance.now();
 	const id = params.id;
 	if (!validTripId(id)) error(404);
@@ -18,7 +25,13 @@ export const load: PageServerLoad = async ({ params, parent, url, request, setHe
 	// The layout has already said so when the city list failed.
 	if (!discoveryError) setHeaders({ 'cache-control': 'no-store' });
 	const finding: Promise<FoundTrip> = provider
-		? findTrip(id, city, provider, request.headers.get('cf-connecting-ip'))
+		? findTrip(
+				id,
+				city,
+				provider,
+				request.headers.get('cf-connecting-ip'),
+				confirmationSignal(request, started),
+			)
 		: Promise.resolve({ kind: 'unconfirmed' });
 	const found = await withinBootBudget(finding, started);
 	switch (found?.kind) {
@@ -53,6 +66,7 @@ export const load: PageServerLoad = async ({ params, parent, url, request, setHe
 			});
 	}
 	// Not found yet: the page is drawn at once and loaded again when the feeds answer.
+	locals.waiting = true;
 	logPending({ kind: 'trip' }, city, provider ? 'live' : 'city_list');
 	const subject = await confirmInBudget(
 		finding.then(tripReading),
@@ -61,5 +75,9 @@ export const load: PageServerLoad = async ({ params, parent, url, request, setHe
 		frameClock(provider),
 	);
 	if (subject.state !== 'pending') error(404);
-	return { id, confirming: subject.confirming };
+	return {
+		id,
+		seoTitle: lang === 'fr' ? `Trajet ${id}` : `Trip ${id}`,
+		confirming: subject.confirming,
+	};
 };

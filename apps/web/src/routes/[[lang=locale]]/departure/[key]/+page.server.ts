@@ -12,7 +12,7 @@ import {
 	latestDepartureRunDay,
 	loadDepartureLive,
 	loadDepartureRecord,
-	publishedDepartureTrip,
+	reportedDeparture,
 } from '#lib/server/departureDailyRecord.ts';
 import { scheduledClock } from '#lib/site/presenter.ts';
 import { frameClock, parseAnswerFrameState } from '#lib/site/frameState.ts';
@@ -20,7 +20,13 @@ import { detailNotFoundCopy } from '#lib/site/errorPage.ts';
 import { localizeHref } from '#lib/i18n/index.ts';
 import { subjectPicture } from '#lib/server/cityPicture.ts';
 import { archivePeriod, validTripId } from '#lib/server/entityIdentity.ts';
-import { cityReading, confirmInBudget, logPending, reloading } from '#lib/server/lateIdentity.ts';
+import {
+	cityReading,
+	confirmationSignal,
+	confirmInBudget,
+	logPending,
+	reloading,
+} from '#lib/server/lateIdentity.ts';
 import { lateScheduleEdition } from '#lib/server/timetable.ts';
 import { linesHaveRealTime } from '#lib/site/providerCapabilities.ts';
 import { READY_WAIT_MS, readyAnswers, streamed } from '#lib/server/readyAnswers.ts';
@@ -61,8 +67,7 @@ export const load: PageServerLoad = async (event) => {
 						provider,
 					},
 					clock,
-					scope,
-					event.request.signal,
+					{ ...scope, signal: confirmationSignal(event.request, started) },
 					event.fetch,
 				),
 		started,
@@ -190,17 +195,11 @@ export const load: PageServerLoad = async (event) => {
 						? streamed(
 								loadDepartureLive({ ...scope, from: today, to: today }, identity).then(
 									async (trips) => {
-										const selected = !requestedTrip
-											? null
-											: validTripId(requestedTrip) && trips.includes(requestedTrip)
-												? requestedTrip
-												: await publishedDepartureTrip(
-														providerId,
-														requestedTrip,
-														identity,
-														visitorIp,
-													);
-										return { trips, selected };
+										const reported =
+											validTripId(requestedTrip) &&
+											(trips.includes(requestedTrip) ||
+												(await reportedDeparture(requestedTrip, identity, scope)) === 'available');
+										return { trips, selected: reported ? requestedTrip : null };
 									},
 								),
 							)

@@ -12,6 +12,7 @@
 		errorPageCopy,
 		type ConfirmedDetail,
 	} from '#lib/site/errorPage.ts';
+	import { usePageTitle } from '#lib/seo/pageTitle.ts';
 	import { reportClientError } from '#lib/site/clientReport.ts';
 	import { reloadPage } from '#lib/site/pageReload.ts';
 	import { isSettled, type Awaitable, type Ready } from '#lib/site/ready.ts';
@@ -173,21 +174,26 @@
 		const name = reloaded ? 'detail_page_reload_failed' : 'detail_page_unanswered';
 		untrack(() => reportClientError({ kind: 'app', name, route: page.route.id, city }));
 	});
-	const missing = $derived(detailMissingCopy(kind, locale));
+	// A trip's address always leads elsewhere, and only that page can say the trip is gone.
+	const missing = $derived(
+		view === 'missing' && kind !== 'trip' ? detailMissingCopy(kind, locale) : null,
+	);
+	// The layout reads the title once more after the loaded page has no subject left to confirm.
+	usePageTitle(() => (confirming && missing ? `404 · ${missing.heading}` : null));
 	const unavailable = $derived(detailUnavailableCopy[kind][locale]);
 </script>
 
 <svelte:head>
 	<!-- Only an answer keeps a page out of an index: a crawler that met a cold server must not drop
 	     a real page because it was still waiting. A trip's address is never indexed at all. -->
-	{#if (view === 'missing' || view === 'unavailable') && kind !== 'trip'}
+	{#if missing || (view === 'unavailable' && kind !== 'trip')}
 		<meta name="robots" content="noindex" />
 	{/if}
 </svelte:head>
 
 {#if view === 'available'}
 	{@render children?.()}
-{:else if view === 'missing'}
+{:else if missing}
 	<ErrorPage
 		status={404}
 		heading={missing.heading}

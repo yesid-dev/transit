@@ -233,18 +233,88 @@ it.each([
 	expect(getRecordAnswer).toHaveBeenCalledOnce();
 });
 
-it.each([
-	['busy', { kind: 'busy' }, 0],
-	['sure it holds none', archive(false), 1],
-])('asks the live feed about the trip only when the archive is %s', async (_, answer, asked) => {
-	query.mockReset().mockResolvedValue({ kind: 'busy' });
-	getRecordAnswer.mockResolvedValueOnce(answer);
+const at = '2026-11-27T15:00:00Z';
+function loadLiveTrip(inputs = { vehicle_positions: true, trip_updates: true }) {
 	const request = event('frameMode=live&trip=T1');
-	const parent = async () => ({ ...(await request.parent()), v1: { manifest: {} } });
-	await Promise.resolve(load({ ...request, parent } as unknown as typeof request)).catch(
-		() => null,
-	);
-	expect(query).toHaveBeenCalledTimes(asked);
+	const parent = async () => ({
+		...(await request.parent()),
+		v1: { manifest: {} },
+		provider: { inputs, record_through: '2026-11-26', lines_without_live_data: [] },
+	});
+	return Promise.resolve(load({ ...request, parent } as unknown as typeof request));
+}
+const liveTrips = (captured_at: string, rows: object[] = []) => ({
+	kind: 'answer',
+	answer: {
+		city: 'demo',
+		feed: {
+			family: 'trip_updates',
+			captured_at,
+			source_at: null,
+			fresh_for_seconds: 60,
+			source_lag_seconds: 0,
+			read_failed: false,
+		},
+		trip_updates: rows,
+	},
+});
+const reported = { trip_id: 'T1', route_id: 'A', direction_id: 1, start_time: '07:42:00' };
+
+it('does not ask the live feed about the trip while the archive is busy', async () => {
+	query.mockReset();
+	getRecordAnswer.mockResolvedValueOnce({ kind: 'busy' });
+	await expect((await loadLiveTrip())?.confirming?.identity).resolves.toEqual({ kind: 'busy' });
+	expect(query).not.toHaveBeenCalled();
+});
+
+it.each([
+	['busy', { kind: 'busy' }],
+	['out of reach', { kind: 'unreachable' }],
+	['cut at its limit', { kind: 'timeout' }],
+	['only a last-good answer', { ...liveTrips(at), lastGood: true }],
+	['late', liveTrips('2026-11-27T14:50:00Z')],
+])('waits for a departure the archive lacks while the live feed is %s', async (_, answer) => {
+	vi.useFakeTimers({ toFake: ['Date'], now: new Date(at) });
+	getRecordAnswer.mockResolvedValueOnce(archive(false));
+	query.mockReset().mockResolvedValueOnce(answer);
+	const data = await loadLiveTrip();
+	await expect(data?.confirming?.identity).resolves.toEqual({ kind: 'busy' });
+	expect(query).toHaveBeenCalledOnce();
+});
+
+it('answers 404 for a departure the archive lacks once a fresh feed lacks its trip too', async () => {
+	vi.useFakeTimers({ toFake: ['Date'], now: new Date(at) });
+	getRecordAnswer.mockResolvedValueOnce(archive(false));
+	query.mockReset().mockResolvedValueOnce(liveTrips(at));
+	await expect(loadLiveTrip()).rejects.toMatchObject({ status: 404 });
+	getRecordAnswer.mockResolvedValueOnce(archive(false));
+	query.mockResolvedValue(liveTrips(at, [reported]));
+	expect((await loadLiveTrip())?.confirming).toBeUndefined();
+});
+
+it('asks no live feed about the trip where the city publishes no trip updates', async () => {
+	getRecordAnswer.mockResolvedValueOnce(archive(false));
+	query.mockReset();
+	await expect(
+		loadLiveTrip({ vehicle_positions: true, trip_updates: false }),
+	).rejects.toMatchObject({ status: 404 });
+	expect(query).not.toHaveBeenCalled();
+});
+
+it('asks nothing new once the 20 s are over', async () => {
+	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+	const slow = Promise.withResolvers<unknown>();
+	getRecordAnswer.mockReturnValueOnce(slow.promise);
+	query.mockReset().mockResolvedValue({ kind: 'busy' });
+	const loading = loadLiveTrip();
+	await vi.advanceTimersByTimeAsync(1_501);
+	const settled = vi.fn();
+	void (await loading)?.confirming?.identity.then(settled);
+	await vi.advanceTimersByTimeAsync(18_500);
+	expect(settled).toHaveBeenCalledExactlyOnceWith({ kind: 'busy' });
+	slow.resolve(archive(false));
+	await vi.advanceTimersByTimeAsync(5_000);
+	expect(query).not.toHaveBeenCalled();
 });
 
 it('sends its first byte after 1.5 s and stops waiting after 20 s, whatever the archive does', async () => {
@@ -272,11 +342,11 @@ it('waits for the city list before asking anything', async () => {
 });
 
 it('has the browser load the page again when a slow archive holds the departure', async () => {
-	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
 	const slow = Promise.withResolvers<unknown>();
 	getRecordAnswer.mockReturnValueOnce(slow.promise);
 	const loading = load(event('recordFrom=2026-11-16&recordTo=2026-11-19'));
-	await vi.advanceTimersByTimeAsync(1500 + READY_WAIT_MS);
+	await vi.advanceTimersByTimeAsync(1500);
 	const data = await loading;
 	slow.resolve(archive(true));
 	await expect(data?.confirming?.identity).resolves.toEqual({

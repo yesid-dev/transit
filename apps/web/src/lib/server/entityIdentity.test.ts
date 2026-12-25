@@ -90,7 +90,7 @@ it('uses a current vehicle without waiting for the index or asking the archive',
 	engine.getCachedVehicleIndex.mockReturnValueOnce(held());
 	const onLabel = vi.fn();
 	await expect(
-		vehicleIdentity(V1, clock, scope, true, async () => capture(['V1']), undefined, onLabel),
+		vehicleIdentity(V1, clock, scope, true, async () => capture(['V1']), onLabel),
 	).resolves.toBe('available');
 	expect(onLabel).not.toHaveBeenCalled();
 	expect(engine.getRecordAnswer).not.toHaveBeenCalled();
@@ -122,7 +122,6 @@ it('waits for the running index label when a labelled snapshot omits this vehicl
 			scope,
 			true,
 			async () => capture(['V1', 'V2'], 0, { V1: null, V2: '2602' }),
-			undefined,
 			onLabel,
 		),
 	).resolves.toBe('available');
@@ -137,16 +136,19 @@ it('uses a cached vehicle without waiting for live positions or asking the archi
 });
 
 it('uses the closed published Record for an ID missing from the cheap sources', async () => {
+	const { signal } = new AbortController();
 	engine.getCachedVehicleIndex.mockResolvedValueOnce(recentVehicleIds([]));
-	await expect(vehicleIdentity(V1, clock, scope, true, async () => capture([]))).resolves.toBe(
-		'missing',
-	);
+	await expect(
+		vehicleIdentity(V1, clock, { ...scope, signal }, true, async () => capture([])),
+	).resolves.toBe('missing');
 	expect(engine.getRecordAnswer).toHaveBeenCalledExactlyOnceWith(
 		{
 			path: '/measure',
 			parameters: { measure: 'vehicle_days_in_service', group: 'vehicle', vehicle: 'V1' },
 		},
 		{ city: 'stm', from: '2026-10-13', to: '2026-11-24' },
+		undefined,
+		signal,
 	);
 });
 
@@ -158,11 +160,27 @@ it('uses a recent miss to look for an archived vehicle without declaring absence
 	expect(engine.getRecordAnswer).toHaveBeenCalledOnce();
 });
 
-it('leaves identity unconfirmed during simultaneous live and timetable outages without asking the archive', async () => {
+it('asks the archive for a vehicle that neither live positions nor the index can confirm', async () => {
+	engine.getRecordAnswer.mockResolvedValueOnce({
+		kind: 'answer',
+		answer: {
+			form: 'series',
+			cells: [{ key: { vehicle: V1 } }],
+			evidence: { days_included: ['2026-11-24'] },
+		},
+	});
+	await expect(vehicleIdentity(V1, clock, scope, true, async () => null)).resolves.toBe(
+		'available',
+	);
+	// A vehicle it lacks may have entered service since: only current positions can say no.
 	engine.getCachedVehicleIndex.mockResolvedValueOnce(recentVehicleIds([], true));
 	await expect(vehicleIdentity(V1, clock, scope, true, async () => null)).resolves.toBe(
 		'unconfirmed',
 	);
+	expect(engine.getRecordAnswer).toHaveBeenCalledTimes(2);
+});
+
+it('leaves a line unconfirmed during a timetable outage without asking the archive', async () => {
 	await expect(lineIdentity(L1, clock, scope, null)).resolves.toBe('unconfirmed');
 	expect(engine.getRecordAnswer).not.toHaveBeenCalled();
 });

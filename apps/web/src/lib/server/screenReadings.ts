@@ -96,8 +96,9 @@ async function identityAgain(again: ScreenAgain): Promise<IdentityReading> {
 	const provider = await publicCity(city, visitorIp);
 	if (!provider) return { kind: 'busy' };
 	const clock = frameClock(provider);
-	const scope = { city, visitorIp };
 	const { page, request, fetch } = again;
+	const { signal } = request;
+	const scope = { city, visitorIp, signal };
 	switch (again.screen) {
 		case 'line':
 		case 'stop': {
@@ -119,25 +120,19 @@ async function identityAgain(again: ScreenAgain): Promise<IdentityReading> {
 					},
 					clock,
 					scope,
-					request.signal,
 					fetch,
 				),
 			);
 		case 'vehicle':
 			return reloading(
 				identityReading(
-					await vehicleIdentity(
-						again.id,
-						clock,
-						scope,
-						provider.inputs.vehicle_positions,
-						() => fetchCaptureSnapshot(city, request.signal, fetch),
-						request.signal,
+					await vehicleIdentity(again.id, clock, scope, provider.inputs.vehicle_positions, () =>
+						fetchCaptureSnapshot(city, signal, fetch),
 					),
 				),
 			);
 		case 'trip':
-			return tripReading(await findTrip(again.id, city, provider, visitorIp));
+			return tripReading(await findTrip(again.id, city, provider, visitorIp, signal));
 		default:
 			return { kind: 'busy' };
 	}

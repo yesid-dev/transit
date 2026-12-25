@@ -3,6 +3,7 @@ import { loadVehiclePage, waitingVehiclePage } from '#lib/server/vehicleRecord.t
 import { validVehicleId, vehicleIdentity } from '#lib/server/entityIdentity.ts';
 import {
 	cityReading,
+	confirmationSignal,
 	confirmInBudget,
 	identityReading,
 	logPending,
@@ -16,7 +17,15 @@ import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { readyAnswers, streamed } from '#lib/server/readyAnswers.ts';
 
-export const load: PageServerLoad = async ({ parent, url, request, params, fetch, setHeaders }) => {
+export const load: PageServerLoad = async ({
+	parent,
+	url,
+	request,
+	params,
+	fetch,
+	setHeaders,
+	locals,
+}) => {
 	const started = performance.now();
 	const { id } = params;
 	const locale = params.lang === 'fr' ? 'fr' : 'en';
@@ -28,14 +37,14 @@ export const load: PageServerLoad = async ({ parent, url, request, params, fetch
 	const clock = frameClock(provider);
 	const visitorIp = request.headers.get('cf-connecting-ip');
 	const resolved: { label?: string } = {};
+	const signal = confirmationSignal(request, started);
 	const confirm = () =>
 		vehicleIdentity(
 			id,
 			clock,
-			{ city: providerId, visitorIp },
+			{ city: providerId, visitorIp, signal },
 			provider?.inputs.vehicle_positions,
-			() => fetchCaptureSnapshot(providerId, request.signal, fetch),
-			request.signal,
+			() => fetchCaptureSnapshot(providerId, signal, fetch),
 			(label) => {
 				const published = vehicleLabelText(label);
 				if (published) resolved.label ??= published;
@@ -56,8 +65,10 @@ export const load: PageServerLoad = async ({ parent, url, request, params, fetch
 		subject.state === 'pending'
 			? { ...subject.confirming, identity: streamed(subject.confirming.identity.then(reloading)) }
 			: undefined;
-	if (confirming)
+	if (confirming) {
+		locals.waiting = true;
 		logPending({ kind: 'vehicle' }, providerId, provider === null ? 'city_list' : 'record');
+	}
 	// The Live page can be kept at the edge; a page that is still waiting never is. The layout has
 	// already said so when the city list failed.
 	if (confirming && !discoveryError) setHeaders({ 'cache-control': 'no-store' });

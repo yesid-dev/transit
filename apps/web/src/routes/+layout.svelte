@@ -373,7 +373,7 @@
 	});
 
 	onMount(() => {
-		if (data.loadSnapshots && data.v1Error && !data.v1) void invalidateAll();
+		if (data.loadSnapshots && data.v1Error && !data.v1 && !confirmsSubject) void invalidateAll();
 
 		if (browser && navigator.serviceWorker) {
 			navigator.serviceWorker.addEventListener('message', (event) => {
@@ -466,6 +466,8 @@
 			});
 	});
 
+	// A page that is still confirming its subject shows the wait, and loads itself again safely.
+	const confirmsSubject = $derived(Boolean(page.data.confirming));
 	function retryBoot() {
 		void invalidateAll();
 	}
@@ -512,7 +514,7 @@
 					: undefined}
 				class="flex w-full flex-col {isFullBleed ? 'map-flow overflow-hidden' : 'page-flow'}"
 			>
-				{#if data.loadSnapshots && !v1 && !dataIndependentRoute}
+				{#if data.loadSnapshots && !v1 && !dataIndependentRoute && !confirmsSubject}
 					<div class="mx-auto flex h-full max-w-2xl flex-col items-center justify-center gap-4 p-6">
 						<p>{data.provider?.labels[locale].city ?? data.providerId}</p>
 						<EdgeState

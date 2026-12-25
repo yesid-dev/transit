@@ -71,6 +71,13 @@ export async function listedIdentity(
 	return identityReading(state, state === 'available' && arrived !== null);
 }
 
+/** Ends with the request, or once nobody waits any more for what the confirmation asked. */
+export function confirmationSignal({ signal }: Request, started: number): AbortSignal {
+	const over = new AbortController();
+	setTimeout(() => over.abort(), CONFIRM_LIMIT_MS - (performance.now() - started));
+	return AbortSignal.any([signal, over.signal]);
+}
+
 /**
  * What the page knows of its subject when the boot budget ends. Anything a reload a moment later
  * would settle comes back as `confirming`: the page is drawn at once and waits for it.

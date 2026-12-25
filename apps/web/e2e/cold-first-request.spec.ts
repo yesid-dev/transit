@@ -121,21 +121,29 @@ for (const locale of ['en', 'fr'] as const) {
 		});
 	}
 
-	for (const [path, title, card] of [
+	const departure = fr ? /^Ligne 24, départ de 7\sh/u : 'Line 24, 07:00 departure';
+	const vehicle = fr ? /^Véhicule/ : /^Vehicle/;
+	for (const [path, mode, title, card] of [
+		['/departure/24-0-0700', 'record', departure, fr ? 'Arrêt par arrêt' : 'Stop by stop'],
 		[
 			'/departure/24-0-0700',
-			fr ? /^Ligne 24, départ de 7\sh/u : 'Line 24, 07:00 departure',
-			fr ? 'Arrêt par arrêt' : 'Stop by stop',
+			'live',
+			departure,
+			fr ? 'Prévisions communiquées' : 'Reported predictions',
 		],
 		[
 			'/vehicle/40067',
-			fr ? /^Véhicule/ : /^Vehicle/,
+			'record',
+			vehicle,
 			fr ? 'Interruptions de signalement' : 'Stopped reporting',
 		],
+		['/vehicle/99999', 'live', vehicle, fr ? 'Au bilan' : 'In the record'],
 	] as const) {
-		test(`${locale} ${path} opens before the Record says it exists, then fills in`, async ({
+		test(`${locale} ${path} (${mode}) opens before the Record says it exists, then fills in`, async ({
 			page,
 		}) => {
+			const pageErrors: Error[] = [];
+			page.on('pageerror', (error) => pageErrors.push(error));
 			const fixture = `detail:${randomUUID()}:identity`;
 			const hold = new URLSearchParams({ fixture });
 			await page.request.post(`${data}/__overview/hold?${hold}`, { failOnStatusCode: true });
@@ -144,10 +152,12 @@ for (const locale of ['en', 'fr'] as const) {
 			let before: number[][];
 			try {
 				const response = await page.goto(
-					`${prefix}${path}?provider=stm&frameMode=record&${dates}`,
+					`${prefix}${path}?provider=stm&frameMode=${mode}&${dates}`,
 					{ waitUntil: 'commit' },
 				);
 				expect(response?.status()).toBe(200);
+				// Nothing between the server and the reader may hold the first byte back.
+				expect(response?.headers()['cache-control']).toBe('no-store, no-transform');
 				await expect(heading).toHaveText(title);
 				await expect(waitingState(page)).toBeVisible();
 				await expect(noindex(page)).toHaveCount(0);
@@ -165,6 +175,7 @@ for (const locale of ['en', 'fr'] as const) {
 			expect((await places(page)).slice(0, compared)).toEqual(before.slice(0, compared));
 			await expect(noindex(page)).toHaveCount(0);
 			await expect(errorPage(page)).toHaveCount(0);
+			expect(pageErrors).toEqual([]);
 		});
 	}
 
@@ -173,20 +184,49 @@ for (const locale of ['en', 'fr'] as const) {
 		await page.clock.install();
 		const response = await page.goto(`${prefix}/trip/unavailable-trip?provider=stm`);
 		expect(response?.status()).toBe(200);
+		expect(response?.headers()['cache-control']).toBe('no-store, no-transform');
 		await expect(page.locator('html[data-hydrated]')).toBeAttached();
 		const heading = page.getByRole('heading', { level: 1 });
-		await expect(heading).toHaveText(fr ? 'Trajet unavailable-trip' : 'Trip unavailable-trip');
+		const name = fr ? 'Trajet unavailable-trip' : 'Trip unavailable-trip';
+		await expect(heading).toHaveText(name);
+		await expect(page).toHaveTitle(new RegExp(`^${name}`));
 		for (const [index, step] of steps.entries()) await jumpToAsk(page, asked, index + 1, step);
 		await expect(
 			page.getByText(
 				fr
-					? 'Transit n’a pas pu charger ce trajet pour le moment.'
-					: 'Transit could not load this trip right now.',
+					? 'Ce trajet n’a pas pu être chargé pour le moment.'
+					: 'This trip could not be loaded right now.',
+			),
+		).toBeVisible();
+		await expect(page.getByRole('button', { name: fr ? 'Réessayer' : 'Try again' })).toHaveCount(1);
+		// A Live page never blames the record.
+		await expect(
+			page.getByText(
+				fr
+					? 'Les signalements en direct sont temporairement indisponibles.'
+					: 'Live reports are temporarily unavailable.',
+			),
+		).toBeVisible();
+		expect(asked).toEqual(['identity', 'identity']);
+		await expect(errorPage(page)).toHaveCount(0);
+		await expect(page.locator('meta[name="robots"]')).toHaveCount(1);
+	});
+
+	test(`${locale} a trip whose live feed is hours late says so without asking again`, async ({
+		page,
+	}) => {
+		const asked = listenToAsks(page);
+		await page.goto(`${prefix}/trip/hours-late-trip?provider=stm`);
+		await expect(
+			page.getByText(
+				fr
+					? 'Ce trajet n’a pas pu être chargé pour le moment.'
+					: 'This trip could not be loaded right now.',
 			),
 		).toBeVisible();
 		await expect(page.getByRole('button', { name: fr ? 'Réessayer' : 'Try again' })).toHaveCount(1);
 		await expect(errorPage(page)).toHaveCount(0);
-		await expect(page.locator('meta[name="robots"]')).toHaveCount(1);
+		expect(asked).toEqual([]);
 	});
 
 	const lost = fr ? 'a 502 page' : 'no connection';
@@ -210,8 +250,8 @@ for (const locale of ['en', 'fr'] as const) {
 		await expect(
 			page.getByText(
 				fr
-					? 'Transit n’a pas pu charger cette ligne pour le moment.'
-					: 'Transit could not load this line right now.',
+					? 'Cette ligne n’a pas pu être chargée pour le moment.'
+					: 'This line could not be loaded right now.',
 			),
 		).toBeVisible();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(fr ? 'Ligne 24' : 'Line 24');
@@ -258,8 +298,8 @@ for (const locale of ['en', 'fr'] as const) {
 		await expect(
 			page.getByText(
 				fr
-					? 'Transit n’a pas pu charger ce départ pour le moment.'
-					: 'Transit could not load this departure right now.',
+					? 'Ce départ n’a pas pu être chargé pour le moment.'
+					: 'This departure could not be loaded right now.',
 			),
 		).toBeVisible();
 		await expect(errorPage(page)).toHaveCount(0);
@@ -342,8 +382,8 @@ for (const locale of ['en', 'fr'] as const) {
 		await expect(
 			page.getByText(
 				fr
-					? 'Transit n’a pas pu charger ce trajet pour le moment.'
-					: 'Transit could not load this trip right now.',
+					? 'Ce trajet n’a pas pu être chargé pour le moment.'
+					: 'This trip could not be loaded right now.',
 			),
 		).toBeVisible();
 		await expect(errorPage(page)).toHaveCount(0);
@@ -366,8 +406,8 @@ for (const locale of ['en', 'fr'] as const) {
 		const [, plain] = (await response.text()).match(/<noscript>(<p>.*?<\/p>)<\/noscript>/s) ?? [];
 		expect(plain).toContain(
 			fr
-				? 'Transit n’a pas pu charger cette ligne pour le moment.'
-				: 'Transit could not load this line right now.',
+				? 'Cette ligne n’a pas pu être chargée pour le moment.'
+				: 'This line could not be loaded right now.',
 		);
 		expect(plain).toContain(`href="${address.replaceAll('&', '&amp;')}"`);
 		expect(plain).toContain(fr ? 'Réessayer' : 'Try again');
@@ -392,15 +432,15 @@ for (const locale of ['en', 'fr'] as const) {
 			'/lines/unknown-entity',
 			fr ? 'Ligne unknown-entity' : 'Line unknown-entity',
 			fr
-				? 'Transit n’a pas pu charger cette ligne pour le moment.'
-				: 'Transit could not load this line right now.',
+				? 'Cette ligne n’a pas pu être chargée pour le moment.'
+				: 'This line could not be loaded right now.',
 		],
 		[
 			'/stop/57135',
 			fr ? 'Arrêt 57135' : 'Stop 57135',
 			fr
-				? 'Transit n’a pas pu charger cet arrêt pour le moment.'
-				: 'Transit could not load this stop right now.',
+				? 'Cet arrêt n’a pas pu être chargé pour le moment.'
+				: 'This stop could not be loaded right now.',
 		],
 	] as const) {
 		test(`${locale} ${path} says so in place when no answer comes, with one Try again`, async ({

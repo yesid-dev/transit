@@ -55,7 +55,7 @@ const harness = vi.hoisted(() => {
 	const runViewTransition = vi.fn(async () => {});
 	const updated = { current: false };
 	return {
-		setPath: (_pathname: string) => {},
+		setPath: (_pathname: string, _data?: object) => {},
 		shallowUrl: (_pathname: string) => {},
 		beforeNavigateCallbacks,
 		onNavigateCallbacks,
@@ -78,14 +78,14 @@ vi.mock('$app/state', async () => {
 		form: null,
 		state: {},
 	});
-	harness.setPath = (pathname: string) => {
+	harness.setPath = (pathname: string, data: object = {}) => {
 		page.set({
 			url: new URL(pathname, window.location.origin),
 			params: pathname.startsWith('/fr/') ? { lang: 'fr' } : {},
 			route: { id: '/[[lang=locale]]/legal' },
 			status: 200,
 			error: null,
-			data: {},
+			data,
 			form: null,
 			state: {},
 		});
@@ -302,6 +302,40 @@ it('names no canonical address while the city list is missing', () => {
 	renderRoot('/lines/24', 'en', null, true);
 	expect(links()).toBe(0);
 });
+
+it.each(['/departure/24-0-0700', '/vehicle/40067'])(
+	'leaves the wait and the reload to a Live page that is confirming its subject: %s',
+	async (path) => {
+		const { invalidateAll } = await import('$app/navigation');
+		vi.mocked(invalidateAll).mockClear();
+		harness.setPath(path);
+		const data = {
+			lang: 'en' as const,
+			v1: null,
+			v1Error: true,
+			loadSnapshots: true,
+			schedule: null,
+			routeTypes: [],
+			serverBoot: 'failed' as const,
+			providerId: parseCityId('stm'),
+			defaultProviderId: parseCityId('stm'),
+			provider: null,
+			providers: [],
+			discoveryError: true,
+			redirectHref: null,
+		};
+		// Any other Live page without its city says so, and loads again by itself.
+		const other = render(RootLayout, { props: { data, children } });
+		expect(other.queryByTestId('legal-child')).toBeNull();
+		expect(invalidateAll).toHaveBeenCalledOnce();
+		cleanup();
+		vi.mocked(invalidateAll).mockClear();
+		harness.setPath(path, { confirming: { from: '', to: '', identity: new Promise(() => {}) } });
+		const waiting = render(RootLayout, { props: { data, children } });
+		expect(waiting.getByTestId('legal-child')).toBeInTheDocument();
+		expect(invalidateAll).not.toHaveBeenCalled();
+	},
+);
 
 describe('root layout data-independent legal routes', () => {
 	it('resets the window on a new path but preserves query and history navigation', () => {

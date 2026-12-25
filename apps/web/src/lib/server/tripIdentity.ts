@@ -12,8 +12,8 @@ import { query, type EngineResult } from './engine.ts';
 import { cityQuestion } from './engineQuestion.ts';
 import type { IdentityReading } from './lateIdentity.ts';
 
-/** A feed this late does not catch up in the 20 s a page would wait for it. */
-const LONG_LATE_S = 10 * 60;
+/** A feed that stopped being fresh this long ago does not catch up in the 20 s a page would wait. */
+const LONG_LATE_MS = 10 * 60_000;
 
 export type FoundTrip =
 	| { kind: 'vehicle'; id: string }
@@ -22,8 +22,8 @@ export type FoundTrip =
 	| { kind: 'ended'; line: string | null | undefined }
 	| { kind: 'unknown' }
 	/**
-	 * The live feeds are late, busy or out of reach: a moment later they may know the trip, unless
-	 * the one that decides is already known to be long late.
+	 * A live feed is late, busy or out of reach: a moment later it may know the trip, unless every
+	 * such feed is already known to be long late.
 	 */
 	| { kind: 'unconfirmed'; late?: boolean };
 
@@ -42,20 +42,24 @@ export async function findTrip(
 	city: CityId,
 	provider: Pick<PublicCity, 'inputs'>,
 	visitorIp: string | null,
+	signal?: AbortSignal,
 ): Promise<FoundTrip> {
 	const tripQuestion = cityQuestion(city, '/live-trips');
 	tripQuestion.parameters.trip = id;
 	const { vehicle_positions, trip_updates } = provider.inputs;
 	const [positions, trips] = await Promise.all([
-		vehicle_positions ? query(cityQuestion(city, '/live'), captureSnapshotSchema, visitorIp) : null,
-		trip_updates ? query(tripQuestion, captureTripScopeSchema, visitorIp) : null,
+		vehicle_positions
+			? query(cityQuestion(city, '/live'), captureSnapshotSchema, visitorIp, false, signal)
+			: null,
+		trip_updates ? query(tripQuestion, captureTripScopeSchema, visitorIp, false, signal) : null,
 	]);
 	const now = Date.now();
 	const location = currentAnswer(positions, city);
 	const feed = location ? captureFamily(location, 'vehicle_positions') : undefined;
 	const captured = feed?.captured_at;
-	const located = captureFeedHealth(feed, now, { publishedAt: location?.published_at });
-	if (location && captured && located.state === 'live') {
+	const located = (at: number) =>
+		captureFeedHealth(feed, at, { publishedAt: location?.published_at });
+	if (location && captured && located(now).state === 'live') {
 		const vehicle = location.vehicle_positions?.find(
 			(row) =>
 				row.trip_id === id &&
@@ -67,28 +71,30 @@ export async function findTrip(
 		if (vehicle) return { kind: 'vehicle', id: vehicle.vehicle_id ?? vehicle.id };
 	}
 	const updates = currentAnswer(trips, city);
-	const reported = captureFeedHealth(
-		updates?.feed.family === 'trip_updates' ? updates.feed : undefined,
-		now,
-	);
+	const reported = (at: number) =>
+		captureFeedHealth(updates?.feed.family === 'trip_updates' ? updates.feed : undefined, at);
 	const trip =
-		reported.state === 'live' ? updates?.trip_updates.find((row) => row.trip_id === id) : undefined;
+		reported(now).state === 'live'
+			? updates?.trip_updates.find((row) => row.trip_id === id)
+			: undefined;
 	// GTFS-Realtime trip relationships CANCELED and DELETED.
 	if (trip?.relationship === 3 || trip?.relationship === 7)
 		return { kind: 'ended', line: trip.route_id };
 	if (trip) return { kind: 'reported', trip };
 	// Every feed the city publishes has to answer before a trip in none of them is called gone.
-	const deciding = trip_updates ? reported : located;
-	if ((vehicle_positions || trip_updates) && deciding.state !== 'live')
+	const published = [...(vehicle_positions ? [located] : []), ...(trip_updates ? [reported] : [])];
+	const silent = published.filter((health) => health(now).state !== 'live');
+	if (silent.length)
 		return {
 			kind: 'unconfirmed',
-			late: deciding.state === 'stale' && (deciding.age?.seconds ?? 0) > LONG_LATE_S,
+			// Stale ten minutes ago already, by the feed's own limits.
+			late: silent.every((health) => {
+				const before = health(now - LONG_LATE_MS);
+				return before.state === 'stale' && before.age !== null;
+			}),
 		};
-	// A trip seen earlier in the live positions ended; an ID never seen may be a typo.
-	const last =
-		positions?.kind === 'answer' && positions.answer.city === city
-			? positions.answer.vehicle_positions?.find((row) => row.trip_id === id && row.route_id)
-			: undefined;
+	// A trip only an old position names has ended; an ID in no current feed may be a typo.
+	const last = location?.vehicle_positions?.find((row) => row.trip_id === id && row.route_id);
 	return last ? { kind: 'ended', line: last.route_id } : { kind: 'unknown' };
 }
 

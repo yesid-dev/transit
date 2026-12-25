@@ -54,31 +54,31 @@ export const detailNotFoundCopy = {
 /** What a detail page says in place when its subject could not be confirmed for now. */
 export const detailUnavailableCopy = {
 	line: {
-		en: 'Transit could not load this line right now.',
-		fr: 'Transit n’a pas pu charger cette ligne pour le moment.',
+		en: 'This line could not be loaded right now.',
+		fr: 'Cette ligne n’a pas pu être chargée pour le moment.',
 	},
 	stop: {
-		en: 'Transit could not load this stop right now.',
-		fr: 'Transit n’a pas pu charger cet arrêt pour le moment.',
+		en: 'This stop could not be loaded right now.',
+		fr: 'Cet arrêt n’a pas pu être chargé pour le moment.',
 	},
 	departure: {
-		en: 'Transit could not load this departure right now.',
-		fr: 'Transit n’a pas pu charger ce départ pour le moment.',
+		en: 'This departure could not be loaded right now.',
+		fr: 'Ce départ n’a pas pu être chargé pour le moment.',
 	},
 	vehicle: {
-		en: 'Transit could not load this vehicle right now.',
-		fr: 'Transit n’a pas pu charger ce véhicule pour le moment.',
+		en: 'This vehicle could not be loaded right now.',
+		fr: 'Ce véhicule n’a pas pu être chargé pour le moment.',
 	},
 	trip: {
-		en: 'Transit could not load this trip right now.',
-		fr: 'Transit n’a pas pu charger ce trajet pour le moment.',
+		en: 'This trip could not be loaded right now.',
+		fr: 'Ce trajet n’a pas pu être chargé pour le moment.',
 	},
 } as const;
 
 export type ConfirmedDetail = keyof typeof detailUnavailableCopy;
 
 /** The not-found words of a detail page, by its subject. */
-export function detailMissingCopy(kind: ConfirmedDetail, locale: Locale) {
+export function detailMissingCopy(kind: Exclude<ConfirmedDetail, 'trip'>, locale: Locale) {
 	switch (kind) {
 		case 'line':
 			return detailNotFoundCopy.LINE_NOT_FOUND[locale];
@@ -88,8 +88,6 @@ export function detailMissingCopy(kind: ConfirmedDetail, locale: Locale) {
 			return detailNotFoundCopy.DEPARTURE_NOT_FOUND[locale];
 		case 'vehicle':
 			return detailNotFoundCopy.VEHICLE_NOT_FOUND[locale];
-		case 'trip':
-			return errorPageCopy[locale].tripUnavailable;
 	}
 }
 

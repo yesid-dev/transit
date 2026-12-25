@@ -708,9 +708,7 @@
 			? { shape: { shape: 'answer', actions: false, stamp: false }, live: true }
 			: { shape: 'answer' }}
 		{heading}
-	>
-		{@render content()}
-	</ConfirmSubject>
+	/>
 {:else}
 	{@render content()}
 {/if}

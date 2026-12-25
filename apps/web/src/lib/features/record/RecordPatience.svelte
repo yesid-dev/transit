@@ -11,7 +11,7 @@
 		setRecordRetry,
 		setRecordRetryWindow,
 	} from './recordPatience.ts';
-	import { recordConnection } from './recordText.ts';
+	import { liveUnavailable, recordConnection } from './recordText.ts';
 	import { screenWaitingWords } from './recordWaiting.ts';
 
 	let {
@@ -130,7 +130,7 @@
 			role="status"
 			presentation="card"
 			tone="warning"
-			title={recordConnection.unreachable[locale]}
+			title={(mode === 'live' ? liveUnavailable : recordConnection.unreachable)[locale]}
 		>
 			{#snippet action()}
 				<Button type="button" size="sm" class="min-h-11 min-w-11" onclick={tryAgain}>

@@ -3,6 +3,7 @@ import { createRawSnippet, type ComponentProps } from 'svelte';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { IdentityReading } from '#lib/server/lateIdentity.ts';
 import { parseCityId } from '#lib/engine/cityId.ts';
+
 import ConfirmSubjectCutHarness from './ConfirmSubjectCutHarness.svelte';
 import ConfirmSubjectHarness from './ConfirmSubjectHarness.svelte';
 
@@ -94,7 +95,7 @@ it('loads the page again when what it was built without has arrived, and stops a
 		await vi.advanceTimersByTimeAsync(1);
 	}
 	expect(reloadPage).toHaveBeenCalledTimes(3);
-	expect(screen.getByText('Transit could not load this line right now.')).toBeInTheDocument();
+	expect(screen.getByText('This line could not be loaded right now.')).toBeInTheDocument();
 	screen.getByRole('button', { name: 'Try again' }).click();
 	await vi.advanceTimersByTimeAsync(1);
 	expect(reloadPage).toHaveBeenCalledTimes(4);
@@ -120,7 +121,7 @@ it('shows no failure to a visitor who is leaving while the page reloads', async 
 	reloadPage.mockResolvedValue(false);
 	const { unmount } = render(ConfirmSubjectHarness, subject(Promise.resolve(available(true))));
 	await vi.advanceTimersByTimeAsync(1);
-	expect(screen.queryByText('Transit could not load this line right now.')).toBeNull();
+	expect(screen.queryByText('This line could not be loaded right now.')).toBeNull();
 	unmount();
 	leaving.resolve();
 	await vi.advanceTimersByTimeAsync(1);
@@ -158,7 +159,7 @@ it('loads the page again when the visitor stayed after all, once the last click 
 	second.reject(new Error('navigation cancelled'));
 	await vi.advanceTimersByTimeAsync(1);
 	expect(reloadPage).toHaveBeenCalledTimes(2);
-	expect(screen.queryByText('Transit could not load this line right now.')).toBeNull();
+	expect(screen.queryByText('This line could not be loaded right now.')).toBeNull();
 	expect(reportClientError).not.toHaveBeenCalled();
 });
 
@@ -169,7 +170,7 @@ it('says so at once when what could answer is known to be hours late', async () 
 	};
 	const { rerender } = render(ConfirmSubjectHarness, subject(Promise.resolve(late)));
 	await vi.advanceTimersByTimeAsync(1);
-	expect(screen.getByText('Transit could not load this line right now.')).toBeInTheDocument();
+	expect(screen.getByText('This line could not be loaded right now.')).toBeInTheDocument();
 	expect(reloadPage).not.toHaveBeenCalled();
 	expect(reportClientError).toHaveBeenCalledExactlyOnceWith(
 		expect.objectContaining({ name: 'detail_page_unanswered' }),
@@ -177,13 +178,51 @@ it('says so at once when what could answer is known to be hours late', async () 
 	screen.getByRole('button', { name: 'Try again' }).click();
 	await vi.advanceTimersByTimeAsync(1);
 	expect(reloadPage).toHaveBeenCalledTimes(1);
-	expect(screen.queryByText('Transit could not load this line right now.')).toBeNull();
+	expect(screen.queryByText('This line could not be loaded right now.')).toBeNull();
 	// Still late: it says so again, with its Try again.
 	await rerender(subject(Promise.resolve({ ...late })));
 	await vi.advanceTimersByTimeAsync(1);
-	expect(screen.getByText('Transit could not load this line right now.')).toBeInTheDocument();
+	expect(screen.getByText('This line could not be loaded right now.')).toBeInTheDocument();
 	expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1);
 	expect(reloadPage).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+	['en', 'record', 'The record is temporarily unavailable.'],
+	['fr', 'record', 'Le bilan est temporairement indisponible.'],
+	['en', 'live', 'Live reports are temporarily unavailable.'],
+	['fr', 'live', 'Les signalements en direct sont temporairement indisponibles.'],
+] as const)(
+	'names what is unavailable beside Try again (%s, %s)',
+	async (locale, view, sentence) => {
+		language.value = locale;
+		reloadPage.mockResolvedValue(false);
+		render(ConfirmSubjectHarness, { ...subject(Promise.resolve(available(true))), view });
+		await vi.advanceTimersByTimeAsync(1);
+		expect(screen.getByText(sentence)).toBeInTheDocument();
+	},
+);
+
+it.each([
+	['en', '404 · This line could not be found'],
+	['fr', '404 · Cette ligne est introuvable'],
+] as const)('names the page as not found once that is certain (%s)', async (locale, expected) => {
+	language.value = locale;
+	const identity = Promise.withResolvers<IdentityReading>();
+	render(ConfirmSubjectHarness, subject(identity.promise));
+	await vi.advanceTimersByTimeAsync(1);
+	expect(screen.getByTestId('page-title')).toHaveTextContent(/^$/);
+	identity.resolve({ kind: 'answer', answer: { state: 'missing' } });
+	await vi.advanceTimersByTimeAsync(1);
+	expect(screen.getByTestId('page-title')).toHaveTextContent(expected);
+});
+
+it('gives way to the loaded page while the layout still reads its title', async () => {
+	const { rerender } = render(ConfirmSubjectHarness, subject(Promise.resolve(available(true))));
+	await vi.advanceTimersByTimeAsync(1);
+	await rerender({ ...subject(new Promise(() => {})), confirming: undefined as never });
+	expect(screen.getByText('The loaded page')).toBeInTheDocument();
+	expect(screen.getByTestId('page-title')).toHaveTextContent(/^$/);
 });
 
 it('leaves no timer behind once it has its answer or is gone', async () => {
@@ -208,7 +247,7 @@ it.each([
 	render(ConfirmSubjectHarness, subject(Promise.resolve(available(true))));
 	await vi.advanceTimersByTimeAsync(1);
 	expect(reloadPage).toHaveBeenCalledTimes(1);
-	expect(screen.getByText('Transit could not load this line right now.')).toBeInTheDocument();
+	expect(screen.getByText('This line could not be loaded right now.')).toBeInTheDocument();
 	expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1);
 	expect(reportClientError).toHaveBeenCalledExactlyOnceWith({
 		kind: 'app',
@@ -219,8 +258,8 @@ it.each([
 });
 
 it.each([
-	['en', 'Transit could not load this line right now.', 'Try again'],
-	['fr', 'Transit n’a pas pu charger cette ligne pour le moment.', 'Réessayer'],
+	['en', 'This line could not be loaded right now.', 'Try again'],
+	['fr', 'Cette ligne n’a pas pu être chargée pour le moment.', 'Réessayer'],
 ] as const)(
 	'asks again after 5 s, then 15 s, then says so in place with one Try again (%s)',
 	async (locale, sentence, retry) => {

@@ -51,5 +51,9 @@ describe('error page shared copy', () => {
 
 	it('uses the generic error heading for non-404 statuses', () => {
 		expect(errorDocumentHead(500, 'en').title).toBe('500 · This page could not load');
+		expect(errorDocumentHead(503, 'fr')).toEqual({
+			title: '503 · Cette page n’a pas pu se charger',
+			description: 'Réessayez ou revenez à l’aperçu.',
+		});
 	});
 });

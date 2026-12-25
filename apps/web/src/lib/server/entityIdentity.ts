@@ -22,7 +22,10 @@ import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 
 export type { BlockId, CityId, LineId, StopId, TripId, VehicleId };
 export type EntityIdentity = 'available' | 'missing' | 'unconfirmed';
-export type IdentityScope = Pick<EnginePeriod, 'city' | 'visitorIp'>;
+export type IdentityScope = Pick<EnginePeriod, 'city' | 'visitorIp'> & {
+	/** Ends the questions a check asks once nobody waits for it. */
+	signal?: AbortSignal;
+};
 
 export { parseCityId, validCityId } from '#lib/engine/cityId.ts';
 
@@ -67,7 +70,8 @@ export function archivePeriod(clock: FrameClock, scope: IdentityScope): EnginePe
 	const earliest = new Date(Date.parse(to) - (MAX_RECORD_DAYS - 1) * 86_400_000)
 		.toISOString()
 		.slice(0, 10);
-	return start > to ? null : { ...scope, from: earliest > start ? earliest : start, to };
+	const { city, visitorIp } = scope;
+	return start > to ? null : { city, visitorIp, from: earliest > start ? earliest : start, to };
 }
 
 type ArchivedEntityIdMap = {
@@ -94,6 +98,8 @@ export async function archivedIdentity<K extends keyof ArchivedEntityIdMap>(
 	const result = await getRecordAnswer(
 		{ path: '/measure', parameters: { ...lookups[kind], [kind]: id } },
 		period,
+		undefined,
+		scope.signal,
 	).catch(() => null);
 	if (result?.kind !== 'answer' || result.answer.form !== 'series') return 'unconfirmed';
 	const match = result.answer.cells.find(({ key }) => key[kind] === id);
@@ -170,7 +176,6 @@ export async function vehicleIdentity(
 	scope: IdentityScope,
 	tracked: boolean | undefined,
 	readLive: () => Promise<CaptureSnapshot | null>,
-	signal?: AbortSignal,
 	onLabel?: (label: string) => void,
 ): Promise<EntityIdentity> {
 	const started = performance.now();
@@ -182,7 +187,7 @@ export async function vehicleIdentity(
 				onLabel(label);
 			}
 		: undefined;
-	const recent = getCachedVehicleIndex(scope.city, scope.visitorIp, signal).then(
+	const recent = getCachedVehicleIndex(scope.city, scope.visitorIp, scope.signal).then(
 		(result): EntityIdentity => {
 			if (
 				result.kind !== 'answer' ||
@@ -216,7 +221,7 @@ export async function vehicleIdentity(
 		if (reportLabel && liveMissingLabel && !labelSeen) await checks[1];
 		return 'available';
 	}
-	if (!evidence.includes('missing')) return 'unconfirmed';
+	// The Record can still say yes. Only current positions let its no count.
 	const archive = await archivedIdentity('vehicle', id, clock, scope, reportLabel);
 	return archive === 'missing' && evidence[0] !== 'missing' ? 'unconfirmed' : archive;
 }
