@@ -21,13 +21,13 @@ licence:
   terms_url: https://www.durham.ca/regional-government/access-to-information/open-data/
   review: accepted
 download_licence:
-  checked_on: "2026-12-05"
+  checked_on: "2026-12-25"
   name:
     en: "Region of Durham Open Data Licence v1.0"
     fr: "Licence de données ouvertes de la Région de Durham v1.0"
   attribution:
-    en: "Contains information licensed under the Region of Durham Open Data Licence v1.0."
-    fr: "Contient de l'information visée par la Licence de données ouvertes de la Région de Durham v1.0."
+    en: "Contains public sector information made available under The Regional Municipality of Durham's Open Data Licence."
+    fr: "Contient des renseignements du secteur public mis à disposition selon la Licence de données ouvertes de la Municipalité régionale de Durham."
   url:
     en: https://www.durham.ca/regional-government/access-to-information/open-data/
     fr: https://www.durham.ca/regional-government/access-to-information/open-data/
@@ -39,8 +39,8 @@ download_licence:
     fr: "transitstats.ca est indépendant de la Municipalité régionale de Durham et de Durham Region Transit (DRT). Aucun de ces organismes ne commandite ni n'approuve transitstats.ca."
   source: {en: "Durham Region Transit (DRT)", fr: "de Durham Region Transit (DRT)"}
 attribution:
-  en: Contains information licensed under the Region of Durham Open Data Licence v1.0.
-  fr: Contient de l'information visée par la Licence de données ouvertes de la Région de Durham v1.0.
+  en: Contains public sector information made available under The Regional Municipality of Durham's Open Data Licence.
+  fr: Contient des renseignements du secteur public mis à disposition selon la Licence de données ouvertes de la Municipalité régionale de Durham.
 reading_population: vehicle_evidence
 alert_links:
   en: https://www.durhamregiontransit.com/news/service-alerts-and-detours/

@@ -73,21 +73,21 @@ export function roadmapEntries(networks: RoadmapNetworks): readonly RoadmapEntry
 			'fr',
 		);
 		upcoming.push({
-			id: 'dec-25-networks',
+			id: 'next-networks',
 			state: 'in-progress',
 			title: {
-				en:
-					count === 1
-						? 'One more licensed network (target: December 25, 2026)'
-						: `${count} more licensed networks (target: December 25, 2026)`,
-				fr:
-					count === 1
-						? 'Un nouveau réseau sous licence ouverte (cible\u00a0: 25 décembre 2026)'
-						: `${count} nouveaux réseaux sous licence ouverte (cible\u00a0: 25 décembre 2026)`,
+				en: count === 1 ? 'One more network, coming next' : `${count} more networks, coming next`,
+				fr: count === 1 ? 'Un autre réseau, bientôt' : `${count} autres réseaux, bientôt`,
 			},
 			description: {
-				en: `${count === 1 ? 'One network' : `${count} networks`} with confirmed open-data licences ${count === 1 ? 'is' : 'are'} recording privately to build an initial week of history before going public with live maps, historical records and downloadable Parquet files: ${listEn}.`,
-				fr: `${count === 1 ? 'Un réseau disposant' : `${count} réseaux disposant`} d’une licence de données ouvertes confirmée ${count === 1 ? 'enregistre' : 'enregistrent'} déjà leurs données en privé pour bâtir une première semaine d’historique avant d’être publiés avec leur carte en direct, leur bilan et leurs fichiers Parquet téléchargeables\u00a0: ${listFr}.`,
+				en:
+					count === 1
+						? `${listEn} is recording privately while we finish the last checks. It goes public with its live map, its record and its downloads.`
+						: `${listEn} are recording privately while we finish the last checks. Each one goes public with its live map, its record and its downloads.`,
+				fr:
+					count === 1
+						? `${listFr} enregistre déjà ses données en privé pendant les dernières vérifications. Il sera publié avec sa carte en direct, son bilan et ses téléchargements.`
+						: `${listFr} enregistrent déjà leurs données en privé pendant les dernières vérifications. Chacun sera publié avec sa carte en direct, son bilan et ses téléchargements.`,
 			},
 		});
 	}
@@ -102,21 +102,21 @@ export function roadmapEntries(networks: RoadmapNetworks): readonly RoadmapEntry
 			'fr',
 		);
 		upcoming.push({
-			id: 'jan-8-networks',
+			id: 'pending-networks',
 			state: 'in-progress',
 			title: {
-				en:
-					count === 1
-						? 'One more Canadian network (target: January 8, 2027)'
-						: `${count} more Canadian networks (target: January 8, 2027)`,
-				fr:
-					count === 1
-						? 'Un autre réseau canadien (cible\u00a0: 8 janvier 2027)'
-						: `${count} autres réseaux canadiens (cible\u00a0: 8 janvier 2027)`,
+				en: count === 1 ? 'One more Canadian network' : `${count} more Canadian networks`,
+				fr: count === 1 ? 'Un autre réseau canadien' : `${count} autres réseaux canadiens`,
 			},
 			description: {
-				en: `${count === 1 ? 'One additional network is' : `${count} additional networks across Ontario, Alberta and Québec are`} recording privately while we confirm open-data licences with each transit operator: ${listEn}. Any network without a confirmed open-data licence at launch will still publish its live map and reliability record, with a clear no-redistribution notice on its download page until a licence is published.`,
-				fr: `${count === 1 ? 'Un réseau supplémentaire enregistre' : `${count} réseaux supplémentaires en Ontario, en Alberta et au Québec enregistrent`} déjà leurs données en privé pendant que nous confirmons leurs licences de données ouvertes auprès de chaque société de transport\u00a0: ${listFr}. Tout réseau sans licence ouverte confirmée au lancement aura tout de même sa carte en direct et son bilan de fiabilité, avec un avis transparent de non-redistribution sur sa page de téléchargement en attendant une licence.`,
+				en:
+					count === 1
+						? `One network is recording privately while we ask its operator to confirm that its data may be reused: ${listEn}. It goes public once its operator says yes.`
+						: `${count} networks across Ontario, Alberta and Québec are recording privately while we ask each operator to confirm that its data may be reused: ${listEn}. Each one goes public once its operator says yes.`,
+				fr:
+					count === 1
+						? `Un réseau enregistre déjà ses données en privé pendant que nous demandons à sa société de transport de confirmer la réutilisation de ses données\u00a0: ${listFr}. Il sera publié dès qu’elle dira oui.`
+						: `${count} réseaux en Ontario, en Alberta et au Québec enregistrent déjà leurs données en privé pendant que nous demandons à chaque société de transport de confirmer la réutilisation de ses données\u00a0: ${listFr}. Chacun sera publié dès qu’elle dira oui.`,
 			},
 		});
 	}
@@ -138,7 +138,7 @@ export const ROADMAP_STATES: readonly RoadmapState[] = ['done', 'in-progress', '
 
 export const roadmapCopy = defineCopy({
 	en: {
-		introduction: `What ${PRODUCT_NAME} does today, what is being built and what comes next. Target launch dates depend on feed checks.`,
+		introduction: `What ${PRODUCT_NAME} does today, what is being built and what comes next.`,
 		states: {
 			done: 'Available now',
 			'in-progress': 'In progress',
@@ -155,7 +155,7 @@ export const roadmapCopy = defineCopy({
 		},
 	},
 	fr: {
-		introduction: `Ce que ${PRODUCT_NAME} fait aujourd’hui, ce qui est en cours et ce qui suit. Les dates visées dépendent de la vérification des flux.`,
+		introduction: `Ce que ${PRODUCT_NAME} fait aujourd’hui, ce qui est en cours et ce qui suit.`,
 		states: {
 			done: 'Disponible maintenant',
 			'in-progress': 'En cours',
@@ -256,12 +256,12 @@ export const ROADMAP_ENTRIES: readonly RoadmapEntry[] = [
 		id: 'canada',
 		state: 'done',
 		title: {
-			en: '39 transit networks, from coast to coast',
-			fr: '39 réseaux de transport, d’un océan à l’autre',
+			en: '45 transit networks, from coast to coast',
+			fr: '45 réseaux de transport, d’un océan à l’autre',
 		},
 		description: {
-			en: 'Three networks came first. 36 more now have their live map, their diagnostics, their notices where published and a daily record that began on their first full day and grows every day.',
-			fr: 'Trois réseaux ont été les premiers. 36 autres ont maintenant leur carte en direct, leurs diagnostics, leurs avis lorsqu’ils sont publiés et un bilan quotidien qui a commencé à leur première journée complète et s’allonge chaque jour.',
+			en: 'Three networks came first. 42 more now have their live map, their diagnostics, their notices where published and a daily record that began on their first full day and grows every day.',
+			fr: 'Trois réseaux ont été les premiers. 42 autres ont maintenant leur carte en direct, leurs diagnostics, leurs avis lorsqu’ils sont publiés et un bilan quotidien qui a commencé à leur première journée complète et s’allonge chaque jour.',
 		},
 		screens: ['overview', 'map', 'download'],
 	},

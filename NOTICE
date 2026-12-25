@@ -79,11 +79,14 @@ regional bus sector manifests
 [`exo_lrrs.yaml`](apps/db/config/providers/exo_lrrs.yaml),
 [`exo_mrclasso.yaml`](apps/db/config/providers/exo_mrclasso.yaml),
 [`exo_mrclm.yaml`](apps/db/config/providers/exo_mrclm.yaml), and
-[`exo_omitsju.yaml`](apps/db/config/providers/exo_omitsju.yaml)), all of which are
-public, plus [`belleville.yaml`](apps/db/config/providers/belleville.yaml),
-[`burlington.yaml`](apps/db/config/providers/burlington.yaml),
-[`cornwall.yaml`](apps/db/config/providers/cornwall.yaml),
+[`exo_omitsju.yaml`](apps/db/config/providers/exo_omitsju.yaml)),
 [`gotransit.yaml`](apps/db/config/providers/gotransit.yaml),
+[`upexpress.yaml`](apps/db/config/providers/upexpress.yaml),
+[`burlington.yaml`](apps/db/config/providers/burlington.yaml),
+[`saskatoon.yaml`](apps/db/config/providers/saskatoon.yaml),
+[`cornwall.yaml`](apps/db/config/providers/cornwall.yaml), and
+[`roam.yaml`](apps/db/config/providers/roam.yaml), all of which are
+public, plus [`belleville.yaml`](apps/db/config/providers/belleville.yaml),
 [`linter.yaml`](apps/db/config/providers/linter.yaml),
 [`medicinehat.yaml`](apps/db/config/providers/medicinehat.yaml),
 [`montcalm.yaml`](apps/db/config/providers/montcalm.yaml),
@@ -92,15 +95,12 @@ public, plus [`belleville.yaml`](apps/db/config/providers/belleville.yaml),
 [`northbay.yaml`](apps/db/config/providers/northbay.yaml),
 [`ontarionorthland.yaml`](apps/db/config/providers/ontarionorthland.yaml),
 [`pierredesaurel.yaml`](apps/db/config/providers/pierredesaurel.yaml),
-[`roam.yaml`](apps/db/config/providers/roam.yaml),
 [`rouynnoranda.yaml`](apps/db/config/providers/rouynnoranda.yaml),
 [`saguenay.yaml`](apps/db/config/providers/saguenay.yaml),
-[`saskatoon.yaml`](apps/db/config/providers/saskatoon.yaml),
 [`sjsr.yaml`](apps/db/config/providers/sjsr.yaml),
 [`stl.yaml`](apps/db/config/providers/stl.yaml),
 [`sudbury.yaml`](apps/db/config/providers/sudbury.yaml),
-[`translink.yaml`](apps/db/config/providers/translink.yaml),
-[`upexpress.yaml`](apps/db/config/providers/upexpress.yaml), and
+[`translink.yaml`](apps/db/config/providers/translink.yaml), and
 [`woodbuffalo.yaml`](apps/db/config/providers/woodbuffalo.yaml),
 which remain in private capture (`stage: capturing`).
 
@@ -113,7 +113,7 @@ Transit-agency data and marks remain their owners' material under their
 applicable terms and configured attribution:
 
 - [STM developer conditions](https://www.stm.info/fr/a-propos/developpeurs/condition-dutilisation), including CC BY 4.0;
-- [Open Government Licence – City of Ottawa](https://ottawa.ca/en/city-hall/open-transparent-and-accountable-government/open-data/open-data-licence-version-20);
+- [Open Government Licence – City of Ottawa](https://ottawa.ca/en/city-hall/open-transparent-and-accountable-government/open-data/open-data-licence-version-20) for OC Transpo. Its live feeds are also governed by the [OC Transpo developer terms](https://www.octranspo.com/en/plan-your-trip/travel-tools/developers/dev-terms/);
 - [STO open-data conditions](https://www.sto.ca/en/business/developer-space-open-data/terms-of-use-stos-open-data-and-api-key/). STO data is published with the exact bilingual statement and the source-data update date its terms require;
 - [Region of Waterloo Open Data Licence v2.0](https://www.regionofwaterloo.ca/government-and-council/transparency-and-accountability/open-data/) for Grand River Transit (GRT);
 - [Creative Commons Attribution 4.0 International](https://www.donneesquebec.ca/licence/#cc-by) for the Société de transport de Sherbrooke (STS);
@@ -126,13 +126,18 @@ applicable terms and configured attribution:
 - [City of Hamilton Open Data Licence](https://www.hamilton.ca/city-council/data-maps/open-data/open-data-licence-terms-and-conditions) for Hamilton Street Railway (HSR). Contains public sector Data made available under the City of Hamilton’s Open Data Licence;
 - [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) via [City of Brampton ArcGIS item](https://brampton.maps.arcgis.com/home/item.html?id=a355aabd5a8c490186bdce559c9c75fb) for Brampton Transit. Contains Brampton Transit data made available under CC BY 4.0;
 - [Region of Durham Open Data Licence v1.0](https://www.durham.ca/regional-government/access-to-information/open-data/) for Durham Region Transit (DRT);
-- [City of Kingston Open Data Licence 1.0](https://www.cityofkingston.ca/media/wtpgpkb0/gis_license_opendata.pdf) for Kingston Transit. Contains information licensed under the Open Data Licence - City of Kingston;
+- [City of Kingston Open Data Licence 1.0](https://www.cityofkingston.ca/media/wtpgpkb0/gis_license_opendata.pdf) via [City of Kingston Open Data](https://opendatakingston.cityofkingston.ca/) for Kingston Transit. Contains information licensed under the Open Data Licence - City of Kingston;
 - [BC Transit Open Data Terms of Use](https://www.bctransit.com/open-data/terms-of-use/) for BC Transit (Victoria Regional, Kelowna Regional, Regional District of Nanaimo, Kamloops, Prince George, Central Fraser Valley, Whistler, Comox Valley, and Squamish). Data provided by BC Transit; BC Transit marks and logos are not used;
-- [City of Mississauga Open Data](https://data.mississauga.ca/) and [Terms of Use PDF](http://www5.mississauga.ca/research_catalogue/CityofMississauga_TermsofUse.pdf) for MiWay (City of Mississauga);
+- [City of Mississauga Open Data](https://data.mississauga.ca/) and [Terms of Use PDF](https://mississauga.maps.arcgis.com/sharing/rest/content/items/961c790805c14d8da258ec91bf4117e3/data) for MiWay (City of Mississauga);
 - [LTC Open Data Terms of Use](https://www.londontransit.ca/open-data/ltcs-open-data-terms-of-use/) for London Transit Commission (LTC);
 - [Open Government Licence - City of Guelph v2.0](https://explore.guelph.ca/pages/open-data-license) for Guelph Transit. Contains information licensed under the Open Government Licence - City of Guelph;
 - [Barrie GTFS Licence](https://www.barrie.ca/services-payments/transportation-parking/barrie-transit/barrie-gtfs) for Barrie Transit (City of Barrie). Barrie Transit trademarks and logos are not used;
-- [The Corporation of the City of Thunder Bay Open Data Licence 1.0 (archived PDF)](https://web.archive.org/web/20230720024445/https://www.thunderbay.ca/en/city-services/resources/City-of-Thunder-Bay-Open-Data-Licence.pdf) via [Thunder Bay Open Data](https://opendata.thunderbay.ca/) for Thunder Bay Transit (City of Thunder Bay). Contains information licensed under the Open Data Licence - The Corporation of the City of Thunder Bay.
+- [The Corporation of the City of Thunder Bay Open Data Licence 1.0 (archived PDF)](https://web.archive.org/web/20230720024445/https://www.thunderbay.ca/en/city-services/resources/City-of-Thunder-Bay-Open-Data-Licence.pdf) via [Thunder Bay Open Data](https://opendata.thunderbay.ca/) for Thunder Bay Transit (City of Thunder Bay). Contains information licensed under the Open Data Licence - The Corporation of the City of Thunder Bay;
+- [Open Government Licence - Ontario - Metrolinx](https://assets.metrolinx.com/image/upload/v1663237565/Documents/Metrolinx/Open-Government-Licence-Ontario-Metrolinx.pdf) ([French](https://assets.metrolinx.com/image/upload/v1663240408/Documents/Metrolinx/Open-Government-Licence-Ontario-Metrolinx-FR.pdf)) via [Metrolinx Open Data](https://www.metrolinx.com/en/about-us/open-data) for GO Transit and UP Express (Metrolinx). Contains information licensed under the Open Government Licence - Ontario - Metrolinx. Metrolinx names, crests, logos, trademarks and official marks are not used;
+- [City of Burlington Open Data Terms of Use](https://opendata.burlington.ca/opendata-terms-of-use/City%20of%20Burlington%20-%20Open%20Data%20Terms%20of%20Use.pdf) for Burlington Transit (City of Burlington). Contains data publicly available from the City of Burlington under the City of Burlington Open Data Terms of Use; City of Burlington marks and logos are not used;
+- [City of Saskatoon Open Data](https://www.saskatoon.ca/services-residents/connect-your-city/open-data) and its [transit data page](https://www.saskatoon.ca/moving-around/transit/open-data-saskatoon-transit) for Saskatoon Transit (City of Saskatoon). Contains open data from the City of Saskatoon;
+- [Open Government Licence - City of Cornwall](https://www.cornwall.ca/media/5i0aznnd/city-of-cornwall-open-government-licence.pdf) via [City of Cornwall Open Data](https://www.cornwall.ca/en/government-council/opendata/) for Cornwall Transit (City of Cornwall). Contains information licensed under the Open Government Licence - City of Cornwall. City of Cornwall symbols, marks and logos are not used;
+- [Open Government Licence - Bow Valley Regional Transit Commission (Version 2.0)](https://roamtransit.com/about-us/roam-transit-gtfs-feed/) for Roam Transit (Bow Valley Regional Transit Services Commission). Contains information licensed under the Open Government Licence - Bow Valley Regional Transit Commission. Roam and Commission logos and trademarks are not used.
 
 transitstats.ca is independent and is not affiliated with those agencies.
 
@@ -140,21 +145,16 @@ Additional in-repository provider manifests in private capture (`stage: capturin
 not publicly served) remain their owners' material under their applicable licences
 and configured attribution:
 
-- [`gotransit.yaml`](apps/db/config/providers/gotransit.yaml) (GO Transit, Metrolinx) and [`upexpress.yaml`](apps/db/config/providers/upexpress.yaml) (UP Express, Metrolinx): [Open Government Licence - Ontario - Metrolinx](https://assets.metrolinx.com/image/upload/v1663237565/Documents/Metrolinx/Open-Government-Licence-Ontario-Metrolinx.pdf) ([French](https://assets.metrolinx.com/image/upload/v1663240408/Documents/Metrolinx/Open-Government-Licence-Ontario-Metrolinx-FR.pdf)) via [Metrolinx Open Data](https://www.metrolinx.com/en/about-us/open-data). Contains information licensed under the Open Government Licence - Ontario - Metrolinx; Metrolinx names, crests, logos, trademarks and official marks are not used.
 - [`translink.yaml`](apps/db/config/providers/translink.yaml) (TransLink, Metro Vancouver): [TransLink Open API Terms of Use](https://www.translink.ca/about-us/doing-business-with-translink/app-developer-resources/terms-of-use). Some of the data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service. TransLink's domain name, trade-marks and official marks are not used.
-- [`burlington.yaml`](apps/db/config/providers/burlington.yaml) (Burlington Transit): [City of Burlington Open Data Terms of Use](https://opendata.burlington.ca/opendata-terms-of-use/City%20of%20Burlington%20-%20Open%20Data%20Terms%20of%20Use.pdf). Contains data publicly available from the City of Burlington under these Terms of Use; City of Burlington marks and logos are not used.
-- [`saskatoon.yaml`](apps/db/config/providers/saskatoon.yaml) (Saskatoon Transit): [City of Saskatoon Open Data](https://www.saskatoon.ca/services-residents/connect-your-city/open-data). Contains open data from the City of Saskatoon.
-- [`cornwall.yaml`](apps/db/config/providers/cornwall.yaml) (Cornwall Transit, City of Cornwall): [Open Government Licence - City of Cornwall](https://www.cornwall.ca/media/5i0aznnd/city-of-cornwall-open-government-licence.pdf) via [City of Cornwall Open Data](https://www.cornwall.ca/en/government-council/opendata/). Contains information licensed under the Open Government Licence - City of Cornwall; City of Cornwall symbols, marks and logos are not used.
-- [`roam.yaml`](apps/db/config/providers/roam.yaml) (Roam Transit, Bow Valley Regional Transit Services Commission): [Open Government Licence - Bow Valley Regional Transit Commission (Version 2.0)](https://roamtransit.com/about-us/roam-transit-gtfs-feed/). Contains information licensed under the Open Government Licence - Bow Valley Regional Transit Commission; Roam and Commission logos and trademarks are not used.
 - [`belleville.yaml`](apps/db/config/providers/belleville.yaml) (Belleville Transit): municipal feeds on Metrolinx's Consat TMix host, kept in private capture pending confirmation of reuse terms (`review: pending`; the [Metrolinx open data](https://www.metrolinx.com/en/about-us/open-data) licence covers GO Transit and UP Express only).
 - [`sudbury.yaml`](apps/db/config/providers/sudbury.yaml) (Greater Sudbury Transit, GOVA), [`northbay.yaml`](apps/db/config/providers/northbay.yaml) (North Bay Transit), [`saguenay.yaml`](apps/db/config/providers/saguenay.yaml) (Société de transport du Saguenay), [`medicinehat.yaml`](apps/db/config/providers/medicinehat.yaml) (Medicine Hat Transit), [`ontarionorthland.yaml`](apps/db/config/providers/ontarionorthland.yaml) (Ontario Northland) and [`woodbuffalo.yaml`](apps/db/config/providers/woodbuffalo.yaml) (Wood Buffalo Transit, Regional Municipality of Wood Buffalo): keyless feeds hosted by Consat TMix (Civilia for Wood Buffalo) kept in private capture pending confirmation of reuse terms (`review: pending`); no official open-data licence page was found that names these endpoints. Their owners' names, marks and logos are not used.
 - [`rouynnoranda.yaml`](apps/db/config/providers/rouynnoranda.yaml) (Autobus de la Ville de Rouyn-Noranda): Zenbus feeds kept in private capture pending confirmation of reuse terms (`review: pending`; distinct from the city's separate [Données Québec CC BY 4.0](https://www.donneesquebec.ca/recherche/dataset/transport-en-commun-gtfs) static GTFS).
 - [`stl.yaml`](apps/db/config/providers/stl.yaml) (Société de transport de Laval, STL): [Conditions d'utilisation des données ouvertes de la STL](https://stlaval.ca/affaires/donnees-ouvertes). Contains open data from the Société de transport de Laval (STL); STL official marks and logos are not used.
 - [`sjsr.yaml`](apps/db/config/providers/sjsr.yaml) (Ville de Saint-Jean-sur-Richelieu): Zenbus feeds kept in private capture pending confirmation of reuse terms (`review: pending`).
 - [`pierredesaurel.yaml`](apps/db/config/providers/pierredesaurel.yaml) (Société de transport collectif de Pierre-De Saurel): Zenbus feeds kept in private capture pending confirmation of reuse terms (`review: pending`).
-- [`monttremblant.yaml`](apps/db/config/providers/monttremblant.yaml) (Transport en commun de Mont-Tremblant): Zenbus feeds kept in private capture pending confirmation of reuse terms (`review: pending`).
+- [`monttremblant.yaml`](apps/db/config/providers/monttremblant.yaml) (Transport en commun de Mont-Tremblant): Zenbus feeds kept in private capture. The [City of Mont-Tremblant](https://www.villedemont-tremblant.qc.ca/citoyens/transport/bus-mont-tremblant) confirmed in writing that its GTFS data is public and needs no permission; no licence is specified. Its official marks and logos are not used.
 - [`linter.yaml`](apps/db/config/providers/linter.yaml) (L'inter des Laurentides, TACL): Zenbus feeds kept in private capture pending confirmation of reuse terms (`review: pending`).
-- [`montcalm.yaml`](apps/db/config/providers/montcalm.yaml) (MRC de Montcalm): Zenbus feeds kept in private capture pending confirmation of reuse terms (`review: pending`).
+- [`montcalm.yaml`](apps/db/config/providers/montcalm.yaml) (MRC de Montcalm): Zenbus feeds kept in private capture, used with the written permission of the [MRC de Montcalm](https://www.mrcmontcalm.com/services/citoyens/transport-collectif-et-adapte). Its official marks and logos are not used.
 - [`mrchsl.yaml`](apps/db/config/providers/mrchsl.yaml) (MRC du Haut-Saint-Laurent): Hubup feeds kept in private capture pending confirmation of reuse terms (`review: pending`).
 
 Address search uses the Government of Canada

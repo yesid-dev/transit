@@ -20,7 +20,7 @@ licence:
   terms_url: https://www.bctransit.com/open-data/terms-of-use/
   review: accepted
 download_licence:
-  checked_on: "2026-12-05"
+  checked_on: "2026-12-25"
   name:
     en: "BC Transit Open Data Terms of Use"
     fr: "Conditions d'utilisation des données ouvertes de BC Transit"
@@ -31,8 +31,8 @@ download_licence:
     en: https://www.bctransit.com/open-data/terms-of-use/
     fr: https://www.bctransit.com/open-data/terms-of-use/
   limits:
-    en: "The data is provided as is, without warranty, under the BC Transit Open Data Terms of Use. BC Transit must be credited as the source; BC Transit marks and logos are not used."
-    fr: "Les données sont fournies telles quelles, sans garantie, selon les conditions d'utilisation des données ouvertes de BC Transit. BC Transit doit être crédité comme source\u00a0; les marques et logos de BC Transit ne sont pas utilisés."
+    en: "The data is provided as is, without warranty, under the BC Transit Open Data Terms of Use. BC Transit must be credited as the source; BC Transit marks and logos are not used. The licence is limited, revocable and non-exclusive; BC Transit may withdraw it or ask to remove its name, and users indemnify BC Transit."
+    fr: "Les données sont fournies telles quelles, sans garantie, selon les conditions d'utilisation des données ouvertes de BC Transit. BC Transit doit être crédité comme source\u00a0; les marques et logos de BC Transit ne sont pas utilisés. La licence est limitée, révocable et non exclusive\u00a0; BC Transit peut la retirer ou demander le retrait de son nom, et les utilisateurs indemnisent BC Transit."
   non_endorsement:
     en: "transitstats.ca is independent of BC Transit. BC Transit does not sponsor or endorse transitstats.ca."
     fr: "transitstats.ca est indépendant de BC Transit. BC Transit ne commandite ni n'approuve transitstats.ca."

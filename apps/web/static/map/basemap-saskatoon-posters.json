@@ -1,0 +1,92 @@
+{
+  "schema_version": 2,
+  "provider_id": "saskatoon",
+  "rendered_utc": "2026-12-25T16:23:36.545Z",
+  "source": {
+    "pmtiles_url": "/data/v1/saskatoon/static/basemap/saskatoon.pmtiles",
+    "sha256": "f09705a9d447f0207b80e3fb61bddcca06c2891687b828accbd7ab6a6ecaf709",
+    "bytes": 23137937,
+    "bounds": [
+      -107.7,
+      51.6,
+      -105.6,
+      52.7
+    ],
+    "osm_updated_utc": "2026-12-24T04:00:00Z",
+    "attribution": "c OpenStreetMap contributors, c Protomaps",
+    "min_zoom": 0,
+    "max_zoom": 15
+  },
+  "reproduced_with": {
+    "playwright_core_version": "1.62.0",
+    "chromium_version": "151.0.7922.34"
+  },
+  "render_inputs": [
+    {
+      "path": "browser-toolchain.json",
+      "sha256": "e20c01b5a24b2f71e495edd72c931a5914ea7ec2c8d449a753744e6c18ea27b7"
+    },
+    {
+      "path": "scripts/build-map-posters.ts",
+      "sha256": "aa1c632a6ca8d6ab3d6e7aa24e62dc0a3b204f0fd5a7a127a422ad1cd41e1423"
+    },
+    {
+      "path": "src/lib/components/map/basemap.ts",
+      "sha256": "097cf480c31eaa7b355dc5bd47d786a09756c78d1b8048fe04af3673af4aca53"
+    },
+    {
+      "path": "src/lib/components/map/mapGlyphs.ts",
+      "sha256": "a6acb072be99be958e1ff79d19e41b073cdf6ad8eda904c293ebefaf1ab0b598"
+    },
+    {
+      "path": "src/lib/components/map/viewport.ts",
+      "sha256": "5ccee1e270403c8221629836e2c08002e1c69eb32d63ecf28358d3c66c1ffa7d"
+    },
+    {
+      "path": "src/lib/features/map/mapCameraFraming.ts",
+      "sha256": "103d882be5f71406a38510a99eed813947812bb56bb4f83fe66df77c54810da3"
+    },
+    {
+      "path": "../db/config/providers/saskatoon.yaml#posters",
+      "sha256": "cd705f383b521944c47ea5f8924450aab375feba162019f9a3f5eed1ad40ccc8"
+    }
+  ],
+  "posters": [
+    {
+      "filename": "basemap-saskatoon-dark-mobile-f09705a9d447.avif",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 12851,
+      "sha256": "d5c916be01ef87589743fbc42eaa5257acedeb5fa4c017c88d06e536b1fc113c"
+    },
+    {
+      "filename": "basemap-saskatoon-dark-desktop-f09705a9d447.avif",
+      "theme": "dark",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 20855,
+      "sha256": "e23c6f6f9cf19717afd87826d22f5c8bf960bea877295fda00f5392f4990e290"
+    },
+    {
+      "filename": "basemap-saskatoon-light-mobile-f09705a9d447.avif",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 14583,
+      "sha256": "4f0a830bf7b7dddcaaf78648881a91ee70827ed794040e497b7f3834cae1da66"
+    },
+    {
+      "filename": "basemap-saskatoon-light-desktop-f09705a9d447.avif",
+      "theme": "light",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 24167,
+      "sha256": "b867f7eecf31fc79966cdddca32a88bbe86f7e610404a51ce5f5a28386ba11b1"
+    }
+  ]
+}

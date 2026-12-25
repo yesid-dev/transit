@@ -1,0 +1,92 @@
+{
+  "schema_version": 2,
+  "provider_id": "upexpress",
+  "rendered_utc": "2026-12-25T16:22:22.014Z",
+  "source": {
+    "pmtiles_url": "/data/v1/upexpress/static/basemap/upexpress.pmtiles",
+    "sha256": "37e9b7995677e128def423fbb12ac6f0ea37ffaaf5ffa5bf5f57ac129a7dce68",
+    "bytes": 93002455,
+    "bounds": [
+      -80.05,
+      43.4,
+      -79,
+      43.9799999
+    ],
+    "osm_updated_utc": "2026-12-24T04:00:00Z",
+    "attribution": "c OpenStreetMap contributors, c Protomaps",
+    "min_zoom": 0,
+    "max_zoom": 15
+  },
+  "reproduced_with": {
+    "playwright_core_version": "1.62.0",
+    "chromium_version": "151.0.7922.34"
+  },
+  "render_inputs": [
+    {
+      "path": "browser-toolchain.json",
+      "sha256": "e20c01b5a24b2f71e495edd72c931a5914ea7ec2c8d449a753744e6c18ea27b7"
+    },
+    {
+      "path": "scripts/build-map-posters.ts",
+      "sha256": "aa1c632a6ca8d6ab3d6e7aa24e62dc0a3b204f0fd5a7a127a422ad1cd41e1423"
+    },
+    {
+      "path": "src/lib/components/map/basemap.ts",
+      "sha256": "097cf480c31eaa7b355dc5bd47d786a09756c78d1b8048fe04af3673af4aca53"
+    },
+    {
+      "path": "src/lib/components/map/mapGlyphs.ts",
+      "sha256": "a6acb072be99be958e1ff79d19e41b073cdf6ad8eda904c293ebefaf1ab0b598"
+    },
+    {
+      "path": "src/lib/components/map/viewport.ts",
+      "sha256": "5ccee1e270403c8221629836e2c08002e1c69eb32d63ecf28358d3c66c1ffa7d"
+    },
+    {
+      "path": "src/lib/features/map/mapCameraFraming.ts",
+      "sha256": "103d882be5f71406a38510a99eed813947812bb56bb4f83fe66df77c54810da3"
+    },
+    {
+      "path": "../db/config/providers/upexpress.yaml#posters",
+      "sha256": "4dc0e7217dea93a34de321c1b3ade7dd1c5e973523e53b9c49838320bef11184"
+    }
+  ],
+  "posters": [
+    {
+      "filename": "basemap-upexpress-dark-mobile-37e9b7995677.avif",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 25886,
+      "sha256": "df7f92530fa9a5c502db4e51856774ea07e14e6fe30c42ae63a0b82f5bfe5e63"
+    },
+    {
+      "filename": "basemap-upexpress-dark-desktop-37e9b7995677.avif",
+      "theme": "dark",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 66700,
+      "sha256": "3ac4e9e2b2335542fefc2d7173e60c06cc784e660af87a737b12f3040beda1b3"
+    },
+    {
+      "filename": "basemap-upexpress-light-mobile-37e9b7995677.avif",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 31133,
+      "sha256": "6e4f9bd013db02085d04259a8d845b4467ea9e7634ca202b2dd541114b230d09"
+    },
+    {
+      "filename": "basemap-upexpress-light-desktop-37e9b7995677.avif",
+      "theme": "light",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 78781,
+      "sha256": "5df40b2c406e9172106f793132240d58dbc9d246eaa55bbf4097ce05f128cb7f"
+    }
+  ]
+}

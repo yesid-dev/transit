@@ -4,7 +4,6 @@
 # lists all four bowvalley.tmix.se endpoints directly above the Open Data Licence for Bow Valley
 # Regional Transit Commission (Version 2.0) / Open Government Licence - Bow Valley Regional
 # Transit Commission, granting worldwide, royalty-free, perpetual reuse and redistribution.
-# Keep stage: capturing until public promotion.
 # Live audit 2026-12-18: static 10 routes, 483 trips, calendar_dates only to 2027-02-28; trip
 # updates join 100% (route and trip); vehicle positions join 100% for the 13 in-service buses.
 # About half of the 43 vehicles report no position or (0,0). vehicle.label equals vehicle.id and
@@ -15,13 +14,13 @@ id: roam
 name: Roam Transit (Bow Valley)
 labels:
   en: {city: Bow Valley, operator: Roam}
-  fr: {city: vallée de la Bow, operator: Roam, city_of: "de la vallée de la Bow"}
+  fr: {city: Vallée de la Bow, operator: Roam, city_of: "de la vallée de la Bow"}
 timezone: America/Edmonton
 default_locale: en
 feed_languages: [en]
 website: https://roamtransit.com/
 currency: CAD
-stage: capturing
+stage: public
 capture_enabled: true
 clean_days_from: "2026-12-19"
 licence:
@@ -29,7 +28,7 @@ licence:
   terms_url: https://roamtransit.com/about-us/roam-transit-gtfs-feed/
   review: accepted
 download_licence:
-  checked_on: "2026-12-18"
+  checked_on: "2026-12-25"
   name:
     en: "Open Government Licence - Bow Valley Regional Transit Commission (Version 2.0)"
     fr: "Open Government Licence - Bow Valley Regional Transit Commission (version 2.0)"
@@ -41,11 +40,11 @@ download_licence:
     fr: https://roamtransit.com/about-us/roam-transit-gtfs-feed/
   limits:
     en: "The information is licensed as is, without warranty or guarantee of continued supply, under the Open Government Licence - Bow Valley Regional Transit Commission. Personal information, logos, trademarks and third-party rights are excluded."
-    fr: "L’information est offerte sous licence « telle quelle », sans garantie ni promesse de maintien du service, selon l’Open Government Licence - Bow Valley Regional Transit Commission. Les renseignements personnels, logos, marques de commerce et droits de tiers sont exclus."
+    fr: "L’information est offerte sous licence «\u00a0telle quelle\u00a0», sans garantie ni promesse de maintien du service, selon l’Open Government Licence - Bow Valley Regional Transit Commission. Les renseignements personnels, logos, marques de commerce et droits de tiers sont exclus."
   non_endorsement:
     en: "transitstats.ca is independent of Roam Transit and the Bow Valley Regional Transit Services Commission. Neither sponsors nor endorses transitstats.ca."
     fr: "transitstats.ca est indépendant de Roam Transit et de la Bow Valley Regional Transit Services Commission. Aucun de ces organismes ne commandite ni n’approuve transitstats.ca."
-  source: {en: "Roam Transit (Bow Valley Regional Transit Services Commission)", fr: "de Roam Transit (Bow Valley Regional Transit Services Commission)"}
+  source: {en: "Roam Transit (Bow Valley Regional Transit Services Commission)", fr: "de Roam Transit"}
 attribution:
   en: "Contains information licensed under the Open Government Licence - Bow Valley Regional Transit Commission."
   fr: "Contient de l’information visée par l’Open Government Licence - Bow Valley Regional Transit Commission."
@@ -87,7 +86,7 @@ lines_without_live_data: []
 
 map:
   basemap_url: /data/v1/roam/static/basemap/roam.pmtiles
-  basemap_bounds: [-116.67, 50.74, -114.86, 51.74]
+  basemap_bounds: [-116.70, 50.55, -114.86, 51.95]
   posters_url: /map/basemap-roam-posters.json
 overrides:
   occupancy: true

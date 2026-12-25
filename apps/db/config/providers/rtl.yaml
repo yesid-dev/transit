@@ -23,7 +23,7 @@ licence:
   terms_url: https://www.rtl-longueuil.qc.ca/donnees-ouvertes
   review: accepted
 download_licence:
-  checked_on: "2026-12-05"
+  checked_on: "2026-12-25"
   name:
     en: "RTL GTFS Data Terms of Use"
     fr: "Conditions d'utilisation des données GTFS du RTL"
@@ -34,8 +34,8 @@ download_licence:
     en: https://www.rtl-longueuil.qc.ca/donnees-ouvertes
     fr: https://www.rtl-longueuil.qc.ca/donnees-ouvertes
   limits:
-    en: "The RTL grants a non-exclusive right to use its GTFS data without altering or distorting it, as is and without warranty, with no right to use RTL trademarks or logos; users assume responsibility and indemnify the RTL for use of derived products."
-    fr: "Le RTL accorde un droit non exclusif d'utiliser ses données GTFS sans les altérer ni les dénaturer, telles quelles et sans garantie, sans droit d'utilisation des marques de commerce ou logos du RTL\u00a0; l'utilisateur assume la responsabilité et indemnise le RTL quant aux produits dérivés."
+    en: "The RTL grants a non-exclusive right to use and process its GTFS data without changing or distorting its meaning, as is and without warranty, with no right to use RTL trademarks or logos. The data must not be presented in a way that confuses the public, harms or discredits the RTL. The RTL may demand removal of non-compliant uses or of its name, and users assume responsibility and indemnify the RTL."
+    fr: "Le RTL accorde un droit non exclusif d'utiliser et de traiter ses données GTFS sans en altérer ni en dénaturer le sens, telles quelles et sans garantie, sans droit d'utilisation des marques de commerce ou logos du RTL. Les données ne doivent pas être présentées d'une manière qui suscite de la confusion chez le public, porte atteinte au RTL ou le discrédite. Le RTL peut exiger le retrait d'un usage non conforme ou de son nom, et l'utilisateur assume la responsabilité et indemnise le RTL."
   non_endorsement:
     en: "transitstats.ca is independent of the RTL. The RTL does not sponsor or endorse transitstats.ca."
     fr: "transitstats.ca est indépendant du RTL. Le RTL ne commandite ni n'approuve transitstats.ca."

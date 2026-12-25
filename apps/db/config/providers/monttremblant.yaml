@@ -2,8 +2,8 @@
 # Public keyless HTTPS GTFS static and GTFS-Realtime feeds hosted on Zenbus
 # (dataset=tcmt6w8qbuxm). Zenbus static and realtime join on every audited trip, route and
 # stop (2/2 vehicle trips, 2/2 trip updates and 120/120 stop updates on the first poll).
-# Written permission to reuse the Zenbus feeds received by email from Ville de Mont-Tremblant
-# on 2026-12-21 and confirmed by the project owner on 2026-12-24. Keep stage: capturing
+# The City wrote by email on 2026-12-21 that its GTFS data is public and that no permission is
+# needed to use it; the project owner accepted this on 2026-12-24. Keep stage: capturing
 # until scheduled public promotion.
 # Realtime polls every 60 s: the 30 s phase slots are almost all taken by other providers.
 
@@ -22,30 +22,30 @@ stage: capturing
 capture_enabled: true
 clean_days_from: "2026-12-19"
 licence:
-  name: Written permission from the City of Mont-Tremblant (Bus Mont-Tremblant)
+  name: City of Mont-Tremblant public GTFS data (Bus Mont-Tremblant)
   terms_url: https://www.villedemont-tremblant.qc.ca/citoyens/transport/bus-mont-tremblant
   review: accepted
 download_licence:
   checked_on: "2026-12-24"
   name:
-    en: "Written permission from the City of Mont-Tremblant (Bus Mont-Tremblant)"
-    fr: "Autorisation écrite de la Ville de Mont-Tremblant (Bus Mont-Tremblant)"
+    en: "City of Mont-Tremblant public GTFS data (Bus Mont-Tremblant)"
+    fr: "Données GTFS publiques de la Ville de Mont-Tremblant (Bus Mont-Tremblant)"
   attribution:
-    en: "Data from Transport en commun de Mont-Tremblant (Bus Mont-Tremblant) via Zenbus, used with written permission of the City of Mont-Tremblant."
-    fr: "Données du Transport en commun de Mont-Tremblant (Bus Mont-Tremblant) via Zenbus, utilisées avec l’autorisation écrite de la Ville de Mont-Tremblant."
+    en: "Data from the City of Mont-Tremblant (Bus Mont-Tremblant), published via Zenbus."
+    fr: "Données de la Ville de Mont-Tremblant (Bus Mont-Tremblant), publiées sur Zenbus."
   url:
     en: https://www.villedemont-tremblant.qc.ca/citoyens/transport/bus-mont-tremblant
     fr: https://www.villedemont-tremblant.qc.ca/citoyens/transport/bus-mont-tremblant
   limits:
-    en: "Data used under written permission from the City of Mont-Tremblant. The data is provided as is, without warranty, and official marks and logos are excluded."
-    fr: "Données utilisées selon l’autorisation écrite de la Ville de Mont-Tremblant. Les données sont fournies telles quelles, sans garantie, et les marques et logos officiels sont exclus."
+    en: "The City of Mont-Tremblant makes its GTFS data available to the public and confirmed in writing that no permission is needed to use it. No licence is specified. The data is provided as is, without warranty, and official marks and logos are excluded."
+    fr: "La Ville de Mont-Tremblant met ses données GTFS à la disposition du public et a confirmé par écrit qu’aucune autorisation n’est nécessaire pour les utiliser. Aucune licence n’est indiquée. Les données sont fournies telles quelles, sans garantie, et les marques et logos officiels sont exclus."
   non_endorsement:
     en: "transitstats.ca is independent of Transport en commun de Mont-Tremblant and the City of Mont-Tremblant. Neither sponsors nor endorses transitstats.ca."
     fr: "transitstats.ca est indépendant du Transport en commun de Mont-Tremblant et de la Ville de Mont-Tremblant. Aucun de ces organismes ne commandite ni n’approuve transitstats.ca."
   source: {en: "Transport en commun de Mont-Tremblant (Bus Mont-Tremblant)", fr: "du Transport en commun de Mont-Tremblant (Bus Mont-Tremblant)"}
 attribution:
-  en: Data from Transport en commun de Mont-Tremblant (Bus Mont-Tremblant) via Zenbus, used with written permission.
-  fr: Données du Transport en commun de Mont-Tremblant (Bus Mont-Tremblant) via Zenbus, utilisées avec autorisation écrite.
+  en: Data from the City of Mont-Tremblant (Bus Mont-Tremblant), published via Zenbus.
+  fr: Données de la Ville de Mont-Tremblant (Bus Mont-Tremblant), publiées sur Zenbus.
 reading_population: vehicle_evidence
 max_gap_seconds: 180
 

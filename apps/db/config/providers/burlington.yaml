@@ -17,7 +17,7 @@ timezone: America/Toronto
 default_locale: en
 feed_languages: [en]
 currency: CAD
-stage: capturing
+stage: public
 capture_enabled: true
 clean_days_from: "2026-12-19"
 max_gap_seconds: 180
@@ -26,7 +26,7 @@ licence:
   terms_url: https://opendata.burlington.ca/opendata-terms-of-use/City%20of%20Burlington%20-%20Open%20Data%20Terms%20of%20Use.pdf
   review: accepted
 download_licence:
-  checked_on: "2026-12-18"
+  checked_on: "2026-12-25"
   name:
     en: "City of Burlington Open Data Terms of Use"
     fr: "Conditions d'utilisation des données ouvertes de la Ville de Burlington"
@@ -37,8 +37,8 @@ download_licence:
     en: https://opendata.burlington.ca/opendata-terms-of-use/City%20of%20Burlington%20-%20Open%20Data%20Terms%20of%20Use.pdf
     fr: https://opendata.burlington.ca/opendata-terms-of-use/City%20of%20Burlington%20-%20Open%20Data%20Terms%20of%20Use.pdf
   limits:
-    en: "The City of Burlington grants a worldwide, royalty-free, non-exclusive and revocable licence to use, reproduce, modify and distribute the data, which anyone receiving it accepts under the same terms. The data is provided as is, without warranty, and City of Burlington marks and logos may not be used without prior written consent."
-    fr: "La Ville de Burlington accorde une licence mondiale, libre de redevances, non exclusive et révocable d'utilisation, de reproduction, de modification et de distribution des données, que toute personne qui les reçoit accepte selon les mêmes conditions. Les données sont fournies telles quelles, sans garantie, et les marques et logos de la Ville de Burlington ne peuvent être utilisés sans consentement écrit préalable."
+    en: "The City of Burlington grants a worldwide, royalty-free, non-exclusive and revocable licence to use, reproduce, modify and distribute the data. Any copy shared in original or modified form must include the terms or their address, without further restrictions, and anyone receiving it accepts the same terms. The data is provided as is, without warranty, and City of Burlington marks and logos may not be used without prior written consent. Users agree to report errors in the data to the City promptly, and to indemnify the City for claims arising from a breach of the terms, an infringement of third-party intellectual property, or malicious, fraudulent or criminal conduct. The City may cancel the licence without notice and may ask for credits to be removed."
+    fr: "La Ville de Burlington accorde une licence mondiale, libre de redevances, non exclusive et révocable d'utilisation, de reproduction, de modification et de distribution des données. Toute copie partagée, originale ou modifiée, doit inclure les conditions ou leur adresse, sans restriction supplémentaire, et toute personne qui la reçoit accepte les mêmes conditions. Les données sont fournies telles quelles, sans garantie, et les marques et logos de la Ville de Burlington ne peuvent être utilisés sans consentement écrit préalable. Les utilisateurs s'engagent à signaler rapidement toute erreur dans les données à la Ville et à l'indemniser en cas de réclamation découlant d'un manquement aux conditions, d'une atteinte à la propriété intellectuelle d'un tiers ou d'une conduite malveillante, frauduleuse ou criminelle. La Ville peut annuler la licence sans préavis et demander le retrait des mentions de source."
   non_endorsement:
     en: "transitstats.ca is independent of the City of Burlington and Burlington Transit. Neither sponsors nor endorses transitstats.ca."
     fr: "transitstats.ca est indépendant de la Ville de Burlington et de Burlington Transit. Aucun de ces organismes ne commandite ni n'approuve transitstats.ca."
@@ -77,6 +77,7 @@ feeds:
     every_seconds: 300
     phase_seconds: 245
 
+# None of the 211,007 vehicle positions from 2026-12-19 to 2026-12-24 carried occupancy_status.
 unpublished_vehicle_fields: [occupancy]
 vehicle_label_source: label
 lines_without_live_data: []

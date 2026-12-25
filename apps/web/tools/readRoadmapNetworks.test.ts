@@ -6,18 +6,12 @@ const providersDir = fileURLToPath(new URL('../../db/config/providers', import.m
 
 it('reads every provider declaration into public, capturingLicensed and capturingPending', () => {
 	const summary = readRoadmapNetworks(providersDir);
-	expect(summary.publicCount).toBe(39);
+	expect(summary.publicCount).toBe(45);
 	expect(summary.capturingLicensed.map((n) => n.id)).toEqual([
-		'burlington',
-		'cornwall',
-		'gotransit',
 		'montcalm',
 		'monttremblant',
-		'roam',
-		'saskatoon',
 		'stl',
 		'translink',
-		'upexpress',
 	]);
 	expect(summary.capturingPending.map((n) => n.id)).toEqual([
 		'belleville',

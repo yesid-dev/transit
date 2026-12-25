@@ -15,7 +15,7 @@ default_locale: en
 feed_languages: [en]
 website: https://www.gotransit.com/
 currency: CAD
-stage: capturing
+stage: public
 capture_enabled: true
 clean_days_from: "2026-12-19"
 licence:
@@ -23,7 +23,7 @@ licence:
   terms_url: https://assets.metrolinx.com/image/upload/v1663237565/Documents/Metrolinx/Open-Government-Licence-Ontario-Metrolinx.pdf
   review: accepted
 download_licence:
-  checked_on: "2026-12-18"
+  checked_on: "2026-12-25"
   name:
     en: "Open Government Licence - Ontario - Metrolinx"
     fr: "Licence du gouvernement ouvert - Ontario - Metrolinx"
@@ -35,7 +35,7 @@ download_licence:
     fr: https://assets.metrolinx.com/image/upload/v1663240408/Documents/Metrolinx/Open-Government-Licence-Ontario-Metrolinx-FR.pdf
   limits:
     en: "The information is licensed as is, without warranty or liability for errors or omissions, under the Open Government Licence - Ontario - Metrolinx. Metrolinx names, crests, logos, trademarks and official marks are excluded."
-    fr: "L’information est offerte sous licence « telle quelle », sans garantie ni responsabilité pour les erreurs ou omissions, selon la Licence du gouvernement ouvert - Ontario - Metrolinx. Les noms, emblèmes, logos, marques de commerce et marques officielles de Metrolinx sont exclus."
+    fr: "L’information est offerte sous licence «\u00a0telle quelle\u00a0», sans garantie ni responsabilité pour les erreurs ou omissions, selon la Licence du gouvernement ouvert - Ontario - Metrolinx. Les noms, emblèmes, logos, marques de commerce et marques officielles de Metrolinx sont exclus."
   non_endorsement:
     en: "transitstats.ca is independent of Metrolinx and GO Transit. Neither sponsors nor endorses transitstats.ca."
     fr: "transitstats.ca est indépendant de Metrolinx et de GO Transit. Aucun de ces organismes ne commandite ni n’approuve transitstats.ca."
@@ -93,7 +93,7 @@ lines_without_live_data: []
 
 map:
   basemap_url: /data/v1/gotransit/static/basemap/gotransit.pmtiles
-  basemap_bounds: [-81.80, 42.45, -77.45, 45.05]
+  basemap_bounds: [-82.30, 41.40, -77.00, 46.15]
   posters_url: /map/basemap-gotransit-posters.json
 overrides:
   # Reading filter padded beyond verified GO-GTFS.zip stops bbox [-80.97574, 42.97671, -78.28703, 44.37441].

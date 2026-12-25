@@ -19,7 +19,7 @@ default_locale: en
 feed_languages: [en]
 website: https://saskatoontransit.ca/
 currency: CAD
-stage: capturing
+stage: public
 capture_enabled: true
 clean_days_from: "2026-12-19"
 max_gap_seconds: 180
@@ -28,7 +28,7 @@ licence:
   terms_url: https://www.saskatoon.ca/services-residents/connect-your-city/open-data
   review: accepted
 download_licence:
-  checked_on: "2026-12-18"
+  checked_on: "2026-12-25"
   name:
     en: "City of Saskatoon Open Data"
     fr: "Données ouvertes de la Ville de Saskatoon"

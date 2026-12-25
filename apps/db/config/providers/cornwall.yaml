@@ -7,8 +7,7 @@
 # their added trips and their idle trip-less vehicles never reach Cornwall.
 # Verified 2026-12-18: cornwall.ca/en/government-council/opendata/ explicitly lists all four
 # Cornwall metrolinx.tmix.se endpoints under "Cornwall Transit Routes and Live Data" as City
-# open data under the Open Government Licence - City of Cornwall (Version 2.0). Keep stage:
-# capturing until public promotion.
+# open data under the Open Government Licence - City of Cornwall (Version 2.0).
 
 declaration: 2
 id: cornwall
@@ -20,7 +19,7 @@ timezone: America/Toronto
 default_locale: en
 feed_languages: [en]
 currency: CAD
-stage: capturing
+stage: public
 capture_enabled: true
 clean_days_from: "2026-12-19"
 max_gap_seconds: 180
@@ -29,7 +28,7 @@ licence:
   terms_url: https://www.cornwall.ca/media/5i0aznnd/city-of-cornwall-open-government-licence.pdf
   review: accepted
 download_licence:
-  checked_on: "2026-12-18"
+  checked_on: "2026-12-25"
   name:
     en: "Open Government Licence - City of Cornwall (Version 2.0)"
     fr: "Open Government Licence - City of Cornwall (version 2.0)"
@@ -41,7 +40,7 @@ download_licence:
     fr: https://www.cornwall.ca/media/5i0aznnd/city-of-cornwall-open-government-licence.pdf
   limits:
     en: "The information is licensed as is, without warranty, under the Open Government Licence - City of Cornwall. Personal information, third-party rights and City of Cornwall symbols, marks and logos are excluded."
-    fr: "L’information est offerte sous licence « telle quelle », sans garantie, selon l’Open Government Licence - City of Cornwall. Les renseignements personnels, les droits de tiers ainsi que les symboles, marques et logos de la Ville de Cornwall sont exclus."
+    fr: "L’information est offerte sous licence «\u00a0telle quelle\u00a0», sans garantie, selon l’Open Government Licence - City of Cornwall. Les renseignements personnels, les droits de tiers ainsi que les symboles, marques et logos de la Ville de Cornwall sont exclus."
   non_endorsement:
     en: "transitstats.ca is independent of the City of Cornwall and Cornwall Transit. Neither sponsors nor endorses transitstats.ca."
     fr: "transitstats.ca est indépendant de la Ville de Cornwall et de Cornwall Transit. Aucun de ces organismes ne commandite ni n’approuve transitstats.ca."
@@ -81,6 +80,10 @@ feeds:
     every_seconds: 300
     phase_seconds: 165
 
+# From 2026-12-19 to 2026-12-24 only 55% of readings carried occupancy_status, and only EMPTY
+# (26% of them) or MANY_SEATS_AVAILABLE (74%), never a fuller level. Six holiday days cannot
+# show whether a full bus would be reported, so occupancy is not published. Check again on
+# ordinary school weeks in January 2027.
 unpublished_vehicle_fields: [occupancy]
 lines_without_live_data: []
 
