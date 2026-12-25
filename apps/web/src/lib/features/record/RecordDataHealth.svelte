@@ -543,7 +543,7 @@
 			</p>
 			<FactList>
 				{#each gaps as gap (gap.id)}
-					<FactRow label={gap.label}>
+					<FactRow label={gap.label} font="body">
 						<span>{gap.reason}</span>
 					</FactRow>
 				{/each}
