@@ -46,6 +46,12 @@ export const legalCopy = defineCopy({
 	},
 });
 
+/**
+ * Fills the product name into a paragraph's `{name}` slots. The two paragraphs that name the default
+ * network stay plain quoted lines, the only form apps/db/tests/test_no_provider_names.py allows.
+ */
+const withName = (text: string) => text.replaceAll('{name}', PRODUCT_NAME);
+
 const documents = {
 	en: {
 		privacy: {
@@ -90,7 +96,9 @@ const documents = {
 					id: 'search-location',
 					title: 'Network selection, address search and device location',
 					paragraphs: [
-						`To choose the initial transit network, ${PRODUCT_NAME} uses the approximate coordinates Cloudflare derives from your internet connection. It checks the published network areas and defaults to STM when no single area matches. This does not request device-location permission. ${PRODUCT_NAME} does not store these coordinates or send them to your browser. A network selected in the page URL takes priority; you can change it in the network selector.`,
+						withName(
+							'To choose the initial transit network, {name} uses the approximate coordinates Cloudflare derives from your internet connection. It checks the published network areas and defaults to STM when no single area matches. This does not request device-location permission. {name} does not store these coordinates or send them to your browser. A network selected in the page URL takes priority; you can change it in the network selector.',
+						),
 						`When you type an address or place into map search, the query is sent to the ${PRODUCT_NAME} server and then to the Government of Canada Geo.ca geolocation service. Geo.ca receives the query from ${PRODUCT_NAME}, not a direct browser request from you.`,
 						'When you select a result, its normalized label, coordinates and precision are written to the page URL so the view can be restored or shared. Anyone who receives that URL can see those values. Clearing the selected location removes them. Do not select a sensitive address before sharing a map link.',
 						`${PRODUCT_NAME} uses the connecting IP address to limit requests and protect the site. When the data service fetches an uncached answer, it uses a fingerprint of the address, made with a secret key, for Cloudflare’s request limit. The key changes each day at midnight UTC. ${PRODUCT_NAME} uses the fingerprint only for the rate limiter’s one-minute counting window. The address search uses Cloudflare’s rate limiter when available. Its fallback keeps a temporary table in memory with up to 10,000 address entries per running copy of the server. Inactive entries can be removed after ten minutes, and a restart clears the table. ${PRODUCT_NAME} does not write that table to persistent storage. When ${PRODUCT_NAME} receives analytics requests, it uses Cloudflare’s rate limiter. Cloudflare and Geo.ca may separately process requests under their own practices.`,
@@ -351,7 +359,9 @@ const documents = {
 					id: 'search-location',
 					title: 'Choix du réseau, recherche d’adresse et localisation de l’appareil',
 					paragraphs: [
-						`Pour choisir le réseau de transport initial, ${PRODUCT_NAME} utilise les coordonnées approximatives que Cloudflare déduit de votre connexion Internet. Il les compare aux zones publiées des réseaux et choisit la STM si aucune zone unique ne correspond. Aucune permission de localisation de l’appareil n’est demandée. ${PRODUCT_NAME} ne conserve pas ces coordonnées et ne les envoie pas à votre navigateur. Le réseau sélectionné dans l’URL de la page est prioritaire; vous pouvez le modifier dans le sélecteur de réseau.`,
+						withName(
+							'Pour choisir le réseau de transport initial, {name} utilise les coordonnées approximatives que Cloudflare déduit de votre connexion Internet. Il les compare aux zones publiées des réseaux et choisit la STM si aucune zone unique ne correspond. Aucune permission de localisation de l’appareil n’est demandée. {name} ne conserve pas ces coordonnées et ne les envoie pas à votre navigateur. Le réseau sélectionné dans l’URL de la page est prioritaire; vous pouvez le modifier dans le sélecteur de réseau.',
+						),
 						`Lorsque vous saisissez une adresse ou un lieu dans la recherche cartographique, la requête est envoyée au serveur de ${PRODUCT_NAME}, puis au service de géolocalisation Geo.ca du gouvernement du Canada. Geo.ca reçoit la requête de ${PRODUCT_NAME}, et non une requête directe de votre navigateur.`,
 						'Lorsque vous sélectionnez un résultat, son libellé normalisé, ses coordonnées et son niveau de précision sont inscrits dans l’URL afin de restaurer ou de partager la vue. Toute personne qui reçoit cette URL peut voir ces valeurs. L’effacement du lieu sélectionné les retire. Ne sélectionnez pas une adresse sensible avant de partager un lien cartographique.',
 						`${PRODUCT_NAME} utilise l’adresse IP de connexion pour limiter les requêtes et protéger le site. Lorsque le service de données récupère une réponse absente du cache, il utilise une empreinte de l’adresse calculée avec une clé secrète pour le limiteur de Cloudflare. La clé change chaque jour à minuit UTC. ${PRODUCT_NAME} utilise cette empreinte uniquement pour le limiteur, dont la fenêtre de comptage est d’une minute. La recherche d’adresse utilise le limiteur de Cloudflare lorsqu’il est disponible. À défaut, elle utilise une table temporaire en mémoire, limitée à 10 000 entrées d’adresse IP par copie active du serveur. Les entrées inactives peuvent être retirées après dix minutes et un redémarrage vide la table. ${PRODUCT_NAME} n’enregistre pas cette table dans un stockage persistant. ${PRODUCT_NAME} utilise le limiteur de Cloudflare lorsqu’il reçoit des requêtes d’analyse. Cloudflare et Geo.ca peuvent traiter séparément les requêtes selon leurs propres pratiques.`,
