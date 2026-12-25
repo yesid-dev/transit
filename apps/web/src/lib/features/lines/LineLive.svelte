@@ -74,6 +74,7 @@
 		operator,
 		timeZone,
 		scheduleOnly,
+		knownLine,
 		tracksVehicles,
 		hasAlerts,
 		mainStops,
@@ -95,6 +96,7 @@
 		operator: string;
 		timeZone: string;
 		scheduleOnly: boolean;
+		knownLine: boolean;
 		tracksVehicles: boolean;
 		hasAlerts: boolean;
 		mainStops: LineMainStop[];
@@ -214,7 +216,7 @@
 	{@const age = healthAge?.seconds ?? null}
 	{@const late = lateNotice(health, { agency, locale, shown: false, countNoData: false })}
 	{@const rows = describeRows(snapshot, now)}
-	{@const live = rows !== null}
+	{@const live = rows !== null && (!!rows.length || knownLine)}
 	{@const counts = vehicleCounts(rows ?? [])}
 	{@const bands = delayStatuses.map((status) => ({
 		id: status,

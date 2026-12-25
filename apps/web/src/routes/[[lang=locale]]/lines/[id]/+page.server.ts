@@ -94,6 +94,7 @@ export const load: PageServerLoad = async (event) => {
 			: null;
 	return readyAnswers({
 		seed: { id, name: name.label },
+		knownLine,
 		outsideCurrentTimetable,
 		scheduleOnly,
 		directionHeadsigns: directionHeadsigns(riderDirections),
