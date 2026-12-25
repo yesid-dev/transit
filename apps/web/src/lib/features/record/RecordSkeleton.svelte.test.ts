@@ -16,6 +16,8 @@ const shapes: [string, RecordWaiting, number][] = [
 	// One evidence line under an answer: versions never show on screen; loading status sits inline.
 	['answer', 'answer', 6],
 	['answer with its comparison line', { shape: 'answer', comparison: true }, 7],
+	['answer without buttons', { shape: 'answer', actions: false }, 3],
+	['answer of a figure and its words', { shape: 'answer', actions: false, stamp: false }, 1],
 	['reading', 'reading', 5],
 	['facts', 'facts', 6],
 	['facts (4)', { shape: 'facts', count: 4 }, 8],

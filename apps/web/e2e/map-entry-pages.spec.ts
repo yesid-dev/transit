@@ -80,18 +80,24 @@ async function settled(page: Page) {
 }
 
 /**
- * A box on the page, found and measured in one step. `locator.boundingBox()` takes two, and a Live
- * page puts its own card in the place of the server's as it wakes: the one found can be gone when it
- * is measured.
+ * The box of the one node a selector matches, found and measured in one step. `boundingBox()` takes
+ * two, so a page that draws in between can take away the node it found.
  */
 async function boxOf(page: Page, selector = '[data-slot="map-entry"]') {
-	const box = await page.evaluate((selector) => {
-		const node = document.querySelector(selector);
-		if (!node) return null;
-		const { x, y, width, height } = node.getBoundingClientRect();
-		return { x, y, width, height };
-	}, selector);
-	if (!box?.height) throw new Error(`Nothing is laid out for ${selector}`);
+	const [found, ...others] = await page.evaluate(
+		(selector) =>
+			[...document.querySelectorAll(selector)].map((node) => {
+				const { x, y, width, height } = node.getBoundingClientRect();
+				const drawn =
+					node.getClientRects().length > 0 && getComputedStyle(node).visibility === 'visible';
+				return { box: { x, y, width, height }, drawn };
+			}),
+		selector,
+	);
+	if (!found || others.length)
+		throw new Error(`${selector} matches ${found ? others.length + 1 : 0} nodes, not 1`);
+	const { box, drawn } = found;
+	if (!drawn || !(box.width > 0) || !(box.height > 0)) throw new Error(`${selector} has no box`);
 	return box;
 }
 
@@ -307,21 +313,31 @@ test('a line’s card is in the first HTML of a cold visit, and stays for every 
 		const awake = new Promise<void>((resolve) => (wake = resolve));
 		const entry = '**/_app/immutable/entry/*.js';
 		await page.route(entry, (route) => awake.then(() => route.fallback()));
-		await page.goto(`${path}?provider=stm&frameMode=${view}`, { waitUntil: 'commit' });
-		await expect(card.locator('.line')).toHaveText(t[view]);
-		// Its styles are in by the first paint.
-		await page.waitForFunction(() => performance.getEntriesByName('first-contentful-paint').length);
-		await expect(page.locator('html')).not.toHaveAttribute('data-hydrated');
-		const [first, before] = [await card.elementHandle(), await height()];
-		wake();
-		await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
-		expect(await height()).toBe(before);
-		await release();
+		let first: Awaited<ReturnType<typeof card.elementHandle>>;
+		let before: number;
+		try {
+			await page.goto(`${path}?provider=stm&frameMode=${view}`, { waitUntil: 'commit' });
+			await expect(card.locator('.line')).toHaveText(t[view]);
+			// Its styles are in by the first paint.
+			await page.waitForFunction(
+				() => performance.getEntriesByName('first-contentful-paint').length,
+			);
+			await expect(page.locator('html')).not.toHaveAttribute('data-hydrated');
+			first = await card.elementHandle();
+			before = await height();
+			wake();
+			await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
+			expect(await height()).toBe(before);
+		} finally {
+			wake();
+			await page.unroute(entry);
+			await release();
+		}
 		await settled(page);
 		await expect(card.locator('.line')).toHaveText(reading);
 		expect(await height()).toBe(before);
-		if (view === 'live') continue;
 		expect(await first!.evaluate((node) => node.isConnected)).toBe(true);
+		if (view === 'live') continue;
 
 		const direction = await hold();
 		const choice = page.getByRole('radiogroup', { name: 'Filter by direction' });
@@ -335,6 +351,49 @@ test('a line’s card is in the first HTML of a cold visit, and stays for every 
 		expect(await first!.evaluate((node) => node.isConnected)).toBe(true);
 	}
 });
+
+// 600 is under 40rem, where an answer's figure still stands above its sentence.
+for (const width of [390, 600, 768, 1024, 1440])
+	test(`a Live page keeps the card it was sent, in its place, on every frame at ${width}px`, async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width, height: 900 });
+		await page.addInitScript(() => {
+			const cards = new Set<Element>();
+			const watch = { cards: 0, frames: 0, without: 0, tops: [] as number[] };
+			Object.assign(window, { watch });
+			const look = () => {
+				const found = [...document.querySelectorAll('[data-slot="map-entry"]')];
+				for (const card of found) cards.add(card);
+				watch.cards = cards.size;
+				return found;
+			};
+			new MutationObserver(() => {
+				if (!look().length && cards.size) watch.without += 1;
+			}).observe(document, { childList: true, subtree: true });
+			requestAnimationFrame(function frame() {
+				const boxes = look().map((card) => card.getBoundingClientRect());
+				const drawn = boxes.find(({ width, height }) => width > 0 && height > 0);
+				if (cards.size) watch.frames += 1;
+				if (cards.size && !drawn) watch.without += 1;
+				const top = drawn && Math.round(drawn.top + scrollY);
+				if (top !== undefined && top !== watch.tops.at(-1)) watch.tops.push(top);
+				requestAnimationFrame(frame);
+			});
+		});
+		for (const path of ['/lines/9003', '/lines/24', '/stop/S1', '/departure/24-0-0700']) {
+			await page.goto(`${path}?provider=stm&frameMode=live`, { waitUntil: 'commit' });
+			await settled(page);
+			await expect(page.getByRole('main').locator('[data-record-pending]')).toHaveCount(0);
+			const { frames, tops, ...watch } = await page.evaluate(async () => {
+				await new Promise(requestAnimationFrame);
+				return Reflect.get(window, 'watch');
+			});
+			expect(watch, path).toEqual({ cards: 1, without: 0 });
+			expect(frames, path).toBeGreaterThan(0);
+			expect(tops, `${path}: every place the card was in`).toHaveLength(1);
+		}
+	});
 
 test('a departure opens the same live map as its line, without the dates of its record', async ({
 	page,

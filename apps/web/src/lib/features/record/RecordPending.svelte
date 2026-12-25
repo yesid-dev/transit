@@ -30,13 +30,12 @@
 		/** A caller can supply a skeleton for a layout with no shared shape. */
 		skeleton?: Snippet;
 	} = $props();
-	// An answer says its waiting words on its own evidence line, where "Counted: …" will be, so
-	// the settled answer is exactly as tall as its placeholder.
-	const answerShape = $derived(
+	// An answer says its waiting words on its own evidence line, where "Counted: …" will be, or in
+	// its sentence's place when it has no such line, so the settled answer is exactly as tall as its
+	// placeholder.
+	const inlineWords = $derived(
 		!skeleton && (typeof shape === 'string' ? shape : shape?.shape) === 'answer',
 	);
-	// A Live answer has no evidence line, so its words keep the foot line.
-	const inlineWords = $derived(answerShape && !liveAnswer);
 	const isLive = $derived(live || liveAnswer);
 	const register = getRecordPatience();
 	let late = $state(false);
