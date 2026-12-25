@@ -5,6 +5,7 @@ import { waitForMapReady } from './map-frame-controls';
 import { PUBLISHED_LOCALES } from '../src/lib/i18n/config';
 import { localizeHref } from '../src/lib/i18n/routing';
 import { navPillCopy } from '../src/lib/i18n/messages';
+import { headerSearchCopy } from '../src/lib/components/shell/headerSearch.copy';
 import { errorPageCopy } from '../src/lib/site/errorPage';
 
 const read = (name: string) =>
@@ -174,3 +175,36 @@ for (const locale of PUBLISHED_LOCALES) {
 		});
 	}
 }
+
+test('a sheet slides in and out without animating a filter', async ({ page }) => {
+	// WebKit on Linux can crash the page in the frame where an animated filter ends.
+	await page.addInitScript(() => {
+		const started: { name: string; slot?: string; filter: boolean }[] = [];
+		Object.assign(window, { startedAnimations: started });
+		document.addEventListener('animationstart', ({ target }) => {
+			if (!(target instanceof HTMLElement)) return;
+			for (const animation of target.getAnimations())
+				if (animation instanceof CSSAnimation && animation.effect instanceof KeyframeEffect)
+					started.push({
+						name: animation.animationName,
+						slot: target.dataset.slot,
+						filter: animation.effect.getKeyframes().some((frame) => 'filter' in frame),
+					});
+		});
+	});
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto(localizeHref('/', 'en', provider));
+	await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
+	await page.getByRole('button', { name: navPillCopy.en.searchAria.all, exact: true }).click();
+	const sheet = page.getByRole('dialog', { name: headerSearchCopy.en.sheetTitle });
+	await expect(sheet).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(sheet).toHaveCount(0);
+	const started = await page.evaluate(
+		() =>
+			(window as typeof window & { startedAnimations: { name: string; filter: boolean }[] })
+				.startedAnimations,
+	);
+	expect(started.map(({ name }) => name)).toEqual(expect.arrayContaining(['enter', 'exit']));
+	expect(started.filter(({ filter }) => filter)).toEqual([]);
+});
