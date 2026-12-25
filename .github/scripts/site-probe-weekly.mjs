@@ -1,8 +1,12 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { WEB_ORIGIN } from "../../apps/data-proxy/scripts/probe-v2.mjs";
 
 export const WEEKLY_CRON = "37 10 * * 1";
 const TRANSIT_PAGES = ["/", "/fr", "/status", "/fr/status", "/map", "/fr/map"];
+// yesid.dev pages can link to the product on either address: the old one redirects to the main one.
+const RETIRED_HOST = "transit.yesid.dev";
+export const PRODUCT_HOSTS = [new URL(WEB_ORIGIN).host, RETIRED_HOST];
 
 /** @typedef {(...args: string[]) => unknown} Alert */
 /** @typedef {{url: string, status?: {code?: number, text?: string}}} LinkEntry */
@@ -47,8 +51,8 @@ export function sitemapPages(xml) {
 // The public site challenges visitors outside Canada; Transit's own checks pass by this name.
 const PROBE_USER_AGENT = "Transit-site-probe";
 
-/** @param {string[]} pages @param {string} targetHost */
-export function linkArguments(pages, targetHost) {
+/** @param {string[]} pages @param {string[]} targetHosts */
+export function linkArguments(pages, targetHosts) {
   return [
     "--no-progress",
     "--user-agent",
@@ -65,7 +69,7 @@ export function linkArguments(pages, targetHost) {
     "0",
     "--exclude-all-private",
     "--include",
-    `^https://${targetHost.replaceAll(".", "\\.")}(?:/|$)`,
+    `^https://(?:${targetHosts.join("|").replaceAll(".", "\\.")})(?:/|$)`,
     ...pages,
   ];
 }
@@ -75,7 +79,7 @@ function publicLocation(raw) {
   const url = new URL(raw);
   if (
     url.protocol !== "https:" ||
-    !["yesid.dev", "transit.yesid.dev"].includes(url.host)
+    !["yesid.dev", ...PRODUCT_HOSTS].includes(url.host)
   )
     throw new Error("unexpected report URL");
   return `${url.origin}${url.pathname}`;
@@ -148,59 +152,74 @@ function parseExit2Report(error) {
 }
 
 /**
+ * One answer, and where it redirects to if it does. Redirects are never followed here.
+ * @param {URL} url
+ * @param {typeof fetch} fetchFn
+ * @returns {Promise<{status: number, location?: URL}>}
+ */
+async function visit(url, fetchFn) {
+  const response = await fetchFn(url.href, {
+    redirect: "manual",
+    signal: AbortSignal.timeout(15_000),
+    headers: { "user-agent": PROBE_USER_AGENT },
+  });
+  const { status } = response;
+  const location = response.headers.get("location")?.trim();
+  await Promise.resolve(response.body?.cancel?.()).catch(() => {});
+  const redirects =
+    status >= 300 && status < 400 && status !== 304 && status !== 305;
+  return redirects && location
+    ? { status, location: new URL(location, url) }
+    : { status };
+}
+
+/** @param {URL} url */
+const page = (url) => `${url.origin}${url.pathname}${url.search}`;
+
+/**
+ * A linked page may redirect once on its own address, and must then answer 200. A link to the
+ * product's retired address may first move to the same page on the main one.
  * @param {string} rawUrl
- * @param {string} targetHost
+ * @param {string[]} targetHosts
  * @param {typeof fetch} fetchFn
  * @returns {Promise<{source: string, target: string, queryChanged: boolean} | null>}
  */
-async function checkAllowedSingleHopRedirect(rawUrl, targetHost, fetchFn) {
+async function checkAllowedRedirect(rawUrl, targetHosts, fetchFn) {
   try {
-    const sourceUrl = new URL(rawUrl);
-    const expectedOrigin = `https://${targetHost}`;
+    const source = new URL(rawUrl);
     if (
-      sourceUrl.origin !== expectedOrigin ||
-      sourceUrl.username ||
-      sourceUrl.password
+      !targetHosts.some((host) => source.origin === `https://${host}`) ||
+      source.username ||
+      source.password
     )
       return null;
 
-    const first = await fetchFn(sourceUrl.href, {
-      redirect: "manual",
-      signal: AbortSignal.timeout(15_000),
-      headers: { "user-agent": PROBE_USER_AGENT },
-    });
-    const location = first.headers.get("location")?.trim();
-    await Promise.resolve(first.body?.cancel?.()).catch(() => {});
+    let target = source;
+    let answer = await visit(target, fetchFn);
     if (
-      first.status < 300 ||
-      first.status >= 400 ||
-      first.status === 304 ||
-      first.status === 305 ||
-      !location
-    )
-      return null;
-
-    const destination = new URL(location, sourceUrl);
-    if (
-      destination.origin !== expectedOrigin ||
-      destination.username ||
-      destination.password ||
-      `${destination.origin}${destination.pathname}${destination.search}` ===
-        `${sourceUrl.origin}${sourceUrl.pathname}${sourceUrl.search}`
-    )
-      return null;
-
-    const second = await fetchFn(destination.href, {
-      redirect: "manual",
-      signal: AbortSignal.timeout(15_000),
-      headers: { "user-agent": PROBE_USER_AGENT },
-    });
-    await Promise.resolve(second.body?.cancel?.()).catch(() => {});
-    if (second.status !== 200) return null;
+      source.host === RETIRED_HOST &&
+      answer.location?.href === `${WEB_ORIGIN}${source.pathname}${source.search}`
+    ) {
+      target = answer.location;
+      answer = await visit(target, fetchFn);
+    }
+    if (answer.location) {
+      const next = answer.location;
+      if (
+        next.origin !== target.origin ||
+        next.username ||
+        next.password ||
+        page(next) === page(target)
+      )
+        return null;
+      target = next;
+      answer = await visit(target, fetchFn);
+    }
+    if (target === source || answer.status !== 200) return null;
     return {
-      source: publicLocation(sourceUrl.href),
-      target: publicLocation(destination.href),
-      queryChanged: destination.search !== sourceUrl.search,
+      source: publicLocation(source.href),
+      target: publicLocation(target.href),
+      queryChanged: target.search !== source.search,
     };
   } catch {
     return null;
@@ -209,11 +228,11 @@ async function checkAllowedSingleHopRedirect(rawUrl, targetHost, fetchFn) {
 
 /**
  * @param {LinkReport} report
- * @param {string} targetHost
+ * @param {string[]} targetHosts
  * @param {typeof fetch} fetchFn
  * @param {(value: unknown) => void} log
  */
-async function filterAllowedRedirects(report, targetHost, fetchFn, log) {
+async function filterAllowedRedirects(report, targetHosts, fetchFn, log) {
   /** @type {Map<string, {source: string, target: string, queryChanged: boolean} | null>} */
   const checked = new Map();
   /** @type {Record<string, LinkEntry[]>} */
@@ -231,9 +250,9 @@ async function filterAllowedRedirects(report, targetHost, fetchFn, log) {
       if (typeof error?.url === "string" && isRedirectFailure(error)) {
         let allowed = checked.get(error.url);
         if (allowed === undefined) {
-          allowed = await checkAllowedSingleHopRedirect(
+          allowed = await checkAllowedRedirect(
             error.url,
-            targetHost,
+            targetHosts,
             fetchFn,
           );
           checked.set(error.url, allowed);
@@ -334,12 +353,13 @@ export async function probeLinks({
     failures.push("yesid.dev sitemap could not be read completely");
   }
   if (pages.length) {
-    /** @type {[string[], string][]} */
+    /** @type {[string[], string[]][]} */
     const directions = [
-      [pages, "transit.yesid.dev"],
-      [TRANSIT_PAGES.map((p) => `https://transit.yesid.dev${p}`), "yesid.dev"],
+      [pages, PRODUCT_HOSTS],
+      [TRANSIT_PAGES.map((p) => `${WEB_ORIGIN}${p}`), ["yesid.dev"]],
     ];
-    for (const [sources, target] of directions) {
+    for (const [sources, hosts] of directions) {
+      const target = hosts.join(" or ");
       try {
         /** @type {LinkReport} */
         let report;
@@ -348,7 +368,7 @@ export async function probeLinks({
         try {
           const { stdout } = await run(
             "lychee",
-            linkArguments(sources, target),
+            linkArguments(sources, hosts),
             {
               timeout: 240_000,
               maxBuffer: 16 * 1024 * 1024,
@@ -363,7 +383,7 @@ export async function probeLinks({
           runError = error;
         }
         const redirectCheck = runError
-          ? await filterAllowedRedirects(report, target, fetchFn, log)
+          ? await filterAllowedRedirects(report, hosts, fetchFn, log)
           : {
               verified: 0,
               hasRemainingFailures: false,

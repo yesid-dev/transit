@@ -2,7 +2,7 @@
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { verifySealed } from "./web-build-artifact.mjs";
+import { publicEnvironment, verifySealed } from "./web-build-artifact.mjs";
 
 export const REQUIRED_QUEUE_BROWSER_JOBS = [
   "e2e (1)",
@@ -217,8 +217,7 @@ export function verifyQueueArtifact(
     env: {
       ...env,
       TRANSIT_BUILD_TARGET: "production",
-      PUBLIC_SITE_ORIGIN: "https://transit.yesid.dev",
-      PUBLIC_INDEXING: "true",
+      ...publicEnvironment("production"),
       TRANSIT_EXPECTED_MANIFEST_SHA256: receipt.manifest_sha256,
       TRANSIT_PRODUCER_ATTEMPT: receipt.producer_attempt,
       TRANSIT_PRODUCER_RUN_ID: receipt.producer_run_id,

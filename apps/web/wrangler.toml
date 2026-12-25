@@ -1,4 +1,5 @@
-# Production: transit.yesid.dev. It changes only by promotion (deploy-now.yml), never on a merge.
+# Production: transitstats.ca. transit.yesid.dev reaches the same Worker, which redirects its pages
+# there (hooks.server.ts). It changes only by promotion (deploy-now.yml), never on a merge.
 name = "transit1-web"
 main = ".svelte-kit/cloudflare/_worker.js"
 compatibility_date = "2025-01-01"
@@ -30,8 +31,9 @@ namespace_id = "25261127"
 simple = { limit = 60, period = 60 }
 
 [vars]
-PUBLIC_SITE_ORIGIN = "https://transit.yesid.dev"
+PUBLIC_SITE_ORIGIN = "https://transitstats.ca"
 PUBLIC_INDEXING = "true"
+# The site's identifier in Plausible, not its address. Empty turns analytics off.
 PUBLIC_PLAUSIBLE_DOMAIN = "transit.yesid.dev"
 PUBLIC_CF_BEACON_TOKEN = ""
 PUBLIC_VITALS_ENABLED = ""
@@ -75,7 +77,7 @@ namespace_id = "25261128"
 simple = { limit = 60, period = 60 }
 
 [env.staging.vars]
-PUBLIC_SITE_ORIGIN = "https://transit.yesid.dev"
+PUBLIC_SITE_ORIGIN = "https://transitstats.ca"
 PUBLIC_INDEXING = "false"
 PUBLIC_PLAUSIBLE_DOMAIN = ""
 PUBLIC_SITE_STAGE = "staging"

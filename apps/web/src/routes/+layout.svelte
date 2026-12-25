@@ -380,7 +380,8 @@
 		void registerServiceWorker({ browser, production: import.meta.env.PROD });
 
 		startAnalytics({
-			domain: env.PUBLIC_PLAUSIBLE_DOMAIN,
+			plausibleSite: env.PUBLIC_PLAUSIBLE_DOMAIN,
+			siteOrigin: siteConfig.siteOrigin,
 			beaconToken: env.PUBLIC_CF_BEACON_TOKEN,
 			providers: data.providers.map((provider) => provider.id),
 			context: () => ({ locale, provider: data.providerId }),

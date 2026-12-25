@@ -13,7 +13,7 @@ import {
 
 // A fake of both sites. `broken` names the site that misbehaves; a deploy must read only its own.
 function sites({ broken = null, relay = {}, extraHtml = "", header = {}, sitemap = {} } = {}) {
-  const canonical = "https://transit.yesid.dev";
+  const canonical = "https://transitstats.ca";
   const reads = [];
   const fetcher = async (url, options) => {
     const { origin, pathname, search } = new URL(url);
@@ -51,14 +51,14 @@ function sites({ broken = null, relay = {}, extraHtml = "", header = {}, sitemap
 
 test("each deploy checks only its own site's indexing and analytics policy", async () => {
   for (const [target, origin, data] of [
-    ["production", "https://transit.yesid.dev", "https://data.yesid.dev"],
+    ["production", "https://transitstats.ca", "https://data.yesid.dev"],
     ["staging", "https://transit1.yesid.dev", "https://data1.yesid.dev"],
   ]) {
     const { fetcher, reads } = sites();
     await verifySitePolicy(target, fetcher);
     assert.deepEqual([...new Set(reads)].sort(), [data, origin].sort(), target);
   }
-  await assert.rejects(verifySitePolicy("production", sites({ relay: { production: 404 } }).fetcher), /transit\.yesid\.dev to return 400/);
+  await assert.rejects(verifySitePolicy("production", sites({ relay: { production: 404 } }).fetcher), /transitstats\.ca to return 400/);
   await assert.rejects(verifySitePolicy("staging", sites({ relay: { staging: 400 } }).fetcher), /transit1\.yesid\.dev to return 404/);
   for (const src of ["https://static.cloudflareinsights.com/beacon.min.js", "/cdn-cgi/rum"]) {
     for (const target of ["production", "staging"])
@@ -189,7 +189,7 @@ const fullHealth = (commit, service = "transit1-web") =>
 
 function deployMock({ target, nextCommit }) {
   const indexable = target === "production";
-  const webOrigin = indexable ? "https://transit.yesid.dev" : "https://transit1.yesid.dev";
+  const webOrigin = indexable ? "https://transitstats.ca" : "https://transit1.yesid.dev";
   const dataOrigin = indexable ? "https://data.yesid.dev" : "https://data1.yesid.dev";
   const service = indexable ? "transit1-web" : "transit-web-staging";
   return async (url, init = {}) => {
@@ -203,12 +203,12 @@ function deployMock({ target, nextCommit }) {
       }
       if (pathname === "/robots.txt") {
         return new Response(
-          "Allow: /\n" + (indexable ? "Sitemap: https://transit.yesid.dev/sitemap.xml\n" : ""),
+          "Allow: /\n" + (indexable ? "Sitemap: https://transitstats.ca/sitemap.xml\n" : ""),
         );
       }
       if (pathname === "/sitemap.xml") {
         return new Response(
-          indexable ? "<urlset><loc>https://transit.yesid.dev/</loc></urlset>" : "<urlset/>",
+          indexable ? "<urlset><loc>https://transitstats.ca/</loc></urlset>" : "<urlset/>",
         );
       }
       if (pathname === "/relay/e") {
@@ -218,7 +218,7 @@ function deployMock({ target, nextCommit }) {
       const robots = indexable ? "max-image-preview:large" : "noindex,nofollow";
       const headers = { "content-type": "text/html; charset=utf-8" };
       if (!indexable) headers["x-robots-tag"] = "noindex, nofollow";
-      const html = `<!doctype html><html><head><title>Transit</title><link rel="canonical" href="https://transit.yesid.dev/${search}"><link rel="alternate" hreflang="fr" href="https://transit.yesid.dev/fr${search}"><meta name="robots" content="${robots}"></head><body></body></html>`;
+      const html = `<!doctype html><html><head><title>Transit</title><link rel="canonical" href="https://transitstats.ca/${search}"><link rel="alternate" hreflang="fr" href="https://transitstats.ca/fr${search}"><meta name="robots" content="${robots}"></head><body></body></html>`;
       return new Response(html, { headers });
     }
     assert.equal(origin, dataOrigin);
@@ -410,7 +410,7 @@ test("a failed staging deployment alerts without a production rollback and names
     };
     assert.throws(() => report({ ...env, TRANSIT_DEPLOY_TARGET: "staging" }, execute), /alert published$/);
     assert.match(calls[0][3], /^Staging deployment verification failed for a{12}$/);
-    assert.match(calls[0][4], /transit\.yesid\.dev did not change/);
+    assert.match(calls[0][4], /transitstats\.ca did not change/);
     assert.doesNotMatch(calls[0][4], /rollback\.yml/);
     const promoted = "c".repeat(40);
     assert.throws(() => report({ ...env, TRANSIT_SOURCE_SHA: promoted }, execute), /rollback command recorded/);
@@ -485,7 +485,7 @@ test("staging policy check followed by 39-city smoke covers all eligible cities 
       }
       const denied = admit(9);
       if (denied) return denied;
-      const html = `<!doctype html><html><head><title>Transit</title><link rel="canonical" href="https://transit.yesid.dev/${search}"><link rel="alternate" hreflang="fr" href="https://transit.yesid.dev/fr${search}"><meta name="robots" content="noindex,nofollow"></head><body></body></html>`;
+      const html = `<!doctype html><html><head><title>Transit</title><link rel="canonical" href="https://transitstats.ca/${search}"><link rel="alternate" hreflang="fr" href="https://transitstats.ca/fr${search}"><meta name="robots" content="noindex,nofollow"></head><body></body></html>`;
       return new Response(html, {
         headers: { "content-type": "text/html; charset=utf-8", "x-robots-tag": "noindex, nofollow" },
       });

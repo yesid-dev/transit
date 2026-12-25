@@ -1,16 +1,30 @@
 import { describe, expect, it } from 'vitest';
 import {
+	canIndexSite,
 	DEFAULT_SITE_ORIGIN,
 	normalizeOptionalText,
 	normalizeSiteOrigin,
 	normalizeTwitterHandle,
 	parsePublicBoolean,
+	RETIRED_SITE_HOSTS,
 } from './config';
 
 describe('public site config', () => {
 	it('defaults to the production origin', () => {
 		expect(normalizeSiteOrigin(undefined)).toBe(DEFAULT_SITE_ORIGIN);
 		expect(normalizeSiteOrigin('')).toBe(DEFAULT_SITE_ORIGIN);
+	});
+
+	it('indexes the main address only, never a retired one, staging or a preview', () => {
+		const config = { siteOrigin: DEFAULT_SITE_ORIGIN, indexing: true };
+		expect(canIndexSite(config, 'https://transitstats.ca')).toBe(true);
+		expect(canIndexSite({ ...config, indexing: false }, DEFAULT_SITE_ORIGIN)).toBe(false);
+		for (const origin of [
+			...[...RETIRED_SITE_HOSTS].map((host) => `https://${host}`),
+			'https://transit1.yesid.dev',
+			'https://pr-7-transit-web-staging.example.workers.dev',
+		])
+			expect(canIndexSite(config, origin), origin).toBe(false);
 	});
 
 	it('normalizes configured origins to origin-only values', () => {

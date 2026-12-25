@@ -7,7 +7,7 @@ import { customDomainOwner, workerMissing } from './worker-rollback.mjs';
 // A merge reaches staging only. Production changes when a person promotes a commit on main.
 export const DEPLOY_TARGETS = Object.freeze({
 	production: Object.freeze({
-		origin: 'https://transit.yesid.dev',
+		origin: 'https://transitstats.ca',
 		service: 'transit1-web',
 		worker: 'transit1-web',
 		dataOrigin: 'https://data.yesid.dev',

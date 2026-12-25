@@ -334,7 +334,7 @@ test("old namespaces return 410 without redirecting unlisted tiles", async () =>
     assert.equal(response.headers.get("location"), null);
     assert.equal(response.headers.get("cache-control"), "no-store");
     assert.match(response.headers.get("content-type") ?? "", /^text\/plain/);
-    assert.match(await response.text(), /https:\/\/transit\.yesid\.dev\/download/);
+    assert.match(await response.text(), /https:\/\/transitstats\.ca\/download/);
   }
   const head = await runWorker(new Request("https://data.yesid.dev/v1/file", { method: "HEAD" }));
   assert.equal(head.status, 410);

@@ -168,7 +168,7 @@ export function report(
       env.ROLLBACK_VERSION ?? "",
     );
   const rollback = staging
-    ? "Staging only: transit.yesid.dev did not change. Fix forward on main, and do not promote this commit."
+    ? `Staging only: ${new URL(deployTarget("production").origin).host} did not change. Fix forward on main, and do not promote this commit.`
     : validVersion
     ? `Rollback command (captured pre-deployment Worker version):\n\n\`\`\`sh\ngh workflow run rollback.yml -R ${env.GH_REPO} --ref main -f version=${env.ROLLBACK_VERSION}\n\`\`\``
     : "No pre-deployment Worker version was captured. Promote the last good commit on main to replace this one.";

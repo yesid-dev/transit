@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  PRODUCT_HOSTS,
   sitemapPages,
   linkArguments,
   weeklyAllowed,
@@ -31,9 +32,9 @@ test("sitemap discovers new CMS pages, decodes URLs and rejects an incomplete cr
 });
 
 test("lychee reads live source pages and checks only the opposite product, with low concurrency and no retry", () => {
-  const args = linkArguments(["https://yesid.dev/new"], "transit.yesid.dev");
+  const args = linkArguments(["https://yesid.dev/new"], ["transitstats.ca"]);
   assert.deepEqual(args.slice(-1), ["https://yesid.dev/new"]);
-  assert.ok(args.includes("^https://transit\\.yesid\\.dev(?:/|$)"));
+  assert.ok(args.includes("^https://(?:transitstats\\.ca)(?:/|$)"));
   assert.equal(args[args.indexOf("--max-concurrency") + 1], "2");
   assert.equal(args[args.indexOf("--max-retries") + 1], "0");
   assert.ok(args.includes("--exclude-all-private"));
@@ -41,10 +42,15 @@ test("lychee reads live source pages and checks only the opposite product, with 
 });
 
 test("probe host boundaries reject lookalike hosts, userinfo and URLs embedded in paths or queries", () => {
-  for (const host of ["yesid.dev", "transit.yesid.dev"]) {
-    const args = linkArguments([], host);
+  assert.deepEqual(PRODUCT_HOSTS, ["transitstats.ca", "transit.yesid.dev"]);
+  for (const [host, hosts] of [
+    ["yesid.dev", ["yesid.dev"]],
+    ...PRODUCT_HOSTS.map((product) => [product, PRODUCT_HOSTS]),
+  ]) {
+    const args = linkArguments([], hosts);
     const include = new RegExp(args[args.indexOf("--include") + 1]);
     assert.equal(include.test(`https://${host}/new`), true);
+    assert.equal(include.test(`https://${host}`), true);
     for (const deceptive of [
       `https://${host}.evil.example/new`,
       `https://${host}@evil.example/new`,
@@ -171,14 +177,14 @@ test("link reports give actionable public source and target URLs without copying
         error_map: {
           "https://yesid.dev/work": [
             {
-              url: "https://transit.yesid.dev/removed?private=value",
+              url: "https://transitstats.ca/removed?private=value",
               status: { text: "sensitive" },
             },
           ],
         },
       }),
     ),
-    ["https://yesid.dev/work -> https://transit.yesid.dev/removed"],
+    ["https://yesid.dev/work -> https://transitstats.ca/removed"],
   );
   assert.deepEqual(linkFailures("not json"), []);
 });
@@ -213,7 +219,7 @@ test("a single same-origin 3xx redirect to a 200 target passes, including /recei
         ),
     ],
     [
-      "https://transit.yesid.dev/receipt?ref=blog_not_a_trip_planner",
+      "https://transitstats.ca/receipt?ref=blog_not_a_trip_planner",
       () =>
         new Response(null, {
           status: 307,
@@ -224,11 +230,11 @@ test("a single same-origin 3xx redirect to a 200 target passes, including /recei
         }),
     ],
     [
-      "https://transit.yesid.dev/receipt?ref=blog_not_a_trip_planner&frameMode=record&recordFrom=2026-12-06&recordTo=2026-12-06",
+      "https://transitstats.ca/receipt?ref=blog_not_a_trip_planner&frameMode=record&recordFrom=2026-12-06&recordTo=2026-12-06",
       () => new Response("<html>Receipt</html>", { status: 200 }),
     ],
     [
-      "https://transit.yesid.dev/fr/receipt?ref=blog_not_a_trip_planner",
+      "https://transitstats.ca/fr/receipt?ref=blog_not_a_trip_planner",
       () =>
         new Response(null, {
           status: 307,
@@ -239,7 +245,7 @@ test("a single same-origin 3xx redirect to a 200 target passes, including /recei
         }),
     ],
     [
-      "https://transit.yesid.dev/fr/receipt?ref=blog_not_a_trip_planner&frameMode=record&recordFrom=2026-12-06&recordTo=2026-12-06",
+      "https://transitstats.ca/fr/receipt?ref=blog_not_a_trip_planner&frameMode=record&recordFrom=2026-12-06&recordTo=2026-12-06",
       () => new Response("<html>Reçu</html>", { status: 200 }),
     ],
   ]);
@@ -250,7 +256,7 @@ test("a single same-origin 3xx redirect to a 200 target passes, including /recei
       const href = new URL(String(input)).href;
       fetched.push({ href, redirect: init?.redirect });
       // Every page fetch names Transit's checks, which the public site's challenge lets through.
-      if (new URL(href).host === "transit.yesid.dev") {
+      if (new URL(href).host === "transitstats.ca") {
         assert.equal(init?.headers?.["user-agent"], "Transit-site-probe");
       }
       const responder = responses.get(href);
@@ -263,13 +269,13 @@ test("a single same-origin 3xx redirect to a 200 target passes, including /recei
         throw lycheeExit2({
           [sitemap[0]]: [
             {
-              url: "https://transit.yesid.dev/receipt?ref=blog_not_a_trip_planner",
+              url: "https://transitstats.ca/receipt?ref=blog_not_a_trip_planner",
               status: { text: "Error (cached)", code: 307 },
             },
           ],
           [sitemap[1]]: [
             {
-              url: "https://transit.yesid.dev/fr/receipt?ref=blog_not_a_trip_planner",
+              url: "https://transitstats.ca/fr/receipt?ref=blog_not_a_trip_planner",
               status: {
                 text: "Rejected status code: 307 Temporary Redirect",
                 code: 307,
@@ -278,7 +284,7 @@ test("a single same-origin 3xx redirect to a 200 target passes, including /recei
           ],
           [sitemap[2]]: [
             {
-              url: "https://transit.yesid.dev/receipt?ref=blog_not_a_trip_planner",
+              url: "https://transitstats.ca/receipt?ref=blog_not_a_trip_planner",
               status: {
                 text: "Rejected status code: 307 Temporary Redirect",
                 code: 307,
@@ -303,20 +309,20 @@ test("a single same-origin 3xx redirect to a 200 target passes, including /recei
   assert.deepEqual(logs, [
     {
       acceptedRedirect: {
-        source: "https://transit.yesid.dev/receipt",
-        target: "https://transit.yesid.dev/receipt",
+        source: "https://transitstats.ca/receipt",
+        target: "https://transitstats.ca/receipt",
         queryChanged: true,
       },
     },
     {
       acceptedRedirect: {
-        source: "https://transit.yesid.dev/fr/receipt",
-        target: "https://transit.yesid.dev/fr/receipt",
+        source: "https://transitstats.ca/fr/receipt",
+        target: "https://transitstats.ca/fr/receipt",
         queryChanged: true,
       },
     },
     {
-      linksTo: "transit.yesid.dev",
+      linksTo: "transitstats.ca or transit.yesid.dev",
       sources: 3,
       successful: 3,
     },
@@ -332,6 +338,117 @@ test("a single same-origin 3xx redirect to a 200 target passes, including /recei
   );
 });
 
+/** Runs the probe on one yesid.dev page with one redirected link. @param {string} link @param {Record<string, [number, string?]>} answers */
+async function checkLink(link, answers) {
+  const alerts = [],
+    fetched = [],
+    logs = [];
+  let lycheeCall = 0;
+  const result = await probeLinks({
+    fetchFn: async (input) => {
+      const href = new URL(String(input)).href;
+      if (href === "https://yesid.dev/sitemap.xml")
+        return new Response(
+          "<urlset><loc>https://yesid.dev/blog/post</loc></urlset>",
+        );
+      fetched.push(href);
+      const answer = answers[href];
+      assert.ok(answer, `unexpected fetch: ${href}`);
+      const [status, location] = answer;
+      return new Response(null, { status, headers: location ? { location } : {} });
+    },
+    run: async (_file, args) => {
+      if (++lycheeCall === 2) {
+        assert.deepEqual(args.slice(-6), [
+          "https://transitstats.ca/",
+          "https://transitstats.ca/fr",
+          "https://transitstats.ca/status",
+          "https://transitstats.ca/fr/status",
+          "https://transitstats.ca/map",
+          "https://transitstats.ca/fr/map",
+        ]);
+        return { stdout: JSON.stringify({ successful: 6 }) };
+      }
+      throw lycheeExit2({
+        "https://yesid.dev/blog/post": [
+          { url: link, status: { text: "Rejected status code", code: 301 } },
+        ],
+      });
+    },
+    alert: (...args) => alerts.push(args),
+    log: (entry) => logs.push(entry),
+  });
+  return { result, alert: alerts[0], fetched, accepted: logs[0]?.acceptedRedirect };
+}
+
+test("a yesid.dev link to the old address passes when it moves to the same page on the main one", async () => {
+  const link = "https://transit.yesid.dev/lines?ref=blog";
+  const moved = "https://transitstats.ca/lines?ref=blog";
+  const chosen = "https://transitstats.ca/lines?ref=blog&provider=stm";
+  for (const [answers, fetched, queryChanged] of [
+    [{ [link]: [301, moved], [moved]: [200] }, [link, moved], false],
+    // The main address may then add the visitor's city, as it does for a direct link.
+    [
+      {
+        [link]: [301, moved],
+        [moved]: [307, "/lines?ref=blog&provider=stm"],
+        [chosen]: [200],
+      },
+      [link, moved, chosen],
+      true,
+    ],
+  ]) {
+    const check = await checkLink(link, answers);
+    assert.equal(check.result, 0);
+    assert.deepEqual(check.fetched, fetched);
+    assert.deepEqual(check.accepted, {
+      source: "https://transit.yesid.dev/lines",
+      target: "https://transitstats.ca/lines",
+      queryChanged,
+    });
+  }
+});
+
+test("a link to the old address still passes while that address serves the pages itself", async () => {
+  const link = "https://transit.yesid.dev/lines?ref=blog";
+  const chosen = "https://transit.yesid.dev/lines?ref=blog&provider=stm";
+  const check = await checkLink(link, {
+    [link]: [307, "/lines?ref=blog&provider=stm"],
+    [chosen]: [200],
+  });
+  assert.equal(check.result, 0);
+  assert.deepEqual(check.fetched, [link, chosen]);
+});
+
+test("an address move that loses the page, loops, chains or ends in an error fails", async () => {
+  const old = "https://transit.yesid.dev/lines?ref=blog";
+  const main = "https://transitstats.ca/lines?ref=blog";
+  for (const [link, answers] of [
+    // The path or the query is dropped.
+    [old, { [old]: [301, "https://transitstats.ca/"] }],
+    [old, { [old]: [301, "https://transitstats.ca/lines"] }],
+    // Each address sends the visitor to the other.
+    [old, { [old]: [301, main], [main]: [302, old] }],
+    [main, { [main]: [302, old] }],
+    // The main address redirects twice.
+    [
+      old,
+      {
+        [old]: [301, main],
+        [main]: [307, "/a"],
+        "https://transitstats.ca/a": [307, "/b"],
+      },
+    ],
+    [old, { [old]: [301, main], [main]: [404] }],
+  ]) {
+    const check = await checkLink(link, answers);
+    assert.equal(check.result, 1, JSON.stringify(answers));
+    assert.equal(check.alert[0], "fire");
+    assert.equal(check.accepted, undefined);
+    assert.deepEqual(check.fetched, Object.keys(answers));
+  }
+});
+
 test("an off-host redirect fails without following the external target", async () => {
   const alerts = [],
     fetched = [];
@@ -344,7 +461,7 @@ test("an off-host redirect fails without following the external target", async (
         return new Response(
           "<urlset><loc>https://yesid.dev/blog/post</loc></urlset>",
         );
-      if (href === "https://transit.yesid.dev/out")
+      if (href === "https://transitstats.ca/out")
         return new Response(null, {
           status: 307,
           headers: { location: "https://evil.example/landing" },
@@ -358,7 +475,7 @@ test("an off-host redirect fails without following the external target", async (
           {
             "https://yesid.dev/blog/post": [
               {
-                url: "https://transit.yesid.dev/out",
+                url: "https://transitstats.ca/out",
                 status: {
                   text: "Rejected status code: 307 Temporary Redirect",
                   code: 307,
@@ -379,11 +496,11 @@ test("an off-host redirect fails without following the external target", async (
   assert.equal(alerts[0][0], "fire");
   assert.match(
     alerts[0].at(-1),
-    /https:\/\/yesid\.dev\/blog\/post -> https:\/\/transit\.yesid\.dev\/out/,
+    /https:\/\/yesid\.dev\/blog\/post -> https:\/\/transitstats\.ca\/out/,
   );
   assert.deepEqual(fetched, [
     "https://yesid.dev/sitemap.xml",
-    "https://transit.yesid.dev/out",
+    "https://transitstats.ca/out",
   ]);
 });
 
@@ -399,12 +516,12 @@ test("a two-hop same-origin redirect chain fails", async () => {
         return new Response(
           "<urlset><loc>https://yesid.dev/blog/post</loc></urlset>",
         );
-      if (href === "https://transit.yesid.dev/hop-1")
+      if (href === "https://transitstats.ca/hop-1")
         return new Response(null, {
           status: 307,
           headers: { location: "/hop-2" },
         });
-      if (href === "https://transit.yesid.dev/hop-2")
+      if (href === "https://transitstats.ca/hop-2")
         return new Response(null, {
           status: 307,
           headers: { location: "/hop-3" },
@@ -418,7 +535,7 @@ test("a two-hop same-origin redirect chain fails", async () => {
           {
             "https://yesid.dev/blog/post": [
               {
-                url: "https://transit.yesid.dev/hop-1",
+                url: "https://transitstats.ca/hop-1",
                 status: {
                   text: "Rejected status code: 307 Temporary Redirect",
                   code: 307,
@@ -439,12 +556,12 @@ test("a two-hop same-origin redirect chain fails", async () => {
   assert.equal(alerts[0][0], "fire");
   assert.match(
     alerts[0].at(-1),
-    /https:\/\/yesid\.dev\/blog\/post -> https:\/\/transit\.yesid\.dev\/hop-1/,
+    /https:\/\/yesid\.dev\/blog\/post -> https:\/\/transitstats\.ca\/hop-1/,
   );
   assert.deepEqual(fetched, [
     "https://yesid.dev/sitemap.xml",
-    "https://transit.yesid.dev/hop-1",
-    "https://transit.yesid.dev/hop-2",
+    "https://transitstats.ca/hop-1",
+    "https://transitstats.ca/hop-2",
   ]);
 });
 
@@ -460,12 +577,12 @@ test("a same-origin redirect whose target answers 404 fails", async () => {
         return new Response(
           "<urlset><loc>https://yesid.dev/blog/post</loc></urlset>",
         );
-      if (href === "https://transit.yesid.dev/moved")
+      if (href === "https://transitstats.ca/moved")
         return new Response(null, {
           status: 307,
           headers: { location: "/missing" },
         });
-      if (href === "https://transit.yesid.dev/missing")
+      if (href === "https://transitstats.ca/missing")
         return new Response("not found", { status: 404 });
       return assert.fail(`unexpected fetch: ${href}`);
     },
@@ -476,7 +593,7 @@ test("a same-origin redirect whose target answers 404 fails", async () => {
           {
             "https://yesid.dev/blog/post": [
               {
-                url: "https://transit.yesid.dev/moved",
+                url: "https://transitstats.ca/moved",
                 status: {
                   text: "Rejected status code: 307 Temporary Redirect",
                   code: 307,
@@ -497,12 +614,12 @@ test("a same-origin redirect whose target answers 404 fails", async () => {
   assert.equal(alerts[0][0], "fire");
   assert.match(
     alerts[0].at(-1),
-    /https:\/\/yesid\.dev\/blog\/post -> https:\/\/transit\.yesid\.dev\/moved/,
+    /https:\/\/yesid\.dev\/blog\/post -> https:\/\/transitstats\.ca\/moved/,
   );
   assert.deepEqual(fetched, [
     "https://yesid.dev/sitemap.xml",
-    "https://transit.yesid.dev/moved",
-    "https://transit.yesid.dev/missing",
+    "https://transitstats.ca/moved",
+    "https://transitstats.ca/missing",
   ]);
 });
 
@@ -519,12 +636,12 @@ test("a plain 404 fails without being retried and is not hidden by a valid /rece
         return new Response(
           "<urlset><loc>https://yesid.dev/blog/post</loc></urlset>",
         );
-      if (href === "https://transit.yesid.dev/receipt?ref=1")
+      if (href === "https://transitstats.ca/receipt?ref=1")
         return new Response(null, {
           status: 307,
           headers: { location: "/dated-receipt?ref=1" },
         });
-      if (href === "https://transit.yesid.dev/dated-receipt?ref=1")
+      if (href === "https://transitstats.ca/dated-receipt?ref=1")
         return new Response("<html>Receipt</html>", { status: 200 });
       return assert.fail(`unexpected retry fetch: ${href}`);
     },
@@ -535,14 +652,14 @@ test("a plain 404 fails without being retried and is not hidden by a valid /rece
           {
             "https://yesid.dev/blog/post": [
               {
-                url: "https://transit.yesid.dev/receipt?ref=1",
+                url: "https://transitstats.ca/receipt?ref=1",
                 status: {
                   text: "Rejected status code: 307 Temporary Redirect",
                   code: 307,
                 },
               },
               {
-                url: "https://transit.yesid.dev/missing",
+                url: "https://transitstats.ca/missing",
                 status: {
                   text: "Rejected status code: 404 Not Found",
                   code: 404,
@@ -563,20 +680,20 @@ test("a plain 404 fails without being retried and is not hidden by a valid /rece
   assert.equal(alerts[0][0], "fire");
   assert.match(
     alerts[0].at(-1),
-    /https:\/\/yesid\.dev\/blog\/post -> https:\/\/transit\.yesid\.dev\/missing/,
+    /https:\/\/yesid\.dev\/blog\/post -> https:\/\/transitstats\.ca\/missing/,
   );
   assert.doesNotMatch(alerts[0].at(-1), /\/receipt/);
   assert.deepEqual(logs[0], {
     acceptedRedirect: {
-      source: "https://transit.yesid.dev/receipt",
-      target: "https://transit.yesid.dev/dated-receipt",
+      source: "https://transitstats.ca/receipt",
+      target: "https://transitstats.ca/dated-receipt",
       queryChanged: false,
     },
   });
   assert.deepEqual(fetched, [
     "https://yesid.dev/sitemap.xml",
-    "https://transit.yesid.dev/receipt?ref=1",
-    "https://transit.yesid.dev/dated-receipt?ref=1",
+    "https://transitstats.ca/receipt?ref=1",
+    "https://transitstats.ca/dated-receipt?ref=1",
   ]);
 });
 
@@ -601,9 +718,9 @@ test("a code-less error whose text mentions redirect is not retried", async () =
           {
             "https://yesid.dev/blog/post": [
               {
-                url: "https://transit.yesid.dev/redirect?redirect=1",
+                url: "https://transitstats.ca/redirect?redirect=1",
                 status: {
-                  text: "Network error: error sending request for url (https://transit.yesid.dev/redirect?redirect=1): connection closed before message completed",
+                  text: "Network error: error sending request for url (https://transitstats.ca/redirect?redirect=1): connection closed before message completed",
                 },
               },
             ],
@@ -621,7 +738,7 @@ test("a code-less error whose text mentions redirect is not retried", async () =
   assert.equal(alerts[0][0], "fire");
   assert.match(
     alerts[0].at(-1),
-    /https:\/\/yesid\.dev\/blog\/post -> https:\/\/transit\.yesid\.dev\/redirect/,
+    /https:\/\/yesid\.dev\/blog\/post -> https:\/\/transitstats\.ca\/redirect/,
   );
   assert.deepEqual(fetched, ["https://yesid.dev/sitemap.xml"]);
 });
@@ -640,14 +757,14 @@ test("a timeout_map entry fails both alone and beside a valid redirect", async (
           return new Response(
             "<urlset><loc>https://yesid.dev/blog/post</loc></urlset>",
           );
-        if (withValidRedirect && href === "https://transit.yesid.dev/receipt")
+        if (withValidRedirect && href === "https://transitstats.ca/receipt")
           return new Response(null, {
             status: 307,
             headers: { location: "/dated-receipt?secret=1" },
           });
         if (
           withValidRedirect &&
-          href === "https://transit.yesid.dev/dated-receipt?secret=1"
+          href === "https://transitstats.ca/dated-receipt?secret=1"
         )
           return new Response("<html>Receipt</html>", { status: 200 });
         return assert.fail(`unexpected fetch: ${href}`);
@@ -663,7 +780,7 @@ test("a timeout_map entry fails both alone and beside a valid redirect", async (
                 ? {
                     "https://yesid.dev/blog/post": [
                       {
-                        url: "https://transit.yesid.dev/receipt",
+                        url: "https://transitstats.ca/receipt",
                         status: {
                           text: "Rejected status code: 307 Temporary Redirect",
                           code: 307,
@@ -674,7 +791,7 @@ test("a timeout_map entry fails both alone and beside a valid redirect", async (
                 : {},
               timeout_map: {
                 "https://yesid.dev/blog/post": [
-                  { url: "https://transit.yesid.dev/slow" },
+                  { url: "https://transitstats.ca/slow" },
                 ],
               },
             }),
@@ -690,14 +807,14 @@ test("a timeout_map entry fails both alone and beside a valid redirect", async (
     assert.equal(alerts[0][0], "fire");
     assert.match(
       alerts[0].at(-1),
-      /https:\/\/yesid\.dev\/blog\/post -> https:\/\/transit\.yesid\.dev\/slow/,
+      /https:\/\/yesid\.dev\/blog\/post -> https:\/\/transitstats\.ca\/slow/,
     );
     assert.doesNotMatch(alerts[0].at(-1), /\/receipt/);
     if (withValidRedirect) {
       assert.deepEqual(logs[0], {
         acceptedRedirect: {
-          source: "https://transit.yesid.dev/receipt",
-          target: "https://transit.yesid.dev/dated-receipt",
+          source: "https://transitstats.ca/receipt",
+          target: "https://transitstats.ca/dated-receipt",
           queryChanged: true,
         },
       });
@@ -708,8 +825,8 @@ test("a timeout_map entry fails both alone and beside a valid redirect", async (
       withValidRedirect
         ? [
             "https://yesid.dev/sitemap.xml",
-            "https://transit.yesid.dev/receipt",
-            "https://transit.yesid.dev/dated-receipt?secret=1",
+            "https://transitstats.ca/receipt",
+            "https://transitstats.ca/dated-receipt?secret=1",
           ]
         : ["https://yesid.dev/sitemap.xml"],
     );
@@ -740,7 +857,7 @@ test("a non-2 lychee exit code fails even if stdout carries a redirect report", 
             error_map: {
               "https://yesid.dev/blog/post": [
                 {
-                  url: "https://transit.yesid.dev/receipt",
+                  url: "https://transitstats.ca/receipt",
                   status: {
                     text: "Rejected status code: 307 Temporary Redirect",
                     code: 307,
@@ -783,7 +900,7 @@ test("an empty exit-2 report without any verified redirect still fails", async (
   assert.equal(alerts[0][0], "fire");
   assert.match(
     alerts[0].at(-1),
-    /links to transit\.yesid\.dev failed \(exit 2\)/,
+    /links to transitstats\.ca or transit\.yesid\.dev failed \(exit 2\)/,
   );
 });
 
@@ -799,12 +916,12 @@ test("a same-origin redirect whose target answers 5xx fails", async () => {
         return new Response(
           "<urlset><loc>https://yesid.dev/blog/post</loc></urlset>",
         );
-      if (href === "https://transit.yesid.dev/moved")
+      if (href === "https://transitstats.ca/moved")
         return new Response(null, {
           status: 307,
           headers: { location: "/unavailable" },
         });
-      if (href === "https://transit.yesid.dev/unavailable")
+      if (href === "https://transitstats.ca/unavailable")
         return new Response("unavailable", { status: 503 });
       return assert.fail(`unexpected fetch: ${href}`);
     },
@@ -815,7 +932,7 @@ test("a same-origin redirect whose target answers 5xx fails", async () => {
           {
             "https://yesid.dev/blog/post": [
               {
-                url: "https://transit.yesid.dev/moved",
+                url: "https://transitstats.ca/moved",
                 status: {
                   text: "Rejected status code: 307 Temporary Redirect",
                   code: 307,
@@ -836,24 +953,24 @@ test("a same-origin redirect whose target answers 5xx fails", async () => {
   assert.equal(alerts[0][0], "fire");
   assert.match(
     alerts[0].at(-1),
-    /https:\/\/yesid\.dev\/blog\/post -> https:\/\/transit\.yesid\.dev\/moved/,
+    /https:\/\/yesid\.dev\/blog\/post -> https:\/\/transitstats\.ca\/moved/,
   );
   assert.deepEqual(fetched, [
     "https://yesid.dev/sitemap.xml",
-    "https://transit.yesid.dev/moved",
-    "https://transit.yesid.dev/unavailable",
+    "https://transitstats.ca/moved",
+    "https://transitstats.ca/unavailable",
   ]);
 });
 
 test("self-redirects and destination userinfo fail without fetching the target", async () => {
   for (const [sourcePath, location] of [
     ["/loop?a=1", "/loop?a=1#section"],
-    ["/credentialed", "https://user:pass@transit.yesid.dev/dated"],
+    ["/credentialed", "https://user:pass@transitstats.ca/dated"],
   ]) {
     const alerts = [],
       fetched = [];
     let lycheeCall = 0;
-    const sourceHref = `https://transit.yesid.dev${sourcePath}`;
+    const sourceHref = `https://transitstats.ca${sourcePath}`;
     const result = await probeLinks({
       fetchFn: async (input) => {
         const href = new URL(String(input)).href;
@@ -902,9 +1019,9 @@ test("self-redirects and destination userinfo fail without fetching the target",
 test("redirect entries with wrong source origin or source userinfo fail without being fetched", async () => {
   for (const badSourceUrl of [
     "https://yesid.dev/receipt",
-    "http://transit.yesid.dev/receipt",
-    "https://user@transit.yesid.dev/receipt",
-    "https://:pass@transit.yesid.dev/receipt",
+    "http://transitstats.ca/receipt",
+    "https://user@transitstats.ca/receipt",
+    "https://:pass@transitstats.ca/receipt",
   ]) {
     const alerts = [],
       fetched = [];
@@ -964,7 +1081,7 @@ test("304 and 305 responses on the first manual fetch fail without following Loc
           return new Response(
             "<urlset><loc>https://yesid.dev/blog/post</loc></urlset>",
           );
-        if (href === "https://transit.yesid.dev/non-redirect-3xx")
+        if (href === "https://transitstats.ca/non-redirect-3xx")
           return new Response(null, {
             status: firstStatus,
             headers: { location: "/dated" },
@@ -980,7 +1097,7 @@ test("304 and 305 responses on the first manual fetch fail without following Loc
             {
               "https://yesid.dev/blog/post": [
                 {
-                  url: "https://transit.yesid.dev/non-redirect-3xx",
+                  url: "https://transitstats.ca/non-redirect-3xx",
                   status: {
                     text: "Rejected status code: 307 Temporary Redirect",
                     code: 307,
@@ -1001,7 +1118,7 @@ test("304 and 305 responses on the first manual fetch fail without following Loc
     assert.equal(alerts[0][0], "fire");
     assert.deepEqual(fetched, [
       "https://yesid.dev/sitemap.xml",
-      "https://transit.yesid.dev/non-redirect-3xx",
+      "https://transitstats.ca/non-redirect-3xx",
     ]);
   }
 });
@@ -1030,7 +1147,7 @@ test("304 and 305 status codes in the lychee report fail without being fetched",
             {
               "https://yesid.dev/blog/post": [
                 {
-                  url: "https://transit.yesid.dev/not-a-redirect",
+                  url: "https://transitstats.ca/not-a-redirect",
                   status: {
                     text: `Rejected status code: ${reportedCode}`,
                     code: reportedCode,
@@ -1078,7 +1195,7 @@ test("a signal-terminated exit-2 lychee run fails without re-checking redirects"
             error_map: {
               "https://yesid.dev/blog/post": [
                 {
-                  url: "https://transit.yesid.dev/receipt",
+                  url: "https://transitstats.ca/receipt",
                   status: {
                     text: "Rejected status code: 307 Temporary Redirect",
                     code: 307,

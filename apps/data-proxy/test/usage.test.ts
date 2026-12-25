@@ -155,6 +155,22 @@ test("classifyProxyUsage maps routes, cities, callers, statuses, cache tiers and
     bot: "unmarked",
   });
 
+  // Browsers call data.yesid.dev cross-site from transitstats.ca, so its name is the only signal.
+  for (const [name, value] of [
+    ["origin", "https://transitstats.ca"],
+    ["referer", "https://transitstats.ca/map?provider=city_b"],
+  ] as const) {
+    const { caller } = classifyProxyUsage(
+      new Request("https://data.yesid.dev/v2/city_b/basemap/area.pmtiles", {
+        headers: { [name]: value, "sec-fetch-site": "cross-site" },
+      }),
+      new Response("TILE", { status: 206 }),
+      PUBLIC_CITIES,
+      nextTorontoMorning,
+    );
+    assert.equal(caller, "website");
+  }
+
   const sameSiteDownload = classifyProxyUsage(
     new Request("https://data.yesid.dev/v2/city_a/download/2026-12-01/README.txt?version=13", {
       headers: { "sec-fetch-site": "same-site" },

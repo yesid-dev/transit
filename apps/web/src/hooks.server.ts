@@ -1,10 +1,11 @@
 import { waitUntil } from 'cloudflare:workers';
 import { Duplex } from 'node:stream';
 import { constants, createGzip } from 'node:zlib';
+import type { RequestEvent } from '@sveltejs/kit';
 import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks';
 import { pathLocale } from '#lib/i18n/index.ts';
 import { readRequestLocation } from '#lib/providers/requestLocation.ts';
-import { canIndexSite, readPublicSiteConfig } from '#lib/site/config.ts';
+import { canIndexSite, readPublicSiteConfig, RETIRED_SITE_HOSTS } from '#lib/site/config.ts';
 import { routeStreamsRecord } from '#lib/site/frameRoutes.ts';
 import { DOCUMENT_SECURITY_HEADERS } from '#lib/site/securityHeaders.ts';
 import { configureTransitUi } from '#lib/ui/configure.ts';
@@ -286,7 +287,36 @@ function applyDocumentHeaders(response: Response, url: URL): void {
 	}
 }
 
+/**
+ * A page asked for on a retired address moves to the same path and query on the configured site.
+ * Tabs opened there earlier still call their own origin for data, APIs and analytics, which a
+ * redirect to another origin would break, and deploy checks read /health without following one.
+ * Static files and the data proxy's older routes on that address never reach this hook.
+ */
+function retiredHostRedirect({
+	url,
+	request,
+	isDataRequest,
+}: Pick<RequestEvent, 'url' | 'request' | 'isDataRequest'>): Response | undefined {
+	if (!RETIRED_SITE_HOSTS.has(url.hostname)) return undefined;
+	const { siteOrigin } = readPublicSiteConfig();
+	if (new URL(siteOrigin).hostname === url.hostname) return undefined;
+	if ((request.method !== 'GET' && request.method !== 'HEAD') || isDataRequest) return undefined;
+	if (/^\/(?:api|relay)\/|^\/health$/.test(url.pathname)) return undefined;
+	return new Response(null, {
+		status: 301,
+		headers: {
+			location: `${siteOrigin}${url.pathname}${url.search}`,
+			// Browsers forget it within the hour, so the move can be undone.
+			'cache-control': 'public, max-age=3600',
+		},
+	});
+}
+
 export const handle: Handle = async ({ event, resolve }) => {
+	const moved = retiredHostRedirect(event);
+	if (moved) return moved;
+
 	event.locals.approximateLocation = readRequestLocation(event.request);
 	const streamedRecord = routeStreamsRecord(event.route.id, event.url);
 	const automaticSelection =

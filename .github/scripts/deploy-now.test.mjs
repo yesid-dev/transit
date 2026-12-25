@@ -11,6 +11,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import test from "node:test";
+import { DEFAULT_SITE_ORIGIN } from "../../apps/web/src/lib/site/address.ts";
+import { WEB_ORIGIN } from "../../apps/data-proxy/scripts/probe-v2.mjs";
+import { DEPLOY_TARGETS } from "./deploy-scope.mjs";
+import { publicEnvironment } from "./web-build-artifact.mjs";
 
 const workflow = readFileSync(
   new URL("../workflows/deploy-now.yml", import.meta.url),
@@ -34,6 +38,17 @@ const web = readFileSync(
 
 const jobIn = (name) =>
   workflow.split(`\n  ${name}:\n`)[1]?.split(/\n {2}[\w-]+:\n/)[0];
+
+test("every copy of the production address names the same site", () => {
+  // The site is indexed only where its configured and default addresses agree, and a build
+  // restores only under the address it was sealed with.
+  for (const origin of [
+    WEB_ORIGIN,
+    DEFAULT_SITE_ORIGIN,
+    publicEnvironment("production").PUBLIC_SITE_ORIGIN,
+  ])
+    assert.equal(origin, DEPLOY_TARGETS.production.origin);
+});
 
 test("production changes only by a person promoting a staging-verified build of a commit on main", () => {
   const triggers = workflow.split("\non:\n")[1].split("\npermissions:")[0];
@@ -90,7 +105,7 @@ test("production changes only by a person promoting a staging-verified build of 
   assert.match(proxy, /wrangler\.js" deploy --secrets-file "\$proxy_secrets"/);
   for (const setting of [
     "TRANSIT_BUILD_TARGET: production",
-    "PUBLIC_SITE_ORIGIN: https://transit.yesid.dev",
+    `PUBLIC_SITE_ORIGIN: ${DEPLOY_TARGETS.production.origin}`,
     'PUBLIC_INDEXING: "true"',
   ]) {
     assert.ok(promote.includes(setting), setting);

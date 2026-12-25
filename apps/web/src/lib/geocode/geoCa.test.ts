@@ -6,12 +6,22 @@ import {
 	geocodeSuggestions,
 	type GeocodeFetcher,
 } from './geoCa';
+import { DEFAULT_SITE_ORIGIN } from '#lib/site/address.ts';
+import { DEPLOYMENT_IDENTITY } from '#lib/site/deployment.ts';
 
 const AREA = {
 	bbox: [-74.05, 45.35, -73.35, 45.75],
 	context: 'Montreal, Quebec',
 	lang: 'en' as const,
 };
+
+it('names the site and its main address to Geo.ca', async () => {
+	const fetcher = vi.fn<GeocodeFetcher>(async () => jsonResponse([]));
+	await geocodeSuggestions('100 Bank St', AREA, fetcher);
+	const agent = new Headers(fetcher.mock.calls[0]![1]?.headers).get('user-agent');
+	expect(agent).toContain(DEPLOYMENT_IDENTITY.name);
+	expect(agent).toContain(DEFAULT_SITE_ORIGIN);
+});
 
 it('queries Ottawa context and rejects Montreal candidates for Ottawa', async () => {
 	const fetcher = vi.fn(async (url: URL) => {

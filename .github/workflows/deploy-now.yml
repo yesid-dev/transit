@@ -1,6 +1,6 @@
 name: Promote to production
 
-# The only way transit.yesid.dev changes. A merge reaches staging (web.yml); a person promotes a
+# The only way transitstats.ca changes. A merge reaches staging (web.yml); a person promotes a
 # commit on main here, as the exact build staging verified and served.
 on:
   workflow_dispatch:
@@ -42,7 +42,7 @@ jobs:
     env:
       TRANSIT_DEPLOY_TARGET: production
       TRANSIT_BUILD_TARGET: production
-      PUBLIC_SITE_ORIGIN: https://transit.yesid.dev
+      PUBLIC_SITE_ORIGIN: https://transitstats.ca
       # Keep while earlier verified builds that check PUBLIC_V1_BASE can still be promoted or rolled back to.
       PUBLIC_V1_BASE: https://data.yesid.dev/v1
       PUBLIC_INDEXING: "true"
