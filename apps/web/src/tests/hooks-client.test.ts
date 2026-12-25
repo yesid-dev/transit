@@ -9,10 +9,14 @@ const mocks = vi.hoisted(() => ({
 	navigating: {
 		to: null as { url: URL; route: { id: string | null } } | null,
 	},
+	page: {
+		url: new URL('a:'),
+		route: { id: null as string | null },
+	},
 }));
 
 vi.mock('$app/env', () => ({ version: '1798141110099' }));
-vi.mock('$app/state', () => ({ navigating: mocks.navigating }));
+vi.mock('$app/state', () => ({ navigating: mocks.navigating, page: mocks.page }));
 vi.mock('@yesid/ui/state', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@yesid/ui/state')>()),
 	clock: mocks.clock,
@@ -27,6 +31,8 @@ import { handleError, init } from '../hooks.client';
 beforeEach(() => {
 	vi.clearAllMocks();
 	mocks.navigating.to = null;
+	mocks.page.url = new URL('a:');
+	mocks.page.route = { id: null };
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -341,11 +347,16 @@ describe('client init', () => {
 			route: '/[[lang=locale]]/search',
 		});
 
-		// Without a matching route template (for example an invalidation on the current page), send null.
+		// Without a matching route template (for example an invalidation on the current page
+		// or a forged numeric segment after the locale prefix), send null.
 		mocks.navigating.to = null;
-		for (const rawRoute of ['/search?provider=stm&q=123+Main+Street', '/stop/57135']) {
+		for (const [path, rawRoute] of [
+			['/search?provider=stm&q=123+Main+Street', '/search?provider=stm&q=123+Main+Street'],
+			['/stop/57135', '/stop/57135'],
+			['/stop/57135', '/[[lang=locale]]/stop/57135'],
+		] as const) {
 			reportFetch.mockClear();
-			const url = new URL(`https://transit.yesid.dev${rawRoute}`);
+			const url = new URL(`https://transit.yesid.dev${path}`);
 			vi.stubGlobal('window', { location: url });
 			handleError({
 				kind: 'unknown',
@@ -368,5 +379,77 @@ describe('client init', () => {
 				route: null,
 			});
 		}
+	});
+
+	it('reports error pages when the current or target page rewrote its own query', () => {
+		const reportFetch = stubReportFetch();
+
+		// Back navigation to a shallow-rewritten page: SvelteKit loads the original address
+		// while navigating.to and window.location hold the rewritten query.
+		const rewritten = new URL('https://transit.yesid.dev/lines?provider=stm&q=sher');
+		const loaded = new URL('https://transit.yesid.dev/lines?provider=stm');
+		vi.stubGlobal('window', { location: rewritten });
+		mocks.navigating.to = {
+			url: rewritten,
+			route: { id: '/[[lang=locale]]/lines' },
+		};
+		handleError({
+			kind: 'unknown',
+			error: new TypeError('Failed to fetch'),
+			event: {
+				params: {},
+				route: { id: '/lines?provider=stm' as unknown as '/[[lang=locale]]/lines' },
+				url: loaded,
+			},
+		});
+		expect(reportFetch).toHaveBeenCalledOnce();
+		const backRaw = lastReportCall(reportFetch);
+		expect(backRaw).not.toContain('sher');
+		expect(backRaw).not.toContain('/lines?');
+		expect(JSON.parse(backRaw)).toMatchObject({
+			kind: 'unknown',
+			status: 500,
+			name: 'TypeError',
+			route: '/[[lang=locale]]/lines',
+		});
+
+		// While navigating, a stale failure for a different pathname is still skipped.
+		reportFetch.mockClear();
+		handleError({
+			kind: 'unknown',
+			error: new TypeError('Failed to fetch'),
+			event: {
+				params: {},
+				route: { id: '/lines/24?provider=stm' as unknown as '/[[lang=locale]]/lines/[id]' },
+				url: new URL('https://transit.yesid.dev/lines/24?provider=stm'),
+			},
+		});
+		expect(reportFetch).not.toHaveBeenCalled();
+
+		// Refresh failure or drawing crash after a shallow rewrite: navigating.to is null,
+		// page.url holds the loaded address, and window.location holds the rewritten address.
+		mocks.navigating.to = null;
+		mocks.page.url = loaded;
+		mocks.page.route = { id: '/[[lang=locale]]/lines' };
+		vi.stubGlobal('window', { location: rewritten });
+		handleError({
+			kind: 'unknown',
+			error: new TypeError('Failed to fetch'),
+			event: {
+				params: {},
+				route: { id: '/lines?provider=stm' as unknown as '/[[lang=locale]]/lines' },
+				url: loaded,
+			},
+		});
+		expect(reportFetch).toHaveBeenCalledOnce();
+		const refreshRaw = lastReportCall(reportFetch);
+		expect(refreshRaw).not.toContain('sher');
+		expect(refreshRaw).not.toContain('/lines?');
+		expect(JSON.parse(refreshRaw)).toMatchObject({
+			kind: 'unknown',
+			status: 500,
+			name: 'TypeError',
+			route: '/[[lang=locale]]/lines',
+		});
 	});
 });

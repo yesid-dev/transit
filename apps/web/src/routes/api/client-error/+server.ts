@@ -15,7 +15,7 @@ const clientErrorSchema = z.object({
 	name: z.string().regex(/^[A-Za-z_]{1,40}$/),
 	route: z
 		.string()
-		.regex(/^\/\[\[lang=locale\]\](?:\/[-\w.=()/[\]]{0,144})?$/)
+		.regex(/^\/\[\[lang=locale\]\](?:\/(?:[a-z]{1,24}(?:-[a-z]{1,24}){0,3}|\[[a-z]{1,24}\])){0,6}$/)
 		.nullable()
 		.optional()
 		.default(null),

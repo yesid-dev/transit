@@ -47,7 +47,8 @@ function ensureCatalogRead(visitorIp: string | null, waitUntil?: (work: Promise<
 						if (!catalog.providers.some(({ id }) => id === city)) timetables.delete(city);
 					}
 				} else if (result.kind === 'busy') {
-					catalogRetryAt = Date.now() + (result.retryAfterMs ?? CATALOG_REFRESH_MS);
+					catalogRetryAt =
+						Date.now() + Math.min(result.retryAfterMs ?? CATALOG_REFRESH_MS, CATALOG_REFRESH_MS);
 				} else {
 					catalogRetryAt = catalog ? Date.now() + CATALOG_REFRESH_MS : 0;
 				}
@@ -92,7 +93,8 @@ function readEdition(
 					state.edition = result.answer.schedule;
 				}
 			} else if (result.kind === 'busy') {
-				state.retryAt = Date.now() + (result.retryAfterMs ?? CATALOG_REFRESH_MS);
+				state.retryAt =
+					Date.now() + Math.min(result.retryAfterMs ?? CATALOG_REFRESH_MS, CATALOG_REFRESH_MS);
 			} else {
 				state.retryAt = state.edition ? Date.now() + CATALOG_REFRESH_MS : 0;
 			}
