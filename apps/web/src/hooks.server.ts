@@ -305,8 +305,9 @@ function retiredHostRedirect({
 	});
 	const hsts = DOCUMENT_SECURITY_HEADERS['Strict-Transport-Security'];
 	if (hsts && url.protocol === 'https:') headers.set('strict-transport-security', hsts);
-	// Temporary and never stored, so a rollback takes effect at once.
-	return new Response(null, { status: 302, headers });
+	// Moved for good, as search engines ask of a new address. `no-store` keeps browsers from holding
+	// on to it, so a rollback still takes effect at once.
+	return new Response(null, { status: 301, headers });
 }
 
 export const handle: Handle = async ({ event, resolve }) => {
