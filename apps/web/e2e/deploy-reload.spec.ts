@@ -79,3 +79,48 @@ test('centres the filled reload action beside the message or on its own row', as
 	await page.setViewportSize({ width: 320, height: 640 });
 	await expectStacked();
 });
+
+test('reloads the destination in onNavigate when the first page-data response reveals a new deploy', async ({
+	page,
+}) => {
+	let dataRequests = 0;
+	let destinationDocumentLoads = 0;
+
+	await page.route('**/__data.json*', async (route) => {
+		dataRequests += 1;
+		const real = await route.fetch();
+		return route.fulfill({
+			response: real,
+			headers: { ...real.headers(), 'x-sveltekit-version': 'new-deployment' },
+		});
+	});
+	await page.route('**/lines/24*', (route) => {
+		if (route.request().resourceType() === 'document') {
+			destinationDocumentLoads += 1;
+		}
+		return route.continue();
+	});
+
+	await page.goto('/lines?provider=stm&recordFrom=2026-11-08&recordTo=2026-11-14');
+	await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+	await page.evaluate(() => {
+		(window as unknown as { __deployMarker?: string }).__deployMarker = 'old-tab';
+	});
+
+	const lineLink = page.locator('#line-performance a[href*="/lines/24"]').first();
+	await expect(lineLink).toBeVisible();
+	// Keyboard Enter skips tap preload so updated.current is still false in beforeNavigate
+	// and flips only when the __data.json response arrives, exercising onNavigate.
+	await lineLink.focus();
+	await page.keyboard.press('Enter');
+
+	await expect(page).toHaveURL(/\/lines\/24(?:\?|$)/);
+	await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+	await expect(page.getByRole('heading', { level: 1 })).toContainText('Sherbrooke');
+	await expect(page.locator('[data-slot="error-page"]')).toHaveCount(0);
+	expect(dataRequests).toBe(1);
+	expect(destinationDocumentLoads).toBe(1);
+	expect(
+		await page.evaluate(() => (window as unknown as { __deployMarker?: string }).__deployMarker),
+	).toBeUndefined();
+});
