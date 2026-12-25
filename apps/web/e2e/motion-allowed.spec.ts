@@ -176,43 +176,54 @@ for (const locale of PUBLISHED_LOCALES) {
 	}
 }
 
-type StartedAnimation = { name: string; slot?: string; filter: boolean };
-
 test('a sheet slides in and out without animating a filter', async ({ page }) => {
 	// WebKit on Linux can crash the page in the frame where an animated filter ends.
-	await page.addInitScript(() => {
-		const started: StartedAnimation[] = [];
-		Object.assign(window, { startedAnimations: started });
-		document.addEventListener('animationstart', ({ target }) => {
-			if (!(target instanceof HTMLElement)) return;
-			for (const animation of target.getAnimations())
-				if (animation instanceof CSSAnimation && animation.effect instanceof KeyframeEffect)
-					started.push({
-						name: animation.animationName,
-						slot: target.dataset.slot,
-						filter: animation.effect.getKeyframes().some((frame) => 'filter' in frame),
-					});
-		});
-	});
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto(localizeHref('/', 'en', provider));
 	await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
 	await page.getByRole('button', { name: navPillCopy.en.searchAria.all, exact: true }).click();
 	const sheet = page.getByRole('dialog', { name: headerSearchCopy.en.sheetTitle });
 	await expect(sheet).toBeVisible();
-	const started = () =>
-		page.evaluate(
-			() => (window as typeof window & { startedAnimations: StartedAnimation[] }).startedAnimations,
-		);
-	const moved = async () => (await started()).map(({ name, slot }) => `${slot} ${name}`);
-	// The sheet is visible before its animation starts, so an early Escape could skip the slide in.
-	await expect
-		.poll(moved)
-		.toEqual(expect.arrayContaining(['sheet-overlay enter', 'search-sheet enter']));
+	const parts = page.locator('[data-slot="sheet-overlay"], [data-slot="search-sheet"]');
+	await expect(parts).toHaveCount(2);
+
+	// The styles name each animation. Its events can come late on a slow page, or not at all once
+	// the closed sheet is removed, so the closing name is noted as the state changes.
+	const opening = await parts.evaluateAll((elements) => {
+		const closing: string[] = [];
+		Object.assign(window, { closing });
+		return elements.map((element) => {
+			new MutationObserver(() => closing.push(getComputedStyle(element).animationName)).observe(
+				element,
+				{ attributeFilter: ['data-state'] },
+			);
+			return getComputedStyle(element).animationName;
+		});
+	});
+	expect(opening).toEqual(['enter', 'enter']);
 	await page.keyboard.press('Escape');
 	await expect(sheet).toHaveCount(0);
-	await expect
-		.poll(moved)
-		.toEqual(expect.arrayContaining(['sheet-overlay exit', 'search-sheet exit']));
-	expect((await started()).filter(({ filter }) => filter)).toEqual([]);
+	expect(await page.evaluate(() => Reflect.get(window, 'closing'))).toEqual(['exit', 'exit']);
+
+	const keyframes = await page.evaluate(() => {
+		const find = (rules: CSSRuleList): CSSKeyframesRule[] =>
+			[...rules].flatMap((rule) =>
+				rule instanceof CSSKeyframesRule
+					? [rule]
+					: rule instanceof CSSGroupingRule
+						? find(rule.cssRules)
+						: [],
+			);
+		return [...document.styleSheets]
+			.flatMap((styles) => find(styles.cssRules))
+			.filter(({ name }) => name === 'enter' || name === 'exit')
+			.map(({ name, cssRules }) => ({
+				name,
+				filter: [...cssRules].some(
+					(frame) => frame instanceof CSSKeyframeRule && frame.style.filter !== '',
+				),
+			}));
+	});
+	expect(keyframes.map(({ name }) => name)).toEqual(expect.arrayContaining(['enter', 'exit']));
+	expect(keyframes.filter(({ filter }) => filter)).toEqual([]);
 });
