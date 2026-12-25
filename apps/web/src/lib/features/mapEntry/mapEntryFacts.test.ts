@@ -112,13 +112,22 @@ describe('lateArrivalsFact', () => {
 		expect(said(lateArrivalsFact(share, 'fr'))).toBe('58,7 % des passages ici étaient en retard');
 	});
 
-	it('says nothing unless the share is measured with every day counted', () => {
+	it('keeps the figure when a low-coverage day is left out', () => {
+		const excluded = { days_excluded_low_coverage: ['2026-11-13'] };
+		expect(said(lateArrivalsFact(punctuality(587, 1000, excluded), 'en'))).toBe(
+			'58.7% of arrivals here were late',
+		);
+		const none = { days_excluded_low_coverage: [] };
+		expect(said(lateArrivalsFact(punctuality(587, 1000, none), 'en'))).toBe(
+			'58.7% of arrivals here were late',
+		);
+	});
+
+	it('says nothing unless the share is measured', () => {
 		expect(lateArrivalsFact(null, 'en')).toBeNull();
 		expect(lateArrivalsFact(punctuality(5, 10, {}, 'too_few_to_judge'), 'en')).toBeNull();
 		const excluded = { days_excluded_low_coverage: ['2026-11-13'] };
-		expect(lateArrivalsFact(punctuality(587, 1000, excluded), 'en')).toBeNull();
-		const none = { days_excluded_low_coverage: [] };
-		expect(lateArrivalsFact(punctuality(587, 1000, none), 'en')).not.toBeNull();
+		expect(lateArrivalsFact(punctuality(5, 10, excluded, 'not_measured'), 'en')).toBeNull();
 	});
 });
 
@@ -214,15 +223,22 @@ describe('latestStop', () => {
 			);
 	});
 
-	it('is nobody without a late arrival, enough of them, or every day counted', () => {
+	it('keeps the figure when a low-coverage day is left out', () => {
+		const stops = mapStops('A', 'B', 'C');
+		const excluded = { days_excluded_low_coverage: ['2026-11-13'] };
+		const latest = latestStop(byStop(cells, excluded), stops);
+		expect(latest?.stop.id).toBe('B');
+		expect(latest?.late).toBe(205);
+		expect(said(latestStopFact(latest, 'en'))).toBe('Most late arrivals: 20.5% at Stop B');
+	});
+
+	it('is nobody without a late arrival or enough of them', () => {
 		const stops = mapStops('A', 'B', 'C');
 		expect(latestStop(null, stops)).toBeNull();
 		expect(latestStopFact(null, 'en')).toBeNull();
 		expect(latestStop(byStop([{ ...cells[0]!, late: 0 }]), stops)).toBeNull();
 		expect(latestStop(byStop([cells[3]!]), stops)).toBeNull();
 		expect(latestStop(byStop(cells, {}, 5), stops)).toBeNull();
-		const excluded = { days_excluded_low_coverage: ['2026-11-13'] };
-		expect(latestStop(byStop(cells, excluded), stops)).toBeNull();
 	});
 });
 

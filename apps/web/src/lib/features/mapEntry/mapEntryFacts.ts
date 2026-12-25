@@ -34,10 +34,6 @@ export function lateVehiclesFact(
 	};
 }
 
-/** The Record map leaves out days with too few observed arrivals; a page that didn't can't agree. */
-const everyDayCounted = ({ evidence }: Pick<RecordAnswer, 'evidence'>) =>
-	!evidence.days_excluded_low_coverage?.length;
-
 /** A share in thousandths, as the map's own answer carries it: a half goes to the even side. */
 function thousandths(share: number) {
 	const scaled = share * 1000;
@@ -45,12 +41,15 @@ function thousandths(share: number) {
 	return scaled - below === 0.5 ? below + (below % 2) : Math.round(scaled);
 }
 
-/** How often arrivals at this stop were late, as the Record map shows it, or null when unmeasured. */
+/**
+ * How often arrivals at this stop were late, as the Record map shows it, or null when unmeasured.
+ * Both the page and the Record map leave out the same low-coverage days.
+ */
 export function lateArrivalsFact(
 	punctuality: RecordAnswer | null | undefined,
 	locale: Locale,
 ): MapEntryFact | null {
-	if (punctuality?.form !== 'measure' || !everyDayCounted(punctuality)) return null;
+	if (punctuality?.form !== 'measure') return null;
 	const share = measuredShare(punctuality, 'late');
 	const number = share === null ? null : mapRecordReading(thousandths(share), true, locale);
 	return number === null ? null : { number, words: mapEntryCopy[locale].lateHere };
@@ -58,15 +57,15 @@ export function lateArrivalsFact(
 
 /**
  * The line's stop with the largest late share, the one the Record map leads with: both ways pooled,
- * judged by the Engine's own limits, the first in the timetable on a tie. Null when none was late,
- * and when a stop that isn't among the line's current ones is the latest or ties with it: the map
- * may lead with that one, so no other stop is named.
+ * on the same days the map counts, judged by the Engine's own limits, the first in the timetable on
+ * a tie. Null when none was late, and when a stop that isn't among the line's current ones is the
+ * latest or ties with it: the map may lead with that one, so no other stop is named.
  */
 export function latestStop<S extends { readonly id: string }>(
 	byStop: RecordAnswer | null | undefined,
 	stops: readonly S[],
 ): { readonly stop: S; readonly late: number } | null {
-	if (byStop?.form !== 'series' || !everyDayCounted(byStop)) return null;
+	if (byStop?.form !== 'series') return null;
 	const limits = byStop.info?.[0];
 	if (!limits) return null;
 	const pooled = new Map<string, { late: number; classified: number; scheduled: number }>();
