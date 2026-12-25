@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from transit_engine import measures, ranking, schedule
+from transit_engine.measures.model import PRODUCT_NAME
 
 
 def _all_catalog_prose(lang: str) -> list[tuple[str, str]]:
@@ -37,6 +38,16 @@ def test_catalog_has_no_internal_versions_or_jargon_in_en_and_fr() -> None:
                 assert not pattern.search(text), (
                     f"{lang} {location} matched {pattern.pattern}: {text}"
                 )
+
+
+def test_catalog_names_the_product_by_its_public_name() -> None:
+    prose = [item for lang in ("en", "fr") for item in _all_catalog_prose(lang)]
+    assert any(PRODUCT_NAME in text for _, text in prose)
+    # The web app would join such a sentence to the one before it.
+    later_sentence = re.compile(rf"[.!?]\s+{re.escape(PRODUCT_NAME)}")
+    for location, text in prose:
+        assert not re.search(r"\bTransit\b", text), f"{location} has the old name: {text}"
+        assert not later_sentence.search(text), f"{location} starts a sentence with it: {text}"
 
 
 def test_catalog_definitions_are_full_sentences_and_limits_match_their_label() -> None:

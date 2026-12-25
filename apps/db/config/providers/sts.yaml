@@ -39,8 +39,8 @@ download_licence:
     en: "The data is provided as is, without warranty, and may contain errors."
     fr: "Les données sont fournies telles quelles, sans garantie, et peuvent contenir des erreurs."
   non_endorsement:
-    en: "Transit is independent of the STS. The STS does not sponsor or endorse Transit."
-    fr: "Transit est indépendant de la STS. La STS ne commandite ni n'approuve Transit."
+    en: "transitstats.ca is independent of the STS. The STS does not sponsor or endorse transitstats.ca."
+    fr: "transitstats.ca est indépendant de la STS. La STS ne commandite ni n'approuve transitstats.ca."
   source: {en: "the STS", fr: "de la STS"}
 attribution:
   en: "Contains data from the Société de transport de Sherbrooke (STS) made available under CC BY 4.0."

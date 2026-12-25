@@ -35,8 +35,8 @@ download_licence:
     en: "The data is provided as is, without warranty, under the Open Government Licence - Halifax."
     fr: "Les données sont fournies telles quelles, sans garantie, selon la Licence du gouvernement ouvert - Halifax."
   non_endorsement:
-    en: "Transit is independent of Halifax Regional Municipality and Halifax Transit. Neither sponsors nor endorses Transit."
-    fr: "Transit est indépendant de la Municipalité régionale d'Halifax et de Halifax Transit. Aucun de ces organismes ne commandite ni n'approuve Transit."
+    en: "transitstats.ca is independent of Halifax Regional Municipality and Halifax Transit. Neither sponsors nor endorses transitstats.ca."
+    fr: "transitstats.ca est indépendant de la Municipalité régionale d'Halifax et de Halifax Transit. Aucun de ces organismes ne commandite ni n'approuve transitstats.ca."
   source: {en: "Halifax Transit", fr: "de Halifax Transit"}
 attribution:
   en: Contains information licenced under the Open Government Licence - Halifax.

@@ -34,8 +34,8 @@ download_licence:
     en: "The data is provided as is, without warranty, and may contain errors."
     fr: "Les données sont fournies telles quelles, sans garantie, et peuvent contenir des erreurs."
   non_endorsement:
-    en: "Transit is independent of the City of Edmonton and ETS. Neither sponsors nor endorses Transit."
-    fr: "Transit est indépendant de la Ville d'Edmonton et d'ETS. Aucun de ces organismes ne commandite ni n'approuve Transit."
+    en: "transitstats.ca is independent of the City of Edmonton and ETS. Neither sponsors nor endorses transitstats.ca."
+    fr: "transitstats.ca est indépendant de la Ville d'Edmonton et d'ETS. Aucun de ces organismes ne commandite ni n'approuve transitstats.ca."
   source: {en: "ETS", fr: "d'ETS"}
 attribution:
   en: "Contains information licensed under the Open Government Licence – City of Edmonton."

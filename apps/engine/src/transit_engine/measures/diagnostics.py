@@ -16,7 +16,7 @@ from transit_engine.clean_manifest import (
     TRIP_DAYS,
     VEHICLE_POSITIONS,
 )
-from transit_engine.measures.model import VEHICLE_NUMBER_COLUMN, Text
+from transit_engine.measures.model import PRODUCT_NAME, VEHICLE_NUMBER_COLUMN, Text
 
 OPERATIONAL_DIAGNOSTICS_ID = "operational_diagnostics"
 # The block and vehicle shift download's columns: the method catalogue lists them, and the
@@ -264,12 +264,12 @@ def diagnostic_methods() -> list[dict[str, Any]]:
             limits=Text(
                 "Shows vehicle assignments rather than driver shifts, and cannot prove "
                 "why a mid-block swap happened. When a service graph exceeds 4 hops, "
-                "24 connected entities or 150 line candidates, Transit flags the view as "
+                f"24 connected entities or 150 line candidates, {PRODUCT_NAME} flags the view as "
                 "truncated instead of dropping swaps silently.",
                 "Montre les affectations de véhicules plutôt que les quarts de travail des "
                 "conducteurs, et ne peut pas établir la cause d’un changement en cours de "
                 "bloc. Quand un graphe dépasse 4 sauts, 24 entités reliées ou 150 choix "
-                "sur une ligne, Transit signale la troncature plutôt que d’omettre des "
+                f"sur une ligne, {PRODUCT_NAME} signale la troncature plutôt que d’omettre des "
                 "changements en silence.",
             ),
         ),
@@ -339,13 +339,13 @@ def diagnostic_methods() -> list[dict[str, Any]]:
             limits=Text(
                 "A silent vehicle may still be running without a working transmitter. "
                 "Feed-down periods combine upstream agency outages, empty or frozen feeds "
-                "and interruptions in Transit’s own reception, because historical archives do not "
-                "separate HTTP error codes from Transit’s own downtime.",
+                f"and interruptions in reception at {PRODUCT_NAME}, because historical archives do "
+                f"not separate HTTP error codes from downtime at {PRODUCT_NAME}.",
                 "Un véhicule silencieux peut tout de même circuler sans émetteur fonctionnel. "
                 "Les périodes de flux interrompu regroupent les pannes de la société de "
                 "transport, les flux vides ou figés et les interruptions de la réception du côté "
-                "de Transit, car les archives historiques ne séparent pas les erreurs HTTP des "
-                "arrêts de réception de Transit.",
+                f"de {PRODUCT_NAME}, car les archives historiques ne séparent pas les erreurs HTTP "
+                f"des arrêts de réception de {PRODUCT_NAME}.",
             ),
         ),
         _entry(

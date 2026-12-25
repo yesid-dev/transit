@@ -34,8 +34,8 @@ download_licence:
     en: "The data is provided as is, without warranty, under the LTC Open Data Terms of Use."
     fr: "Les données sont fournies telles quelles, sans garantie, selon les conditions d'utilisation des données ouvertes de la LTC."
   non_endorsement:
-    en: "Transit is independent of the London Transit Commission (LTC). The LTC does not sponsor or endorse Transit."
-    fr: "Transit est indépendant de la London Transit Commission (LTC). La LTC ne commandite ni n'approuve Transit."
+    en: "transitstats.ca is independent of the London Transit Commission (LTC). The LTC does not sponsor or endorse transitstats.ca."
+    fr: "transitstats.ca est indépendant de la London Transit Commission (LTC). La LTC ne commandite ni n'approuve transitstats.ca."
   source: {en: "London Transit Commission (LTC)", fr: "de la London Transit Commission (LTC)"}
 attribution:
   en: Contains data provided by the London Transit Commission (LTC) under the LTC Open Data Terms of Use.

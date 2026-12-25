@@ -34,8 +34,8 @@ download_licence:
     en: "The data is provided as is, without warranty, under the BC Transit Open Data Terms of Use. BC Transit must be credited as the source; BC Transit marks and logos are not used."
     fr: "Les données sont fournies telles quelles, sans garantie, selon les conditions d'utilisation des données ouvertes de BC Transit. BC Transit doit être crédité comme source\u00a0; les marques et logos de BC Transit ne sont pas utilisés."
   non_endorsement:
-    en: "Transit is independent of BC Transit. BC Transit does not sponsor or endorse Transit."
-    fr: "Transit est indépendant de BC Transit. BC Transit ne commandite ni n'approuve Transit."
+    en: "transitstats.ca is independent of BC Transit. BC Transit does not sponsor or endorse transitstats.ca."
+    fr: "transitstats.ca est indépendant de BC Transit. BC Transit ne commandite ni n'approuve transitstats.ca."
   source: {en: "BC Transit", fr: "de BC Transit"}
 attribution:
   en: Transit data provided by BC Transit.
