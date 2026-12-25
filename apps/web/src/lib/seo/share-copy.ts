@@ -1,6 +1,6 @@
 // Static invitations remain true when feeds are stale or unavailable.
 import type { Locale } from '../i18n/config';
-import { FIRST_SITE_NAME, PRODUCT_NAME } from '#lib/site/deployment.ts';
+import { FIRST_SITE_NAME } from '#lib/site/deployment.ts';
 export const SHARE_COPY = {
 	'/': {
 		en: {
@@ -185,11 +185,11 @@ export const SHARE_COPY = {
 	},
 	'/terms': {
 		en: {
-			support: `Terms of use for ${PRODUCT_NAME} and its public data`,
+			support: 'Terms of use for this site and its public data',
 			cta: 'Read the terms',
 		},
 		fr: {
-			support: `Conditions du site ${PRODUCT_NAME} et des données publiques`,
+			support: 'Conditions d’utilisation de ce site et de ses données publiques',
 			cta: 'Lire les conditions',
 		},
 	},
@@ -205,11 +205,11 @@ export const SHARE_COPY = {
 	},
 	'/roadmap': {
 		en: {
-			support: `What ${PRODUCT_NAME} does today and what comes next`,
+			support: 'What this site does today and what comes next',
 			cta: 'Read the roadmap',
 		},
 		fr: {
-			support: `Ce que ${PRODUCT_NAME} fait aujourd’hui et ce qui suit`,
+			support: 'Ce que ce site fait aujourd’hui et ce qui suit',
 			cta: 'Lire la feuille de route',
 		},
 	},

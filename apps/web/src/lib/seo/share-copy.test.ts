@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { resolveRouteSeo } from './routeSeo';
-import { shareCopy } from './share-copy';
+import { SHARE_COPY, shareCopy } from './share-copy';
+import { DEPLOYMENT_IDENTITY } from '#lib/site/deployment.ts';
 const paths = [
 	'/',
 	'/map',
@@ -34,6 +35,13 @@ it('keeps each description short and leaves the CTA to the share card', () => {
 			expect(seo.description.endsWith(copy.cta + '.'), path).toBe(false);
 			expect(seo.description).not.toContain('—');
 		}
+});
+it('leaves the product name to the mark on every share card', () => {
+	const { name, shortName, headerName, headerMark } = DEPLOYMENT_IDENTITY;
+	for (const [path, copy] of Object.entries(SHARE_COPY))
+		for (const { support, cta } of [copy.en, copy.fr])
+			for (const spelling of [name, shortName, headerName, headerMark])
+				expect(`${support} ${cta}`.toLowerCase(), path).not.toContain(spelling.toLowerCase());
 });
 it('names the discovered provider in its description', () => {
 	for (const locale of ['en', 'fr'] as const)
