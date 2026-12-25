@@ -222,6 +222,18 @@ describe('while live positions take 3 s', () => {
 		await expect(check(() => null)).resolves.toMatchObject({ state: 'unconfirmed' });
 	});
 
+	it('is not held up for ever by a check that breaks', async () => {
+		vi.useFakeTimers();
+		const breaks = () => {
+			throw new Error('broken label');
+		};
+		const labelled = async () => capture(['V1'], 0, { V1: '2602' });
+		const settled = vi.fn();
+		void vehicleIdentity(V1, clock, scope, true, labelled, breaks).then(settled, settled);
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(settled).toHaveBeenCalledOnce();
+	});
+
 	it('asks the archive nothing for a vehicle a cheap check confirms at once', async () => {
 		engine.getCachedVehicleIndex.mockResolvedValueOnce(recentVehicleIds(['V1']));
 		const { state, took } = await check(() => capture([]));

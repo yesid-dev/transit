@@ -179,7 +179,7 @@ function anyConfirms(checks: Promise<EntityIdentity>[]): Promise<boolean> {
 		const watched = checks.map(async (check) => {
 			if ((await check) === 'available') resolve(true);
 		});
-		void Promise.all(watched).then(() => resolve(false));
+		void Promise.allSettled(watched).then(() => resolve(false));
 	});
 }
 

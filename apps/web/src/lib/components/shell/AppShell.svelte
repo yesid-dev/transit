@@ -450,7 +450,7 @@
 				<RecordPatience
 					{locale}
 					period={frame.period}
-					scope={url.pathname + url.search}
+					scope={(errorPage ? 'error ' : '') + url.pathname + url.search}
 					mode={frame.mode}
 				>
 					{@render main()}
