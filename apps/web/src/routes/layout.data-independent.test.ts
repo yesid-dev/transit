@@ -175,7 +175,8 @@ vi.mock('#lib/stores/index.ts', () => ({
 	motionMode: { current: 'raw', isSmooth: false, toggle: vi.fn() },
 }));
 vi.mock('#lib/pwa/register.ts', () => ({ registerServiceWorker: vi.fn() }));
-vi.mock('#lib/pwa/appVersion.ts', () => ({
+vi.mock('#lib/pwa/appVersion.ts', async (importOriginal) => ({
+	...(await importOriginal<typeof import('#lib/pwa/appVersion.ts')>()),
 	decideFreshnessReload: () => ({ reload: false, href: null }),
 }));
 vi.mock('#lib/site/vitals.ts', () => ({ startVitals: () => vi.fn() }));
