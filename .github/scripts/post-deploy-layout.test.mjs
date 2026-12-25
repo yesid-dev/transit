@@ -86,23 +86,31 @@ test("each deploy checks only its own site's indexing and analytics policy", asy
   await assert.rejects(verifySitePolicy("preview", sites().fetcher), /Invalid deployment target/);
 });
 
-test("the policy check reads each answer at once, however long the next one waits its turn", async () => {
-  const { fetcher } = sites();
-  const expiring = async (url, options) => {
-    const response = await fetcher(url, options);
-    // A request's time limit also covers its body.
-    let expired = false;
-    setTimeout(() => (expired = true), 20);
-    const text = response.text.bind(response);
-    response.text = async () => {
-      if (expired) throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
-      return text();
-    };
-    return response;
+test("the policy check reads each answer before it waits for another", async () => {
+  const turns = async (count) => {
+    while (count-- > 0) await new Promise(setImmediate);
   };
-  let turn = 0;
-  const pacer = { acquire: () => new Promise((admitted) => setTimeout(admitted, 60 * ++turn)) };
-  await verifySitePolicy("production", expiring, { pacer });
+  for (const order of [
+    ["/robots.txt", "/", "/sitemap.xml"],
+    ["/robots.txt", "/sitemap.xml", "/"],
+  ]) {
+    const { fetcher } = sites();
+    await verifySitePolicy("production", async (url, options) => {
+      const response = await fetcher(url, options);
+      const { origin, pathname } = new URL(url);
+      if (origin !== "https://transitstats.ca" || !order.includes(pathname)) return response;
+      await turns(2 * order.indexOf(pathname) + 1);
+      // A request's time limit also covers its body, so only a read in this turn is in time.
+      let expired = false;
+      setImmediate(() => (expired = true));
+      const read = response.text.bind(response);
+      response.text = async () => {
+        if (expired) throw new DOMException(`${pathname} was read too late`, "TimeoutError");
+        return read();
+      };
+      return response;
+    });
+  }
 });
 
 test("a promotion checks that the old address sends the same page to the main one and keeps its data route", async () => {
