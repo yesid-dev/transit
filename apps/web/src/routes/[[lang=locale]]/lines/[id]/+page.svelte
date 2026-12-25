@@ -106,7 +106,6 @@
 					{operator}
 					timeZone={data.provider?.timezone ?? 'UTC'}
 					scheduleOnly={data.scheduleOnly}
-					knownLine={data.knownLine}
 					tracksVehicles={!vehicleTrackingDisabled(data.provider)}
 					hasAlerts={data.hasAlerts}
 					mainStops={data.mainStops}
