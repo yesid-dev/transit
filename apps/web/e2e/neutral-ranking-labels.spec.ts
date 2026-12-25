@@ -56,13 +56,13 @@ for (const provider of ['sto', 'rtl'] as const) {
 			await expect(menu).toBeVisible();
 			await expect(
 				menu.getByRole('link', {
-					name: fr ? 'Lignes et arrêts' : 'Line and stop rankings',
+					name: fr ? 'Classement des lignes et arrêts' : 'Line and stop rankings',
 					exact: true,
 				}),
 			).toBeVisible();
 			await expect(
 				menu.getByRole('link', {
-					name: fr ? 'Trajets et véhicules' : 'Trip and vehicle rankings',
+					name: fr ? 'Classement des trajets et véhicules' : 'Trip and vehicle rankings',
 					exact: true,
 				}),
 			).toBeVisible();

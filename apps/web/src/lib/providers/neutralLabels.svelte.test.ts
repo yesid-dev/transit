@@ -156,8 +156,15 @@ describe('no banned words appear for STO or RTL across any ranking surface', () 
 				expect(mainLandmarkLabel('/rankings', providerId)?.[locale] ?? '').not.toMatch(
 					BANNED_RANKING_WORDS,
 				);
-				for (const entry of sitePages({ alerts: true, providerId })) {
+				const pages = sitePages({ alerts: true, providerId });
+				for (const entry of pages) {
 					expect(entry.label[locale]).not.toMatch(BANNED_RANKING_WORDS);
+				}
+				// No heading stands above these two, so the name itself says it is a ranking.
+				const says = locale === 'fr' ? /^Classement des / : / rankings$/;
+				expect(mainLandmarkLabel('/rankings', providerId)?.[locale]).toMatch(says);
+				for (const entry of pages.filter(({ href }) => href.startsWith('/rankings'))) {
+					expect(entry.label[locale]).toMatch(says);
 				}
 
 				expect(neutralRankingCardTitle[locale]).not.toMatch(BANNED_RANKING_WORDS);
@@ -225,12 +232,15 @@ describe('no banned words appear for STO or RTL across any ranking surface', () 
 				const dialog = view.getByRole('dialog');
 				const text = dialog.textContent ?? '';
 				expect(text).not.toMatch(BANNED_RANKING_WORDS);
+				// Short on screen under the menu's rankings heading, the full name for a screen reader.
 				expect(
 					within(dialog).getByRole('link', { name: NEUTRAL_NAV_LABELS.hotspots![locale] }),
-				).toBeInTheDocument();
+				).toHaveTextContent(locale === 'fr' ? /^Lignes et arrêts$/ : /^Line and stop rankings$/);
 				expect(
 					within(dialog).getByRole('link', { name: NEUTRAL_NAV_LABELS.repeatOffenders![locale] }),
-				).toBeInTheDocument();
+				).toHaveTextContent(
+					locale === 'fr' ? /^Trajets et véhicules$/ : /^Trip and vehicle rankings$/,
+				);
 				view.unmount();
 			});
 
