@@ -73,7 +73,11 @@
 	import { validCityId } from '#lib/engine/cityId.ts';
 	import { dataPulse } from '#lib/stores/index.ts';
 	import { registerServiceWorker } from '#lib/pwa/register.ts';
-	import { decideFreshnessReload } from '#lib/pwa/appVersion.ts';
+	import {
+		createFreshnessOnNavigate,
+		decideFreshnessReload,
+		navigateDocument,
+	} from '#lib/pwa/appVersion.ts';
 	import { startVitals } from '#lib/site/vitals.ts';
 
 	import * as env from '$app/env/public';
@@ -290,7 +294,8 @@
 		title: headTitle === headSiteName ? headTitle : `${headTitle} · ${headSiteName}`,
 		description: headDescription,
 		siteName: headSiteName,
-		canonical: isErrorStatus ? undefined : headHref(locale),
+		// Without the city list the address would name the default city's line or stop as this one.
+		canonical: isErrorStatus || data.discoveryError ? undefined : headHref(locale),
 		alternates: [
 			...SUPPORTED_LOCALES.map((lang) => ({ hreflang: lang, href: headHref(lang) })),
 			{ hreflang: 'x-default', href: headHref(DEFAULT_LOCALE) },
@@ -394,7 +399,14 @@
 		return disposeVitals;
 	});
 
-	onNavigate(viewTransition);
+	onNavigate(
+		createFreshnessOnNavigate({
+			hasNewVersion: () => updated.current,
+			replace: (href) => navigateDocument(href, 'replace'),
+			currentOrigin: () => location.origin,
+			fallback: viewTransition,
+		}),
+	);
 
 	$effect(() => {
 		if (updated.current) window.dispatchEvent(new Event('transit:new-version'));
@@ -436,7 +448,7 @@
 			navigationSeq += 1;
 			routeLoading = true;
 			navigation.cancel();
-			location.href = decision.href;
+			navigateDocument(decision.href, 'assign');
 			return;
 		}
 		if (navigation.willUnload || navigation.type === 'leave' || !navigation.to) return;

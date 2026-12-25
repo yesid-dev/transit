@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
 	preciseClock: vi.fn((clock: unknown) => ({ precise: clock })),
 	navigating: {
 		to: null as { url: URL; route: { id: string | null } } | null,
+		type: null as string | null,
 	},
 	page: {
 		url: new URL('a:'),
@@ -31,10 +32,19 @@ import { handleError, init } from '../hooks.client';
 beforeEach(() => {
 	vi.clearAllMocks();
 	mocks.navigating.to = null;
+	mocks.navigating.type = null;
 	mocks.page.url = new URL('a:');
 	mocks.page.route = { id: null };
 });
 afterEach(() => vi.unstubAllGlobals());
+
+async function expectPending(value: unknown) {
+	expect(value).toBeInstanceOf(Promise);
+	const settled = vi.fn();
+	void (value as Promise<unknown>).then(settled, settled);
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	expect(settled).not.toHaveBeenCalled();
+}
 
 function stubReportFetch() {
 	const reportFetch = vi.fn<typeof fetch>(() =>
@@ -124,30 +134,74 @@ describe('client init', () => {
 		});
 	});
 
-	it.each([500, 503, 404])('does not ask again for an answered request (%i)', async (status) => {
-		const response = new Response('{"message":"failed"}', {
-			status,
-			headers: { 'content-type': 'application/json' },
-		});
-		const fetcher = initializeFetch(response);
-		const reportFetch = stubReportFetch();
+	it.each([500, 503, 404, 429])(
+		'does not ask again for a JSON response of any status (%i)',
+		async (status) => {
+			const response = new Response('{"message":"failed"}', {
+				status,
+				headers: { 'content-type': 'application/json' },
+			});
+			const fetcher = initializeFetch(response);
+			const reportFetch = stubReportFetch();
 
-		expect(await window.fetch('https://transit.test/lines/24/__data.json')).toBe(response);
-		expect(fetcher).toHaveBeenCalledOnce();
-		expect(reportFetch).not.toHaveBeenCalled();
-	});
+			expect(await window.fetch('https://transit.test/lines/24/__data.json')).toBe(response);
+			expect(fetcher).toHaveBeenCalledOnce();
+			expect(reportFetch).not.toHaveBeenCalled();
+		},
+	);
 
-	it('reports a non-JSON 5xx page-data answer without asking again', async () => {
-		const response = new Response('<html>Bad Gateway</html>', {
+	it.each([
+		['502 HTML', 502, '<html>Bad Gateway</html>', 'text/html; charset=utf-8'],
+		['429 plain text', 429, 'Too Many Requests', 'text/plain; charset=utf-8'],
+	])(
+		'asks once more for a %s platform answer and returns the good second response',
+		async (_label, status, body, contentType) => {
+			const platformError = new Response(body, {
+				status,
+				headers: { 'content-type': contentType },
+			});
+			const ok = new Response('{"type":"data","nodes":[]}', {
+				headers: { 'content-type': 'application/json' },
+			});
+			const fetcher = initializeFetch();
+			const reportFetch = stubReportFetch();
+			fetcher.mockResolvedValueOnce(platformError).mockResolvedValueOnce(ok);
+
+			expect(await window.fetch('https://transit.test/lines/24/__data.json')).toBe(ok);
+			expect(fetcher).toHaveBeenCalledTimes(2);
+			expect(reportFetch).toHaveBeenCalledOnce();
+			expect(JSON.parse(lastReportCall(reportFetch))).toEqual({
+				kind: 'retry',
+				status,
+				name: 'page_data_platform_error',
+				route: null,
+				where: null,
+				version: '1798141110099',
+			});
+		},
+	);
+
+	it('reports and returns a repeated non-JSON 5xx answer without a third request', async () => {
+		const first = new Response('<html>Bad Gateway</html>', {
 			status: 502,
 			headers: { 'content-type': 'text/html; charset=utf-8' },
 		});
-		const fetcher = initializeFetch(response);
+		const second = new Response('<html>Still Bad Gateway</html>', {
+			status: 502,
+			headers: { 'content-type': 'text/html; charset=utf-8' },
+		});
+		const fetcher = initializeFetch();
 		const reportFetch = stubReportFetch();
+		fetcher.mockResolvedValueOnce(first).mockResolvedValueOnce(second);
 
-		expect(await window.fetch('https://transit.test/lines/24/__data.json')).toBe(response);
-		expect(fetcher).toHaveBeenCalledOnce();
-		expect(reportFetch).toHaveBeenCalledOnce();
+		expect(await window.fetch('https://transit.test/lines/24/__data.json')).toBe(second);
+		expect(fetcher).toHaveBeenCalledTimes(2);
+		expect(reportFetch).toHaveBeenCalledTimes(2);
+		expect(JSON.parse(String((reportFetch.mock.calls[0]?.[1] as RequestInit).body))).toMatchObject({
+			kind: 'retry',
+			status: 502,
+			name: 'page_data_platform_error',
+		});
 		expect(JSON.parse(lastReportCall(reportFetch))).toEqual({
 			kind: 'framework',
 			status: 502,
@@ -157,15 +211,30 @@ describe('client init', () => {
 			version: '1798141110099',
 		});
 
-		// A non-JSON 404 is not a server failure and stays quiet.
+		// If the re-ask after a 502 HTML rejects, never make a third attempt.
+		const networkError = new TypeError('connection dropped');
+		fetcher.mockClear().mockResolvedValueOnce(
+			new Response('<html>Bad Gateway</html>', {
+				status: 502,
+				headers: { 'content-type': 'text/html' },
+			}),
+		);
+		fetcher.mockRejectedValueOnce(networkError);
+		await expect(window.fetch('https://transit.test/lines/24/__data.json')).rejects.toBe(
+			networkError,
+		);
+		expect(fetcher).toHaveBeenCalledTimes(2);
+
+		// A non-JSON 404 is not a platform failure: never re-asked and stays quiet.
 		reportFetch.mockClear();
-		fetcher.mockResolvedValueOnce(
+		fetcher.mockClear().mockResolvedValueOnce(
 			new Response('<html>Not Found</html>', {
 				status: 404,
 				headers: { 'content-type': 'text/html' },
 			}),
 		);
 		await window.fetch('https://transit.test/missing/__data.json');
+		expect(fetcher).toHaveBeenCalledOnce();
 		expect(reportFetch).not.toHaveBeenCalled();
 	});
 
@@ -389,6 +458,7 @@ describe('client init', () => {
 		const rewritten = new URL('https://transit.yesid.dev/lines?provider=stm&q=sher');
 		const loaded = new URL('https://transit.yesid.dev/lines?provider=stm');
 		vi.stubGlobal('window', { location: rewritten });
+		mocks.navigating.type = 'popstate';
 		mocks.navigating.to = {
 			url: rewritten,
 			route: { id: '/[[lang=locale]]/lines' },
@@ -449,6 +519,490 @@ describe('client init', () => {
 			kind: 'unknown',
 			status: 500,
 			name: 'TypeError',
+			route: '/[[lang=locale]]/lines',
+		});
+	});
+
+	it('reloads once on a lost page chunk for committed navigations and first loads, never for preloads', async () => {
+		const store = new Map<string, string>();
+		vi.stubGlobal('sessionStorage', {
+			getItem: (key: string) => store.get(key) ?? null,
+			setItem: (key: string, value: string) => {
+				store.set(key, value);
+			},
+		});
+		const assign = vi.fn();
+		const reload = vi.fn();
+		const pushState = vi.fn();
+		const replaceState = vi.fn();
+		vi.stubGlobal('history', { pushState, replaceState });
+		const reportFetch = stubReportFetch();
+		const lineUrl = new URL('https://transit.yesid.dev/lines/24?provider=demo');
+		const linesUrl = new URL('https://transit.yesid.dev/lines?provider=demo');
+
+		// Failed tap preload for a lost chunk must not navigate or report.
+		mocks.navigating.to = null;
+		mocks.page.url = linesUrl;
+		mocks.page.route = { id: '/[[lang=locale]]/lines' };
+		vi.stubGlobal('window', {
+			location: {
+				origin: linesUrl.origin,
+				pathname: linesUrl.pathname,
+				search: linesUrl.search,
+				href: linesUrl.href,
+				assign,
+				reload,
+			},
+		});
+		expect(
+			handleError({
+				kind: 'unknown',
+				error: new TypeError(
+					'Failed to fetch dynamically imported module: https://transit.yesid.dev/_app/immutable/nodes/18.js',
+				),
+				event: {
+					params: { id: '24' },
+					route: { id: '/[[lang=locale]]/lines/[id]' },
+					url: lineUrl,
+				},
+			}),
+		).toBeUndefined();
+		expect(assign).not.toHaveBeenCalled();
+		expect(reload).not.toHaveBeenCalled();
+		expect(reportFetch).not.toHaveBeenCalled();
+		expect(store.size).toBe(0);
+
+		// Committed navigation chunk failure reports under its own name, navigates once, and stays pending.
+		mocks.navigating.to = {
+			url: lineUrl,
+			route: { id: '/[[lang=locale]]/lines/[id]' },
+		};
+		const pending = handleError({
+			kind: 'unknown',
+			error: new TypeError(
+				'Failed to fetch dynamically imported module: https://transit.yesid.dev/_app/immutable/nodes/18.js',
+			),
+			event: {
+				params: { id: '24' },
+				route: { id: '/[[lang=locale]]/lines/[id]' },
+				url: lineUrl,
+			},
+		});
+		await expectPending(pending);
+		expect(assign).toHaveBeenCalledExactlyOnceWith(lineUrl.href);
+		expect(reload).not.toHaveBeenCalled();
+		expect(reportFetch).toHaveBeenCalledOnce();
+		const reloadRaw = lastReportCall(reportFetch);
+		expect(reloadRaw).not.toContain('24');
+		expect(reloadRaw).not.toContain('dynamically imported');
+		expect(JSON.parse(reloadRaw)).toEqual({
+			kind: 'retry',
+			name: 'page_chunk_reload',
+			route: '/[[lang=locale]]/lines/[id]',
+			where: null,
+			version: '1798141110099',
+		});
+
+		// Second chunk failure for the same address within 60 s must not loop; falls back to error page.
+		assign.mockClear();
+		reload.mockClear();
+		reportFetch.mockClear();
+		expect(
+			handleError({
+				kind: 'unknown',
+				error: new TypeError('Importing a module script failed.'),
+				event: {
+					params: { id: '24' },
+					route: { id: '/[[lang=locale]]/lines/[id]' },
+					url: lineUrl,
+				},
+			}),
+		).toBeUndefined();
+		expect(assign).not.toHaveBeenCalled();
+		expect(reload).not.toHaveBeenCalled();
+		expect(reportFetch).toHaveBeenCalledOnce();
+		expect(JSON.parse(lastReportCall(reportFetch))).toEqual({
+			kind: 'unknown',
+			status: 500,
+			name: 'page_chunk_load_failed',
+			route: '/[[lang=locale]]/lines/[id]',
+			where: null,
+			version: '1798141110099',
+		});
+
+		// First-load hydration failure on the current page reloads once when outside the 60 s window.
+		assign.mockClear();
+		reload.mockClear();
+		reportFetch.mockClear();
+		store.clear();
+		mocks.navigating.to = null;
+		mocks.page.url = new URL('a:');
+		mocks.page.route = { id: null };
+		vi.stubGlobal('window', {
+			location: {
+				origin: lineUrl.origin,
+				pathname: lineUrl.pathname,
+				search: lineUrl.search,
+				href: lineUrl.href,
+				assign,
+				reload,
+			},
+		});
+		const firstLoadPending = handleError({
+			kind: 'unknown',
+			error: new TypeError('error loading module'),
+			event: {
+				params: { id: '24' },
+				route: { id: '/[[lang=locale]]/lines/[id]' },
+				url: lineUrl,
+			},
+		});
+		await expectPending(firstLoadPending);
+		expect(reload).toHaveBeenCalledOnce();
+		expect(assign).not.toHaveBeenCalled();
+		expect(JSON.parse(lastReportCall(reportFetch))).toMatchObject({
+			kind: 'retry',
+			name: 'page_chunk_reload',
+			route: '/[[lang=locale]]/lines/[id]',
+		});
+
+		// Lost route stylesheet (Vite preload helper) is handled the same way as a lost script.
+		assign.mockClear();
+		reload.mockClear();
+		reportFetch.mockClear();
+		store.clear();
+		mocks.navigating.to = {
+			url: lineUrl,
+			route: { id: '/[[lang=locale]]/lines/[id]' },
+		};
+		mocks.page.url = linesUrl;
+		mocks.page.route = { id: '/[[lang=locale]]/lines' };
+		vi.stubGlobal('window', {
+			location: {
+				origin: linesUrl.origin,
+				pathname: linesUrl.pathname,
+				search: linesUrl.search,
+				href: linesUrl.href,
+				assign,
+				reload,
+			},
+		});
+		const cssPending = handleError({
+			kind: 'unknown',
+			error: new Error(
+				'Unable to preload CSS for https://transit.yesid.dev/_app/immutable/assets/18.css',
+			),
+			event: {
+				params: { id: '24' },
+				route: { id: '/[[lang=locale]]/lines/[id]' },
+				url: lineUrl,
+			},
+		});
+		await expectPending(cssPending);
+		expect(assign).toHaveBeenCalledExactlyOnceWith(lineUrl.href);
+		expect(reload).not.toHaveBeenCalled();
+		expect(JSON.parse(lastReportCall(reportFetch))).toMatchObject({
+			kind: 'retry',
+			name: 'page_chunk_reload',
+			route: '/[[lang=locale]]/lines/[id]',
+		});
+
+		// First load and Back to an address with a #fragment must call reload(), never assign().
+		for (const scenario of ['first-load', 'popstate'] as const) {
+			assign.mockClear();
+			reload.mockClear();
+			reportFetch.mockClear();
+			store.clear();
+			const hashUrl = new URL('https://transit.yesid.dev/lines/24?provider=demo#schedule');
+			mocks.page.url = scenario === 'first-load' ? new URL('a:') : linesUrl;
+			mocks.page.route = { id: scenario === 'first-load' ? null : '/[[lang=locale]]/lines' };
+			mocks.navigating.type = scenario === 'popstate' ? 'popstate' : null;
+			mocks.navigating.to =
+				scenario === 'popstate'
+					? { url: hashUrl, route: { id: '/[[lang=locale]]/lines/[id]' } }
+					: null;
+			vi.stubGlobal('window', {
+				location: {
+					origin: hashUrl.origin,
+					pathname: hashUrl.pathname,
+					search: hashUrl.search,
+					href: hashUrl.href,
+					assign,
+					reload,
+				},
+			});
+			const hashPending = handleError({
+				kind: 'unknown',
+				error: new TypeError(
+					'Failed to fetch dynamically imported module: https://transit.yesid.dev/_app/immutable/nodes/18.js',
+				),
+				event: {
+					params: { id: '24' },
+					route: { id: '/[[lang=locale]]/lines/[id]' },
+					url: hashUrl,
+				},
+			});
+			await expectPending(hashPending);
+			expect(reload).toHaveBeenCalledOnce();
+			expect(assign).not.toHaveBeenCalled();
+		}
+
+		// When reloadNotice.js has already claimed the cap and started location.reload(), stay pending
+		// so SvelteKit does not flash the error page or send a false page_chunk_load_failed report.
+		assign.mockClear();
+		reload.mockClear();
+		reportFetch.mockClear();
+		store.set('transit:load-failed-reload', JSON.stringify({ url: lineUrl.href, at: Date.now() }));
+		mocks.navigating.type = null;
+		mocks.navigating.to = null;
+		mocks.page.url = new URL('a:');
+		vi.stubGlobal('document', { documentElement: { dataset: { reloading: '1' } } });
+		vi.stubGlobal('window', {
+			location: {
+				origin: lineUrl.origin,
+				pathname: lineUrl.pathname,
+				search: lineUrl.search,
+				href: lineUrl.href,
+				assign,
+				reload,
+			},
+		});
+		const alreadyReloading = handleError({
+			kind: 'unknown',
+			error: new TypeError('Failed to fetch dynamically imported module: /_app/immutable/a.js'),
+			event: {
+				params: { id: '24' },
+				route: { id: '/[[lang=locale]]/lines/[id]' },
+				url: lineUrl,
+			},
+		});
+		await expectPending(alreadyReloading);
+		expect(assign).not.toHaveBeenCalled();
+		expect(reload).not.toHaveBeenCalled();
+		expect(reportFetch).not.toHaveBeenCalled();
+		vi.stubGlobal('document', undefined);
+
+		// Blocked sessionStorage (both throwing methods and a throwing property getter) fails closed
+		// without throwing and still reports the failure.
+		assign.mockClear();
+		reload.mockClear();
+		reportFetch.mockClear();
+		const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+		Object.defineProperty(globalThis, 'sessionStorage', {
+			configurable: true,
+			get() {
+				throw new DOMException('storage disabled', 'SecurityError');
+			},
+		});
+		try {
+			expect(
+				handleError({
+					kind: 'unknown',
+					error: new TypeError('Failed to fetch dynamically imported module: /_app/immutable/a.js'),
+					event: {
+						params: { id: '24' },
+						route: { id: '/[[lang=locale]]/lines/[id]' },
+						url: lineUrl,
+					},
+				}),
+			).toBeUndefined();
+			expect(assign).not.toHaveBeenCalled();
+			expect(reload).not.toHaveBeenCalled();
+			expect(JSON.parse(lastReportCall(reportFetch))).toMatchObject({
+				kind: 'unknown',
+				status: 500,
+				name: 'page_chunk_load_failed',
+			});
+		} finally {
+			if (originalDescriptor) {
+				Object.defineProperty(globalThis, 'sessionStorage', originalDescriptor);
+			} else {
+				delete (globalThis as Record<string, unknown>).sessionStorage;
+			}
+		}
+	});
+
+	it('classifies all eight seen vs unseen navigation states accurately for reporting and chunk reload', () => {
+		const store = new Map<string, string>();
+		vi.stubGlobal('sessionStorage', {
+			getItem: (key: string) => store.get(key) ?? null,
+			setItem: (key: string, value: string) => {
+				store.set(key, value);
+			},
+		});
+		const assign = vi.fn();
+		const reportFetch = stubReportFetch();
+		const locationOf = (url: URL) => ({
+			origin: url.origin,
+			pathname: url.pathname,
+			search: url.search,
+			href: url.href,
+			assign,
+			reload: vi.fn(),
+		});
+
+		// 1. Failed preload to the same pathname with a different query: unseen (no report, no reload).
+		const rankLine = new URL('https://transit.yesid.dev/rankings?kind=line');
+		const rankDeparture = new URL('https://transit.yesid.dev/rankings?kind=departure');
+		mocks.page.url = rankLine;
+		mocks.page.route = { id: '/[[lang=locale]]/rankings' };
+		mocks.navigating.to = null;
+		mocks.navigating.type = null;
+		vi.stubGlobal('window', { location: locationOf(rankLine) });
+		handleError({
+			kind: 'unknown',
+			error: new TypeError('Failed to fetch dynamically imported module: /_app/immutable/n.js'),
+			event: {
+				params: {},
+				route: { id: '/rankings?kind=departure' as unknown as '/[[lang=locale]]/rankings' },
+				url: rankDeparture,
+			},
+		});
+		expect(reportFetch).not.toHaveBeenCalled();
+		expect(assign).not.toHaveBeenCalled();
+
+		// 2. Abandoned move to the same pathname with another query: unseen (no report, no reload).
+		const rankStop = new URL('https://transit.yesid.dev/rankings?kind=stop');
+		mocks.navigating.type = 'link';
+		mocks.navigating.to = { url: rankStop, route: { id: '/[[lang=locale]]/rankings' } };
+		handleError({
+			kind: 'unknown',
+			error: new TypeError('Failed to fetch dynamically imported module: /_app/immutable/n.js'),
+			event: {
+				params: {},
+				route: { id: '/rankings?kind=departure' as unknown as '/[[lang=locale]]/rankings' },
+				url: rankDeparture,
+			},
+		});
+		expect(reportFetch).not.toHaveBeenCalled();
+		expect(assign).not.toHaveBeenCalled();
+
+		// 3. Current page crashes while a move to another page is in flight: seen (reports current route).
+		const currentLines = new URL('https://transit.yesid.dev/lines?provider=demo');
+		const nextLine = new URL('https://transit.yesid.dev/lines/24?provider=demo');
+		mocks.page.url = currentLines;
+		mocks.page.route = { id: '/[[lang=locale]]/lines' };
+		mocks.navigating.type = 'link';
+		mocks.navigating.to = { url: nextLine, route: { id: '/[[lang=locale]]/lines/[id]' } };
+		vi.stubGlobal('window', { location: locationOf(currentLines) });
+		handleError({
+			kind: 'unknown',
+			error: new TypeError('render crash'),
+			event: {
+				params: {},
+				route: { id: '/lines?provider=demo' as unknown as '/[[lang=locale]]/lines' },
+				url: currentLines,
+			},
+		});
+		expect(reportFetch).toHaveBeenCalledOnce();
+		expect(JSON.parse(lastReportCall(reportFetch))).toMatchObject({
+			kind: 'unknown',
+			status: 500,
+			name: 'TypeError',
+			route: '/[[lang=locale]]/lines',
+		});
+
+		// 4. Back (popstate) to a self-rewritten list: seen via popstate pathname match.
+		reportFetch.mockClear();
+		const rewrittenLines = new URL('https://transit.yesid.dev/lines?provider=demo&q=sher');
+		mocks.page.url = nextLine;
+		mocks.page.route = { id: '/[[lang=locale]]/lines/[id]' };
+		mocks.navigating.type = 'popstate';
+		mocks.navigating.to = { url: rewrittenLines, route: { id: '/[[lang=locale]]/lines' } };
+		vi.stubGlobal('window', { location: locationOf(rewrittenLines) });
+		handleError({
+			kind: 'unknown',
+			error: new TypeError('Failed to fetch'),
+			event: {
+				params: {},
+				route: { id: '/lines?provider=demo' as unknown as '/[[lang=locale]]/lines' },
+				url: currentLines,
+			},
+		});
+		expect(reportFetch).toHaveBeenCalledOnce();
+		expect(JSON.parse(lastReportCall(reportFetch))).toMatchObject({
+			route: '/[[lang=locale]]/lines',
+		});
+
+		// 5. Failed first document: page.url is uninitialized, window.location matches key -> seen.
+		reportFetch.mockClear();
+		mocks.page.url = new URL('a:');
+		mocks.page.route = { id: null };
+		mocks.navigating.to = null;
+		mocks.navigating.type = null;
+		vi.stubGlobal('window', { location: locationOf(nextLine) });
+		handleError({
+			kind: 'unknown',
+			error: new TypeError('hydration failed'),
+			event: {
+				params: { id: '24' },
+				route: { id: '/[[lang=locale]]/lines/[id]' },
+				url: nextLine,
+			},
+		});
+		expect(reportFetch).toHaveBeenCalledOnce();
+		expect(JSON.parse(lastReportCall(reportFetch))).toMatchObject({
+			route: '/[[lang=locale]]/lines/[id]',
+		});
+
+		// 6. Programmatic goto navigation: navigating.to key matches -> seen.
+		reportFetch.mockClear();
+		mocks.page.url = currentLines;
+		mocks.page.route = { id: '/[[lang=locale]]/lines' };
+		mocks.navigating.type = 'goto';
+		mocks.navigating.to = { url: nextLine, route: { id: '/[[lang=locale]]/lines/[id]' } };
+		vi.stubGlobal('window', { location: locationOf(currentLines) });
+		handleError({
+			kind: 'unknown',
+			error: new TypeError('Failed to fetch'),
+			event: {
+				params: { id: '24' },
+				route: { id: '/lines/24?provider=demo' as unknown as '/[[lang=locale]]/lines/[id]' },
+				url: nextLine,
+			},
+		});
+		expect(reportFetch).toHaveBeenCalledOnce();
+		expect(JSON.parse(lastReportCall(reportFetch))).toMatchObject({
+			route: '/[[lang=locale]]/lines/[id]',
+		});
+
+		// 7. Redirect target failure: SvelteKit updates navigating.to to the redirect destination -> seen.
+		reportFetch.mockClear();
+		const redirected = new URL('https://transit.yesid.dev/vehicle/900?provider=demo');
+		mocks.navigating.type = 'link';
+		mocks.navigating.to = { url: redirected, route: { id: '/[[lang=locale]]/vehicle/[id]' } };
+		handleError({
+			kind: 'unknown',
+			error: new TypeError('Failed to fetch'),
+			event: {
+				params: { id: '900' },
+				route: { id: '/vehicle/900?provider=demo' as unknown as '/[[lang=locale]]/vehicle/[id]' },
+				url: redirected,
+			},
+		});
+		expect(reportFetch).toHaveBeenCalledOnce();
+		expect(JSON.parse(lastReportCall(reportFetch))).toMatchObject({
+			route: '/[[lang=locale]]/vehicle/[id]',
+		});
+
+		// 8. Same-page refresh (invalidateAll) after a shallow rewrite: page.url key matches -> seen.
+		reportFetch.mockClear();
+		mocks.navigating.to = null;
+		mocks.navigating.type = null;
+		mocks.page.url = currentLines;
+		mocks.page.route = { id: '/[[lang=locale]]/lines' };
+		vi.stubGlobal('window', { location: locationOf(rewrittenLines) });
+		handleError({
+			kind: 'unknown',
+			error: new TypeError('Failed to fetch'),
+			event: {
+				params: {},
+				route: { id: '/lines?provider=demo' as unknown as '/[[lang=locale]]/lines' },
+				url: currentLines,
+			},
+		});
+		expect(reportFetch).toHaveBeenCalledOnce();
+		expect(JSON.parse(lastReportCall(reportFetch))).toMatchObject({
 			route: '/[[lang=locale]]/lines',
 		});
 	});

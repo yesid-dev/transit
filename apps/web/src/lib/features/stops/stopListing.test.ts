@@ -47,6 +47,15 @@ it.each(['en', 'fr'] as const)(
 	},
 );
 
+it.each(['constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__'] as const)(
+	'handles a route filter naming an inherited Object property (%s) without throwing',
+	(protoKey) => {
+		const listed = listStops(schedule, new URLSearchParams({ route: protoKey }), 'en');
+		expect(listed.total).toBe(0);
+		expect(listed.rows).toEqual([]);
+	},
+);
+
 it('shows a reported count and its minimum without an on-time share for a small sample', () => {
 	expect(
 		stopReading(

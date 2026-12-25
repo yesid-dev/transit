@@ -1402,3 +1402,22 @@ for (const locale of ['en', 'fr'] as const)
 			}
 		});
 	}
+
+// The Live departure's report arrives after the first paint. Its answer keeps one height, so the map
+// card and the predictions under it stay put.
+for (const locale of ['en', 'fr'] as const)
+	for (const width of widths) {
+		test(`steady departure Live ${locale} ${width}px @layout`, async ({ page }) => {
+			await page.setViewportSize({ width, height: 900 });
+			await observeShifts(page);
+			await page.goto(localizeHref('/departure/24-0-0700?frameMode=live', locale, 'stm'), {
+				waitUntil: 'commit',
+			});
+			await expect(page.locator('html[data-hydrated]')).toBeAttached();
+			await expect(page.locator('main [data-record-pending]')).toHaveCount(0);
+			await settled(page);
+			const shifts = await page.evaluate(() => (window as ShiftWindow).steadyShifts);
+			const score = shifts.reduce((sum, { value }) => sum + value, 0);
+			expect(score, `Live departure shifts: ${JSON.stringify(shifts)}`).toBeLessThanOrEqual(0.01);
+		});
+	}

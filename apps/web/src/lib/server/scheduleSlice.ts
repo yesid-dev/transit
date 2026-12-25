@@ -34,7 +34,10 @@ function lineSlice(
 	withDirectionStops = false,
 ): ScheduleEdition {
 	const { date, routes, stops, route_directions } = schedule;
-	const directions = line ? route_directions?.[line] : undefined;
+	const directions =
+		line && route_directions && Object.hasOwn(route_directions, line)
+			? route_directions[line]
+			: undefined;
 	return {
 		date,
 		routes,
@@ -93,9 +96,11 @@ export function sliceSchedule(
 								related.map((line) => [
 									line,
 									headsigns(
-										(route_directions[line] ?? []).filter((direction) =>
-											direction.stops?.some((entry) => entry.id === id),
-										),
+										(
+											(Object.hasOwn(route_directions, line)
+												? route_directions[line]
+												: undefined) ?? []
+										).filter((direction) => direction.stops?.some((entry) => entry.id === id)),
 									),
 								]),
 							),

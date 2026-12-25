@@ -9,6 +9,7 @@
 		type CaptureTripReport,
 		type CityId,
 	} from './captureSnapshot.ts';
+	import { arrival } from './arrival.svelte.ts';
 	import { canPoll, waitWithSignal, watchPollLifecycle } from './livePoll.ts';
 	import { getV1Runtime } from './runtime.ts';
 
@@ -26,9 +27,11 @@
 		seed: Awaitable<CaptureTripReport | null>;
 		now: number;
 		refreshed: boolean;
-		children: Snippet<[CaptureTripReport | null]>;
+		children: Snippet<[report: CaptureTripReport | null, waiting: boolean]>;
+		/** Drawn until the report arrives. Without it, the children are drawn once and told they wait. */
 		pending?: Snippet;
 	} & CaptureScope = $props();
+	const first = arrival(() => (pending ? null : seed));
 
 	const scopeKey = $derived(`${city}:${kind}:${id}`);
 	let result = $state.raw<{
@@ -36,6 +39,12 @@
 		seed: typeof seed;
 		report: CaptureTripReport;
 	}>();
+
+	const held = $derived(
+		result && result.scopeKey === scopeKey && result.seed === seed
+			? { value: result.report }
+			: undefined,
+	);
 
 	let manualRefreshCount = $state(0);
 	let lastRefreshEpoch = getV1Runtime().refresh.epoch;
@@ -103,12 +112,13 @@
 	});
 </script>
 
-{#if result && result.scopeKey === scopeKey && result.seed === seed}
-	{@render children(result.report)}
-{:else}
+{#if pending && !held}
 	{#await seed}
-		{@render pending?.()}
+		{@render pending()}
 	{:then initial}
-		{@render children(initial)}
+		{@render children(initial, false)}
 	{/await}
+{:else}
+	{@const report = held ?? first()}
+	{@render children(report?.value ?? null, !report)}
 {/if}

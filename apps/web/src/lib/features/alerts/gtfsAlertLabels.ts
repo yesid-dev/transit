@@ -57,7 +57,8 @@ function resolve(
 	if (!key) return null;
 
 	const normalized = key.toUpperCase();
-	if (table[normalized]) return table[normalized][locale];
+	const entry = Object.hasOwn(table, normalized) ? table[normalized] : undefined;
+	if (entry) return entry[locale];
 	if (UNINFORMATIVE.has(normalized) || /^\d+$/.test(key)) return null;
 	return humanize(key);
 }

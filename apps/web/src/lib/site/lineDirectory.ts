@@ -41,11 +41,15 @@ export function createLineDirectory(
 		subtitle: (id) =>
 			lineSubtitle(
 				index.get(id)?.type ?? null,
-				copy.patterns?.[id]?.ends,
+				copy.patterns && Object.hasOwn(copy.patterns, id) ? copy.patterns[id]?.ends : undefined,
 				copy.locale ?? 'en',
 				copy.nameSeparators,
 			),
-		headsign: (id, name) => riderHeadsign(name, id ? copy.patterns?.[id] : undefined),
+		headsign: (id, name) =>
+			riderHeadsign(
+				name,
+				id && copy.patterns && Object.hasOwn(copy.patterns, id) ? copy.patterns[id] : undefined,
+			),
 		name(id, publishedName) {
 			const route = index.get(id);
 			const name = publishedName?.trim() || route?.long;

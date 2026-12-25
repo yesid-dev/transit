@@ -265,6 +265,32 @@ describe('root server layout boot', () => {
 		expect(layoutScheduleEdition(request.request)).toBe(schedule);
 		expect(request.locals).toEqual({});
 	});
+
+	it.each(['constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__'] as const)(
+		'ignores inherited Object property names (%s) when slicing route directions',
+		async (protoKey) => {
+			const schedule = {
+				date: '2026-11-21',
+				routes: [{ id: 'A', short: 'A' }],
+				stops: [{ id: 'one', name: 'One', routes: ['A'] }],
+				route_directions: { A: [{ dir: 0, headsign: 'Terminus', stops: [{ id: 'one', seq: 1 }] }] },
+			};
+			harness.bootProvider.mockResolvedValue({ ...selection(null), provider: city });
+			harness.getScheduleEdition.mockResolvedValue(schedule);
+
+			for (const [route, path, params] of [
+				['/lines/[id]', `/lines/${protoKey}`, { id: protoKey }],
+				['/departure/[key]', `/departure/${protoKey}-0-0815`, { key: `${protoKey}-0-0815` }],
+				['/schedule-changes', `/schedule-changes?line=${protoKey}`, {}],
+			] as const) {
+				const request = serverEvent(undefined, path);
+				Object.assign(request.route, { id: '/[[lang=locale]]' + route });
+				Object.assign(request.params, params);
+				const result = await loadServerLayout(request);
+				expect(result?.schedule?.route_directions).toBeUndefined();
+			}
+		},
+	);
 	it('passes request-only location to provider selection without returning coordinates', async () => {
 		const request = serverEvent('fr', '/network');
 		const location = { lat: 45.42, lon: -75.7 };

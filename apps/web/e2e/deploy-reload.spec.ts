@@ -79,3 +79,126 @@ test('centres the filled reload action beside the message or on its own row', as
 	await page.setViewportSize({ width: 320, height: 640 });
 	await expectStacked();
 });
+
+test('reloads the destination in onNavigate when the first page-data response reveals a new deploy', async ({
+	page,
+}) => {
+	let dataRequests = 0;
+	let destinationDocumentLoads = 0;
+
+	await page.route('**/__data.json*', async (route) => {
+		dataRequests += 1;
+		const real = await route.fetch();
+		return route.fulfill({
+			response: real,
+			headers: { ...real.headers(), 'x-sveltekit-version': 'new-deployment' },
+		});
+	});
+	await page.route('**/lines/24*', async (route) => {
+		if (route.request().resourceType() === 'document') {
+			destinationDocumentLoads += 1;
+			// Hold the reloaded document briefly so the old tab would visibly draw the new
+			// Worker's /lines/24 page if onNavigate had not blocked rendering.
+			await new Promise((resolve) => setTimeout(resolve, 200));
+		}
+		return route.continue();
+	});
+
+	await page.goto('/lines?provider=stm&recordFrom=2026-11-08&recordTo=2026-11-14');
+	await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+	await page.evaluate(() => {
+		(window as unknown as { __deployMarker?: string }).__deployMarker = 'old-tab';
+		const recordDestinationDraw = () => {
+			if ((document.querySelector('h1')?.textContent ?? '').includes('Sherbrooke')) {
+				sessionStorage.setItem('__old_tab_drew_destination', '1');
+			}
+		};
+		recordDestinationDraw();
+		new MutationObserver(recordDestinationDraw).observe(document.documentElement, {
+			childList: true,
+			subtree: true,
+			characterData: true,
+		});
+	});
+
+	const lineLink = page.locator('#line-performance a[href*="/lines/24"]').first();
+	await expect(lineLink).toBeVisible();
+	// Keyboard Enter skips tap preload so updated.current is still false in beforeNavigate
+	// and flips only when the __data.json response arrives, exercising onNavigate.
+	const reloaded = page.waitForEvent('load');
+	await lineLink.focus();
+	await page.keyboard.press('Enter');
+	await reloaded;
+
+	await expect(page).toHaveURL(/\/lines\/24(?:\?|$)/);
+	await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+	await expect(page.getByRole('heading', { level: 1 })).toContainText('Sherbrooke');
+	await expect(page.locator('[data-slot="error-page"]')).toHaveCount(0);
+	expect(dataRequests).toBe(1);
+	expect(destinationDocumentLoads).toBe(1);
+	expect(
+		await page.evaluate(() => (window as unknown as { __deployMarker?: string }).__deployMarker),
+	).toBeUndefined();
+	expect(
+		await page.evaluate(() => sessionStorage.getItem('__old_tab_drew_destination')),
+	).toBeNull();
+});
+
+test('reloads a fragment destination in onNavigate when the first page-data response reveals a new deploy', async ({
+	page,
+}) => {
+	let dataRequests = 0;
+	let destinationDocumentLoads = 0;
+
+	await page.route('**/__data.json*', async (route) => {
+		dataRequests += 1;
+		const real = await route.fetch();
+		return route.fulfill({
+			response: real,
+			headers: { ...real.headers(), 'x-sveltekit-version': 'new-deployment' },
+		});
+	});
+	await page.route('**/metrics*', async (route) => {
+		if (route.request().resourceType() === 'document') {
+			destinationDocumentLoads += 1;
+			await new Promise((resolve) => setTimeout(resolve, 200));
+		}
+		return route.continue();
+	});
+
+	await page.goto('/lines?provider=stm&recordFrom=2026-11-08&recordTo=2026-11-14');
+	await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+	await page.evaluate(() => {
+		(window as unknown as { __deployMarker?: string }).__deployMarker = 'old-tab';
+		const recordDestinationDraw = () => {
+			if (document.getElementById('about-transit')) {
+				sessionStorage.setItem('__old_tab_drew_destination', '1');
+			}
+		};
+		recordDestinationDraw();
+		new MutationObserver(recordDestinationDraw).observe(document.documentElement, {
+			childList: true,
+			subtree: true,
+		});
+	});
+
+	const aboutLink = page.locator('a[href*="/metrics"][href*="#about-transit"]').first();
+	await expect(aboutLink).toBeVisible();
+	const reloaded = page.waitForEvent('load');
+	await aboutLink.focus();
+	await page.keyboard.press('Enter');
+	await reloaded;
+
+	await expect(page).toHaveURL(/\/metrics(?:\?.*)?#about-transit$/);
+	await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+	await expect(page.locator('#about-transit')).toBeVisible();
+	await expect(page.locator('[data-slot="error-page"]')).toHaveCount(0);
+	expect(dataRequests).toBe(1);
+	expect(destinationDocumentLoads).toBe(1);
+	expect(
+		await page.evaluate(() => (window as unknown as { __deployMarker?: string }).__deployMarker),
+	).toBeUndefined();
+	expect(
+		await page.evaluate(() => sessionStorage.getItem('__old_tab_drew_destination')),
+	).toBeNull();
+});

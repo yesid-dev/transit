@@ -166,7 +166,7 @@ for (const locale of ['en', 'fr'] as const) {
 	});
 }
 
-test('starts a slow Stop document with noindex before the identity arrives', async ({
+test('starts a slow Stop document without noindex and with its canonical link', async ({
 	request,
 	baseURL,
 }) => {
@@ -181,7 +181,11 @@ test('starts a slow Stop document with noindex before the identity arrives', asy
 		expect(document.status).toBe(200);
 		await fixture.release();
 		const html = await document.text();
-		expect(html.split('</head>')[0]).toContain('name="robots" content="noindex"');
+		const head = html.split('</head>')[0];
+		// Nothing is known yet, so the page itself tells no crawler to drop it. (This host is never
+		// indexable, so the layout's own "noindex,nofollow" is always here.)
+		expect(head).not.toContain('content="noindex"');
+		expect(head).toContain('rel="canonical" href="https://transit.yesid.dev/stop/unknown-entity');
 	} finally {
 		await fixture.dispose();
 	}

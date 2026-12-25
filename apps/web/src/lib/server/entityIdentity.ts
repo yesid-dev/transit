@@ -76,6 +76,11 @@ type ArchivedEntityIdMap = {
 	vehicle: VehicleId;
 };
 
+/**
+ * Whether the published Record holds the ID. "missing" also stands for a Record that has nothing
+ * to say about it and never will, so callers also need the current timetable, or the live
+ * vehicles, to say no.
+ */
 export async function archivedIdentity<K extends keyof ArchivedEntityIdMap>(
 	kind: K,
 	id: ArchivedEntityIdMap[K],
@@ -97,9 +102,11 @@ export async function archivedIdentity<K extends keyof ArchivedEntityIdMap>(
 		if (label) onLabel?.(label);
 		return 'available';
 	}
-	if (result.lastGood || result.cacheStale || !result.answer.evidence.days_included.length)
-		return 'unconfirmed';
-	return 'missing';
+	if (result.lastGood || result.cacheStale) return 'unconfirmed';
+	// Days still being prepared may hold the ID. Only when the answer says none are left to come will
+	// a Record that includes no day (each one below its coverage floor) never confirm it.
+	const { days_included, days_pending } = result.answer.evidence;
+	return days_included.length || days_pending?.length === 0 ? 'missing' : 'unconfirmed';
 }
 
 export async function lineIdentity(

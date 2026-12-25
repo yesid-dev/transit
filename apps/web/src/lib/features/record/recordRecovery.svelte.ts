@@ -45,12 +45,14 @@ const waitingKinds = WAITING_KINDS;
 export function recoverReadings<T extends object>(
 	getRoot: () => T | null | undefined,
 	getQuery: (root: T) => RecoveryQuery | null,
+	/** False when the cards inside belong to another screen, which lends them its own cut. */
+	lendsCut = true,
 ) {
 	const recordRecovered = getRecordRecovered();
 	const registerRetry = getRecordRetry();
 	const showRetryWindow = getRecordRetryWindow();
 	// The same screen and cut let its cards ask readings the page never loads.
-	setScreenReadings(getRoot, getQuery);
+	if (lendsCut) setScreenReadings(getRoot, getQuery);
 	let recovered = $state.raw<{
 		initial: T;
 		answers: ReadonlyMap<string, PromiseLike<unknown>>;

@@ -51,6 +51,30 @@ export const detailNotFoundCopy = {
 	},
 } as const;
 
+/** What a detail page says in place when its subject could not be confirmed for now. */
+export const detailUnavailableCopy = {
+	line: {
+		en: 'Transit could not load this line right now.',
+		fr: 'Transit n’a pas pu charger cette ligne pour le moment.',
+	},
+	stop: {
+		en: 'Transit could not load this stop right now.',
+		fr: 'Transit n’a pas pu charger cet arrêt pour le moment.',
+	},
+} as const;
+
+export type ConfirmedDetail = keyof typeof detailUnavailableCopy;
+
+/** The not-found words of a detail page, by its subject. */
+export function detailMissingCopy(kind: ConfirmedDetail, locale: Locale) {
+	switch (kind) {
+		case 'line':
+			return detailNotFoundCopy.LINE_NOT_FOUND[locale];
+		case 'stop':
+			return errorPageCopy[locale].stopNotFound;
+	}
+}
+
 export function detailNotFound(code: App.Error['code'], locale: Locale) {
 	switch (code) {
 		case 'LINE_NOT_FOUND':

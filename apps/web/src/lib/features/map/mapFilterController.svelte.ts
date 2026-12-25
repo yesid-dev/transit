@@ -221,7 +221,11 @@ export function createMapFilterController(
 		const stopNames = new Map(
 			dependencies.selection().stops.map(({ id: stopId, name }) => [stopId, name]),
 		);
-		const signs = directionHeadsigns(dependencies.routeDirections()?.[id], stopNames);
+		const routeDirections = dependencies.routeDirections();
+		const signs = directionHeadsigns(
+			routeDirections && Object.hasOwn(routeDirections, id) ? routeDirections[id] : undefined,
+			stopNames,
+		);
 		return ([0, 1] as const).flatMap((value) =>
 			signs[value] ? [{ value, label: dependencies.directionLabel(value, signs, locale, id) }] : [],
 		);

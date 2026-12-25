@@ -20,9 +20,23 @@ type Catalog = VersionedCityCatalog;
 const CATALOG_REFRESH_MS = 30_000;
 const TIMETABLE_REFRESH_MS = 60 * 60 * 1000;
 const BOOT_BUDGET_MS = 1500;
+/**
+ * As long as one question may take. A request can end without settling the read it started, so a
+ * read older than this is lost: nobody waits for it and the next request starts its own.
+ */
+const READ_LIMIT_MS = 20_000;
+/** How long a page waits for its timetable after its first byte, from the start of its request. */
+const LATE_EDITION_MS = 10_000;
+
+interface SharedRead {
+	work: Promise<void>;
+	since: number;
+}
+const inFlight = (read: SharedRead | undefined) =>
+	read && Date.now() - read.since < READ_LIMIT_MS ? read : undefined;
 
 let catalog: Catalog | undefined;
-let catalogRead: Promise<void> | undefined;
+let catalogRead: SharedRead | undefined;
 let catalogRetryAt = 0;
 let discoveryFailed = false;
 const timetables = new Map<
@@ -31,14 +45,18 @@ const timetables = new Map<
 		edition: ScheduleEdition | null;
 		revision?: string;
 		retryAt: number;
-		read?: Promise<void>;
+		read?: SharedRead;
 	}
 >();
 
 function ensureCatalogRead(visitorIp: string | null, waitUntil?: (work: Promise<void>) => void) {
-	if (!catalogRead && Date.now() >= catalogRetryAt) {
-		catalogRead = query(citiesQuestion, catalogSchema, visitorIp)
+	const running = inFlight(catalogRead);
+	if (!running && Date.now() < catalogRetryAt) return;
+	const read: SharedRead = running ?? {
+		since: Date.now(),
+		work: query(citiesQuestion, catalogSchema, visitorIp)
 			.then((result) => {
+				if (catalogRead !== read) return;
 				discoveryFailed = result.kind !== 'answer';
 				if (result.kind === 'answer') {
 					catalog = result.answer;
@@ -54,10 +72,12 @@ function ensureCatalogRead(visitorIp: string | null, waitUntil?: (work: Promise<
 				}
 			})
 			.finally(() => {
-				catalogRead = undefined;
-			});
-		waitUntil?.(catalogRead);
-	}
+				if (catalogRead === read) catalogRead = undefined;
+			}),
+	};
+	catalogRead = read;
+	// Each request that waits for the read keeps it alive, not only the one that started it.
+	waitUntil?.(read.work);
 }
 
 function scheduleRevision(city: CityId, knownCatalog: Catalog | undefined) {
@@ -77,40 +97,49 @@ function readEdition(
 	const revision = scheduleRevision(city, knownCatalog);
 	const prior = timetables.get(city);
 	const state = prior ?? { edition: null, retryAt: 0 };
-	if (prior?.read) return prior;
+	const running = inFlight(prior?.read);
+	if (prior && running) {
+		waitUntil?.(running.work);
+		return prior;
+	}
 	if (revision && prior && prior.revision === revision && Date.now() < prior.retryAt) {
 		return prior;
 	}
 	if (provider) timetables.set(city, state);
-	state.read = query(scheduleQuestion(city), scheduleIndexSchema, visitorIp)
-		.then((result) => {
-			state.revision = revision;
-			if (result.kind === 'answer') {
-				const fresh = !result.lastGood && !result.cacheStale;
-				state.retryAt =
-					Date.now() + (fresh && revision ? TIMETABLE_REFRESH_MS : CATALOG_REFRESH_MS);
-				if (fresh || !state.edition) {
-					state.edition = result.answer.schedule;
+	const read: SharedRead = {
+		since: Date.now(),
+		work: query(scheduleQuestion(city), scheduleIndexSchema, visitorIp)
+			.then((result) => {
+				if (state.read !== read) return;
+				state.revision = revision;
+				if (result.kind === 'answer') {
+					const fresh = !result.lastGood && !result.cacheStale;
+					state.retryAt =
+						Date.now() + (fresh && revision ? TIMETABLE_REFRESH_MS : CATALOG_REFRESH_MS);
+					if (fresh || !state.edition) {
+						state.edition = result.answer.schedule;
+					}
+				} else if (result.kind === 'busy') {
+					state.retryAt =
+						Date.now() + Math.min(result.retryAfterMs ?? CATALOG_REFRESH_MS, CATALOG_REFRESH_MS);
+				} else {
+					state.retryAt = state.edition ? Date.now() + CATALOG_REFRESH_MS : 0;
 				}
-			} else if (result.kind === 'busy') {
-				state.retryAt =
-					Date.now() + Math.min(result.retryAfterMs ?? CATALOG_REFRESH_MS, CATALOG_REFRESH_MS);
-			} else {
-				state.retryAt = state.edition ? Date.now() + CATALOG_REFRESH_MS : 0;
-			}
-		})
-		.finally(() => {
-			state.read = undefined;
-		});
-	waitUntil?.(state.read);
+			})
+			.finally(() => {
+				if (state.read === read) state.read = undefined;
+			}),
+	};
+	state.read = read;
+	waitUntil?.(read.work);
 	return state;
 }
 
-export async function withinBootBudget<T>(
-	work: Promise<T>,
-	started: number,
-): Promise<T | undefined> {
-	const remaining = BOOT_BUDGET_MS - (performance.now() - started);
+export function withinBootBudget<T>(work: Promise<T>, started: number): Promise<T | undefined> {
+	return within(work, BOOT_BUDGET_MS - (performance.now() - started));
+}
+
+export async function within<T>(work: Promise<T>, remaining: number): Promise<T | undefined> {
 	if (remaining <= 0) return undefined;
 	let cancel: (() => void) | undefined;
 	try {
@@ -180,9 +209,23 @@ export async function cachedScheduleEdition(
  * page loaders that need the whole timetable read it here instead of asking again.
  */
 const requestEditions = new WeakMap<Request, ScheduleEdition | null>();
+const lateEditions = new WeakMap<Request, () => Promise<ScheduleEdition | null>>();
 
-export function rememberRequestEdition(request: Request, edition: ScheduleEdition | null): void {
+export function rememberRequestEdition(
+	request: Request,
+	edition: ScheduleEdition | null,
+	late?: () => Promise<ScheduleEdition | null>,
+): void {
 	requestEditions.set(request, edition);
+	if (!edition && late) lateEditions.set(request, late);
+}
+
+/**
+ * The timetable the layout stopped waiting for on this request, once the read already on its way
+ * lands; `null` when it brings nothing. It starts no read of its own.
+ */
+export async function lateScheduleEdition(request: Request): Promise<ScheduleEdition | null> {
+	return (await lateEditions.get(request)?.()) ?? null;
 }
 
 /**
@@ -219,8 +262,17 @@ export function readTimetable({
 	const speculative = needsSchedule
 		? readEdition(likelyCity, lastCatalog, visitorIp, waitUntil)
 		: undefined;
+	const editionState = (city: CityId) => {
+		const state = city === likelyCity ? speculative : undefined;
+		// A first read made alongside discovery can be kept as a fallback for this city.
+		if (state && catalog?.providers.some(({ id }) => id === city) && !timetables.has(city)) {
+			timetables.set(city, state);
+		}
+		return state;
+	};
 	const loadCatalog = async () => {
-		if (catalogRead && !catalog) await withinBootBudget(catalogRead, started);
+		const read = inFlight(catalogRead);
+		if (read && !catalog) await withinBootBudget(read.work, started);
 		if (!catalog || discoveryFailed) throw new Error('Provider catalog unavailable');
 		return catalog;
 	};
@@ -230,17 +282,24 @@ export function readTimetable({
 		lastCatalog,
 		async loadEdition(city: CityId) {
 			if (!needsSchedule) return null;
-			const state =
-				speculative && city === likelyCity
-					? speculative
-					: readEdition(city, catalog, visitorIp, waitUntil);
-			// A first read made alongside discovery can be kept as a fallback for this city.
-			if (catalog?.providers.some(({ id }) => id === city) && !timetables.has(city)) {
-				timetables.set(city, state);
-			}
-			if ((!state.edition || !catalog?.answer_revision) && state.read)
-				await withinBootBudget(state.read, started);
+			const state = editionState(city) ?? readEdition(city, catalog, visitorIp, waitUntil);
+			const read = inFlight(state.read);
+			if ((!state.edition || !catalog?.answer_revision) && read)
+				await withinBootBudget(read.work, started);
 			return state.edition;
+		},
+		/** What the reads already on their way bring once the boot budget is spent. */
+		async lateEdition(city: CityId) {
+			const state = await within(
+				(async () => {
+					await inFlight(catalogRead)?.work;
+					const known = editionState(city) ?? timetables.get(city);
+					await inFlight(known?.read)?.work;
+					return known;
+				})().catch(() => undefined),
+				LATE_EDITION_MS - (performance.now() - started),
+			);
+			return catalog ? (state?.edition ?? null) : null;
 		},
 	};
 }

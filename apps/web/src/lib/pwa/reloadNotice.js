@@ -34,6 +34,7 @@
 		} catch {
 			return false;
 		}
+		document.documentElement.dataset.reloading = '1';
 		location.reload();
 		return true;
 	};
@@ -47,7 +48,10 @@
 	window.addEventListener('pagehide', leave);
 	window.addEventListener('beforeunload', leave);
 	window.addEventListener('pageshow', (event) => {
-		if (event.persisted) leaving = false;
+		if (event.persisted) {
+			leaving = false;
+			delete document.documentElement.dataset.reloading;
+		}
 	});
 
 	/** @param {string | undefined} url The app's own content-named file, or nothing. */

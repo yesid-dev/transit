@@ -1,5 +1,5 @@
 import { fireEvent, render, within } from '@testing-library/svelte';
-import { createRawSnippet, type ComponentProps } from 'svelte';
+import { createRawSnippet, tick, type ComponentProps } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from '$app/state';
 import LineLive from '#lib/features/lines/LineLive.svelte';
@@ -307,6 +307,36 @@ describe('the map entry card on Line Live', () => {
 			await vi.waitFor(() => expect(card(view) !== null).toBe(shown));
 			view.unmount();
 		}
+	});
+
+	it('stays the same card when the capture and then the record arrive', async () => {
+		const [captured, answered] = [Promise.withResolvers(), Promise.withResolvers()];
+		const view = show({ capture: captured.promise, record: punctuality(answered.promise) });
+		const first = card(view);
+		expect(first).toHaveTextContent('Where its vehicles are');
+		captured.resolve(capture(vehicle('1', 510, STOP, null)));
+		await vi.waitFor(() => expect(first).toHaveTextContent('Furthest behind: 8.5 min'));
+		expect(
+			view.container.querySelector('#line-detail-profile [data-record-pending]'),
+		).not.toBeNull();
+		answered.resolve(measure('measured', 900));
+		await vi.waitFor(() =>
+			expect(view.container.querySelector('#line-detail-profile [data-record-pending]')).toBeNull(),
+		);
+		expect(card(view)).toBe(first);
+	});
+
+	it('says nothing of the predictions while only they have arrived', async () => {
+		const view = show({
+			capture: new Promise(() => {}),
+			trips: Promise.resolve(tripReport(feed('trip_updates'))),
+			mainStops: [{ id: STOP, name: 'Main & 1st', code: '1001' }],
+		});
+		await tick();
+		await tick();
+		const predictions = view.container.querySelector('#line-detail-directions')!;
+		expect(predictions.querySelector('[data-record-pending]')).not.toBeNull();
+		expect(predictions).not.toHaveTextContent('No current prediction');
 	});
 
 	it('is absent without real-time data, published positions, or a measured record', () => {
