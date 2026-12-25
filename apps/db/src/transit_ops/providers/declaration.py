@@ -354,6 +354,9 @@ class Declaration(_Block):
     # name this city's scheduled trips. See transit_ops.gtfs.rt_scope.
     realtime_scope: Literal["all", "static"] = "all"
     schedule_id_prefix_pattern: _Text | None = None
+    # A prefix that rotates with each timetable period on route_id alone, in static and
+    # realtime feeds alike. See transit_ops.providers.schedule_ids.RouteIdPrefixTracker.
+    route_id_prefix_pattern: _Text | None = None
     lines_without_live_data: list[GapDeclaration] | None = None
     reading_population: ReadingPopulation | None = None
     live_source_lag_seconds: _Nonnegative = 0
@@ -370,9 +373,9 @@ class Declaration(_Block):
             raise ValueError("must be an IANA timezone such as America/Winnipeg") from None
         return value
 
-    @field_validator("schedule_id_prefix_pattern")
+    @field_validator("schedule_id_prefix_pattern", "route_id_prefix_pattern")
     @classmethod
-    def check_schedule_id_prefix_pattern(cls, value: str | None) -> str | None:
+    def check_id_prefix_pattern(cls, value: str | None) -> str | None:
         if value is not None:
             validate_prefix_pattern(value)
         return value
@@ -430,6 +433,14 @@ class Declaration(_Block):
                 )
         if self.download_licence is not None and self.licence.review != "accepted":
             problems.append(("licence.review", "must be accepted to publish a download licence"))
+        if self.schedule_id_prefix_pattern is not None and self.route_id_prefix_pattern is not None:
+            problems.append(
+                (
+                    "route_id_prefix_pattern",
+                    "cannot be combined with schedule_id_prefix_pattern, which already "
+                    "strips route IDs",
+                )
+            )
         _require(problems)
         return self
 
@@ -559,6 +570,7 @@ class Provider:
     disclaimer: Mapping[str, str] | None
     alert_links: Mapping[str, str] | None
     schedule_id_prefix_pattern: str | None = None
+    route_id_prefix_pattern: str | None = None
 
     def feed(self, family: str) -> Feed | None:
         return next((feed for feed in self.feeds if feed.family == family), None)
@@ -637,6 +649,7 @@ def _resolve_provider(declaration: Declaration, env: Mapping[str, str]) -> Provi
             if declaration.alert_links is not None else None
         ),
         schedule_id_prefix_pattern=declaration.schedule_id_prefix_pattern,
+        route_id_prefix_pattern=declaration.route_id_prefix_pattern,
     )
 
 

@@ -11,6 +11,7 @@ import re
 import signal
 import ssl
 import time
+import zlib
 from collections import deque
 from collections.abc import Callable
 from contextlib import closing
@@ -26,7 +27,7 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 from zoneinfo import ZoneInfo
 
 from google.protobuf.message import DecodeError  # type: ignore[import-untyped]
@@ -319,6 +320,7 @@ class FeedPoll:
     captured_at: str | None = None
     key: str | None = None
     sha256: str | None = None
+    content_sha256: str | None = None
     error: str | None = None
     failure: str | None = None
     etag: str | None = None
@@ -497,8 +499,50 @@ def _artifact(
     return key, digest, len(message.entity)
 
 
-def _already_stored(storage: BronzeStorage, key: str, digest_hex: str) -> bool:
-    """Whether the newest stored capture of this static feed has the same content."""
+def _static_content_digest(data: bytes) -> str:
+    """A digest of a static archive's member names and uncompressed bytes.
+
+    Some publishers rebuild the same archive on every request: the CSV files are
+    identical, but each entry carries a new timestamp, so the raw bytes differ.
+    This digest ignores entry timestamps, ordering, compression and other ZIP
+    metadata. Bytes that are not a readable ZIP fall back to their raw digest, so
+    a real change is never hidden.
+    """
+    entries = []
+    try:
+        with ZipFile(BytesIO(data)) as archive:
+            for info in archive.infolist():
+                if info.is_dir():
+                    continue
+                member = sha256()
+                with archive.open(info) as stream:
+                    while chunk := stream.read(1 << 20):
+                        member.update(chunk)
+                entries.append((info.filename, member.hexdigest()))
+    except (
+        BadZipFile,
+        OSError,
+        EOFError,
+        RuntimeError,
+        ValueError,
+        NotImplementedError,
+        zlib.error,
+    ):
+        return sha256(data).hexdigest()
+    content = sha256(b"static-zip-content/1\n")
+    for name, digest in sorted(entries):
+        content.update(f"{name}\0{digest}\n".encode())
+    return content.hexdigest()
+
+
+def _already_stored(
+    storage: BronzeStorage, key: str, digest_hex: str, content_hex: str | None = None
+) -> bool:
+    """Whether the newest stored capture of this static feed has the same content.
+
+    The newest key names its raw digest. When that differs and ``content_hex`` is
+    given, the newest capture is read once and compared by its content digest.
+    """
     prefix, separator, _ = key.partition("ingested_at_utc=")
     if not separator:
         return False
@@ -515,7 +559,20 @@ def _already_stored(storage: BronzeStorage, key: str, digest_hex: str) -> bool:
     for _, child in sorted(days, reverse=True):
         newest = max(storage.list_keys(child), default=None)
         if newest is not None:
-            return f"__{digest}__" in newest.rsplit("/", 1)[-1]
+            if f"__{digest}__" in newest.rsplit("/", 1)[-1]:
+                return True
+            if content_hex is None:
+                return False
+            try:
+                stored = storage.read_bytes(newest)
+            except Exception as error:
+                # Storing a duplicate is safer than missing a new edition.
+                LOGGER.warning(
+                    "Could not read the newest stored capture to compare content (%s)",
+                    type(error).__name__,
+                )
+                return False
+            return _static_content_digest(stored) == content_hex
     return False
 
 
@@ -618,6 +675,7 @@ class CaptureRunner:
                     ),
                     key=cached.get("key"),
                     sha256=cached.get("sha256"),
+                    content_sha256=cached.get("content_sha256"),
                     etag=cached.get("etag"),
                     last_modified=cached.get("last_modified"),
                 )
@@ -667,6 +725,8 @@ class CaptureRunner:
                 entry["last_modified"] = item.last_modified
             if item.sha256:
                 entry["sha256"] = item.sha256
+            if item.content_sha256:
+                entry["content_sha256"] = item.content_sha256
             if item.key:
                 entry["key"] = item.key
             if entry:
@@ -865,6 +925,11 @@ class CaptureRunner:
             else:
                 data = fetched.data
                 key, digest, count = _artifact(self.city, feed, source, now, data)
+                content = (
+                    _static_content_digest(data)
+                    if self.storage is not None and feed.feed_kind in STATIC
+                    else None
+                )
                 stored_key: str | None = None
                 spool = self._spooled(feed)
                 if self.storage is None:
@@ -879,10 +944,13 @@ class CaptureRunner:
                         )
                     )
                 elif feed.feed_kind in STATIC and (
-                    poll.sha256 == digest or _already_stored(self.storage, key, digest)
+                    poll.sha256 == digest
+                    or (content is not None and poll.content_sha256 == content)
+                    or _already_stored(self.storage, key, digest, content)
                 ):
                     LOGGER.info("Unchanged %s/%s; nothing stored", self.city, feed.endpoint_key)
                     poll.sha256 = digest
+                    poll.content_sha256 = content
                 elif not self.stop.is_set():
                     if spool is not None:
                         spool.write_capture(key, data)
@@ -919,6 +987,7 @@ class CaptureRunner:
                     if stored_key is not None:
                         poll.key = stored_key
                         poll.sha256 = digest
+                        poll.content_sha256 = content
                     if feed.feed_kind in STATIC:
                         poll.etag = fetched.etag
                         poll.last_modified = fetched.last_modified

@@ -10,6 +10,7 @@ from types import MappingProxyType
 from google.transit.gtfs_realtime_pb2 import FeedEntity, TripDescriptor
 
 from transit_ops.providers.alert_record import AlertRecord
+from transit_ops.providers.schedule_ids import ScheduleIdNormalizer
 
 
 @dataclass(frozen=True)
@@ -18,13 +19,24 @@ class RouteIdentity:
 
     Build one per service day: versioned route IDs can change between editions,
     and a short name that names two days' versions would otherwise look ambiguous.
+
+    A provider that declares ``route_id_prefix_pattern`` publishes realtime route IDs
+    with the same rotating edition prefix as its static routes. Its route IDs are
+    stored stripped, so a prefixed realtime route ID resolves to the stripped ID,
+    whichever edition's prefix it carries.
     """
 
     route_ids: frozenset[str] = frozenset()
     aliases: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
+    route_prefix: ScheduleIdNormalizer | None = None
 
     @classmethod
-    def from_routes(cls, routes: Iterable[tuple[str, str | None]]) -> RouteIdentity:
+    def from_routes(
+        cls,
+        routes: Iterable[tuple[str, str | None]],
+        *,
+        route_prefix: ScheduleIdNormalizer | None = None,
+    ) -> RouteIdentity:
         """Build from (route_id, route_short_name) pairs, one pair per scheduled route."""
         ids: set[str] = set()
         named: dict[str, set[str]] = {}
@@ -33,12 +45,16 @@ class RouteIdentity:
             if short_name:
                 named.setdefault(short_name, set()).add(route_id)
         aliases = {name: next(iter(found)) for name, found in named.items() if len(found) == 1}
-        return cls(frozenset(ids), MappingProxyType(aliases))
+        return cls(frozenset(ids), MappingProxyType(aliases), route_prefix)
 
     def resolve(self, route_id: str) -> str:
-        """A direct route_id match first; else the one route with this short name."""
+        """A direct route_id match first; then the stripped prefixed ID; else the short name."""
         if not route_id or route_id in self.route_ids:
             return route_id
+        if self.route_prefix is not None:
+            stripped = self.route_prefix.strip(route_id)
+            if stripped != route_id:
+                return stripped
         return self.aliases.get(route_id, route_id)
 
     def resolve_descriptor(self, trip: TripDescriptor) -> None:

@@ -84,7 +84,8 @@ def clean_from_inputs(
         if kind == family
     }
     routes_of_day = RouteIdentity.from_routes(
-        (route["id"], route["short"] or None) for route in schedules[day].search_routes
+        ((route["id"], route["short"] or None) for route in schedules[day].search_routes),
+        route_prefix=schedules[day].route_id_prefix,
     )
     scope = declaration.realtime_scope
     scheduled_routes = {route for context in schedules.values() for route in context.route_types}
@@ -282,6 +283,7 @@ def load_contexts(
                 service_dates=days,
                 timezone=zone,
                 schedule_id_prefix_pattern=manifest.schedule_id_prefix_pattern,
+                route_id_prefix_pattern=manifest.route_id_prefix_pattern,
             )
         except (InvalidScheduleEdition, ScheduleMembersUnknown) as error:
             if edition.original_key is None or (

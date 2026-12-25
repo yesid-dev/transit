@@ -50,6 +50,8 @@ attribution:
   en: "Contains information licensed under the Open Government Licence - Bow Valley Regional Transit Commission."
   fr: "Contient de l’information visée par l’Open Government Licence - Bow Valley Regional Transit Commission."
 reading_population: vehicle_evidence
+# Vehicle GPS lag measured 2026-12-23: p50 9.8 s, p95 25.8 s.
+live_source_lag_seconds: 30
 
 feeds:
   - family: schedule

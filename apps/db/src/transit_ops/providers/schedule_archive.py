@@ -40,7 +40,11 @@ from transit_ops.providers.schedule import (
     check_unstopped_trips,
     service_day_start,
 )
-from transit_ops.providers.schedule_ids import ScheduleIdNormalizer, ScheduleIdPrefixError
+from transit_ops.providers.schedule_ids import (
+    ScheduleIdNormalizer,
+    ScheduleIdPrefixError,
+    strip_route_ids,
+)
 
 LOGGER = logging.getLogger(__name__)
 _SCHEDULE_MEMBERS: Mapping[str, str] = {
@@ -200,6 +204,7 @@ class ArchiveScheduleContext:
     _corridor_patterns: tuple[Pattern, ...]
     _shape_paths: Mapping[str, list[Coordinate]]
     schedule_id_prefix: dict[str, int | str | None] | None
+    route_id_prefix: ScheduleIdNormalizer | None
 
     def __init__(
         self,
@@ -211,6 +216,7 @@ class ArchiveScheduleContext:
         service_dates: Collection[date],
         timezone: ZoneInfo,
         schedule_id_prefix_pattern: str | None = None,
+        route_id_prefix_pattern: str | None = None,
     ) -> None:
         dates = frozenset(service_dates)
         if archive_bytes is None:
@@ -218,6 +224,8 @@ class ArchiveScheduleContext:
         normalizer = ScheduleIdNormalizer.from_pattern(schedule_id_prefix_pattern)
         tracker = normalizer.tracker() if normalizer is not None else None
         id_normalizer = tracker.strip if tracker is not None else None
+        route_prefix = ScheduleIdNormalizer.from_pattern(route_id_prefix_pattern)
+        route_tracker = route_prefix.route_tracker() if route_prefix is not None else None
         try:
             archive = ZipFile(BytesIO(archive_bytes))
             names = [
@@ -235,6 +243,12 @@ class ArchiveScheduleContext:
                 dataset_version_id,
                 id_normalizer=id_normalizer,
             )
+            if route_tracker is not None:
+                try:
+                    rows["routes"] = strip_route_ids(rows["routes"], rows["trips"], route_tracker)
+                except ScheduleIdPrefixError as error:
+                    raise InvalidScheduleEdition(dataset_version_id, error.reason) from error
+                route_tracker.finish(LOGGER, provider_id=provider_id)
             trips = _trips(
                 rows,
                 times,
@@ -328,6 +342,7 @@ class ArchiveScheduleContext:
         )
         object.__setattr__(self, "_shape_paths", MappingProxyType(shapes))
         object.__setattr__(self, "schedule_id_prefix", prefix_summary)
+        object.__setattr__(self, "route_id_prefix", route_prefix)
         object.__setattr__(self, "timezone", timezone)
         object.__setattr__(self, "edition_sha256", edition_sha256)
         object.__setattr__(self, "days", MappingProxyType(days))
@@ -401,6 +416,7 @@ class ArchiveScheduleContext:
             "_corridor_patterns",
             "_shape_paths",
             "schedule_id_prefix",
+            "route_id_prefix",
         ):
             object.__setattr__(copy, name, getattr(self, name))
         for cached_name in ("corridor_paths", "service_span", "_service_spans"):
