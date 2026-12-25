@@ -55,6 +55,9 @@ const worker = new Miniflare(
 	convertV4MiniflareOptions({
 		host: '127.0.0.1',
 		port,
+		// Every run gets the same visitor location, outside Canada. By default Miniflare looks up
+		// the machine's own, and a CI runner in Toronto then opened Ottawa as the nearest network.
+		cf: false,
 		workers: [
 			{
 				...application,
