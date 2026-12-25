@@ -58,6 +58,7 @@ test("each web Worker keeps its own name, address, rate limiter and proxy", () =
   assert.equal(table(web, "env.staging").name, DEPLOY_TARGETS.staging.worker);
   const routes = web.split("\nroutes = [\n")[1].split("\n]")[0];
   assert.match(routes, /pattern = "transit\.yesid\.dev\/\*", zone_name = "yesid\.dev"/);
+  assert.match(routes, /pattern = "transitstats\.ca\/\*", zone_name = "transitstats\.ca"/);
   assert.doesNotMatch(routes, /transit1|custom_domain/);
   assert.match(
     web,
