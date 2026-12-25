@@ -7,6 +7,7 @@ from typing import Any
 import duckdb
 
 from transit_engine.clean_manifest import FEED_POLLS, TRIP_DAYS, VEHICLE_POSITIONS
+from transit_engine.declarations import provider_declaration
 from transit_engine.measures.families.vehicles import (
     vehicle_cadence_join,
     vehicle_cadence_sql,
@@ -263,6 +264,10 @@ def crowding_rows(
             *arguments,
         ],
     ).fetchall()
+    # Some agencies send the same level for every vehicle at all times. Their file marks the field
+    # as not published, so its values never become a crowding statement.
+    unpublished = provider_declaration(question.city).get("unpublished_vehicle_fields")
+    published = not (isinstance(unpublished, list) and "occupancy" in unpublished)
     result: dict[EntityKey, Batch] = {}
     for key, status, percentage, intervals, readings, weight, squared, capped, baseline in rows:
         counts = result.setdefault(tuple(key) if group or question.group else (), Batch()).counts
@@ -271,7 +276,7 @@ def crowding_rows(
             readings=readings,
             capped_intervals=capped,
         )
-        if status is None and percentage is None:
+        if not published or (status is None and percentage is None):
             continue
         counts.update(
             published_intervals=baseline,

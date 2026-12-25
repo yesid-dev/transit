@@ -439,6 +439,32 @@ def test_crowding_matches_independent_vehicle_time_and_reports_coverage(
     }
 
 
+def test_crowding_is_not_tracked_when_the_agency_never_fills_the_field(
+    history: tuple[Store, list[Reading], dict[date, tuple[Notice, ...]]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store, _, _ = history
+    measured = _get(store, "/measure", "crowding", line="A")
+    assert measured["state"] == "measured"
+    # GO Transit reports every vehicle as empty at all times, so its file marks the field.
+    (tmp_path / "stm.yaml").write_text(
+        "stage: public\ntimezone: America/Toronto\nunpublished_vehicle_fields: [occupancy]\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("ENGINE_PROVIDER_DECLARATIONS", str(tmp_path))
+    answer = _get(store, "/measure", "crowding", line="A")
+    assert answer["state"] == "not_tracked"
+    assert set(answer["value"].values()) == {None}
+    counts = answer["evidence"]["counts"]
+    assert counts["readings"] == measured["evidence"]["counts"]["readings"]
+    assert counts["occupancy_readings"] == 0
+    assert counts["occupancy_vehicle_seconds"] is None
+    ranked = _get(store, "/ranking", "crowding_full", kind="line", **{"class": "all"})
+    assert ranked["rows"] == []
+    assert {row["reason"] for row in ranked["excluded"]} == {"not_tracked"}
+
+
 def test_crowding_splits_a_long_interval_across_two_local_hour_boundaries(
     history: tuple[Store, list[Reading], dict[date, tuple[Notice, ...]]],
 ) -> None:
