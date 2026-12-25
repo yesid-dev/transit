@@ -22,14 +22,23 @@ const RECOVERY_READING_LIMIT = 20;
 
 export type { RecoveryQuery };
 
-/** What recovery reads from a settled reading: its kind and, when busy, how long to wait. */
+/**
+ * What recovery reads from a settled reading: its kind, how long to wait when busy, and whether it
+ * is a page's subject that turned out missing or long late, which puts nothing on the screen.
+ */
 const settledSchema = z
 	.object({
 		kind: z.string().optional().catch(undefined),
 		retryAfterMs: z.number().optional().catch(undefined),
+		answer: z
+			.object({ state: z.unknown().optional(), late: z.unknown().optional() })
+			.optional()
+			.catch(undefined),
 	})
 	.catch({});
 type Settled = z.infer<typeof settledSchema>;
+const usable = ({ kind, answer }: Settled) =>
+	kind === 'answer' && answer?.state !== 'missing' && !answer?.late;
 /** `/api/record-recovery` answers each reading it asked again by its place. */
 const recoveredReadingsSchema = z.record(z.string(), z.unknown());
 const waitingKinds = WAITING_KINDS;
@@ -91,6 +100,7 @@ export function recoverReadings<T extends object>(
 		const controller = new AbortController();
 		const waiting = new SvelteMap<string, { due: number; attempt: number }>();
 		const failed = new SvelteSet<string>();
+		let brought = false;
 		const windows = new SvelteMap<string, number>();
 		const answers = new SvelteMap<string, PromiseLike<unknown>>();
 		let timer: ReturnType<typeof setTimeout> | undefined;
@@ -135,10 +145,11 @@ export function recoverReadings<T extends object>(
 					const settled = settledSchema.parse(result);
 					rememberWindow(path, settled);
 					if (isWaiting(settled)) continue;
+					brought ||= usable(settled);
 					if (waiting.delete(path) && settled.kind === 'unreachable') failed.add(path);
 					answers.set(path, Promise.resolve(result));
 				}
-				if (!waiting.size) recordRecovered?.();
+				if (!waiting.size && !failed.size && brought) recordRecovered?.();
 				publish();
 			} catch {
 				// The next step also covers transport failures and incomplete responses.

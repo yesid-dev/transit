@@ -120,7 +120,6 @@ async function identityAgain(again: ScreenAgain): Promise<IdentityReading> {
 					},
 					clock,
 					scope,
-					fetch,
 				),
 			);
 		case 'vehicle':

@@ -118,9 +118,12 @@ it('asks the live reports again for a departure known only by its trip', async (
 	expect(await identityOf('trip', 'departure', 'trip=T1&frameMode=live')).toEqual({
 		identity: { kind: 'busy' },
 	});
-	expect(liveFetch).toHaveBeenCalledExactlyOnceWith(
-		'/api/live-trips?city=demo&trip=T1',
+	expect(engine.query).toHaveBeenCalledExactlyOnceWith(
+		expect.objectContaining({ path: '/demo/live-trips', parameters: { trip: 'T1' } }),
 		expect.anything(),
+		'192.0.2.1',
+		false,
+		expect.any(AbortSignal),
 	);
 	expect(engine.getRecordAnswer).not.toHaveBeenCalled();
 });

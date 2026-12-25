@@ -1,5 +1,6 @@
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+	type CaptureSnapshot,
 	captureDisplayState,
 	captureFamily,
 	captureSnapshotSchema,
@@ -178,6 +179,55 @@ it('asks the archive for a vehicle that neither live positions nor the index can
 		'unconfirmed',
 	);
 	expect(engine.getRecordAnswer).toHaveBeenCalledTimes(2);
+});
+
+describe('while live positions take 3 s', () => {
+	const recorded = (ids: string[]) => ({
+		kind: 'answer',
+		answer: {
+			form: 'series',
+			cells: ids.map((vehicle) => ({ key: { vehicle } })),
+			evidence: { days_included: ['2026-11-24'] },
+		},
+	});
+	/** Settled how, and after how long. */
+	async function check(live: () => CaptureSnapshot | null) {
+		vi.useFakeTimers();
+		const started = performance.now();
+		let took = 0;
+		const readLive = () =>
+			new Promise<CaptureSnapshot | null>((resolve) => setTimeout(() => resolve(live()), 3000));
+		const identity = vehicleIdentity(V1, clock, scope, true, readLive).finally(() => {
+			took = performance.now() - started;
+		});
+		await vi.advanceTimersByTimeAsync(3000);
+		return { state: await identity, took };
+	}
+	afterEach(() => vi.useRealTimers());
+
+	it('confirms a vehicle the archive knows well inside the time for the first byte', async () => {
+		engine.getRecordAnswer.mockResolvedValueOnce(recorded(['V1']));
+		const { state, took } = await check(() => capture(['V1']));
+		expect(state).toBe('available');
+		expect(took).toBeLessThan(1000);
+	});
+
+	it('confirms a vehicle that is new today when its position comes', async () => {
+		await expect(check(() => capture(['V1']))).resolves.toMatchObject({ state: 'available' });
+		expect(engine.getRecordAnswer).toHaveBeenCalledOnce();
+	});
+
+	it('calls a vehicle missing only once current positions lack it too', async () => {
+		await expect(check(() => capture([]))).resolves.toMatchObject({ state: 'missing', took: 3000 });
+		await expect(check(() => null)).resolves.toMatchObject({ state: 'unconfirmed' });
+	});
+
+	it('asks the archive nothing for a vehicle a cheap check confirms at once', async () => {
+		engine.getCachedVehicleIndex.mockResolvedValueOnce(recentVehicleIds(['V1']));
+		const { state, took } = await check(() => capture([]));
+		expect({ state, took }).toEqual({ state: 'available', took: 0 });
+		expect(engine.getRecordAnswer).not.toHaveBeenCalled();
+	});
 });
 
 it('leaves a line unconfirmed during a timetable outage without asking the archive', async () => {

@@ -10,7 +10,7 @@
 	const title = setPageTitleContext();
 </script>
 
-{#key $title?.()}<output data-testid="page-title">{$title?.() ?? ''}</output>{/key}
+{#key $title?.()}<span data-testid="page-title">{$title?.() ?? ''}</span>{/key}
 
 <RecordPatience {locale} period={null} scope={subject.id} mode={subject.view}>
 	{#if subject.confirming}<ConfirmSubject {...subject} />{:else}<p>The loaded page</p>{/if}

@@ -394,37 +394,33 @@ it.each([
 			...overrides,
 		};
 		expect(captureDisplayState(feed, Date.parse(now))).toBe(old);
-		const req = {
-			...event('frameMode=live&trip=T1', 'trip'),
-			fetch: vi.fn().mockResolvedValue(
-				new Response(
-					JSON.stringify({
-						version: 2,
-						city: 'demo',
-						feed,
-						trip_updates: [
-							{
-								trip_id: 'T1',
-								route_id: 'A',
-								direction_id: 1,
-								start_date: null,
-								start_time: '07:42:00',
-								relationship: 0,
-								delay: 0,
-								stops: [],
-							},
-						],
-					}),
-					{ status: 200, headers: { 'content-type': 'application/json' } },
-				),
-			),
-		} as unknown as Parameters<typeof load>[0];
-		const data = await load(req);
+		query.mockReset().mockResolvedValueOnce({
+			kind: 'answer',
+			answer: { city: 'demo', feed, trip_updates: [reported] },
+		});
+		const data = await load(event('frameMode=live&trip=T1', 'trip'));
 		expect(data).toMatchObject({ mode: 'live' });
 		if (expected === 'drawn') expect(data?.confirming).toBeUndefined();
 		else await expect(data?.confirming?.identity).resolves.toEqual({ kind: 'busy' });
 	},
 );
+
+it.each([
+	['a last-good answer', { lastGood: true }],
+	['a kept answer past its time', { cacheStale: true }],
+	['a current answer', {}],
+])('takes no for a trip-only live departure from a current answer only: %s', async (_, kept) => {
+	vi.useFakeTimers({ toFake: ['Date'], now: new Date(at) });
+	const answer = { ...liveTrips(at), ...kept };
+	query.mockReset().mockResolvedValueOnce(answer);
+	// The endpoint of the browser's own live reads does not say that an answer was a kept one.
+	const fetch = async () => Response.json({ version: 2, ...answer.answer });
+	const loading = Promise.resolve(
+		load({ ...event('frameMode=live&trip=T1', 'trip'), fetch } as never),
+	);
+	if (!Object.keys(kept).length) return expect(loading).rejects.toMatchObject({ status: 404 });
+	await expect((await loading)?.confirming?.identity).resolves.toEqual({ kind: 'busy' });
+});
 
 it('knows whether the live map can show the departure’s line', async () => {
 	const routes = [

@@ -140,6 +140,29 @@ it('asks the archive when a city’s live positions are out of reach', async () 
 	expect(locals).toEqual({ waiting: true });
 });
 
+it.each([
+	['draws the page in time when the archive knows the vehicle', true],
+	['keeps waiting, never a 404, when the archive lacks it', false],
+])('with live positions and the index still on their way, %s', async (_, known) => {
+	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+	liveFetch.mockReturnValueOnce(new Promise(() => {}));
+	getCachedVehicleIndex.mockReturnValueOnce(new Promise(() => {}));
+	getRecordAnswer.mockResolvedValueOnce({
+		kind: 'answer',
+		answer: {
+			form: 'series',
+			cells: known ? [{ key: { vehicle: 'running' } }] : [],
+			evidence: { days_included: ['2026-11-15'] },
+		},
+	});
+	const loaded = vi.fn();
+	const loading = Promise.resolve(loadVehicle('running', 'en', true));
+	void loading.then(loaded);
+	await vi.advanceTimersByTimeAsync(known ? 1_000 : 1_501);
+	expect(loaded).toHaveBeenCalledOnce();
+	expect(Boolean((await loading)?.confirming)).toBe(!known);
+});
+
 it('has the browser load the page again when a slow archive holds the vehicle', async () => {
 	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
 	const slow = Promise.withResolvers<unknown>();

@@ -218,6 +218,50 @@ it.each([
 	expect(screen.getByTestId('page-title')).toHaveTextContent(expected);
 });
 
+const missing: IdentityReading = { kind: 'answer', answer: { state: 'missing' } };
+const hoursLate: IdentityReading = {
+	kind: 'answer',
+	answer: { state: 'available', refresh: true, late: true },
+};
+it.each([
+	['record', 'turns out not to exist', missing, []],
+	['live', 'turns out not to exist', missing, []],
+	['record', 'gets no answer', { kind: 'unreachable' }, ['The record is temporarily unavailable.']],
+	['live', 'gets no answer', { kind: 'busy' }, ['Live reports are temporarily unavailable.']],
+	['live', 'is hours late', hoursLate, ['Live reports are temporarily unavailable.']],
+] as const)('says one true thing when a %s page %s', async (view, _, answer, spoken) => {
+	fetcher.mockImplementation(async () => Response.json({ identity: answer }));
+	render(ConfirmSubjectHarness, { ...subject(Promise.resolve({ kind: 'busy' })), view });
+	await vi.advanceTimersByTimeAsync(20_001);
+	expect(screen.queryAllByRole('status').map((region) => region.textContent?.trim())).toEqual(
+		spoken.map((words) => expect.stringContaining(words)),
+	);
+	expect(screen.queryByText(/on screen/)).toBeNull();
+});
+
+it.each([
+	['record', 'The record is on screen.'],
+	['live', 'Live reports are on screen.'],
+] as const)('says so once a %s page that had to wait its turn is drawn', async (view, words) => {
+	fetcher.mockImplementation(async () => Response.json({ identity: available(true) }));
+	const props = { ...subject(Promise.resolve({ kind: 'busy' })), view };
+	const { rerender } = render(ConfirmSubjectHarness, props);
+	await vi.advanceTimersByTimeAsync(5_001);
+	expect(screen.getByRole('status')).not.toHaveTextContent(words);
+	await rerender({ ...props, confirming: undefined as never });
+	await vi.advanceTimersByTimeAsync(1);
+	expect(screen.getByRole('status')).toHaveTextContent(words);
+});
+
+it('still says that it waits beside the time of its next attempt', async () => {
+	render(ConfirmSubjectHarness, subject(Promise.resolve({ kind: 'busy', retryAfterMs: 8_000 })));
+	await vi.advanceTimersByTimeAsync(1);
+	expect(screen.getAllByRole('status').map((region) => region.textContent?.trim())).toEqual([
+		expect.stringContaining('Still calculating the record.'),
+		expect.stringContaining('Next attempt available at'),
+	]);
+});
+
 it('tells a press on Try again from its own reloads', async () => {
 	reloadPage.mockResolvedValue(false);
 	render(ConfirmSubjectHarness, subject(Promise.resolve(available(true))));

@@ -821,6 +821,31 @@ describe('server HTML edge cache', () => {
 		expect(cache.put).not.toHaveBeenCalled();
 	});
 
+	it('keeps a Live vehicle page that arrives whole at the edge and in the browser', async () => {
+		const cache = cacheHarness();
+		const request = event('https://transit.yesid.dev/vehicle/40067?frameMode=live', {
+			routeId: '/[[lang=locale]]/vehicle/[id]',
+			cache,
+		});
+		const response = await handle({
+			event: request,
+			resolve: vi.fn(async () =>
+				html('<script nonce="abc">start()</script>', {
+					headers: {
+						'content-security-policy': "script-src 'self' 'nonce-abc'",
+						etag: '"per-render"',
+					},
+				}),
+			),
+		});
+		await Promise.all(cache.writes);
+		expect(response.headers.get('cache-control')).toBe('public, max-age=0, must-revalidate');
+		expect(response.headers.get('etag')).toBeTruthy();
+		expect(response.headers.get('content-encoding')).toBeNull();
+		expect(response.headers.get('x-transit-edge-cache')).toBe('MISS');
+		expect(cache.put).toHaveBeenCalledOnce();
+	});
+
 	it('delivers each gzip chunk while the next section is still pending', async () => {
 		const request = event('https://transit1.yesid.dev/stops', {
 			routeId: '/[[lang=locale]]/stops',

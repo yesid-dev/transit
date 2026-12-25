@@ -68,7 +68,6 @@ export const load: PageServerLoad = async (event) => {
 					},
 					clock,
 					{ ...scope, signal: confirmationSignal(event.request, started) },
-					event.fetch,
 				),
 		started,
 		period,
