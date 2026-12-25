@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { waitForMapReady } from './map-frame-controls';
 
 const PROTO_KEYS = ['constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__'] as const;
 
@@ -52,11 +53,26 @@ test('schedule-changes and map hydrate cleanly with prototype-named query values
 	for (const path of [
 		'/schedule-changes?provider=stm&line=constructor',
 		'/stops?provider=stm&route=constructor',
-		'/map?provider=stm&time_band=constructor&route=constructor',
 	]) {
 		const response = await page.goto(path);
 		expect(response?.status(), path).toBe(200);
 		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		await expect(page.locator('[data-slot="error-page"]'), path).toHaveCount(0);
+	}
+
+	// Wait for the map to boot and load /api/schedule-edition so MapHero's client-side
+	// route_directions lookups run for both Live and Record views.
+	for (const path of [
+		'/map?provider=stm&time_band=constructor&route=constructor',
+		'/map?provider=stm&frameMode=record&route=constructor',
+	]) {
+		const scheduleResponse = page.waitForResponse(
+			(response) => response.url().includes('/api/schedule-edition') && response.status() === 200,
+		);
+		const response = await page.goto(path);
+		expect(response?.status(), path).toBe(200);
+		await waitForMapReady(page);
+		await scheduleResponse;
 		await expect(page.locator('[data-slot="error-page"]'), path).toHaveCount(0);
 	}
 
