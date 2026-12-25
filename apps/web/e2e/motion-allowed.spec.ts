@@ -176,10 +176,12 @@ for (const locale of PUBLISHED_LOCALES) {
 	}
 }
 
+type StartedAnimation = { name: string; slot?: string; filter: boolean };
+
 test('a sheet slides in and out without animating a filter', async ({ page }) => {
 	// WebKit on Linux can crash the page in the frame where an animated filter ends.
 	await page.addInitScript(() => {
-		const started: { name: string; slot?: string; filter: boolean }[] = [];
+		const started: StartedAnimation[] = [];
 		Object.assign(window, { startedAnimations: started });
 		document.addEventListener('animationstart', ({ target }) => {
 			if (!(target instanceof HTMLElement)) return;
@@ -198,13 +200,19 @@ test('a sheet slides in and out without animating a filter', async ({ page }) =>
 	await page.getByRole('button', { name: navPillCopy.en.searchAria.all, exact: true }).click();
 	const sheet = page.getByRole('dialog', { name: headerSearchCopy.en.sheetTitle });
 	await expect(sheet).toBeVisible();
+	const started = () =>
+		page.evaluate(
+			() => (window as typeof window & { startedAnimations: StartedAnimation[] }).startedAnimations,
+		);
+	const moved = async () => (await started()).map(({ name, slot }) => `${slot} ${name}`);
+	// The sheet is visible before its animation starts, so an early Escape could skip the slide in.
+	await expect
+		.poll(moved)
+		.toEqual(expect.arrayContaining(['sheet-overlay enter', 'search-sheet enter']));
 	await page.keyboard.press('Escape');
 	await expect(sheet).toHaveCount(0);
-	const started = await page.evaluate(
-		() =>
-			(window as typeof window & { startedAnimations: { name: string; filter: boolean }[] })
-				.startedAnimations,
-	);
-	expect(started.map(({ name }) => name)).toEqual(expect.arrayContaining(['enter', 'exit']));
-	expect(started.filter(({ filter }) => filter)).toEqual([]);
+	await expect
+		.poll(moved)
+		.toEqual(expect.arrayContaining(['sheet-overlay exit', 'search-sheet exit']));
+	expect((await started()).filter(({ filter }) => filter)).toEqual([]);
 });

@@ -37,7 +37,7 @@ const test = base.extend<{ visit: Visit }>({
 	],
 });
 
-// Each case opens its own page and keeps its own visit, so any worker or shard can take it.
+// Each case opens its own page and keeps its own visit, so any worker can take it.
 test.describe.configure({ mode: 'parallel' });
 
 test.beforeEach(({ browserName }, info) => {
@@ -148,16 +148,24 @@ test.describe('every Live view can be left', () => {
 			if (path === pathname && name !== 'its Record view') continue;
 			test(`${path} to ${name}`, async ({ page, visit }) => {
 				await page.clock.setFixedTime(epoch + 30_000);
-				let left = false;
-				// On a slow machine the first refresh can fall due before the click. It stays
-				// unanswered until then, so none is kept however long the page takes.
+				let answerRefreshes!: () => void;
+				const left = new Promise<void>((resolve) => (answerRefreshes = resolve));
+				// On a slow machine the first refresh can fall due before the screen is left. It waits
+				// until then, so none is kept however long the page takes.
 				if (drawsCapture.some((start) => start === path))
 					await page.route(captureUrl, async (route) => {
-						if (left) await route.fallback();
+						await left;
+						await route.fallback();
 					});
 				await open(page, `${path}?${live}`);
-				left = true;
 				await followLink(page, `${pathname}?${search}`);
+				// The click returns while the next page's data still loads. The address changes on leaving.
+				await expect(page).toHaveURL(
+					(url) =>
+						url.pathname === pathname &&
+						(search !== record || url.searchParams.get('frameMode') === 'record'),
+				);
+				answerRefreshes();
 				// Here the path and the heading stay the same, so the checks below would also pass on
 				// the Live view that is being left. Only the Record view prints its dates.
 				if (name === 'its Record view')
