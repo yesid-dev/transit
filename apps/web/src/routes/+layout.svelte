@@ -568,6 +568,7 @@
 				>
 					{#snippet brand()}
 						<BrandCluster productHref={localizeHref('/', locale, data.providerId)} />
+						<!-- The line about AI goes here, once the owner has chosen it. -->
 						{#if !legalRoute}
 							<p class="mt-2 text-xs text-muted-foreground">
 								{#if footerAttribution}
