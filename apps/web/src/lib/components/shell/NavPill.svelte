@@ -53,7 +53,7 @@
 	import { v1Provider } from '#lib/providers/config.ts';
 	import { providerDisplayNames, publishedNetwork } from '#lib/site/providerDisplay.ts';
 	import { CITY_SEARCH_FROM, groupCityChoices } from '#lib/site/cityChoices.ts';
-	import { PRODUCT_NAME } from '#lib/site/deployment.ts';
+	import { DEPLOYMENT_IDENTITY } from '#lib/site/deployment.ts';
 
 	interface NavPillProps {
 		navigation: NavigationLifecycle;
@@ -296,7 +296,7 @@
      the search is an icon button, which keeps the pill on one row. -->
 {#snippet brand()}
 	<HeaderBrand
-		product={PRODUCT_NAME}
+		product={DEPLOYMENT_IDENTITY.headerName}
 		href={home}
 		class="shrink-0 text-(length:--text-nav-brand-desktop) whitespace-nowrap @max-[432px]/site-header:text-[1rem]"
 	/>

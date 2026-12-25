@@ -239,9 +239,9 @@ it.each([
 ] as const)('shows the product name alone in the %s header', (locale, home) => {
 	const view = render(NavPill, { props: { locale, providerId: 'stm' } });
 	const nav = view.getByRole('navigation', { name: navPillCopy[locale].nav });
-	const name = within(nav).getByRole('link', { name: 'transitstats.ca' });
+	const name = within(nav).getByRole('link', { name: 'Transit Stats' });
 	expect(name).toHaveAttribute('href', home);
-	expect(name).toHaveTextContent(/^transitstats\.ca$/);
+	expect(name).toHaveTextContent(/^Transit Stats$/);
 	expect(name).not.toHaveAttribute('aria-label');
 	// Not even hidden: the markup itself holds no house link and no divider beside the name.
 	expect(name.closest('[data-slot="product-brand"]')!.querySelectorAll('*')).toHaveLength(1);

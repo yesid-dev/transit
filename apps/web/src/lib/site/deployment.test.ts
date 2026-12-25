@@ -6,7 +6,7 @@ it('installs with a provider-neutral name in either locale', async () => {
 		const response = GET({ params: { lang } } as Parameters<typeof GET>[0]);
 		const manifest = await (await response).json();
 		expect(manifest.name).toBe('transitstats.ca');
-		expect(manifest.short_name).toBe('transitstats.ca');
+		expect(manifest.short_name).toBe('transitstats');
 		expect(manifest.lang).toBe(lang ?? 'en');
 		expect(manifest.description).not.toMatch(/STM|Montréal/);
 	}
