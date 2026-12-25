@@ -241,7 +241,7 @@ for (const brandCase of cases)
 			.evaluateAll((elements) => elements.map((element) => getComputedStyle(element).color));
 		expect(dots, 'orange dots').toHaveLength(2);
 		expect(dots[1], 'product dot').toBe(dots[0]);
-		expect(houseLink!.href).toBe('https://yesid.dev/?ref=ts_site_credit');
+		expect(houseLink!.href).toBe('https://yesid.dev');
 		expect(houseLink!.target).toBe('_blank');
 		expect(houseLink!.rel).toBe('noopener noreferrer');
 		expect(productLink!.href).toBe(localizeHref('/', locale, provider));

@@ -236,7 +236,7 @@ describe('mainLandmarkLabel', () => {
 
 describe('YESID_HOUSE_LINK', () => {
 	it('is the one exported parent-brand destination for every chrome consumer', () => {
-		expect(YESID_HOUSE_LINK.href).toBe('https://yesid.dev/?ref=ts_site_credit');
+		expect(YESID_HOUSE_LINK.href).toBe('https://yesid.dev');
 		expect(YESID_HOUSE_LINK.label.en).toBeTruthy();
 		expect(YESID_HOUSE_LINK.label.fr).toBeTruthy();
 		expect(YESID_HOUSE_LINK.href).toMatch(/^https:\/\//);

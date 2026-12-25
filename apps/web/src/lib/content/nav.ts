@@ -206,8 +206,7 @@ export const SURFACE_NAV: readonly SurfaceNavItem[] = (
 }));
 
 export const YESID_HOUSE_LINK: ExternalNavLink = {
-	// The query tells yesid.dev that the visit came from this site's credit.
-	href: 'https://yesid.dev/?ref=ts_site_credit',
+	href: 'https://yesid.dev',
 	label: { en: 'About Yesid', fr: 'À propos de Yesid' },
 };
 
