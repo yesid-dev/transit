@@ -24,6 +24,7 @@
 		officialAlertsLabel,
 		captureAge,
 		citeDates,
+		citePrefix,
 		countedNotice,
 		dateRange,
 		frenchAgency,
@@ -85,6 +86,7 @@
 	import AlertFiltersWaiting from './AlertFiltersWaiting.svelte';
 	import AlertList from './AlertList.svelte';
 	import NoticeSection from './NoticeSection.svelte';
+	import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 
 	let {
 		data,
@@ -140,8 +142,8 @@
 	});
 	const scope = $derived(
 		t(
-			'The agency writes these messages. Transit keeps each one in full, with its dates, lines and stops.',
-			'La société de transport rédige ces avis. Transit conserve chacun en entier, avec ses dates, ses lignes et ses arrêts.',
+			`The agency writes these messages. ${PRODUCT_NAME} keeps each one in full, with its dates, lines and stops.`,
+			`La société de transport rédige ces avis. ${PRODUCT_NAME} conserve chacun en entier, avec ses dates, ses lignes et ses arrêts.`,
 		),
 	);
 	const unavailable = $derived(t('Unavailable', 'Indisponible'));
@@ -157,7 +159,7 @@
 	function formatCitation(key: keyof typeof alertSections, result: EngineAnswer, lastGood?: true) {
 		const evidence = result.evidence;
 		return [
-			`Transit · ${title}, ${data.cityName}. ${alertSections[key][locale]}. ${citeDates({ from: evidence.start_date, to: evidence.end_date }, locale)}.`,
+			`${citePrefix(`${title}, ${data.cityName}`)} ${alertSections[key][locale]}. ${citeDates({ from: evidence.start_date, to: evidence.end_date }, locale)}.`,
 			key === 'answer' && result.form === 'measure' && result.state === 'measured'
 				? alertReadings(result, locale)
 						.map(({ label, reading }) => `${label}${locale === 'fr' ? '\u00a0' : ''}: ${reading}.`)
@@ -225,7 +227,7 @@
 				<CiteBlock
 					{locale}
 					text={[
-						`Transit · ${title}, ${data.cityName}.`,
+						citePrefix(`${title}, ${data.cityName}`),
 						`${t('Live now', 'En direct')}.`,
 						published == null ? '' : publishedAlertCount(published, locale) + '.',
 						liveTime ?? '',
@@ -504,8 +506,8 @@
 				{
 					key: 'untracked',
 					label: t(
-						'Days Transit has no record of notices',
-						'Jours où Transit n’a aucune archive des avis',
+						`Days ${PRODUCT_NAME} has no record of notices`,
+						`Jours où ${PRODUCT_NAME} n’a aucune archive des avis`,
 					),
 					text: untracked.join(' · '),
 				},
@@ -557,7 +559,7 @@
 		healthLink={localizeHref('/status', locale, data.city)}
 		errorLink={aboutTransitHref(localizeHref('/metrics', locale, data.city))}
 		scope={t(
-			'Notices in effect at this moment, in the data Transit last received.',
+			`Notices in effect at this moment, in the data ${PRODUCT_NAME} last received.`,
 			'Les avis en vigueur en ce moment, dans les dernières données reçues.',
 		)}
 		statusLabel={t('How a notice counts', 'Quand un avis compte')}
@@ -710,8 +712,8 @@
 									<p>
 										<StateMark state="no_live_data" {locale} hiddenLabel />
 										{t(
-											'Transit could not get current service alerts.',
-											'Transit n’a pas pu obtenir les avis de service en vigueur.',
+											`${PRODUCT_NAME} could not get current service alerts.`,
+											`${PRODUCT_NAME} n’a pas pu obtenir les avis de service en vigueur.`,
 										)}
 									</p>
 								</div>

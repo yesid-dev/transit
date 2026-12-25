@@ -21,6 +21,7 @@
 		scheduleAuditNotices,
 		type AuditNotice,
 	} from './feedValidation.ts';
+	import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 
 	/*
 	 * How the agency formats the files it publishes, as MobilityData's validators read them. It says
@@ -210,8 +211,8 @@
 						{#if notice.intervalNote}
 							<p class="text-small" data-slot="feed-audit-interval-note">
 								{t(
-									'Transit waits more than 35 seconds between requests for this feed, to respect the agency’s usage limits. This warning reflects how often Transit asks for it, not necessarily a slow feed.',
-									'Transit attend plus de 35 secondes entre deux demandes de ce flux pour respecter les limites d’utilisation de la société de transport. Cet avertissement reflète la fréquence des demandes de Transit, et pas nécessairement un flux lent.',
+									`${PRODUCT_NAME} waits more than 35 seconds between requests for this feed, to respect the agency’s usage limits. This warning reflects how often ${PRODUCT_NAME} asks for it, not necessarily a slow feed.`,
+									`${PRODUCT_NAME} attend plus de 35 secondes entre deux demandes de ce flux pour respecter les limites d’utilisation de la société de transport. Cet avertissement reflète la fréquence des demandes de ${PRODUCT_NAME}, et pas nécessairement un flux lent.`,
 								)}
 							</p>
 						{/if}

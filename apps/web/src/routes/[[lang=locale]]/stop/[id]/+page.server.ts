@@ -16,6 +16,7 @@ import {
 } from '#lib/site/providerCapabilities.ts';
 import { fetchCaptureSnapshot, fetchCaptureTripScope } from '#lib/live/captureSnapshot.ts';
 import { readyAnswers, streamed } from '#lib/server/readyAnswers.ts';
+import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 
 export const load: PageServerLoad = async (event) => {
 	const started = performance.now();
@@ -65,8 +66,8 @@ export const load: PageServerLoad = async (event) => {
 			error(
 				503,
 				lang === 'fr'
-					? 'Transit n’a pas pu charger cet arrêt pour le moment.'
-					: 'Transit could not load this stop right now.',
+					? `${PRODUCT_NAME} n’a pas pu charger cet arrêt pour le moment.`
+					: `${PRODUCT_NAME} could not load this stop right now.`,
 				{ code: 'TEMPORARILY_UNAVAILABLE' },
 			);
 		if (identity && fast === undefined) stopIdentity = identity;

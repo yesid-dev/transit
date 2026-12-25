@@ -7,6 +7,7 @@
 	import { getLocale } from '#lib/i18n/index.ts';
 	import type { PageSectionsProps } from '@yesid/ui/layout';
 	import { setContext } from 'svelte';
+	import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 
 	const locale = getLocale();
 	const address = $derived(page.url?.href);
@@ -25,7 +26,7 @@
 </div>
 {#if address && !daily}
 	<p class="hidden print:block site-print-citation">
-		{locale === 'fr' ? 'Source\u00a0: Transit.' : 'Source: Transit.'}
+		{locale === 'fr' ? `Source\u00a0: ${PRODUCT_NAME}.` : `Source: ${PRODUCT_NAME}.`}
 		{address}
 	</p>
 {/if}

@@ -1,4 +1,5 @@
 import { defineCopy, type Locale } from '#lib/i18n/copy.ts';
+import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 
 export type RoadmapState = 'done' | 'in-progress' | 'next';
 
@@ -137,8 +138,7 @@ export const ROADMAP_STATES: readonly RoadmapState[] = ['done', 'in-progress', '
 
 export const roadmapCopy = defineCopy({
 	en: {
-		introduction:
-			'What Transit does today, what is being built and what comes next. Target launch dates depend on feed checks.',
+		introduction: `What ${PRODUCT_NAME} does today, what is being built and what comes next. Target launch dates depend on feed checks.`,
 		states: {
 			done: 'Available now',
 			'in-progress': 'In progress',
@@ -147,7 +147,7 @@ export const roadmapCopy = defineCopy({
 		screensLabel: 'Open',
 		contributeHeading: 'Follow or contribute',
 		follow: {
-			before: 'Transit is open source. Follow the work or suggest an idea on ',
+			before: `${PRODUCT_NAME} is open source. Follow the work or suggest an idea on `,
 			repository: 'GitHub',
 			between: ', or write to us through the ',
 			contact: 'contact link',
@@ -155,8 +155,7 @@ export const roadmapCopy = defineCopy({
 		},
 	},
 	fr: {
-		introduction:
-			'Ce que Transit fait aujourd’hui, ce qui est en cours et ce qui suit. Les dates visées dépendent de la vérification des flux.',
+		introduction: `Ce que ${PRODUCT_NAME} fait aujourd’hui, ce qui est en cours et ce qui suit. Les dates visées dépendent de la vérification des flux.`,
 		states: {
 			done: 'Disponible maintenant',
 			'in-progress': 'En cours',
@@ -165,7 +164,7 @@ export const roadmapCopy = defineCopy({
 		screensLabel: 'Ouvrir',
 		contributeHeading: 'Suivre ou contribuer',
 		follow: {
-			before: 'Transit est un logiciel libre. Suivez le travail ou proposez une idée sur ',
+			before: `${PRODUCT_NAME} est un logiciel libre. Suivez le travail ou proposez une idée sur `,
 			repository: 'GitHub',
 			between: ', ou écrivez-nous par le ',
 			contact: 'lien de contact',
@@ -235,8 +234,8 @@ export const ROADMAP_ENTRIES: readonly RoadmapEntry[] = [
 			fr: 'Transparent sur ses propres chiffres',
 		},
 		description: {
-			en: 'One definition for every number, how many of each day’s service hours Transit received data for, whether missing data comes from vehicles that did not report or from a feed that was unavailable, checks on reported vehicle positions, cleaned files to download, one catalog for querying every published day with your own tools, queries you can run in your browser, and a public API for live arrivals at several stops at once.',
-			fr: 'Une seule définition pour chaque chiffre, la part des heures de service de chaque jour pour lesquelles Transit a reçu des données, l’origine des données manquantes (véhicules qui n’ont rien transmis ou flux indisponible), la vérification des positions signalées par les véhicules, des fichiers nettoyés à télécharger, un catalogue pour interroger tous les jours publiés avec vos propres outils, des requêtes à lancer dans votre navigateur et une API publique des passages en direct à plusieurs arrêts à la fois.',
+			en: `One definition for every number, how many of each day’s service hours ${PRODUCT_NAME} received data for, whether missing data comes from vehicles that did not report or from a feed that was unavailable, checks on reported vehicle positions, cleaned files to download, one catalog for querying every published day with your own tools, queries you can run in your browser, and a public API for live arrivals at several stops at once.`,
+			fr: `Une seule définition pour chaque chiffre, la part des heures de service de chaque jour pour lesquelles ${PRODUCT_NAME} a reçu des données, l’origine des données manquantes (véhicules qui n’ont rien transmis ou flux indisponible), la vérification des positions signalées par les véhicules, des fichiers nettoyés à télécharger, un catalogue pour interroger tous les jours publiés avec vos propres outils, des requêtes à lancer dans votre navigateur et une API publique des passages en direct à plusieurs arrêts à la fois.`,
 		},
 		screens: ['metrics', 'status', 'download'],
 	},
@@ -248,8 +247,8 @@ export const ROADMAP_ENTRIES: readonly RoadmapEntry[] = [
 			fr: 'Dit à qui revient chaque lacune',
 		},
 		description: {
-			en: 'When live data is late or missing, Transit says why: the agency published data that could not be read, its feed did not answer, or Transit itself fell behind. Each agency’s feeds are also checked every day against the open standard.',
-			fr: 'Quand des données en direct sont en retard ou absentes, Transit dit pourquoi\u00a0: la société de transport a publié des données illisibles, son flux n’a pas répondu, ou Transit a pris du retard. Les flux de chaque société sont aussi vérifiés chaque jour par rapport à la norme ouverte.',
+			en: `When live data is late or missing, ${PRODUCT_NAME} says why: the agency published data that could not be read, its feed did not answer, or ${PRODUCT_NAME} itself fell behind. Each agency’s feeds are also checked every day against the open standard.`,
+			fr: `Quand des données en direct sont en retard ou absentes, ${PRODUCT_NAME} dit pourquoi\u00a0: la société de transport a publié des données illisibles, son flux n’a pas répondu, ou ${PRODUCT_NAME} a pris du retard. Les flux de chaque société sont aussi vérifiés chaque jour par rapport à la norme ouverte.`,
 		},
 		screens: ['map', 'status'],
 	},
@@ -270,12 +269,13 @@ export const ROADMAP_ENTRIES: readonly RoadmapEntry[] = [
 		id: 'steadier',
 		state: 'in-progress',
 		title: {
-			en: 'A steadier Transit',
-			fr: 'Un Transit plus solide',
+			// name-grammar
+			en: `A steadier ${PRODUCT_NAME}`,
+			fr: `Un ${PRODUCT_NAME} plus solide`,
 		},
 		description: {
-			en: 'Riders now read Transit every day, so new work is tried on a preview site first and reaches this one only once it has been checked. We are also tidying the code so that each number is computed in one place.',
-			fr: 'Des usagers consultent maintenant Transit chaque jour\u00a0: les changements sont donc d’abord testés sur un site d’aperçu et n’arrivent ici qu’une fois vérifiés. Nous mettons aussi de l’ordre dans le code pour que chaque chiffre soit calculé à un seul endroit.',
+			en: `Riders now read ${PRODUCT_NAME} every day, so new work is tried on a preview site first and reaches this one only once it has been checked. We are also tidying the code so that each number is computed in one place.`,
+			fr: `Des usagers consultent maintenant ${PRODUCT_NAME} chaque jour\u00a0: les changements sont donc d’abord testés sur un site d’aperçu et n’arrivent ici qu’une fois vérifiés. Nous mettons aussi de l’ordre dans le code pour que chaque chiffre soit calculé à un seul endroit.`,
 		},
 	},
 	{

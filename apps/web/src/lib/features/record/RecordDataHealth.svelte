@@ -97,6 +97,7 @@
 		tally,
 	} from './recordText.ts';
 	import { overviewCopy } from '../home/overviewRecord.copy.ts';
+	import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 
 	type Result<T> = Awaitable<EngineResult<T>>;
 
@@ -205,7 +206,10 @@
 		),
 		not_measured: t('Not measured: its source was missing', 'Non mesuré\u00a0: la source manquait'),
 		incomplete: t('Incomplete', 'Incomplet'),
-		not_tracked: t('Transit did not track this', 'Transit n’a pas suivi cette donnée'),
+		not_tracked: t(
+			`${PRODUCT_NAME} did not track this`,
+			`${PRODUCT_NAME} n’a pas suivi cette donnée`,
+		),
 		not_published: t('Not published', 'Non publié'),
 		unknown: t('Unknown', 'Inconnu'),
 	});
@@ -243,8 +247,8 @@
 		if (!gaps)
 			return unpublished
 				? `${t(
-						'The files Transit keeps are present for every day in this period.',
-						'Les fichiers que Transit conserve sont présents pour chaque jour de cette période.',
+						`The files ${PRODUCT_NAME} keeps are present for every day in this period.`,
+						`Les fichiers que ${PRODUCT_NAME} conserve sont présents pour chaque jour de cette période.`,
 					)} ${alertsNotPublished(agency, locale)}`
 				: t(
 						'The files tracked here are present for every day in this period.',

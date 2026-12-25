@@ -16,6 +16,7 @@ import {
 	singularCount,
 	recordPercent,
 	citeDates,
+	citePrefix,
 	type AgencyName,
 	dateRange,
 	scheduleHours,
@@ -23,6 +24,7 @@ import {
 	tripsAnHour,
 } from '#lib/site/presenter.ts';
 import type { LineDirection, LineSection } from '#lib/server/lineRecord.ts';
+import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 
 export const lineSectionTitles = {
 	waiting: ['Waiting and gaps', 'Attente et intervalles'],
@@ -117,8 +119,8 @@ export function waitingFinding(answer: RecordMeasure, locale: Locale) {
 	if (excess.measured)
 		return choose(
 			locale,
-			`On the gaps Transit could measure, estimated waits were ${excess.value} longer than scheduled.`,
-			`Pour les intervalles que Transit a pu mesurer, l’attente estimée dépassait l’horaire de ${excess.value}.`,
+			`On the gaps ${PRODUCT_NAME} could measure, estimated waits were ${excess.value} longer than scheduled.`,
+			`Pour les intervalles que ${PRODUCT_NAME} a pu mesurer, l’attente estimée dépassait l’horaire de ${excess.value}.`,
 		);
 	const gaps = waitingReadingParts(answer, 'long_gaps', locale);
 	if (gaps.detail)
@@ -265,7 +267,7 @@ export function lineCitation(
 	const evidence = answer.evidence;
 	const dates = citeDates({ from: evidence.start_date, to: evidence.end_date }, locale);
 	return [
-		`Transit · ${subject}. ${section}. ${dates}.`,
+		`${citePrefix(subject)} ${section}. ${dates}.`,
 		answer.form === 'measure' && section === choose(locale, ...lineSectionTitles.punctuality)
 			? lineAnswer(answer, evidence, locale, false)
 			: '',

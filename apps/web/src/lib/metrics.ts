@@ -1,5 +1,6 @@
 import { serviceComparisonCopy } from '#lib/providers/serviceComparison.ts';
 import { localizeHref, type Locale } from '#lib/i18n/index.ts';
+import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 
 export type MetricKey =
 	| 'otp'
@@ -248,7 +249,7 @@ const SUPPLEMENTAL_METRIC_TIPS: Readonly<Record<SupplementalMetricKey, Supplemen
 	alertSeverity: {
 		anchor: 'metrics-provenance',
 		oneLiner: {
-			fr: 'Le niveau de gravité que la société de transport a associé à l’avis dans le flux, son propre classement et non un score calculé par Transit.',
+			fr: `Le niveau de gravité que la société de transport a associé à l’avis dans le flux, son propre classement et non un score calculé par ${PRODUCT_NAME}.`,
 			en: 'The severity level the agency attached to the notice in the feed, its own labelling, not a score we computed.',
 		},
 	},

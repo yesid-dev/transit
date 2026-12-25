@@ -1,16 +1,18 @@
+import { PRODUCT_NAME } from '#lib/site/deployment.ts';
+
 export const networkMeasures = {
 	poll_success: {
 		title: ['Feed check success', 'Vérifications réussies des flux'],
 		description: [
-			'This shows how often Transit could read each live feed when checking for updates.',
-			'Ce taux indique à quelle fréquence Transit a pu lire chaque flux en direct lors de ses vérifications.',
+			`This shows how often ${PRODUCT_NAME} could read each live feed when checking for updates.`,
+			`Ce taux indique à quelle fréquence ${PRODUCT_NAME} a pu lire chaque flux en direct lors de ses vérifications.`,
 		],
 	},
 	feed_age_at_capture: {
 		title: ['Age of the feed when received', 'Âge du flux à la réception'],
 		description: [
-			'This shows how old the live information was when Transit received it.',
-			'Cette mesure indique depuis combien de temps les données en direct avaient été publiées quand Transit les a reçues.',
+			`This shows how old the live information was when ${PRODUCT_NAME} received it.`,
+			`Cette mesure indique depuis combien de temps les données en direct avaient été publiées quand ${PRODUCT_NAME} les a reçues.`,
 		],
 	},
 	feed_update_interval: {

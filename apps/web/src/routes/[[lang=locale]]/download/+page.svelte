@@ -47,6 +47,7 @@
 		recordApiSnippet,
 	} from '#lib/features/openData/openDataSnippets.ts';
 	import type { PageData } from './$types';
+	import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 
 	let {
 		data,
@@ -273,23 +274,23 @@
 							<p>
 								{agency
 									? t(
-											`Transit reads ${agency.name}’s publicly reachable GTFS and GTFS-Realtime feeds to compute the live map, reliability metrics and diagnostics shown on this site.`,
-											`Transit lit les flux GTFS et GTFS-Realtime accessibles publiquement ${frenchAgency(agency).of} pour calculer la carte en direct, les mesures de fiabilité et les diagnostics affichés sur ce site.`,
+											`${PRODUCT_NAME} reads ${agency.name}’s publicly reachable GTFS and GTFS-Realtime feeds to compute the live map, reliability metrics and diagnostics shown on this site.`,
+											`${PRODUCT_NAME} lit les flux GTFS et GTFS-Realtime accessibles publiquement ${frenchAgency(agency).of} pour calculer la carte en direct, les mesures de fiabilité et les diagnostics affichés sur ce site.`,
 										)
 									: t(
-											'Transit reads this network’s publicly reachable GTFS and GTFS-Realtime feeds to compute the live map, reliability metrics and diagnostics shown on this site.',
-											'Transit lit les flux GTFS et GTFS-Realtime accessibles publiquement de ce réseau pour calculer la carte en direct, les mesures de fiabilité et les diagnostics affichés sur ce site.',
+											`${PRODUCT_NAME} reads this network’s publicly reachable GTFS and GTFS-Realtime feeds to compute the live map, reliability metrics and diagnostics shown on this site.`,
+											`${PRODUCT_NAME} lit les flux GTFS et GTFS-Realtime accessibles publiquement de ce réseau pour calculer la carte en direct, les mesures de fiabilité et les diagnostics affichés sur ce site.`,
 										)}
 							</p>
 							<p>
 								{agency
 									? t(
-											`No published open-data licence covering redistribution of these feeds has been confirmed yet. Transit therefore does not redistribute raw feeds, daily Parquet archives or Frozen DuckLake catalog entries for this network, and claims no open-data licence or endorsement from ${agency.name}.`,
-											`Aucune licence de données ouvertes publiée autorisant la redistribution de ces flux n’a encore été confirmée. Transit ne redistribue donc pas les flux bruts, les archives Parquet quotidiennes ni d’entrées dans le catalogue DuckLake figé pour ce réseau, et ne revendique aucune licence ouverte ni approbation ${frenchAgency(agency).of}.`,
+											`No published open-data licence covering redistribution of these feeds has been confirmed yet. ${PRODUCT_NAME} therefore does not redistribute raw feeds, daily Parquet archives or Frozen DuckLake catalog entries for this network, and claims no open-data licence or endorsement from ${agency.name}.`,
+											`Aucune licence de données ouvertes publiée autorisant la redistribution de ces flux n’a encore été confirmée. ${PRODUCT_NAME} ne redistribue donc pas les flux bruts, les archives Parquet quotidiennes ni d’entrées dans le catalogue DuckLake figé pour ce réseau, et ne revendique aucune licence ouverte ni approbation ${frenchAgency(agency).of}.`,
 										)
 									: t(
-											'No published open-data licence covering redistribution of these feeds has been confirmed yet. Transit therefore does not redistribute raw feeds, daily Parquet archives or Frozen DuckLake catalog entries for this network, and claims no open-data licence or endorsement.',
-											'Aucune licence de données ouvertes publiée autorisant la redistribution de ces flux n’a encore été confirmée. Transit ne redistribue donc pas les flux bruts, les archives Parquet quotidiennes ni d’entrées dans le catalogue DuckLake figé pour ce réseau, et ne revendique aucune licence ouverte ni approbation.',
+											`No published open-data licence covering redistribution of these feeds has been confirmed yet. ${PRODUCT_NAME} therefore does not redistribute raw feeds, daily Parquet archives or Frozen DuckLake catalog entries for this network, and claims no open-data licence or endorsement.`,
+											`Aucune licence de données ouvertes publiée autorisant la redistribution de ces flux n’a encore été confirmée. ${PRODUCT_NAME} ne redistribue donc pas les flux bruts, les archives Parquet quotidiennes ni d’entrées dans le catalogue DuckLake figé pour ce réseau, et ne revendique aucune licence ouverte ni approbation.`,
 										)}
 							</p>
 							<p>
@@ -409,8 +410,8 @@
 													</h3>
 													<p>
 														{t(
-															'Transit cleaned and joined the agency’s files: it matched the live readings to the timetable, built the tables below for each service day and wrote times in UTC.',
-															'Transit a nettoyé et joint les fichiers de la société de transport\u00a0: il a rapproché les relevés en temps réel de l’horaire, bâti les tables ci-dessous pour chaque journée de service et inscrit les heures en UTC.',
+															`${PRODUCT_NAME} cleaned and joined the agency’s files: it matched the live readings to the timetable, built the tables below for each service day and wrote times in UTC.`,
+															`${PRODUCT_NAME} a nettoyé et joint les fichiers de la société de transport\u00a0: il a rapproché les relevés en temps réel de l’horaire, bâti les tables ci-dessous pour chaque journée de service et inscrit les heures en UTC.`,
 														)}
 													</p>
 													<p>
@@ -562,8 +563,8 @@
 							{:else}
 								<p>
 									{t(
-										'Transit has no record of notices for some or all of these dates.',
-										'Les archives de Transit ne contiennent pas les avis de certaines de ces dates ou de toutes ces dates.',
+										`${PRODUCT_NAME} has no record of notices for some or all of these dates.`,
+										`Les archives de ${PRODUCT_NAME} ne contiennent pas les avis de certaines de ces dates ou de toutes ces dates.`,
 									)}
 								</p>
 							{/if}
@@ -582,8 +583,9 @@
 							<div class="grid min-w-0 grid-cols-1 gap-2">
 								<p>
 									{t(
-										'The live map, reliability record and data health remain public for this network. Transit’s downloadable Parquet archive and Frozen DuckLake catalog cover networks with confirmed open-data licences.',
-										'La carte en direct, le bilan de fiabilité et la santé des données demeurent publics pour ce réseau. L’archive Parquet téléchargeable et le catalogue DuckLake figé de Transit couvrent les réseaux disposant d’une licence de données ouvertes confirmée.',
+										// name-grammar
+										`The live map, reliability record and data health remain public for this network. ${PRODUCT_NAME}’s downloadable Parquet archive and Frozen DuckLake catalog cover networks with confirmed open-data licences.`,
+										`La carte en direct, le bilan de fiabilité et la santé des données demeurent publics pour ce réseau. L’archive Parquet téléchargeable et le catalogue DuckLake figé de ${PRODUCT_NAME} couvrent les réseaux disposant d’une licence de données ouvertes confirmée.`,
 									)}
 								</p>
 								<ul class="flex flex-wrap gap-x-4">

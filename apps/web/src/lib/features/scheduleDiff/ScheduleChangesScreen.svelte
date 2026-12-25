@@ -58,6 +58,7 @@
 		scheduleDiffDayType,
 		scheduleDiffStatusLabel,
 	} from './scheduleDiff.ts';
+	import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 
 	interface StopChoice {
 		id: string;
@@ -514,7 +515,7 @@
 						value={null}
 						state={kind}
 						sentence={t(
-							'Both service dates need a validated published timetable before Transit compares them.',
+							`Both service dates need a validated published timetable before ${PRODUCT_NAME} compares them.`,
 							'Les deux dates de service doivent avoir un horaire publié validé pour être comparées.',
 						)}
 						time={stamp}

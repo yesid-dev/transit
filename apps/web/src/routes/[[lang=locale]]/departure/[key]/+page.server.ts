@@ -24,6 +24,7 @@ import { linesHaveRealTime } from '#lib/site/providerCapabilities.ts';
 import { READY_WAIT_MS, readyAnswers, streamed } from '#lib/server/readyAnswers.ts';
 import { fetchCaptureTripScope } from '#lib/live/captureSnapshot.ts';
 import { captureFeedHealth } from '#lib/live/feedHealth.ts';
+import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 
 export const load: PageServerLoad = async (event) => {
 	const { providerId, lang, v1, schedule, provider } = await event.parent();
@@ -51,8 +52,8 @@ export const load: PageServerLoad = async (event) => {
 		error(
 			503,
 			lang === 'fr'
-				? 'Transit n’a pas pu charger ce départ pour le moment.'
-				: 'Transit could not load this departure right now.',
+				? `${PRODUCT_NAME} n’a pas pu charger ce départ pour le moment.`
+				: `${PRODUCT_NAME} could not load this departure right now.`,
 			{ code: 'TEMPORARILY_UNAVAILABLE' },
 		);
 	if (onlyTrip) {

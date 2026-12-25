@@ -13,6 +13,7 @@ import { query, type EngineResult } from '#lib/server/engine.ts';
 import { cityQuestion } from '#lib/server/engineQuestion.ts';
 import { validTripId } from '#lib/server/entityIdentity.ts';
 import type { PageServerLoad } from './$types';
+import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 
 function currentAnswer<T extends { city: string }>(result: EngineResult<T> | null, city: string) {
 	return result?.kind === 'answer' &&
@@ -31,8 +32,8 @@ export const load: PageServerLoad = async ({ params, parent, url, request, setHe
 		error(
 			503,
 			lang === 'fr'
-				? 'Transit n’a pas pu charger ce trajet pour le moment.'
-				: 'Transit could not load this trip right now.',
+				? `${PRODUCT_NAME} n’a pas pu charger ce trajet pour le moment.`
+				: `${PRODUCT_NAME} could not load this trip right now.`,
 			{ code: 'TEMPORARILY_UNAVAILABLE' },
 		);
 	if (discoveryError) unavailable();

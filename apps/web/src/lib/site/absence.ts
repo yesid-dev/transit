@@ -2,6 +2,7 @@ import { getContext, setContext } from 'svelte';
 import type { FeedHealthState, LiveFamily } from '#lib/live/store.svelte.ts';
 import type { Locale } from '#lib/i18n/index.ts';
 import type { AbsenceReasonKey as ServiceWindowReasonKey } from './serviceWindow';
+import { PRODUCT_NAME } from './deployment.ts';
 
 export type { AbsenceReasonKey as ServiceWindowReasonKey } from './serviceWindow';
 export type { AbsenceReason, AbsenceSignals } from './serviceWindow';
@@ -26,7 +27,7 @@ export const ABSENCE_COPY: Record<Locale, Record<AbsenceReasonKey, ReasonCopy>> 
 		'report-behind': { short: 'Report behind', why: 'the live report is behind' },
 		'refresh-unavailable': {
 			short: 'Refresh unavailable',
-			why: 'Transit could not refresh the live report',
+			why: `${PRODUCT_NAME} could not refresh the live report`,
 		},
 		'not-loaded': { short: 'No live data', why: 'the live report has not loaded yet' },
 		'metro-no-realtime': {
@@ -40,7 +41,7 @@ export const ABSENCE_COPY: Record<Locale, Record<AbsenceReasonKey, ReasonCopy>> 
 		'last-seen': { short: 'No recent position', why: 'last seen {age}' },
 		'not-reported': {
 			short: 'Unknown',
-			why: 'this detail is missing from the live data Transit has',
+			why: `this detail is missing from the live data ${PRODUCT_NAME} has`,
 		},
 		'not-reporting': { short: 'Stale', why: 'this vehicle is not reporting' },
 		'not-in-schedule': { short: 'Unknown', why: 'not in the schedule' },
@@ -55,7 +56,7 @@ export const ABSENCE_COPY: Record<Locale, Record<AbsenceReasonKey, ReasonCopy>> 
 		'report-behind': { short: 'Rapport en retard', why: 'le rapport en direct est en retard' },
 		'refresh-unavailable': {
 			short: 'Indisponible',
-			why: 'Transit n’a pas pu actualiser le rapport en direct',
+			why: `${PRODUCT_NAME} n’a pas pu actualiser le rapport en direct`,
 		},
 		'not-loaded': {
 			short: 'Aucune donnée en direct',
@@ -78,7 +79,7 @@ export const ABSENCE_COPY: Record<Locale, Record<AbsenceReasonKey, ReasonCopy>> 
 		'last-seen': { short: 'Aucune position récente', why: 'dernière position {age}' },
 		'not-reported': {
 			short: 'Inconnu',
-			why: 'ce détail manque dans les données en direct dont dispose Transit',
+			why: `ce détail manque dans les données en direct dont dispose ${PRODUCT_NAME}`,
 		},
 		'not-reporting': { short: 'Obsolète', why: 'ce véhicule ne se signale pas' },
 		'not-in-schedule': { short: 'Inconnu', why: 'absent de l’horaire' },

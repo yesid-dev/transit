@@ -7,6 +7,7 @@ import { shownVehicleName, vehicleLabelText } from '#lib/site/format/vehicles.ts
 import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { readyAnswers } from '#lib/server/readyAnswers.ts';
+import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 
 export const load: PageServerLoad = async ({ parent, url, request, params, fetch }) => {
 	const { id } = params;
@@ -36,8 +37,8 @@ export const load: PageServerLoad = async ({ parent, url, request, params, fetch
 		error(
 			503,
 			lang === 'fr'
-				? 'Transit n’a pas pu charger ce véhicule pour le moment.'
-				: 'Transit could not load this vehicle right now.',
+				? `${PRODUCT_NAME} n’a pas pu charger ce véhicule pour le moment.`
+				: `${PRODUCT_NAME} could not load this vehicle right now.`,
 			{ code: 'TEMPORARILY_UNAVAILABLE' },
 		);
 	const vehicleLabel = resolved.label;

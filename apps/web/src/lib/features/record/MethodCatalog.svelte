@@ -33,6 +33,7 @@
 	import { createSettledAwait } from './settledRecord.svelte.ts';
 	import { choose, lastGoodNote, recordConnection, tally } from './recordText.ts';
 	import { answered, recordOutcome } from './recordOutcome.ts';
+	import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 
 	let {
 		catalog,
@@ -590,7 +591,7 @@
 				{@render sectionCard('about-transit', copy.about.title, aboutTransit, copy.about.summary)}
 
 				<p class="site-print-citation hidden print:block">
-					{choose(locale, 'Source: Transit.', 'Source\u00a0: Transit.')}
+					{choose(locale, `Source: ${PRODUCT_NAME}.`, `Source\u00a0: ${PRODUCT_NAME}.`)}
 					{url.href}
 				</p>
 			</div>
