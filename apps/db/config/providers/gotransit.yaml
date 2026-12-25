@@ -93,7 +93,7 @@ lines_without_live_data: []
 
 map:
   basemap_url: /data/v1/gotransit/static/basemap/gotransit.pmtiles
-  basemap_bounds: [-81.80, 42.45, -77.45, 45.05]
+  basemap_bounds: [-82.30, 41.40, -77.00, 46.15]
   posters_url: /map/basemap-gotransit-posters.json
 overrides:
   # Reading filter padded beyond verified GO-GTFS.zip stops bbox [-80.97574, 42.97671, -78.28703, 44.37441].

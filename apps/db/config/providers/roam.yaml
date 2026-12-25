@@ -86,7 +86,7 @@ lines_without_live_data: []
 
 map:
   basemap_url: /data/v1/roam/static/basemap/roam.pmtiles
-  basemap_bounds: [-116.67, 50.74, -114.86, 51.74]
+  basemap_bounds: [-116.70, 50.55, -114.86, 51.95]
   posters_url: /map/basemap-roam-posters.json
 overrides:
   occupancy: true
