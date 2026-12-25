@@ -97,15 +97,51 @@
 	let announcementHeight = $state(0);
 	let now = $state(new Date());
 	const clock = $derived(frameClock(provider, now));
-	let missingSubject = $state.raw<() => boolean>();
+	let lentMissingSubject = $state.raw<{ missing: () => boolean; owner?: string | null }>();
 	const registerMissingSubject: RegisterMissingSubject = (missing) => {
-		missingSubject = missing;
+		const entry = { missing, owner: untrack(() => routeId) };
+		lentMissingSubject = entry;
 		return () => {
-			if (missingSubject === missing) missingSubject = undefined;
+			if (lentMissingSubject === entry) lentMissingSubject = undefined;
 		};
 	};
 	setContext(missingSubjectContext, registerMissingSubject);
-	const notFound = $derived(errorPage || (missingSubject?.() ?? false));
+	const missingInPlace = $derived(
+		lentMissingSubject && lentMissingSubject.owner === routeId
+			? lentMissingSubject.missing()
+			: false,
+	);
+	const notFound = $derived(errorPage || missingInPlace);
+
+	let wasMissingInPlace = false;
+	let displacedFocus: Element | null = null;
+	$effect.pre(() => {
+		const nowMissing = missingInPlace;
+		if (nowMissing && !wasMissingInPlace && typeof document !== 'undefined') {
+			const active = document.activeElement;
+			displacedFocus =
+				active instanceof Element &&
+				active !== document.body &&
+				active !== document.documentElement &&
+				!active.closest('[data-slot="app-frame-header"], .streaming-footer, footer')
+					? active
+					: null;
+		} else {
+			displacedFocus = null;
+		}
+		wasMissingInPlace = nowMissing;
+	});
+	$effect(() => {
+		if (!missingInPlace || !displacedFocus || typeof document === 'undefined') return;
+		const previous = displacedFocus;
+		displacedFocus = null;
+		const active = document.activeElement;
+		const fellToDocument =
+			active === null || active === document.body || active === document.documentElement;
+		if (!previous.isConnected && fellToDocument) {
+			shellRoot?.querySelector<HTMLElement>('#main')?.focus({ preventScroll: true });
+		}
+	});
 	const frame = $derived(frameControlsState(url, clock, notFound, routeTypes));
 	// An agency that publishes no notices has no period or view to choose on Service alerts.
 	const noAlertChoices = $derived(
