@@ -80,6 +80,10 @@ feeds:
     every_seconds: 300
     phase_seconds: 165
 
+# From 2026-12-19 to 2026-12-24 only 55% of readings carried occupancy_status, and only EMPTY
+# (26% of them) or MANY_SEATS_AVAILABLE (74%), never a fuller level. Six holiday days cannot
+# show whether a full bus would be reported, so occupancy is not published. Check again on
+# ordinary school weeks in January 2027.
 unpublished_vehicle_fields: [occupancy]
 lines_without_live_data: []
 

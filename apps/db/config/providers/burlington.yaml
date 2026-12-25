@@ -77,6 +77,7 @@ feeds:
     every_seconds: 300
     phase_seconds: 245
 
+# None of the 211,007 vehicle positions from 2026-12-19 to 2026-12-24 carried occupancy_status.
 unpublished_vehicle_fields: [occupancy]
 vehicle_label_source: label
 lines_without_live_data: []
