@@ -2,6 +2,7 @@ import { ogFontFiles } from '@yesid/seo-kit/og/files';
 import { createOgCardRenderer } from '../src/lib/og/render';
 import { resolveCardTitle } from '../src/lib/seo/routeSeo';
 import { SHARE_COPY, shareCopy } from '../src/lib/seo/share-copy';
+import { isLegalRoute } from '../src/lib/site/frameRoutes';
 import { NAV_GROUPS, NAV_ITEMS, type NavGroupKey } from '../src/lib/content/nav';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -14,7 +15,7 @@ const OUT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../static/og')
 
 const renderer = createOgCardRenderer(ogFontFiles);
 
-/** The menu group of each page the menu does not list. */
+/** The menu group of each page the menu does not list. Legal pages have a line of their own. */
 const unlisted: Record<string, NavGroupKey> = {
 	'/search': 'explore',
 	'/lines/detail': 'explore',
@@ -29,8 +30,11 @@ const credit = { en: 'by yesid.dev', fr: 'par yesid.dev' };
 /** What a page is about, for the small line over its title: its menu group in the site's own words. */
 function pageKind(path: string, locale: 'en' | 'fr'): string {
 	if (path === '/') return allNetworks[locale];
+	if (isLegalRoute(path)) return legal[locale];
 	const key = NAV_ITEMS.find((item) => item.href === path)?.group ?? unlisted[path];
-	return (NAV_GROUPS.find((group) => group.key === key)?.label ?? legal)[locale];
+	const group = NAV_GROUPS.find((entry) => entry.key === key);
+	if (!group) throw new Error('No menu group for the share card of ' + path);
+	return group.label[locale];
 }
 
 const card = (path: string, locale: 'en' | 'fr', network?: { title: string; city: string }) => ({
