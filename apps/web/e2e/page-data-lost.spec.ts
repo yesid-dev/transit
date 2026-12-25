@@ -231,3 +231,70 @@ test('reloads the destination document when a route chunk fails during a click w
 			},
 		});
 });
+
+for (const [label, status, contentType, body] of [
+	['502 HTML', 502, 'text/html; charset=utf-8', '<html><body>Bad Gateway</body></html>'],
+	['429', 429, 'text/plain; charset=utf-8', 'Too Many Requests'],
+] as const) {
+	test(`opens the line page when the first page-data request gets a ${label} platform answer`, async ({
+		page,
+	}) => {
+		let remainingFailures = 1;
+		let dataRequests = 0;
+		const reports: Array<Record<string, unknown>> = [];
+		await page.route('**/api/client-error', (route) => {
+			reports.push(JSON.parse(route.request().postData() ?? '{}') as Record<string, unknown>);
+			return route.fulfill({ status: 204 });
+		});
+		await page.route('**/__data.json*', (route) => {
+			dataRequests += 1;
+			if (remainingFailures > 0) {
+				remainingFailures -= 1;
+				return route.fulfill({ status, contentType, body });
+			}
+			return route.continue();
+		});
+
+		await page.goto(LINES_PATH);
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+		const lineLink = page.locator('#line-performance a[href*="/lines/24"]').first();
+		await expect(lineLink).toBeVisible();
+		await lineLink.focus();
+		await page.keyboard.press('Enter');
+
+		await expect(page).toHaveURL(/\/lines\/24(?:\?|$)/);
+		await expect(page.getByRole('heading', { level: 1 })).toContainText('Sherbrooke');
+		await expect(page.locator('[data-slot="error-page"]')).toHaveCount(0);
+		expect(remainingFailures).toBe(0);
+		expect(dataRequests).toBe(2);
+		await expect
+			.poll(() => reports.find((entry) => entry.name === 'page_data_platform_error'))
+			.toMatchObject({ kind: 'retry', status, name: 'page_data_platform_error' });
+	});
+}
+
+test('does not re-ask when a page-data request returns a 500 JSON answer', async ({ page }) => {
+	let leafRequests = 0;
+	await page.route('**/__data.json*', (route) => {
+		const invalidated = new URL(route.request().url()).searchParams.get('x-sveltekit-invalidated');
+		if (invalidated === '1') return route.continue();
+		leafRequests += 1;
+		return route.fulfill({
+			status: 500,
+			contentType: 'application/json',
+			body: JSON.stringify({ message: 'Internal Error' }),
+		});
+	});
+
+	await page.goto(LINES_PATH);
+	await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+	const lineLink = page.locator('#line-performance a[href*="/lines/24"]').first();
+	await expect(lineLink).toBeVisible();
+	await lineLink.focus();
+	await page.keyboard.press('Enter');
+
+	await expect(
+		page.getByRole('heading', { level: 1, name: 'This page could not load' }),
+	).toBeVisible();
+	expect(leafRequests).toBe(1);
+});

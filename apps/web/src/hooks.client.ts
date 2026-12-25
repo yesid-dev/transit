@@ -79,11 +79,19 @@ function errorRoute(event: { route: { id: string | null }; url: URL }): string |
 
 export const init: ClientInit = () => {
 	window.fetch = pageDataFetch(window.fetch.bind(window), window.location.origin, {
-		onRetry: (error) => {
+		onRetry: (cause) => {
+			if (cause instanceof Response) {
+				reportClientError({
+					kind: 'retry',
+					status: cause.status,
+					name: 'page_data_platform_error',
+				});
+				return;
+			}
 			reportClientError({
 				kind: 'retry',
 				name:
-					error instanceof SyntaxError ? 'page_data_malformed_body' : 'page_data_lost_connection',
+					cause instanceof SyntaxError ? 'page_data_malformed_body' : 'page_data_lost_connection',
 			});
 		},
 		onServerError: (status) => {

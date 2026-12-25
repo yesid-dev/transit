@@ -124,30 +124,76 @@ describe('client init', () => {
 		});
 	});
 
-	it.each([500, 503, 404])('does not ask again for an answered request (%i)', async (status) => {
-		const response = new Response('{"message":"failed"}', {
-			status,
-			headers: { 'content-type': 'application/json' },
-		});
-		const fetcher = initializeFetch(response);
-		const reportFetch = stubReportFetch();
+	it.each([500, 503, 404, 429])(
+		'does not ask again for a JSON response of any status (%i)',
+		async (status) => {
+			const response = new Response('{"message":"failed"}', {
+				status,
+				headers: { 'content-type': 'application/json' },
+			});
+			const fetcher = initializeFetch(response);
+			const reportFetch = stubReportFetch();
 
-		expect(await window.fetch('https://transit.test/lines/24/__data.json')).toBe(response);
-		expect(fetcher).toHaveBeenCalledOnce();
-		expect(reportFetch).not.toHaveBeenCalled();
-	});
+			expect(await window.fetch('https://transit.test/lines/24/__data.json')).toBe(response);
+			expect(fetcher).toHaveBeenCalledOnce();
+			expect(reportFetch).not.toHaveBeenCalled();
+		},
+	);
 
-	it('reports a non-JSON 5xx page-data answer without asking again', async () => {
-		const response = new Response('<html>Bad Gateway</html>', {
+	it.each([
+		['502 HTML', 502, '<html>Bad Gateway</html>', 'text/html; charset=utf-8'],
+		['429 plain text', 429, 'Too Many Requests', 'text/plain; charset=utf-8'],
+	])(
+		'asks once more for a %s platform answer and returns the good second response',
+		async (_label, status, body, contentType) => {
+			const platformError = new Response(body, {
+				status,
+				headers: { 'content-type': contentType },
+			});
+			const ok = new Response('{"type":"data","nodes":[]}', {
+				headers: { 'content-type': 'application/json' },
+			});
+			const fetcher = initializeFetch();
+			const reportFetch = stubReportFetch();
+			fetcher.mockResolvedValueOnce(platformError).mockResolvedValueOnce(ok);
+
+			expect(await window.fetch('https://transit.test/lines/24/__data.json')).toBe(ok);
+			expect(fetcher).toHaveBeenCalledTimes(2);
+			expect(reportFetch).toHaveBeenCalledOnce();
+			expect(JSON.parse(lastReportCall(reportFetch))).toEqual({
+				kind: 'retry',
+				status,
+				name: 'page_data_platform_error',
+				route: null,
+				where: null,
+				version: '1798141110099',
+			});
+		},
+	);
+
+	it('reports and returns a repeated non-JSON 5xx answer without a third request', async () => {
+		const first = new Response('<html>Bad Gateway</html>', {
 			status: 502,
 			headers: { 'content-type': 'text/html; charset=utf-8' },
 		});
-		const fetcher = initializeFetch(response);
+		const second = new Response('<html>Still Bad Gateway</html>', {
+			status: 502,
+			headers: { 'content-type': 'text/html; charset=utf-8' },
+		});
+		const fetcher = initializeFetch();
 		const reportFetch = stubReportFetch();
+		fetcher.mockResolvedValueOnce(first).mockResolvedValueOnce(second);
 
-		expect(await window.fetch('https://transit.test/lines/24/__data.json')).toBe(response);
-		expect(fetcher).toHaveBeenCalledOnce();
-		expect(reportFetch).toHaveBeenCalledOnce();
+		expect(await window.fetch('https://transit.test/lines/24/__data.json')).toBe(second);
+		expect(fetcher).toHaveBeenCalledTimes(2);
+		expect(reportFetch).toHaveBeenCalledTimes(2);
+		expect(JSON.parse(String((reportFetch.mock.calls[0]?.[1] as RequestInit).body))).toMatchObject(
+			{
+				kind: 'retry',
+				status: 502,
+				name: 'page_data_platform_error',
+			},
+		);
 		expect(JSON.parse(lastReportCall(reportFetch))).toEqual({
 			kind: 'framework',
 			status: 502,
@@ -157,15 +203,30 @@ describe('client init', () => {
 			version: '1798141110099',
 		});
 
-		// A non-JSON 404 is not a server failure and stays quiet.
+		// If the re-ask after a 502 HTML rejects, never make a third attempt.
+		const networkError = new TypeError('connection dropped');
+		fetcher.mockClear().mockResolvedValueOnce(
+			new Response('<html>Bad Gateway</html>', {
+				status: 502,
+				headers: { 'content-type': 'text/html' },
+			}),
+		);
+		fetcher.mockRejectedValueOnce(networkError);
+		await expect(window.fetch('https://transit.test/lines/24/__data.json')).rejects.toBe(
+			networkError,
+		);
+		expect(fetcher).toHaveBeenCalledTimes(2);
+
+		// A non-JSON 404 is not a platform failure: never re-asked and stays quiet.
 		reportFetch.mockClear();
-		fetcher.mockResolvedValueOnce(
+		fetcher.mockClear().mockResolvedValueOnce(
 			new Response('<html>Not Found</html>', {
 				status: 404,
 				headers: { 'content-type': 'text/html' },
 			}),
 		);
 		await window.fetch('https://transit.test/missing/__data.json');
+		expect(fetcher).toHaveBeenCalledOnce();
 		expect(reportFetch).not.toHaveBeenCalled();
 	});
 
