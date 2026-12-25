@@ -296,7 +296,8 @@
      the search is an icon button, which keeps the pill on one row. -->
 {#snippet brand()}
 	<HeaderBrand
-		product={DEPLOYMENT_IDENTITY.headerName}
+		mark={DEPLOYMENT_IDENTITY.headerMark}
+		label={DEPLOYMENT_IDENTITY.headerName}
 		href={home}
 		class="shrink-0 text-(length:--text-nav-brand-desktop) whitespace-nowrap @max-[432px]/site-header:text-[1rem]"
 	/>

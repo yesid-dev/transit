@@ -28,16 +28,23 @@ async function productNameAlone(pill: Locator) {
 	const name = brand.locator('[data-slot="product-brand-name"]');
 	await expect(name).toBeVisible();
 	await singleLine(name);
-	await expect(brand.locator('*')).toHaveCount(1);
+	await expect(name).toHaveAccessibleName('Transit Stats');
+	await expect(brand.locator('> *')).toHaveCount(1);
 	await expect(pill.locator('a[href*="yesid.dev"]')).toHaveCount(0);
 }
 
 async function singleLine(label: Locator) {
 	expect(
 		await label.evaluate((element) => {
-			const range = document.createRange();
-			range.selectNodeContents(element);
-			return range.getClientRects().length;
+			// The lines its text stands on: a mark is several inline pieces on one line.
+			const lines = new Set<number>();
+			const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+			while (texts.nextNode()) {
+				const range = document.createRange();
+				range.selectNodeContents(texts.currentNode);
+				for (const box of range.getClientRects()) lines.add(Math.round(box.bottom));
+			}
+			return lines.size;
 		}),
 	).toBe(1);
 }

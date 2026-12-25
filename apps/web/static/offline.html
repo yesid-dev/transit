@@ -17,6 +17,7 @@
 				--muted-foreground: #949494;
 				--border: #3a3a3a;
 				--primary: #e07800;
+				--mark-dot: #e07800;
 				--amber: #d9a300;
 			}
 			@media (prefers-color-scheme: light) {
@@ -26,6 +27,7 @@
 					--foreground: #141414;
 					--muted-foreground: #525252;
 					--border: #d0d0cc;
+					--mark-dot: #985000;
 				}
 			}
 			[lang="en"] [lang="fr"], [lang="fr"] [lang="en"] { display: none; }
@@ -57,6 +59,17 @@
 				border-radius: 0.75rem;
 				padding: 2rem;
 				text-align: left;
+			}
+			.mark {
+				color: var(--foreground);
+				font-size: 1.25rem;
+				font-weight: 700;
+				letter-spacing: -0.01em;
+				line-height: 1.2;
+				margin: 0;
+			}
+			.mark span {
+				color: var(--mark-dot);
 			}
 			h1 {
 				font-size: 1.35rem;
@@ -95,6 +108,8 @@
 	</head>
 	<body>
 		<main class="panel">
+			<!-- The mark, as ProductMark.svelte draws it. Its label keeps the three parts one word. -->
+			<p class="mark" role="img" aria-label="transitstats.ca">transitstats<span>.</span>ca</p>
 			<div lang="en">
 				<h1>You are offline</h1>
 				<p>transitstats.ca needs a connection to show live vehicles and the service record. Reconnect, then try again.</p>

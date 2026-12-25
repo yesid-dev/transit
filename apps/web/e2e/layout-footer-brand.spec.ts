@@ -219,6 +219,13 @@ for (const brandCase of cases)
 		expect(measured.links, 'brand links').toHaveLength(2);
 		expect(houseLink!.text).toBe('yesid.');
 		expect(productLink!.text).toBe('transitstats.ca');
+		await expect(product(page)).toHaveAccessibleName('transitstats.ca');
+		// Both marks end their name on the same orange dot, in either theme.
+		const dots = await cluster(page)
+			.locator('[data-slot="wordmark-dot"], [data-slot="product-mark-dot"]')
+			.evaluateAll((elements) => elements.map((element) => getComputedStyle(element).color));
+		expect(dots, 'orange dots').toHaveLength(2);
+		expect(dots[1], 'product dot').toBe(dots[0]);
 		expect(houseLink!.href).toBe('https://yesid.dev/?ref=ts_site_credit');
 		expect(houseLink!.target).toBe('_blank');
 		expect(houseLink!.rel).toBe('noopener noreferrer');

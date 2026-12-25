@@ -1,0 +1,15 @@
+<script lang="ts">
+	import { DEPLOYMENT_IDENTITY, markAroundDot } from '#lib/site/deployment.ts';
+
+	// The name as a mark, in one place for the header and the footer: its dot takes the orange of
+	// the "yesid." dot, in both themes. Inside a sentence, a title or metadata the name stays plain
+	// text (PRODUCT_NAME).
+	let { mark = DEPLOYMENT_IDENTITY.wordmark }: { mark?: string } = $props();
+	const parts = $derived(markAroundDot(mark));
+</script>
+
+<!-- The link around the mark carries its name in aria-label, so no browser reads the three parts
+     apart. They hold no space, so the text is copied whole as well. -->
+<span class="whitespace-nowrap" data-slot="product-mark"
+	>{parts[0]}<span class="text-primary" data-slot="product-mark-dot">.</span>{parts[1]}</span
+>
