@@ -26,8 +26,8 @@ download_licence:
     en: "https://creativecommons.org/licenses/by/4.0/"
     fr: "https://creativecommons.org/licenses/by/4.0/deed.fr"
   limits:
-    en: "The data is provided as is, without warranty, and may contain errors. Scheduled metro times are indicative only."
-    fr: "Les données sont fournies telles quelles, sans garantie, et peuvent contenir des erreurs. Les horaires du métro sont donnés à titre indicatif seulement."
+    en: "The data is provided as is, without warranty, and may contain errors. Scheduled metro times are indicative only. Under the STM's conditions, users indemnify the STM, and the STM may ask to remove its name."
+    fr: "Les données sont fournies telles quelles, sans garantie, et peuvent contenir des erreurs. Les horaires du métro sont donnés à titre indicatif seulement. Selon les conditions de la STM, les utilisateurs tiennent la STM indemne et la STM peut demander le retrait de son nom."
   non_endorsement:
     en: "transitstats.ca is independent of the STM. The STM does not sponsor or endorse transitstats.ca."
     fr: "transitstats.ca est indépendant de la STM. La STM ne commandite ni n’approuve transitstats.ca."

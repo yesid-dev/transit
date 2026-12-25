@@ -35,8 +35,8 @@ download_licence:
     en: https://www.sto.ca/en/business/developer-space-open-data/terms-of-use-stos-open-data-and-api-key/
     fr: https://www.sto.ca/affaires/espace-developpeurs-donnees-ouvertes/conditions-dutilisation-donnees-ouvertes-et-cle-api-de-la-sto/
   limits:
-    en: "The STO grants limited, revocable, non-exclusive rights to use, reproduce and redistribute its open data. The terms require using the data as supplied for integration. The STO provides the data without warranty."
-    fr: "La STO accorde des droits limités, révocables et non exclusifs d’utilisation, de reproduction et de redistribution de ses données ouvertes. Les conditions exigent l’utilisation des données telles que fournies pour leur intégration. La STO fournit les données sans garantie."
+    en: "The STO grants limited, revocable, non-exclusive rights to use, reproduce and redistribute its open data. The terms require using the data as supplied for integration and forbid presenting it in a way that causes confusion or discredits the STO. The STO provides the data without warranty, asks users to indemnify it, and may demand immediate removal of the data if the terms are broken."
+    fr: "La STO accorde des droits limités, révocables et non exclusifs d’utilisation, de reproduction et de redistribution de ses données ouvertes. Les conditions exigent l’utilisation des données telles que fournies pour leur intégration et interdisent de les présenter d’une manière qui crée de la confusion ou discrédite la STO. La STO fournit les données sans garantie, demande aux utilisateurs de l’indemniser et peut exiger le retrait immédiat des données en cas de non-respect des conditions."
   non_endorsement:
     en: "transitstats.ca is independent of the STO. The STO does not sponsor or endorse transitstats.ca."
     fr: "transitstats.ca est indépendant de la STO. La STO ne commandite ni n’approuve transitstats.ca."

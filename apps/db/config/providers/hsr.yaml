@@ -31,8 +31,8 @@ download_licence:
     en: https://www.hamilton.ca/city-council/data-maps/open-data/open-data-licence-terms-and-conditions
     fr: https://www.hamilton.ca/city-council/data-maps/open-data/open-data-licence-terms-and-conditions
   limits:
-    en: "The data is provided as is, without warranty, under the City of Hamilton Open Data Licence."
-    fr: "Les données sont fournies telles quelles, sans garantie, selon la Licence de données ouvertes de la Ville de Hamilton."
+    en: "The data is provided as is, without warranty, under the City of Hamilton Open Data Licence. The City of Hamilton may cancel the right to use the data without notice and for any reason."
+    fr: "Les données sont fournies telles quelles, sans garantie, selon la Licence de données ouvertes de la Ville de Hamilton. La Ville de Hamilton peut annuler le droit d'utiliser les données sans préavis et pour quelque motif que ce soit."
   non_endorsement:
     en: "transitstats.ca is independent of the City of Hamilton and Hamilton Street Railway (HSR). Neither sponsors nor endorses transitstats.ca."
     fr: "transitstats.ca est indépendant de la Ville de Hamilton et de Hamilton Street Railway (HSR). Aucun de ces organismes ne commandite ni n'approuve transitstats.ca."

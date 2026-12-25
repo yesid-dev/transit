@@ -29,11 +29,11 @@ download_licence:
     en: "Contains data provided by the City of Mississauga (MiWay) under the City of Mississauga Terms of Use."
     fr: "Contient des données fournies par la Ville de Mississauga (MiWay) selon les conditions d'utilisation de la Ville de Mississauga."
   url:
-    en: http://www5.mississauga.ca/research_catalogue/CityofMississauga_TermsofUse.pdf
-    fr: http://www5.mississauga.ca/research_catalogue/CityofMississauga_TermsofUse.pdf
+    en: https://mississauga.maps.arcgis.com/sharing/rest/content/items/961c790805c14d8da258ec91bf4117e3/data
+    fr: https://mississauga.maps.arcgis.com/sharing/rest/content/items/961c790805c14d8da258ec91bf4117e3/data
   limits:
-    en: "The data is provided as is, without warranty, under the City of Mississauga Open Data Terms of Use (available at https://data.mississauga.ca/ and http://www5.mississauga.ca/research_catalogue/CityofMississauga_TermsofUse.pdf)."
-    fr: "Les données sont fournies telles quelles, sans garantie, selon les conditions d'utilisation des données ouvertes de la Ville de Mississauga (accessibles à https://data.mississauga.ca/ et http://www5.mississauga.ca/research_catalogue/CityofMississauga_TermsofUse.pdf)."
+    en: "The data is provided as is, without warranty, under the City of Mississauga Open Data Terms of Use (https://mississauga.maps.arcgis.com/sharing/rest/content/items/961c790805c14d8da258ec91bf4117e3/data). Any copy shared in original or modified form must include the terms or their address, without further restrictions. Users agree to report errors in the data to the City promptly and to indemnify the City. The City may cancel the licence without notice."
+    fr: "Les données sont fournies telles quelles, sans garantie, selon les conditions d'utilisation des données ouvertes de la Ville de Mississauga (https://mississauga.maps.arcgis.com/sharing/rest/content/items/961c790805c14d8da258ec91bf4117e3/data). Toute copie partagée, originale ou modifiée, doit inclure les conditions ou leur adresse, sans restriction supplémentaire. Les utilisateurs s'engagent à signaler rapidement toute erreur dans les données à la Ville et à l'indemniser. La Ville peut annuler la licence sans préavis."
   non_endorsement:
     en: "transitstats.ca is independent of the City of Mississauga and MiWay. Neither sponsors nor endorses transitstats.ca."
     fr: "transitstats.ca est indépendant de la Ville de Mississauga et de MiWay. Aucun de ces organismes ne commandite ni n'approuve transitstats.ca."
