@@ -1,0 +1,92 @@
+{
+  "schema_version": 2,
+  "provider_id": "gotransit",
+  "rendered_utc": "2026-12-25T16:22:01.179Z",
+  "source": {
+    "pmtiles_url": "/data/v1/gotransit/static/basemap/gotransit.pmtiles",
+    "sha256": "5be3d38d814c70c455b979a7e62e5f4005767f9022e0445da6ce9abf0861d5e5",
+    "bytes": 410786048,
+    "bounds": [
+      -81.8,
+      42.45,
+      -77.45,
+      45.05
+    ],
+    "osm_updated_utc": "2026-12-24T04:00:00Z",
+    "attribution": "c OpenStreetMap contributors, c Protomaps",
+    "min_zoom": 0,
+    "max_zoom": 15
+  },
+  "reproduced_with": {
+    "playwright_core_version": "1.62.0",
+    "chromium_version": "151.0.7922.34"
+  },
+  "render_inputs": [
+    {
+      "path": "browser-toolchain.json",
+      "sha256": "e20c01b5a24b2f71e495edd72c931a5914ea7ec2c8d449a753744e6c18ea27b7"
+    },
+    {
+      "path": "scripts/build-map-posters.ts",
+      "sha256": "aa1c632a6ca8d6ab3d6e7aa24e62dc0a3b204f0fd5a7a127a422ad1cd41e1423"
+    },
+    {
+      "path": "src/lib/components/map/basemap.ts",
+      "sha256": "097cf480c31eaa7b355dc5bd47d786a09756c78d1b8048fe04af3673af4aca53"
+    },
+    {
+      "path": "src/lib/components/map/mapGlyphs.ts",
+      "sha256": "a6acb072be99be958e1ff79d19e41b073cdf6ad8eda904c293ebefaf1ab0b598"
+    },
+    {
+      "path": "src/lib/components/map/viewport.ts",
+      "sha256": "5ccee1e270403c8221629836e2c08002e1c69eb32d63ecf28358d3c66c1ffa7d"
+    },
+    {
+      "path": "src/lib/features/map/mapCameraFraming.ts",
+      "sha256": "103d882be5f71406a38510a99eed813947812bb56bb4f83fe66df77c54810da3"
+    },
+    {
+      "path": "../db/config/providers/gotransit.yaml#posters",
+      "sha256": "914968e554a431d994d8c89c8448cbe18ab0fecc79bec8204949f0b5a5d66671"
+    }
+  ],
+  "posters": [
+    {
+      "filename": "basemap-gotransit-dark-mobile-5be3d38d814c.avif",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 13653,
+      "sha256": "cc035b85ff6c3a03aaea52a07da273f4d33150d92f325f75b1669eaf58bb9130"
+    },
+    {
+      "filename": "basemap-gotransit-dark-desktop-5be3d38d814c.avif",
+      "theme": "dark",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 46365,
+      "sha256": "0b40add92c4c3d1aae495358ddb5754d47884733bd920cb74d33d2709942fa27"
+    },
+    {
+      "filename": "basemap-gotransit-light-mobile-5be3d38d814c.avif",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 15191,
+      "sha256": "36e87f5ba0010de83f9c835e36b6332f82d94d7a5e107cff0240a18754b5370c"
+    },
+    {
+      "filename": "basemap-gotransit-light-desktop-5be3d38d814c.avif",
+      "theme": "light",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 51574,
+      "sha256": "716e46105b7da9c115279095d1ad8a8e2ef32e45eb3126e4673833fd698be8fd"
+    }
+  ]
+}

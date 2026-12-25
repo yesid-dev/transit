@@ -1,0 +1,92 @@
+{
+  "schema_version": 2,
+  "provider_id": "burlington",
+  "rendered_utc": "2026-12-25T16:22:44.439Z",
+  "source": {
+    "pmtiles_url": "/data/v1/burlington/static/basemap/burlington.pmtiles",
+    "sha256": "27b8750fef91b69252b95bf4587d43b25a3c6a03c26a05bf8c03a7e68e2c62ca",
+    "bytes": 159655445,
+    "bounds": [
+      -80.6,
+      42.9,
+      -79,
+      43.9
+    ],
+    "osm_updated_utc": "2026-12-24T04:00:00Z",
+    "attribution": "c OpenStreetMap contributors, c Protomaps",
+    "min_zoom": 0,
+    "max_zoom": 15
+  },
+  "reproduced_with": {
+    "playwright_core_version": "1.62.0",
+    "chromium_version": "151.0.7922.34"
+  },
+  "render_inputs": [
+    {
+      "path": "browser-toolchain.json",
+      "sha256": "e20c01b5a24b2f71e495edd72c931a5914ea7ec2c8d449a753744e6c18ea27b7"
+    },
+    {
+      "path": "scripts/build-map-posters.ts",
+      "sha256": "aa1c632a6ca8d6ab3d6e7aa24e62dc0a3b204f0fd5a7a127a422ad1cd41e1423"
+    },
+    {
+      "path": "src/lib/components/map/basemap.ts",
+      "sha256": "097cf480c31eaa7b355dc5bd47d786a09756c78d1b8048fe04af3673af4aca53"
+    },
+    {
+      "path": "src/lib/components/map/mapGlyphs.ts",
+      "sha256": "a6acb072be99be958e1ff79d19e41b073cdf6ad8eda904c293ebefaf1ab0b598"
+    },
+    {
+      "path": "src/lib/components/map/viewport.ts",
+      "sha256": "5ccee1e270403c8221629836e2c08002e1c69eb32d63ecf28358d3c66c1ffa7d"
+    },
+    {
+      "path": "src/lib/features/map/mapCameraFraming.ts",
+      "sha256": "103d882be5f71406a38510a99eed813947812bb56bb4f83fe66df77c54810da3"
+    },
+    {
+      "path": "../db/config/providers/burlington.yaml#posters",
+      "sha256": "a399ea3001039f34e7e0cb7ec27c029a5fd19c77c44141250fcb5a4ba2d34675"
+    }
+  ],
+  "posters": [
+    {
+      "filename": "basemap-burlington-dark-mobile-27b8750fef91.avif",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 24649,
+      "sha256": "e59178aadbba17705d8ae24d90750991283832447ceff3cd18b3775329217f98"
+    },
+    {
+      "filename": "basemap-burlington-dark-desktop-27b8750fef91.avif",
+      "theme": "dark",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 40029,
+      "sha256": "d4453db45b3837952ff45e873b172e912a5a23f5222d4ac8a177730e464cc15b"
+    },
+    {
+      "filename": "basemap-burlington-light-mobile-27b8750fef91.avif",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 28960,
+      "sha256": "3a786e2ff435c03ac1e846e500f8a8da50814095a504cb6af8ca8ed512a89217"
+    },
+    {
+      "filename": "basemap-burlington-light-desktop-27b8750fef91.avif",
+      "theme": "light",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 45838,
+      "sha256": "5f84327161a91e3f37ea630285ab66c8bd5cb82598b2deef7bdf082014ac058d"
+    }
+  ]
+}

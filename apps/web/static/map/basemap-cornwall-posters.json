@@ -1,0 +1,92 @@
+{
+  "schema_version": 2,
+  "provider_id": "cornwall",
+  "rendered_utc": "2026-12-25T16:22:58.769Z",
+  "source": {
+    "pmtiles_url": "/data/v1/cornwall/static/basemap/cornwall.pmtiles",
+    "sha256": "9919b47da726999c0271a178c7cf4534f748114982f10c46d41385320384fc69",
+    "bytes": 58013428,
+    "bounds": [
+      -75.6,
+      44.6,
+      -73.9,
+      45.5
+    ],
+    "osm_updated_utc": "2026-12-24T04:00:00Z",
+    "attribution": "c OpenStreetMap contributors, c Protomaps",
+    "min_zoom": 0,
+    "max_zoom": 15
+  },
+  "reproduced_with": {
+    "playwright_core_version": "1.62.0",
+    "chromium_version": "151.0.7922.34"
+  },
+  "render_inputs": [
+    {
+      "path": "browser-toolchain.json",
+      "sha256": "e20c01b5a24b2f71e495edd72c931a5914ea7ec2c8d449a753744e6c18ea27b7"
+    },
+    {
+      "path": "scripts/build-map-posters.ts",
+      "sha256": "aa1c632a6ca8d6ab3d6e7aa24e62dc0a3b204f0fd5a7a127a422ad1cd41e1423"
+    },
+    {
+      "path": "src/lib/components/map/basemap.ts",
+      "sha256": "097cf480c31eaa7b355dc5bd47d786a09756c78d1b8048fe04af3673af4aca53"
+    },
+    {
+      "path": "src/lib/components/map/mapGlyphs.ts",
+      "sha256": "a6acb072be99be958e1ff79d19e41b073cdf6ad8eda904c293ebefaf1ab0b598"
+    },
+    {
+      "path": "src/lib/components/map/viewport.ts",
+      "sha256": "5ccee1e270403c8221629836e2c08002e1c69eb32d63ecf28358d3c66c1ffa7d"
+    },
+    {
+      "path": "src/lib/features/map/mapCameraFraming.ts",
+      "sha256": "103d882be5f71406a38510a99eed813947812bb56bb4f83fe66df77c54810da3"
+    },
+    {
+      "path": "../db/config/providers/cornwall.yaml#posters",
+      "sha256": "fcd522582b58a2b5074d34e3cde42c7f7b1d859c4f20babb979b266b2feb3577"
+    }
+  ],
+  "posters": [
+    {
+      "filename": "basemap-cornwall-dark-mobile-9919b47da726.avif",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 16986,
+      "sha256": "f4ec3ef3e6157dbce062714e4bf42d0f88468dbba1befa29bc46b5154b92a3d5"
+    },
+    {
+      "filename": "basemap-cornwall-dark-desktop-9919b47da726.avif",
+      "theme": "dark",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 49301,
+      "sha256": "3f1c8f4c0678e7a12b040789e2770629f204a54a53a6fe1269c7e058287778f7"
+    },
+    {
+      "filename": "basemap-cornwall-light-mobile-9919b47da726.avif",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 18623,
+      "sha256": "fbd6b696fd7e8f6a567ea05f0b4afaddf774fda49a11a944f25b582cfb0bf0ae"
+    },
+    {
+      "filename": "basemap-cornwall-light-desktop-9919b47da726.avif",
+      "theme": "light",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 55200,
+      "sha256": "9de893d96cbccfcab90da6bffd79577566dddec0805ffed6b03de86536d6965b"
+    }
+  ]
+}
