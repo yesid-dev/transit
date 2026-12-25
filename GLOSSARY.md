@@ -1,4 +1,4 @@
-# Transit
+# transitstats.ca
 
 A public dashboard that tells riders how reliable their transit service is, from live feeds and published history.
 
@@ -89,11 +89,11 @@ What a rider can trust about a feed family right now: not tracked, never loaded,
 _Avoid_: degraded, freshness
 
 **Whose gap**:
-Who a late or missing value is owed to. The agency's only when the live answer says its source failed: it published a file that could not be read, or its feed did not answer. Transit's when Transit could not read its own capture or the page could not refresh. Otherwise unknown, and no one is blamed.
+Who a late or missing value is owed to. The agency's only when the live answer says its source failed: it published a file that could not be read, or its feed did not answer. That of transitstats.ca when it could not read its own capture or the page could not refresh. Otherwise unknown, and no one is blamed.
 _Avoid_: fault, blame, outage owner
 
 **Capture coverage**:
-The share of a period during which Transit held a fresh, usable copy of a feed. It describes Transit's own capture, not the agency's service. Screens do not say capture: they say data received (FR _données reçues_).
+The share of a period during which transitstats.ca held a fresh, usable copy of a feed. It describes the capture of transitstats.ca, not the agency's service. Screens do not say capture: they say data received (FR _données reçues_).
 _Avoid_: uptime, feed health (that is the live state)
 
 **Publication age**:
@@ -163,7 +163,7 @@ A scheduled trip the agency announced it would not run.
 _Avoid_: dropped trip, deleted trip
 
 **Missing trip** (FR _trajet manquant_):
-A trip scheduled on a past service day that never appeared in the agency's live data and was not announced as cancelled, counted only when Transit was watching.
+A trip scheduled on a past service day that never appeared in the agency's live data and was not announced as cancelled, counted only when transitstats.ca was watching.
 _Avoid_: silent trip (that is the live state), ghost bus, no-show
 
 **Not reporting**:
@@ -171,7 +171,7 @@ A vehicle that has sent no report for 150 seconds or more, plus its provider's s
 _Avoid_: silent vehicle, stale vehicle, offline
 
 **Source lag**:
-How much older than its publication time a provider's live data already is when Transit captures it, declared per provider (`live_source_lag_seconds`). It extends how long Estimated positions keep moving and when a vehicle counts as Not reporting.
+How much older than its publication time a provider's live data already is when transitstats.ca captures it, declared per provider (`live_source_lag_seconds`). It extends how long Estimated positions keep moving and when a vehicle counts as Not reporting.
 _Avoid_: delay (delay is schedule adherence), latency
 
 **Line without live data**:
@@ -179,7 +179,7 @@ A line its provider declares publishes no vehicle positions, such as a metro lin
 _Avoid_: dead line, offline line
 
 **Not measured** (FR _non mesuré_):
-A figure Transit could not compute because its own capture or schedule record was incomplete for that day, line or trip. Never shown as zero or as failed service.
+A figure transitstats.ca could not compute because its own capture or schedule record was incomplete for that day, line or trip. Never shown as zero or as failed service.
 _Avoid_: no data, unknown
 
 **Out-of-service vehicle**:
@@ -195,7 +195,7 @@ The lower and upper bounds sent with a ranked reading. They express uncertainty 
 _Avoid_: reconstructed count, guaranteed range
 
 **Not published** (FR _non publié_):
-A field or signal the agency's published feed omits altogether, such as GTFS `block_id` on a provider that does not publish blocks. Distinguished from Not measured (an incomplete Transit capture) and Not tracked (an older clean edition that predates the field).
+A field or signal the agency's published feed omits altogether, such as GTFS `block_id` on a provider that does not publish blocks. Distinguished from Not measured (an incomplete transitstats.ca capture) and Not tracked (an older clean edition that predates the field).
 _Avoid_: missing data, zero
 
 **Declared French form** (FR _forme française déclarée_):
@@ -203,7 +203,7 @@ A city's or network's name with the French preposition and article it takes afte
 _Avoid_: guessed article, vowel test
 
 **Threshold explorer** (FR _explorateur de seuils_):
-An interactive check on the Record page that re-bins a line or network's published `delay_distribution` under alternate early/late limits and optionally counts announced cancelled stops as late, while keeping Transit's canonical `-1 to +5 min` headline separate.
+An interactive check on the Record page that re-bins a line or network's published `delay_distribution` under alternate early/late limits and optionally counts announced cancelled stops as late, while keeping the canonical `-1 to +5 min` headline of transitstats.ca separate.
 _Avoid_: custom OTP, alternate standard
 
 **Schedule change diff** (FR _comparaison d'horaires_):
