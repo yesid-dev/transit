@@ -5,8 +5,9 @@ import type { PageServerLoad } from './$types';
 import { canonicalDetailTabLocation } from '#lib/site/detailTabs.ts';
 import { subjectPicture } from '#lib/server/cityPicture.ts';
 import { loadStopRecord } from '#lib/server/stopRecord.ts';
-import { archivedIdentity, validStopId, type EntityIdentity } from '#lib/server/entityIdentity.ts';
-import { withinBootBudget } from '#lib/server/timetable.ts';
+import { validStopId } from '#lib/server/entityIdentity.ts';
+import { confirmedHere, confirmInBudget, listedIdentity } from '#lib/server/lateIdentity.ts';
+import { lateScheduleEdition } from '#lib/server/timetable.ts';
 import { frameClock, parseAnswerFrameState } from '#lib/site/frameState.ts';
 import { stopFrameView, stopViewHref } from '#lib/site/stopFrame.ts';
 import {
@@ -51,26 +52,33 @@ export const load: PageServerLoad = async (event) => {
 	const answerFrame = !frameLive ? parseAnswerFrameState(url.searchParams, clock) : null;
 	const period = answerFrame?.period ?? null;
 	const scope = { city: providerId, visitorIp: event.request.headers.get('cf-connecting-ip') };
-	let stopIdentity: Promise<EntityIdentity> | undefined;
-	if (!scheduledStop) {
-		const identity = schedule && archivedIdentity('stop', id, clock, scope);
-		const fast = identity ? await withinBootBudget(identity, started) : 'unconfirmed';
-		if (fast === 'missing') {
-			error(404, {
-				code: 'STOP_NOT_FOUND',
-				message: lang === 'fr' ? 'Cet arrêt est introuvable.' : 'This stop could not be found.',
-			});
-		}
-		if (fast === 'unconfirmed')
-			error(
-				503,
-				lang === 'fr'
-					? 'Transit n’a pas pu charger cet arrêt pour le moment.'
-					: 'Transit could not load this stop right now.',
-				{ code: 'TEMPORARILY_UNAVAILABLE' },
+	const subject = scheduledStop
+		? null
+		: await confirmInBudget(
+				listedIdentity(
+					{ kind: 'stop', id },
+					clock,
+					scope,
+					schedule,
+					lateScheduleEdition(event.request),
+				),
+				started,
+				period,
+				clock,
 			);
-		if (identity && fast === undefined) stopIdentity = identity;
-	}
+	if (subject?.state === 'missing')
+		error(404, {
+			code: 'STOP_NOT_FOUND',
+			message: lang === 'fr' ? 'Cet arrêt est introuvable.' : 'This stop could not be found.',
+		});
+	// Not confirmed yet: the page is drawn at once and its readings wait for the stop.
+	const confirming = subject?.state === 'pending' ? subject.confirming : undefined;
+	const confirmed = confirming && confirmedHere(confirming.identity);
+	/** A live reading, asked once the page may draw it. */
+	const whenShown = <T>(ask: () => Promise<T>) =>
+		streamed(
+			(confirmed ? confirmed.then((shown) => (shown ? ask() : null)) : ask()).catch(() => null),
+		);
 	return readyAnswers({
 		seed: { id, name: name || id },
 		stopCode: scheduledStop?.code,
@@ -86,7 +94,7 @@ export const load: PageServerLoad = async (event) => {
 		realTime: linesHaveRealTime(provider, servedBy),
 		mapPicture: subjectPicture(provider, scheduledStop ? [scheduledStop] : []),
 		...(name ? { seoTitle: stopPageTitle(stopDisplayName(name), scheduledStop?.code, lang) } : {}),
-		stopIdentity,
+		confirming,
 		record: period
 			? loadStopRecord(
 					{
@@ -97,19 +105,17 @@ export const load: PageServerLoad = async (event) => {
 					},
 					id,
 					undefined,
-					stopIdentity,
+					confirmed,
 				)
 			: null,
 		capture:
 			live && (hasAlerts || (tripUpdatesPublished && !scheduleOnly))
-				? streamed(fetchCaptureSnapshot(providerId, signal, event.fetch).catch(() => null))
+				? whenShown(() => fetchCaptureSnapshot(providerId, signal, event.fetch))
 				: null,
 		trips:
 			live && tripUpdatesPublished && !scheduleOnly
-				? streamed(
-						fetchCaptureTripScope(providerId, { kind: 'stop', id }, signal, event.fetch).catch(
-							() => null,
-						),
+				? whenShown(() =>
+						fetchCaptureTripScope(providerId, { kind: 'stop', id }, signal, event.fetch),
 					)
 				: null,
 	});

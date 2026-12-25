@@ -1,0 +1,77 @@
+import type { LineId, StopId } from '../../../../../contracts/v2.ts';
+import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
+import type { DateWindow } from '#lib/record/window.ts';
+import type { FrameClock } from '#lib/site/frameState.ts';
+import type { EngineResult } from './engine.ts';
+import { archivedIdentity, type EntityIdentity, type IdentityScope } from './entityIdentity.ts';
+import { withinBootBudget } from './timetable.ts';
+
+export interface KnownIdentity {
+	state: 'available' | 'missing';
+	/** The page was built without something that has arrived since: the browser loads it again. */
+	refresh?: true;
+}
+
+/**
+ * Whether a page's subject exists, as one of the page's readings: "not known yet" is a busy
+ * reading, so the page waits for it and asks it again as it does for any other.
+ */
+export type IdentityReading = EngineResult<KnownIdentity>;
+
+/** The part of a page's data that says its subject is still being confirmed. */
+export interface Confirming extends DateWindow {
+	identity: Promise<IdentityReading>;
+}
+
+export function identityReading(state: EntityIdentity, refresh = false): IdentityReading {
+	if (state === 'unconfirmed') return { kind: 'busy' };
+	return { kind: 'answer', answer: { state, ...(refresh ? { refresh } : {}) } };
+}
+
+type Listed = { kind: 'line'; id: LineId } | { kind: 'stop'; id: StopId };
+
+/**
+ * A line or a stop the page did not find in a timetable. With the current timetable in hand the
+ * Record decides. Without it, the timetable still on its way decides first: until it has been
+ * read, an ID the Record does not hold may still be a new one, so it is never called missing.
+ */
+export async function listedIdentity(
+	entity: Listed,
+	clock: FrameClock,
+	scope: IdentityScope,
+	current: Pick<ScheduleEdition, 'routes' | 'stops'> | null | undefined,
+	late?: Promise<ScheduleEdition | null>,
+): Promise<IdentityReading> {
+	const arrived = current ? null : ((await late) ?? null);
+	const edition = current ?? arrived;
+	const listed = entity.kind === 'line' ? edition?.routes : edition?.stops;
+	const state = listed?.some(({ id }) => id === entity.id)
+		? 'available'
+		: entity.kind === 'line'
+			? await archivedIdentity('line', entity.id, clock, scope)
+			: await archivedIdentity('stop', entity.id, clock, scope);
+	if (state === 'missing' && !edition) return identityReading('unconfirmed');
+	return identityReading(state, state === 'available' && arrived !== null);
+}
+
+/**
+ * What the page knows of its subject when the boot budget ends. Anything a reload a moment later
+ * would settle comes back as `confirming`: the page is drawn at once and waits for it.
+ */
+export async function confirmInBudget(
+	reading: Promise<IdentityReading>,
+	started: number,
+	period: DateWindow | null,
+	clock: FrameClock,
+): Promise<{ state: KnownIdentity['state'] } | { state: 'pending'; confirming: Confirming }> {
+	const early = await withinBootBudget(reading, started);
+	if (early?.kind === 'answer' && !early.answer.refresh) return { state: early.answer.state };
+	const { from, to } = period ?? { from: clock.today, to: clock.today };
+	return { state: 'pending', confirming: { from, to, identity: reading } };
+}
+
+/** Whether the page being served may draw its subject, once its reading settles. */
+export async function confirmedHere(reading: Promise<IdentityReading>): Promise<boolean> {
+	const result = await reading;
+	return result.kind === 'answer' && result.answer.state === 'available' && !result.answer.refresh;
+}

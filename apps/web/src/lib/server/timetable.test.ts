@@ -47,6 +47,35 @@ it('starts the catalogue and timetable together and applies a single cold boot b
 	await expect(firstDraw).resolves.toBeNull();
 });
 
+it('hands a page the timetable that lands after the boot budget, without another read', async () => {
+	const schedule = Promise.withResolvers<unknown>();
+	query.mockImplementation(({ path }) =>
+		path === '/cities' ? Promise.resolve(answer(catalog)) : schedule.promise,
+	);
+	const boot = readTimetable(options);
+	await boot.loadCatalog();
+	const firstDraw = boot.loadEdition(DEMO);
+	await vi.advanceTimersByTimeAsync(1500);
+	await expect(firstDraw).resolves.toBeNull();
+	const late = boot.lateEdition(DEMO);
+	schedule.resolve(answer({ schedule: edition }));
+	await expect(late).resolves.toBe(edition);
+	expect(query.mock.calls.filter(([{ path }]) => path === '/demo/schedule-index')).toHaveLength(1);
+	// The server keeps it: the next request is drawn with it at once.
+	await expect(readTimetable(options).loadEdition(DEMO)).resolves.toBe(edition);
+});
+
+it('stops waiting for a timetable read that never settles', async () => {
+	query.mockImplementation(({ path }) =>
+		path === '/cities' ? Promise.resolve(answer(catalog)) : new Promise(() => {}),
+	);
+	const boot = readTimetable(options);
+	await boot.loadCatalog();
+	const late = boot.lateEdition(DEMO);
+	await vi.advanceTimersByTimeAsync(20_000);
+	await expect(late).resolves.toBeNull();
+});
+
 it('keeps the checked timetable through ordinary requests and during a revision refresh', async () => {
 	const newEdition = { ...edition, date: '2026-11-23' };
 	const refresh = Promise.withResolvers<unknown>();

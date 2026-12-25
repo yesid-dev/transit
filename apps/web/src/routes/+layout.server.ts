@@ -57,7 +57,11 @@ export const load: LayoutServerLoad = async (event) => {
 	const schedule =
 		needsSchedule && selection.provider ? await timetable.loadEdition(selection.providerId) : null;
 	// Page loaders that need the whole timetable (Overview, Stops, Rankings) read it after parent().
-	if (needsSchedule) rememberRequestEdition(event.request, schedule);
+	// A detail page can still wait for a read the layout gave up on, after its first byte.
+	if (needsSchedule)
+		rememberRequestEdition(event.request, schedule, () =>
+			timetable.lateEdition(selection.providerId),
+		);
 	const v1 =
 		loadSnapshots && selection.provider
 			? captureContext(selection.provider, lang, schedule, questionProxyOrigin())

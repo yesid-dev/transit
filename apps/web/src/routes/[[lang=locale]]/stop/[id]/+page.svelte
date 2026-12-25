@@ -1,8 +1,8 @@
 <script lang="ts">
-	import type { Awaitable } from '#lib/site/ready.ts';
 	import { page } from '$app/state';
-	import { ErrorPage, Surface } from '@yesid/ui/layout';
+	import { Surface } from '@yesid/ui/layout';
 	import { getLocale, localizeHref } from '#lib/i18n/index.ts';
+	import ConfirmSubject from '#lib/features/record/ConfirmSubject.svelte';
 	import RecordAnswer from '#lib/features/record/RecordAnswer.svelte';
 	import RecordPending from '#lib/features/record/RecordPending.svelte';
 	import RecordScreen from '#lib/features/record/RecordScreen.svelte';
@@ -14,7 +14,6 @@
 	import { carryFrameState, frameHref } from '#lib/site/frameState.ts';
 	import { providerDisplayNames, publishedNetwork } from '#lib/site/providerDisplay.ts';
 	import { stopViewHref } from '#lib/site/stopFrame.ts';
-	import { errorPageCopy } from '#lib/site/errorPage.ts';
 	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 	import { uniqueLineLabels } from '#lib/site/lineOrder.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
@@ -78,19 +77,6 @@
 			label: locale === 'fr' ? 'Tous les arrêts' : 'All stops',
 		};
 	});
-	const missingCopy = errorPageCopy[locale].stopNotFound;
-	let confirmed = $state<Awaitable<'available' | 'missing' | 'unconfirmed'>>();
-	$effect(() => {
-		const identity = data.stopIdentity;
-		let active = true;
-		if (identity === undefined) return;
-		void Promise.resolve(identity).then((result) => {
-			if (active && result === 'available') confirmed = identity;
-		});
-		return () => {
-			active = false;
-		};
-	});
 	const archive = $derived(
 		data.outsideCurrentTimetable && stopRecord ? stopArchiveAvailability(stopRecord) : null,
 	);
@@ -119,70 +105,17 @@
 	{/if}
 {/snippet}
 
-<svelte:head>
-	{#if data.stopIdentity && confirmed !== data.stopIdentity}
-		<meta name="robots" content="noindex" />
-	{/if}
-</svelte:head>
-
-{#snippet identityStatus(unconfirmed = false)}
-	<Surface>
-		<RecordScreen>
-			<RecordGroup>
-				<ScreenTitle id="stop-title" title={stopLabel} {back} dot={false} />
-			</RecordGroup>
-			<div data-slot="screen-content">
-				<RecordGroup>
-					{#if unconfirmed}
-						<RecordAnswer
-							{locale}
-							value={null}
-							state="unknown"
-							sentence={locale === 'fr'
-								? 'Le bilan de cet arrêt est temporairement indisponible.'
-								: 'The record for this stop is temporarily unavailable.'}
-						>
-							{#snippet actions()}
-								<a
-									class="inline-flex min-h-11 items-center text-primary underline"
-									href={url.href}
-									data-sveltekit-reload
-								>
-									{locale === 'fr' ? 'Réessayer' : 'Try again'}
-								</a>
-							{/snippet}
-						</RecordAnswer>
-					{:else}
-						<RecordPending {locale} />
-					{/if}
-				</RecordGroup>
-			</div>
-		</RecordScreen>
-	</Surface>
-{/snippet}
-
-{#if data.stopIdentity}
-	{#await data.stopIdentity}
-		{@render identityStatus()}
-	{:then identity}
-		{#if identity === 'missing'}
-			<ErrorPage
-				status={404}
-				heading={missingCopy.heading}
-				body={missingCopy.body}
-				illustration="none"
-				suggestionsLabel={errorPageCopy[locale].suggestionsLabel}
-				suggestions={missingCopy.suggestions.map(({ href, label }) => ({
-					href: localizeHref(href, locale),
-					label,
-				}))}
-			/>
-		{:else if identity === 'unconfirmed'}
-			{@render identityStatus(true)}
-		{:else}
-			{@render stopContent()}
-		{/if}
-	{/await}
+{#if data.confirming}
+	<ConfirmSubject
+		kind="stop"
+		id={data.seed.id}
+		city={data.providerId}
+		confirming={data.confirming}
+		live={data.frameLive}
+		heading={{ id: 'stop-title', title: stopLabel, back }}
+	>
+		{@render stopContent()}
+	</ConfirmSubject>
 {:else}
 	{@render stopContent()}
 {/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ConfirmSubject from '#lib/features/record/ConfirmSubject.svelte';
 	import RecordScreen from '#lib/features/record/RecordScreen.svelte';
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
 	import { page } from '$app/state';
@@ -74,72 +75,94 @@
 	/>
 {/snippet}
 
-<Surface>
-	<RecordScreen>
-		{#if data.frameLive && data.outsideCurrentTimetable}
-			<RecordGroup class="gap-(--space-card-gap) py-(--space-card-gap)">
-				<div data-screen-intro>{@render heading()}</div>
-				<div data-slot="screen-content">
-					<div id="line-detail-profile" data-slot="screen-answer">
-						<RecordAnswer {locale} value={null} state="no_live_data" sentence={timetableNotice}>
-							{#snippet actions()}
-								<a
-									class="inline-flex min-h-11 items-center text-primary underline"
-									href={lineViewHref(url, 'record').href}
-								>
-									{locale === 'fr' ? 'Voir le bilan' : 'View record'}
-								</a>
-							{/snippet}
-						</RecordAnswer>
-					</div>
-				</div></RecordGroup
-			>
-		{:else if data.frameLive}
-			{#key data.capture ?? data.seed.id}
-				<LineLive
+{#if data.confirming}
+	<ConfirmSubject
+		kind="line"
+		id={data.seed.id}
+		city={data.providerId}
+		confirming={data.confirming}
+		live={data.frameLive}
+		heading={{
+			id: 'line-title',
+			title: lineRecordHeading(name, locale),
+			plate: name.number ?? undefined,
+			back,
+		}}
+	>
+		{@render content()}
+	</ConfirmSubject>
+{:else}
+	{@render content()}
+{/if}
+
+{#snippet content()}
+	<Surface>
+		<RecordScreen>
+			{#if data.frameLive && data.outsideCurrentTimetable}
+				<RecordGroup class="gap-(--space-card-gap) py-(--space-card-gap)">
+					<div data-screen-intro>{@render heading()}</div>
+					<div data-slot="screen-content">
+						<div id="line-detail-profile" data-slot="screen-answer">
+							<RecordAnswer {locale} value={null} state="no_live_data" sentence={timetableNotice}>
+								{#snippet actions()}
+									<a
+										class="inline-flex min-h-11 items-center text-primary underline"
+										href={lineViewHref(url, 'record').href}
+									>
+										{locale === 'fr' ? 'Voir le bilan' : 'View record'}
+									</a>
+								{/snippet}
+							</RecordAnswer>
+						</div>
+					</div></RecordGroup
+				>
+			{:else if data.frameLive}
+				{#key data.capture ?? data.seed.id}
+					<LineLive
+						{heading}
+						line={data.seed.id}
+						name={data.seed.name}
+						city={data.providerId}
+						{locale}
+						{url}
+						{operator}
+						timeZone={data.provider?.timezone ?? 'UTC'}
+						scheduleOnly={data.scheduleOnly}
+						knownLine={data.knownLine}
+						tracksVehicles={!vehicleTrackingDisabled(data.provider)}
+						hasAlerts={data.hasAlerts}
+						mainStops={data.mainStops}
+						realTime={data.realTime}
+						mapPicture={data.mapPicture}
+						capture={data.capture}
+						trips={data.trips}
+						{record}
+						stopNames={data.stopNames}
+						headsigns={data.directionHeadsigns}
+						predictionHeadsigns={data.predictionHeadsigns}
+					/>
+				{/key}
+			{:else if record}
+				<LineRecord
 					{heading}
-					line={data.seed.id}
 					name={data.seed.name}
-					city={data.providerId}
+					scheduleOnly={data.scheduleOnly}
 					{locale}
 					{url}
-					{operator}
-					timeZone={data.provider?.timezone ?? 'UTC'}
-					scheduleOnly={data.scheduleOnly}
-					knownLine={data.knownLine}
-					tracksVehicles={!vehicleTrackingDisabled(data.provider)}
-					hasAlerts={data.hasAlerts}
-					mainStops={data.mainStops}
+					{record}
+					headsigns={data.directionHeadsigns}
+					stopNames={data.stopNames}
+					stopCodes={data.stopCodes}
+					stops={data.schedule?.stops ?? []}
 					realTime={data.realTime}
 					mapPicture={data.mapPicture}
-					capture={data.capture}
-					trips={data.trips}
-					{record}
-					stopNames={data.stopNames}
-					headsigns={data.directionHeadsigns}
-					predictionHeadsigns={data.predictionHeadsigns}
+					{operator}
 				/>
-			{/key}
-		{:else if record}
-			<LineRecord
-				{heading}
-				name={data.seed.name}
-				scheduleOnly={data.scheduleOnly}
-				{locale}
-				{url}
-				{record}
-				headsigns={data.directionHeadsigns}
-				stopNames={data.stopNames}
-				stopCodes={data.stopCodes}
-				stops={data.schedule?.stops ?? []}
-				realTime={data.realTime}
-				mapPicture={data.mapPicture}
-				{operator}
-			/>
-		{:else}
-			<RecordGroup class="gap-(--space-card-gap) py-(--space-card-gap)"
-				>{@render heading()}</RecordGroup
-			>
-		{/if}
-	</RecordScreen>
-</Surface>
+			{:else}
+				<RecordGroup class="gap-(--space-card-gap) py-(--space-card-gap)"
+					>{@render heading()}</RecordGroup
+				>
+			{/if}
+		</RecordScreen>
+	</Surface>
+{/snippet}

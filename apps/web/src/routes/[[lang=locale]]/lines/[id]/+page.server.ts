@@ -1,7 +1,9 @@
 import { directionHeadsigns } from '#lib/features/lines/directions.ts';
 import { subjectPicture } from '#lib/server/cityPicture.ts';
 import { loadLineRecord, lineDirection } from '#lib/server/lineRecord.ts';
-import { lineIdentity, validLineId } from '#lib/server/entityIdentity.ts';
+import { validLineId } from '#lib/server/entityIdentity.ts';
+import { confirmedHere, confirmInBudget, listedIdentity } from '#lib/server/lateIdentity.ts';
+import { lateScheduleEdition } from '#lib/server/timetable.ts';
 import { detailNotFoundCopy } from '#lib/site/errorPage.ts';
 import { frameClock, parseAnswerFrameState, setFrameMode } from '#lib/site/frameState.ts';
 import { lineFrameView } from '#lib/site/lineFrame.ts';
@@ -22,6 +24,7 @@ import { uniqueDirectionHeadsigns } from '#lib/live/stopPrediction.ts';
 import { readyAnswers, streamed } from '#lib/server/readyAnswers.ts';
 
 export const load: PageServerLoad = async (event) => {
+	const started = performance.now();
 	const { url } = event;
 	const canonicalLocation = canonicalDetailTabLocation(url);
 	if (canonicalLocation) redirect(308, canonicalLocation);
@@ -51,18 +54,30 @@ export const load: PageServerLoad = async (event) => {
 	const knownLine = schedule?.routes.some((route) => route.id === id) ?? false;
 	const clock = frameClock(provider);
 	const visitorIp = event.request.headers.get('cf-connecting-ip');
-	if (!knownLine) {
-		const identity = await lineIdentity(id, clock, { city: providerId, visitorIp }, schedule);
-		if (identity === 'missing') missingLine();
-		if (identity !== 'available')
-			error(
-				503,
-				lang === 'fr'
-					? 'Transit n’a pas pu charger cette ligne pour le moment.'
-					: 'Transit could not load this line right now.',
-				{ code: 'TEMPORARILY_UNAVAILABLE' },
+	const { period, day_type, time_band } = parseAnswerFrameState(url.searchParams, clock);
+	const subject = knownLine
+		? null
+		: await confirmInBudget(
+				listedIdentity(
+					{ kind: 'line', id },
+					clock,
+					{ city: providerId, visitorIp },
+					schedule,
+					lateScheduleEdition(event.request),
+				),
+				started,
+				period,
+				clock,
 			);
-	}
+	if (subject?.state === 'missing') missingLine();
+	// Not confirmed yet: the page is drawn at once and its readings wait for the line.
+	const confirming = subject?.state === 'pending' ? subject.confirming : undefined;
+	const confirmed = confirming && confirmedHere(confirming.identity);
+	/** A live reading, asked once the page may draw it. */
+	const live = <T>(ask: () => Promise<T>) =>
+		streamed(
+			(confirmed ? confirmed.then((shown) => (shown ? ask() : null)) : ask()).catch(() => null),
+		);
 	const outsideCurrentTimetable = schedule != null && !knownLine;
 	const showLiveReadings = frameLive && !outsideCurrentTimetable;
 	const directory = createLineDirectory(schedule?.routes ?? null, {
@@ -84,15 +99,13 @@ export const load: PageServerLoad = async (event) => {
 				provider?.inputs.vehicle_positions === false &&
 				provider.inputs.trip_updates === false));
 	const stops = (schedule?.stops ?? []).filter((stop) => stop.routes?.includes(id));
-	const { period, day_type, time_band } = parseAnswerFrameState(url.searchParams, clock);
 	const canPredict = !!provider?.inputs.trip_updates && !scheduleOnly;
 	const capture =
 		showLiveReadings && !scheduleOnly && provider
-			? streamed(
-					fetchCaptureSnapshot(providerId, event.request.signal, event.fetch).catch(() => null),
-				)
+			? live(() => fetchCaptureSnapshot(providerId, event.request.signal, event.fetch))
 			: null;
 	return readyAnswers({
+		confirming,
 		seed: { id, name: name.label },
 		knownLine,
 		outsideCurrentTimetable,
@@ -126,6 +139,7 @@ export const load: PageServerLoad = async (event) => {
 								)
 							: undefined,
 						frameLive ? undefined : { day_type, time_band },
+						confirmed,
 					)
 				: null,
 		frameLive,
@@ -134,13 +148,13 @@ export const load: PageServerLoad = async (event) => {
 		mainStops: showLiveReadings && !scheduleOnly ? selectMainStops(stops, directions ?? []) : [],
 		trips:
 			showLiveReadings && canPredict
-				? streamed(
+				? live(() =>
 						fetchCaptureTripScope(
 							providerId,
 							{ kind: 'line', id },
 							event.request.signal,
 							event.fetch,
-						).catch(() => null),
+						),
 					)
 				: null,
 		hasAlerts: providerHasAlerts(provider),
