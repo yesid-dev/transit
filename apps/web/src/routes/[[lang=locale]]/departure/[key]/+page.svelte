@@ -84,7 +84,7 @@
 	const activeDay = $derived(
 		typeof data.day === 'string'
 			? data.day
-			: streamedDay?.source === data.day
+			: streamedDay && streamedDay.source === data.day
 				? streamedDay.value
 				: data.fallbackDay,
 	);
