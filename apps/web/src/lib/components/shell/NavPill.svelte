@@ -296,8 +296,8 @@
 		product="Transit"
 		href={home}
 		houseHref={YESID_HOUSE_LINK.href}
-		houseExternal
-		houseLabel={`yesid. ${navCopy.newTab}`}
+		houseStyle="display: none"
+		dividerStyle="display: none"
 		class="nav-product-brand"
 	/>
 {/snippet}
@@ -453,8 +453,10 @@
 		}
 	}
 
-	/* "yesid. | Transit" at every width, as on yesid.dev and in the wireframe: on phones the search
-	   is an icon button, which leaves the brand its room. */
+	/* The product name alone at every width: ProductBrand always renders the house mark and its
+	   divider, so their inline styles take both off the page, the Tab order and the accessibility
+	   tree. The footer carries the mark. Both toggles stay in the pill at every width, and on phones
+	   the search is an icon button, which keeps the pill on one row. */
 	:global(.nav-product-brand) {
 		flex-shrink: 0;
 		white-space: nowrap;

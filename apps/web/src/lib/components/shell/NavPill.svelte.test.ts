@@ -234,15 +234,20 @@ describe.each([
 });
 
 it.each([
-	['en', 'yesid. (opens in a new tab)', '/?provider=stm'],
-	['fr', 'yesid. (nouvel onglet)', '/fr?provider=stm'],
-] as const)('reads "yesid. | Transit" in the %s header', (locale, houseName, home) => {
+	['en', '/?provider=stm'],
+	['fr', '/fr?provider=stm'],
+] as const)('shows the product name alone in the %s header', (locale, home) => {
 	const view = render(NavPill, { props: { locale, providerId: 'stm' } });
 	const nav = view.getByRole('navigation', { name: navPillCopy[locale].nav });
-	const house = within(nav).getByRole('link', { name: houseName });
-	expect(house).toHaveAttribute('href', 'https://yesid.dev');
-	expect(house).toHaveAttribute('target', '_blank');
-	expect(within(nav).getByRole('link', { name: 'Transit' })).toHaveAttribute('href', home);
+	const name = within(nav).getByRole('link', { name: 'Transit' });
+	expect(name).toHaveAttribute('href', home);
+	expect(name).toHaveTextContent(/^Transit$/);
+	expect(name).not.toHaveAttribute('aria-label');
+	// The kit still renders the house mark and its divider. Neither shows, takes focus or is read.
+	expect(within(nav).queryByRole('link', { name: /yesid/i })).toBeNull();
+	const brand = name.closest('[data-slot="product-brand"]')!;
+	expect([...brand.children].filter((part) => part !== name)).toHaveLength(2);
+	for (const part of brand.children) if (part !== name) expect(part).not.toBeVisible();
 });
 
 it.each([

@@ -21,6 +21,19 @@ async function pillFits(pill: Locator) {
 	);
 }
 
+// The header shows the product name alone: the house mark and its divider take no room, and the
+// name starts where the brand does. A part that is not rendered cannot take focus or be read out.
+async function productNameAlone(pill: Locator) {
+	const brand = pill.locator('[data-slot="product-brand"]');
+	const name = brand.locator('[data-slot="product-brand-name"]');
+	await expect(name).toBeVisible();
+	await expect(brand.locator(':scope > *').filter({ visible: true })).toHaveCount(1);
+	await expect(pill.getByRole('link', { name: /yesid/i })).toHaveCount(0);
+	const [outer, inner] = [(await brand.boundingBox())!, (await name.boundingBox())!];
+	expect(Math.abs(inner.x - outer.x), 'room left where the mark was').toBeLessThanOrEqual(0.5);
+	expect(Math.abs(inner.width - outer.width), 'room beside the name').toBeLessThanOrEqual(0.5);
+}
+
 async function singleLine(label: Locator) {
 	expect(
 		await label.evaluate((element) => {
@@ -70,26 +83,21 @@ for (const [surface, path] of [
 				Math.max(...centers) - Math.min(...centers),
 				`${path} at ${width}px`,
 			).toBeLessThanOrEqual(1);
-			// "yesid. | Transit |": no brand word touches a divider, at the 320px floor too.
-			const gaps = await pill.evaluate((element) => {
-				const parts = [
-					'[data-slot="wordmark"]',
-					'.product-brand-divider',
-					'[data-slot="product-brand-name"]',
-				].map((selector) => element.querySelector(selector)!.getBoundingClientRect());
+			await productNameAlone(pill);
+			// "Transit |": the name does not touch the divider after it, at the 320px floor too.
+			const gap = await pill.evaluate((element) => {
+				const name = element
+					.querySelector('[data-slot="product-brand-name"]')!
+					.getBoundingClientRect();
 				const next = [...element.querySelectorAll('.nav-divider')]
 					.map((divider) => divider.getBoundingClientRect())
-					.find((box) => box.width > 0 && box.left >= parts[2]!.right);
-				return [
-					parts[1]!.left - parts[0]!.right,
-					parts[2]!.left - parts[1]!.right,
-					...(next ? [next.left - parts[2]!.right] : []),
-				];
+					.find((box) => box.width > 0 && box.left >= name.right);
+				return next ? next.left - name.right : null;
 			});
-			for (const gap of gaps)
-				expect(gap, `${path} brand gaps at ${width}px`).toBeGreaterThanOrEqual(
-					width < 340 ? 1.5 : 3.5,
-				);
+			expect(gap, `${path} divider after the name at ${width}px`).not.toBeNull();
+			expect(gap!, `${path} gap after the name at ${width}px`).toBeGreaterThanOrEqual(
+				width < 340 ? 1.5 : 3.5,
+			);
 		}
 		await info.attach('navbar-navigation', {
 			body: JSON.stringify(navigation),
@@ -128,7 +136,7 @@ async function menuLayout(page: Page) {
 
 // The owner also asked for uniform optical space on both sides of every navbar `|`. Measure the
 // visual ink-box edges (text glyphs, SVG icons, or bordered inputs) rather than 44px hit targets,
-// covering ProductBrand's divider, every .nav-divider, and .nav-network::before.
+// covering every .nav-divider and .nav-network::before.
 async function pillDividerGaps(page: Page) {
 	return page.evaluate(() => {
 		const isHidden = (element: Element | null): boolean => {
@@ -199,7 +207,7 @@ async function pillDividerGaps(page: Page) {
 					const children = Array.from(element.children);
 					if (step === 'previous') children.reverse();
 					for (const child of children) {
-						if (child.matches('.nav-divider, .product-brand-divider')) continue;
+						if (child.matches('.nav-divider')) continue;
 						const candidate = boundary(child, step);
 						if (candidate) return candidate;
 					}
@@ -211,7 +219,7 @@ async function pillDividerGaps(page: Page) {
 			const children = Array.from(element.children);
 			if (step === 'previous') children.reverse();
 			for (const child of children) {
-				if (child.matches('.nav-divider, .product-brand-divider')) continue;
+				if (child.matches('.nav-divider')) continue;
 				const candidate = boundary(child, step);
 				if (candidate) return candidate;
 			}
@@ -236,18 +244,14 @@ async function pillDividerGaps(page: Page) {
 			adjacentIconRight: boolean;
 		}> = [];
 
-		for (const divider of [...pill.querySelectorAll('.nav-divider, .product-brand-divider')].filter(
-			shown,
-		)) {
+		for (const divider of [...pill.querySelectorAll('.nav-divider')].filter(shown)) {
 			const box = divider.getBoundingClientRect();
 			const parent = divider.parentElement!;
 			const before = neighbour(divider, 'previous') ?? neighbour(parent, 'previous');
 			const after = neighbour(divider, 'next') ?? neighbour(parent, 'next');
 			const beforeInk = before ? inkBox(before) : null;
 			const afterInk = after ? inkBox(after) : null;
-			const splitSpace = divider.classList.contains('product-brand-divider')
-				? parseFloat(getComputedStyle(parent).columnGap) || 0
-				: parseFloat(getComputedStyle(divider).marginLeft) || 0;
+			const splitSpace = parseFloat(getComputedStyle(divider).marginLeft) || 0;
 			entries.push({
 				label: divider.className,
 				left: beforeInk ? box.left - beforeInk.right : null,
@@ -302,6 +306,7 @@ for (const locale of ['en', 'fr'] as const)
 			const pill = page.getByTestId('nav-pill');
 			await pillFits(pill);
 			await singleLine(pill.locator('[data-slot="product-brand-name"]'));
+			await productNameAlone(pill);
 
 			if (width >= 1024) {
 				// The kit places the city visually before moving its DOM node into desktop Tab order.
@@ -352,11 +357,8 @@ for (const locale of ['en', 'fr'] as const)
 			if (width < 1024) {
 				const search = pill.getByRole('button', { name: copy.searchAria.all, exact: true });
 				await targetFits(search, page);
-				// An icon button, as on yesid.dev: the brand keeps "yesid. | Transit" beside it.
+				// An icon button, as on yesid.dev: it leaves the product name its room.
 				await expect(search).toHaveText('');
-				await expect(
-					pill.locator('[data-slot="product-brand"] a[data-slot="wordmark"]'),
-				).toBeVisible();
 			} else if (width < 1280) {
 				// Beside the page links the search is the icon button that opens the sheet.
 				const search = pill.getByRole('button', { name: copy.searchAria.all, exact: true });
