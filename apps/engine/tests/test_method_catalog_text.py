@@ -6,6 +6,7 @@ import re
 
 from transit_engine import measures, ranking, schedule
 from transit_engine.measures.model import PRODUCT_NAME
+from transit_engine.measures.registry import FAMILIES
 
 
 def _all_catalog_prose(lang: str) -> list[tuple[str, str]]:
@@ -42,9 +43,11 @@ def test_catalog_has_no_internal_versions_or_jargon_in_en_and_fr() -> None:
 
 def test_catalog_names_the_product_by_its_public_name() -> None:
     prose = [item for lang in ("en", "fr") for item in _all_catalog_prose(lang)]
+    # The catalog leaves out a family's limits when each of its measures has its own.
+    prose += [(f"{family.id} family limits", text) for family in FAMILIES for text in family.limits]
     assert any(PRODUCT_NAME in text for _, text in prose)
-    # The web app would join such a sentence to the one before it.
-    later_sentence = re.compile(rf"[.!?]\s+{re.escape(PRODUCT_NAME)}")
+    # The web app would join such a sentence to the one before it, also across quotes and brackets.
+    later_sentence = re.compile(rf"[.!?][^\w,;:]+{re.escape(PRODUCT_NAME)}")
     for location, text in prose:
         assert not re.search(r"\bTransit\b", text), f"{location} has the old name: {text}"
         assert not later_sentence.search(text), f"{location} starts a sentence with it: {text}"

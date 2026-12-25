@@ -1408,16 +1408,16 @@ def test_long_range_matches_baseline(tmp_path: Path, monkeypatch: pytest.MonkeyP
     # The fixture spans two query batches, a DST transition, and one missing day.
     # Stop "first" (47.9% observed) is excluded for low coverage, not ranked.
     expected = {
-        "network": "a6d921e4a0d7bdcf516fb1ec284b8091c382c4d41dff76a2056455d948d04053",
-        "line": "c88180a29bcfba67eecd2bdf76c0c9fce9952302192ef90e9781f81a877fae88",
+        "network": "26ee533b817ab76fa70d6c0a7b8cb9ca3eb13a9d80af1e578a06c434d2ddce27",
+        "line": "9a677e204d5d598e8a886212a06d1d754994105cc8101002d941457ad77f262b",
         # The grid includes the service weekday CSV header, hours_covered, and revised method text.
-        "grid": "b71b776cf77e2a35ad9293d36285aade45ceb7086692b562712b8e7e07e1909c",
+        "grid": "14ceb6f147fb0caca2cd0aedd6c5fd1bccd0bb5384e404b6ef6894e25ef65d0e",
         # Delivery method text holds each French semicolon to its word.
-        "delivery": "1f875027b0914d5f5a9c52bf7bcf633738cf67e4e706ce5cf1bb34db9ac0f8d8",
+        "delivery": "60a27673cd1d7a4e374c56290b9c1374b432c42a8401a9feb6943c81cb0e491c",
         # The rankings leave out 21 November (no stop observed), like the network and line answers.
-        "line_rank": "18781c79267331a073090f5dada6df707253efc3f135d91f833682fc3a0a3edb",
-        "stop_rank": "d98d52ff7ddcb4b05ec48cc73940a1b356bd4fadbc8a0c70589ef4c70787279f",
-        "departure_rank": "253efef33265bdd23b28d30a69ea6b2a3913aa68410e5935c7a896e54b404df3",
+        "line_rank": "ffc54ce18e1872e18e14b0b60d7ef098e3da3defe8185adcdb44792e3f14a683",
+        "stop_rank": "d3278b5cbcaf8979f69842691e8939ab3588820cc64a6fe57d4e6d0475b42455",
+        "departure_rank": "81d1c04db819c0c6bfaaa98f8c24ec92d70db299600c9d456660b818603db734",
     }
     answers = _long_range_answers(tmp_path, monkeypatch)
     assert {
