@@ -802,7 +802,7 @@ describe('server HTML edge cache', () => {
 		['any other streamed page', undefined, 'no-store', null],
 	])('keeps the first byte of %s from being held back', async (_, waiting, control, encoding) => {
 		const cache = cacheHarness();
-		const request = event('https://transit.yesid.dev/vehicle/40067?frameMode=live', {
+		const request = event(`${DEFAULT_SITE_ORIGIN}/vehicle/40067?frameMode=live`, {
 			routeId: '/[[lang=locale]]/vehicle/[id]',
 			cache,
 		});
@@ -823,7 +823,7 @@ describe('server HTML edge cache', () => {
 
 	it('keeps a Live vehicle page that arrives whole at the edge and in the browser', async () => {
 		const cache = cacheHarness();
-		const request = event('https://transit.yesid.dev/vehicle/40067?frameMode=live', {
+		const request = event(`${DEFAULT_SITE_ORIGIN}/vehicle/40067?frameMode=live`, {
 			routeId: '/[[lang=locale]]/vehicle/[id]',
 			cache,
 		});
