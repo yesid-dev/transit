@@ -59,6 +59,8 @@ test("each web Worker keeps its own name, address, rate limiter and proxy", () =
   const routes = web.split("\nroutes = [\n")[1].split("\n]")[0];
   assert.match(routes, /pattern = "transit\.yesid\.dev\/\*", zone_name = "yesid\.dev"/);
   assert.match(routes, /pattern = "transitstats\.ca\/\*", zone_name = "transitstats\.ca"/);
+  // `wrangler dev` takes its host name from the first route, and the old one redirects.
+  assert.match(routes.match(/pattern = "([^"]+)"/)[1], /^transitstats\.ca\/\*$/);
   assert.doesNotMatch(routes, /transit1|custom_domain/);
   assert.match(
     web,

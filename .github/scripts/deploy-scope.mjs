@@ -8,6 +8,8 @@ import { customDomainOwner, workerMissing } from './worker-rollback.mjs';
 export const DEPLOY_TARGETS = Object.freeze({
 	production: Object.freeze({
 		origin: 'https://transitstats.ca',
+		// The address before this one. The same Worker sends its pages to the origin above.
+		retiredOrigin: 'https://transit.yesid.dev',
 		service: 'transit1-web',
 		worker: 'transit1-web',
 		dataOrigin: 'https://data.yesid.dev',

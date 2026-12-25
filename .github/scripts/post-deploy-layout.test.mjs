@@ -8,18 +8,33 @@ import {
   report,
   smoke,
   verifyDeployedSha,
+  verifyMainAddress,
   verifySitePolicy,
 } from "./post-deploy-layout.mjs";
 
 // A fake of both sites. `broken` names the site that misbehaves; a deploy must read only its own.
-function sites({ broken = null, relay = {}, extraHtml = "", header = {}, sitemap = {} } = {}) {
+function sites({ broken = null, relay = {}, extraHtml = "", header = {}, sitemap = {}, retired = {} } = {}) {
   const canonical = "https://transitstats.ca";
   const reads = [];
   const fetcher = async (url, options) => {
     const { origin, pathname, search } = new URL(url);
     reads.push(origin);
-    assert.equal(options.redirect, "error");
     assert.equal(options.headers["user-agent"], "Transit-site-probe");
+    if (origin === "https://transit.yesid.dev") {
+      assert.equal(options.redirect, "manual");
+      if (pathname === "/api/v1/kpis") return Response.json({}, { status: retired.kpis ?? 200 });
+      assert.equal(pathname + search, "/?provider=fixture&ref=policy");
+      const {
+        status = 302,
+        location = `${canonical}/${search}`,
+        cacheControl = "no-store",
+      } = retired;
+      return new Response(null, {
+        status,
+        headers: { ...(location && { location }), "cache-control": cacheControl },
+      });
+    }
+    assert.equal(options.redirect, "error");
     if (pathname === "/v2/cities") return Response.json({ default_provider: "fixture" });
     const indexable = origin === canonical;
     const site = indexable ? "production" : "staging";
@@ -50,13 +65,13 @@ function sites({ broken = null, relay = {}, extraHtml = "", header = {}, sitemap
 }
 
 test("each deploy checks only its own site's indexing and analytics policy", async () => {
-  for (const [target, origin, data] of [
-    ["production", "https://transitstats.ca", "https://data.yesid.dev"],
+  for (const [target, ...own] of [
+    ["production", "https://transitstats.ca", "https://transit.yesid.dev", "https://data.yesid.dev"],
     ["staging", "https://transit1.yesid.dev", "https://data1.yesid.dev"],
   ]) {
     const { fetcher, reads } = sites();
     await verifySitePolicy(target, fetcher);
-    assert.deepEqual([...new Set(reads)].sort(), [data, origin].sort(), target);
+    assert.deepEqual([...new Set(reads)].sort(), own.sort(), target);
   }
   await assert.rejects(verifySitePolicy("production", sites({ relay: { production: 404 } }).fetcher), /transitstats\.ca to return 400/);
   await assert.rejects(verifySitePolicy("staging", sites({ relay: { staging: 400 } }).fetcher), /transit1\.yesid\.dev to return 404/);
@@ -68,6 +83,86 @@ test("each deploy checks only its own site's indexing and analytics policy", asy
   await assert.rejects(verifySitePolicy("production", sites({ header: { production: "noindex" } }).fetcher), /Unexpected Transit indexing header/);
   await assert.rejects(verifySitePolicy("staging", sites({ sitemap: { staging: true } }).fetcher), /Unexpected Transit robots or sitemap policy/);
   await assert.rejects(verifySitePolicy("preview", sites().fetcher), /Invalid deployment target/);
+});
+
+test("a promotion checks that the old address sends the same page to the main one and keeps its data route", async () => {
+  const check = (retired) => verifySitePolicy("production", sites({ retired }).fetcher);
+  await check({});
+  await check({ status: 301 });
+  for (const [retired, message] of [
+    [{ status: 200, location: null }, /to redirect to the same page on https:\/\/transitstats\.ca, got 200 without a location/],
+    [{ status: 307 }, /got 307/],
+    [{ location: "https://transitstats.ca/" }, /got 302 https:\/\/transitstats\.ca\/$/],
+    [{ location: "https://transitstats.ca/?provider=fixture" }, /to redirect to the same page/],
+    [{ location: "https://evil.example/?provider=fixture&ref=policy" }, /to redirect to the same page/],
+    [{ location: "/?provider=fixture&ref=policy" }, /to redirect to the same page/],
+    [{ cacheControl: "public, max-age=3600" }, /to be no-store/],
+    [{ kpis: 503 }, /\/api\/v1\/kpis to return 200, got 503/],
+    [{ kpis: 302 }, /\/api\/v1\/kpis to return 200, got 302/],
+  ])
+    await assert.rejects(check(retired), message);
+  // Staging has no old address, so nothing there can fail it.
+  await verifySitePolicy("staging", sites({ retired: { status: 200, kpis: 503 } }).fetcher);
+});
+
+/** The main address as an ordinary visitor meets it: one answer for each path, in turn for each read. */
+function visitor(answers) {
+  const reads = [];
+  const fetcher = async (url, options) => {
+    const { origin, pathname } = new URL(url);
+    assert.equal(origin, "https://transitstats.ca");
+    assert.equal(options.redirect, "manual");
+    assert.match(options.headers["user-agent"], /^Mozilla\/5\.0 /);
+    assert.doesNotMatch(options.headers["user-agent"], /Transit-site-probe/);
+    reads.push(pathname);
+    const queue = answers[pathname];
+    const [status, location] = queue.length > 1 ? queue.shift() : queue[0];
+    if (!status) throw new TypeError("fetch failed");
+    return new Response(null, { status, headers: location ? { location } : {} });
+  };
+  return { fetcher, reads, sleep: async () => {} };
+}
+
+test("a web promotion goes ahead only when the main address keeps its own visitors", async () => {
+  const ok = [[200]];
+  for (const home of [
+    [200],
+    [307, "/?provider=stm"],
+    [308, "https://transitstats.ca/?provider=stm"],
+    // The check that meets visitors from outside Canada, and errors, are not a loop.
+    [403],
+    [503],
+    [523],
+  ]) {
+    const { fetcher, reads, sleep } = visitor({ "/": [home], "/fr": ok });
+    await verifyMainAddress(fetcher, { sleep });
+    assert.deepEqual(reads, ["/", "/fr"]);
+  }
+  const old = "https://transit.yesid.dev/?ref=radio&provider=octranspo";
+  const loop = /transitstats\.ca still forwards to the old address .*: turn its redirect rules off first\. Nothing was deployed$/;
+  for (const status of [301, 302, 307])
+    await assert.rejects(verifyMainAddress(visitor({ "/": [[status, old]], "/fr": ok }).fetcher), loop);
+  // French has a rule of its own, which can stay on when the other is off.
+  await assert.rejects(
+    verifyMainAddress(visitor({ "/": ok, "/fr": [[302, "https://transit.yesid.dev/fr?ref=radio"]] }).fetcher),
+    loop,
+  );
+  await assert.rejects(
+    verifyMainAddress(visitor({ "/": [[302, "https://www.transitstats.ca/"]], "/fr": ok }).fetcher),
+    /sends visitors to www\.transitstats\.ca; nothing was deployed/,
+  );
+});
+
+test("the main address check retries a network failure once, then stops the promotion", async () => {
+  const sleeps = [];
+  const sleep = async (ms) => void sleeps.push(ms);
+  const once = visitor({ "/": [[null], [200]], "/fr": [[200]] });
+  await verifyMainAddress(once.fetcher, { sleep });
+  assert.deepEqual(once.reads, ["/", "/", "/fr"]);
+  assert.deepEqual(sleeps, [5_000]);
+  const down = visitor({ "/": [[null]] });
+  await assert.rejects(verifyMainAddress(down.fetcher, { sleep }), /Cannot read https:\/\/transitstats\.ca\/ as a visitor; nothing was deployed/);
+  assert.deepEqual(down.reads, ["/", "/"]);
 });
 
 test("a broken production never blocks a staging fix, and a broken staging never fails a promotion", async () => {
@@ -194,6 +289,13 @@ function deployMock({ target, nextCommit }) {
   const service = indexable ? "transit1-web" : "transit-web-staging";
   return async (url, init = {}) => {
     const { origin, pathname, search } = new URL(url instanceof Request ? url.url : url);
+    if (indexable && origin === "https://transit.yesid.dev") {
+      if (pathname === "/api/v1/kpis") return Response.json({});
+      return new Response(null, {
+        status: 302,
+        headers: { location: `${webOrigin}${pathname}${search}`, "cache-control": "no-store" },
+      });
+    }
     if (origin === webOrigin) {
       if (pathname === "/health") {
         const headers = new Headers(init.headers);

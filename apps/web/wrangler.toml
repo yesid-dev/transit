@@ -11,9 +11,10 @@ workers_dev = false
 preview_urls = true
 
 routes = [
-  { pattern = "transit.yesid.dev/*", zone_name = "yesid.dev" },
-  # The same Worker answers on transitstats.ca. That zone's own rules decide what reaches it.
+  # First, because `wrangler dev` takes its host name from the first route: under the old one,
+  # the redirect would send a developer to the live site.
   { pattern = "transitstats.ca/*", zone_name = "transitstats.ca" },
+  { pattern = "transit.yesid.dev/*", zone_name = "yesid.dev" },
 ]
 
 [assets]

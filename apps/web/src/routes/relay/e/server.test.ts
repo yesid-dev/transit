@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { relayAnalyticsEvent } from '@yesid/analytics/relay';
 import wranglerConfig from '../../../../wrangler.toml?raw';
 
 const FIXTURE_ENV = {
@@ -103,6 +104,57 @@ describe('POST /relay/e', () => {
 		for (const page of ['https://transit.yesid.dev/lines/24', 'https://example.test/lines/24'])
 			expect((await call({ ...event, u: page }, 'https://transitstats.ca')).status).toBe(400);
 		expect(upstream).toHaveBeenCalledOnce();
+	});
+
+	it('changes only the site identifier in the request the package makes', async () => {
+		const upstream = vi.fn(async () => new Response('ok', { status: 202 }));
+		vi.stubGlobal('fetch', upstream);
+		await call({ ...pageview, r: 'https://referrer.example/path', p: { locale: 'en' } });
+		const [url, init] = upstream.mock.calls[0] as unknown as [string, RequestInit];
+		const { body, signal, ...sent } = init;
+		const event = { ...pageview, r: 'https://referrer.example/', p: { locale: 'en' } };
+
+		const packageFetch = vi.fn(async () => new Response('ok', { status: 202 }));
+		await relayAnalyticsEvent(
+			new Request('https://site.example/relay/e', {
+				method: 'POST',
+				headers: { 'User-Agent': 'Agent/1.0' },
+				body: JSON.stringify(event),
+			}),
+			{ domain: 'site.example', clientAddress: '203.0.113.7', fetch: packageFetch },
+		);
+		const [ownUrl, own] = packageFetch.mock.calls[0] as unknown as [string, RequestInit];
+		const { body: ownBody, signal: ownSignal, ...ownSent } = own;
+
+		expect(url).toBe(ownUrl);
+		expect(sent).toEqual(ownSent);
+		expect(sent).toEqual({
+			method: 'POST',
+			headers: {
+				'Content-Type': 'application/json',
+				'User-Agent': 'Agent/1.0',
+				'X-Forwarded-For': '203.0.113.7',
+			},
+			redirect: 'manual',
+		});
+		expect(signal).toBeInstanceOf(AbortSignal);
+		expect(ownSignal).toBeInstanceOf(AbortSignal);
+		expect(JSON.parse(body as string)).toEqual({
+			...JSON.parse(ownBody as string),
+			d: 'plausible-site.example',
+		});
+	});
+
+	it.each([
+		['https://transit.yesid.dev/lines?provider=stm', null],
+		['https://yesid.dev/blog', 'https://yesid.dev/'],
+		['https://transit.yesid.dev.example/', 'https://transit.yesid.dev.example/'],
+	])('reports the referrer %s as %s', async (r, reported) => {
+		const upstream = vi.fn(async () => new Response('ok', { status: 202 }));
+		vi.stubGlobal('fetch', upstream);
+		expect((await call({ ...pageview, r })).status).toBe(202);
+		const [, init] = upstream.mock.calls[0] as unknown as [string, RequestInit];
+		expect(JSON.parse(init.body as string).r).toBe(reported);
 	});
 
 	it('answers 400 to the empty event a deploy check sends', async () => {

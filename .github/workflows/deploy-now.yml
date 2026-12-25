@@ -162,6 +162,12 @@ jobs:
           TRANSIT_ALLOW_EMPTY_DEPLOYMENTS: ${{ steps.locked_scope.outputs.recovery }}
         run: node .github/scripts/worker-rollback.mjs capture
 
+      # The Worker sends transit.yesid.dev to transitstats.ca. It must not go out while that
+      # zone's own rules send visitors the other way.
+      - name: Check that the main address does not forward to the old one
+        if: steps.locked_scope.outputs.deploy_web == 'true'
+        run: node "$RUNNER_TEMP/transit-web-checks/.github/scripts/post-deploy-layout.mjs" address
+
       - name: Deploy production Worker
         id: deploy
         if: steps.locked_scope.outputs.deploy_web == 'true'

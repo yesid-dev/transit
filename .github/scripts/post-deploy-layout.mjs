@@ -91,13 +91,56 @@ export async function verifyDeployedSha(
   }
 }
 
+// The main address's redirect rules let Transit's own checks through, so this check is a browser.
+const BROWSER_USER_AGENT =
+  "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36";
+
+/**
+ * Before a production web deploy: the main address must not send an ordinary visitor elsewhere. The
+ * deployed Worker sends the retired address's visitors to the main one, so a rule there that still
+ * forwards to the retired address would pass them back and forth without end. English and French
+ * have a rule each. Only redirects are judged: an error or a challenge is not a loop, and stopping
+ * on one would block the promotion that repairs the site.
+ */
+export async function verifyMainAddress(
+  fetcher = fetch,
+  { sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {},
+) {
+  const { origin, retiredOrigin } = deployTarget("production");
+  const main = new URL(origin).hostname;
+  const read = (url) => fetcher(url, {
+    redirect: "manual",
+    signal: AbortSignal.timeout(20_000),
+    headers: { "user-agent": BROWSER_USER_AGENT, "cache-control": "no-cache" },
+  });
+  for (const path of ["/", "/fr"]) {
+    const url = `${origin}${path}`;
+    const response = await read(url).catch(async () => {
+      await sleep(5_000);
+      return read(url).catch(() => {
+        throw new Error(`Cannot read ${url} as a visitor; nothing was deployed`);
+      });
+    });
+    const location = response.headers.get("location");
+    if (response.status < 300 || response.status >= 400 || !location) continue;
+    const { hostname } = new URL(location, url);
+    if (hostname === new URL(retiredOrigin).hostname)
+      throw new Error(
+        `${main} still forwards to the old address (${url} answers ${response.status} to ${hostname}): turn its redirect rules off first. Nothing was deployed`,
+      );
+    if (hostname !== main)
+      throw new Error(`${url} sends visitors to ${hostname}; nothing was deployed`);
+  }
+}
+
 /**
  * The deployed site's own indexing and analytics policy. Each deploy checks only its own Worker
  * and data address, so a broken production never blocks a staging fix and a broken staging never
  * fails a healthy promotion. Production is indexable and relays analytics; staging is neither.
+ * Production also answers on the retired address, which must send its pages to the main one.
  */
 export async function verifySitePolicy(target, fetcher = fetch) {
-  const { origin, dataOrigin } = deployTarget(target);
+  const { origin, dataOrigin, retiredOrigin } = deployTarget(target);
   const indexable = target === "production";
   const request = (base, path, options = {}) => fetcher(`${base}${path}`, {
     redirect: "error",
@@ -147,6 +190,23 @@ export async function verifySitePolicy(target, fetcher = fetch) {
   });
   if (relay.status !== expected)
     throw new Error(`Expected analytics relay on ${origin} to return ${expected}, got ${relay.status}`);
+
+  if (!retiredOrigin) return;
+  const path = `/${query}&ref=policy`;
+  const [moved, kpis] = await Promise.all([
+    request(retiredOrigin, path, { redirect: "manual" }),
+    request(retiredOrigin, "/api/v1/kpis", { redirect: "manual" }),
+  ]);
+  const location = moved.headers.get("location");
+  if (![301, 302].includes(moved.status) || location !== `${origin}${path}`)
+    throw new Error(
+      `Expected ${retiredOrigin}${path} to redirect to the same page on ${origin}, got ${moved.status} ${location ?? "without a location"}`,
+    );
+  if (!/\bno-store\b/i.test(moved.headers.get("cache-control") ?? ""))
+    throw new Error(`Expected the redirect from ${retiredOrigin} to be no-store`);
+  // The brand site reads this data proxy route at its old address.
+  if (kpis.status !== 200)
+    throw new Error(`Expected ${retiredOrigin}/api/v1/kpis to return 200, got ${kpis.status}`);
 }
 
 export function report(
@@ -237,9 +297,10 @@ if (
       target: process.env.TRANSIT_DEPLOY_TARGET,
       waitForDomain: process.env.TRANSIT_WAIT_FOR_DOMAIN === "true",
     });
+  else if (process.argv[2] === "address") await verifyMainAddress();
   else if (process.argv[2] === "policy") await verifySitePolicy(process.env.TRANSIT_DEPLOY_TARGET);
   else if (process.argv[2] === "smoke")
     await smoke(process.env.TRANSIT_DEPLOY_TARGET, sourceSha(process.env));
   else if (process.argv[2] === "report") reportAttempt();
-  else throw new Error("Expected verify, policy, smoke, or report");
+  else throw new Error("Expected address, verify, policy, smoke, or report");
 }

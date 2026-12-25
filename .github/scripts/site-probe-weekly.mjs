@@ -1,11 +1,12 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { WEB_ORIGIN } from "../../apps/data-proxy/scripts/probe-v2.mjs";
+import { DEPLOY_TARGETS } from "./deploy-scope.mjs";
 
 export const WEEKLY_CRON = "37 10 * * 1";
 const TRANSIT_PAGES = ["/", "/fr", "/status", "/fr/status", "/map", "/fr/map"];
 // yesid.dev pages can link to the product on either address: the old one redirects to the main one.
-const RETIRED_HOST = "transit.yesid.dev";
+const RETIRED_HOST = new URL(DEPLOY_TARGETS.production.retiredOrigin).host;
 export const PRODUCT_HOSTS = [new URL(WEB_ORIGIN).host, RETIRED_HOST];
 
 /** @typedef {(...args: string[]) => unknown} Alert */

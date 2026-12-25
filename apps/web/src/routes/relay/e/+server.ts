@@ -11,7 +11,7 @@ import {
 	MAP_ENTRY_PLACEMENTS,
 	measuredHost,
 } from '#lib/site/analytics.ts';
-import { readPublicSiteConfig } from '#lib/site/config.ts';
+import { readPublicSiteConfig, RETIRED_SITE_HOSTS } from '#lib/site/config.ts';
 import { publishedNetwork } from '#lib/site/providerDisplay.ts';
 import { admitTelemetry, readTelemetryJson } from '#lib/server/telemetry.ts';
 import type { RequestHandler } from './$types';
@@ -84,11 +84,13 @@ function transitEvent(input: unknown, site: URL) {
 		if (allowed(placements.get(n) ?? [], placement)) props.placement = placement;
 	}
 	const referrer = typeof r === 'string' ? httpUrl(r) : null;
+	// A visitor who moves here from the site's old address was not sent by another site.
+	const sentBy = referrer && !RETIRED_SITE_HOSTS.has(referrer.hostname) ? referrer : null;
 	return {
 		n,
 		d,
 		u: sanitizeAnalyticsUrl(page),
-		r: referrer ? `${referrer.origin}/` : null,
+		r: sentBy ? `${sentBy.origin}/` : null,
 		p: props,
 	};
 }
