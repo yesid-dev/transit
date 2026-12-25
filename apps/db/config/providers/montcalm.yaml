@@ -40,8 +40,8 @@ download_licence:
     en: "Data used under written permission from the MRC de Montcalm. The data is provided as is, without warranty, and official marks and logos are excluded."
     fr: "Données utilisées selon l’autorisation écrite de la MRC de Montcalm. Les données sont fournies telles quelles, sans garantie, et les marques et logos officiels sont exclus."
   non_endorsement:
-    en: "Transit is independent of the MRC de Montcalm. The MRC de Montcalm does not sponsor or endorse Transit."
-    fr: "Transit est indépendant de la MRC de Montcalm. La MRC de Montcalm ne commandite ni n’approuve Transit."
+    en: "transitstats.ca is independent of the MRC de Montcalm. The MRC de Montcalm does not sponsor or endorse transitstats.ca."
+    fr: "transitstats.ca est indépendant de la MRC de Montcalm. La MRC de Montcalm ne commandite ni n’approuve transitstats.ca."
   source: {en: "the MRC de Montcalm", fr: "de la MRC de Montcalm"}
 attribution:
   en: Data from the MRC de Montcalm via Zenbus, used with written permission.

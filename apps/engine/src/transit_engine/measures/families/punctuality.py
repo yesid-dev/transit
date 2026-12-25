@@ -24,6 +24,7 @@ from transit_engine.measures.model import (
     EARLY_LIMIT_SECONDS,
     LATE_LIMIT_SECONDS,
     MIN_CLASSIFIED_STOP_EVENTS,
+    PRODUCT_NAME,
     PUNCTUALITY_BASES,
     PUNCTUALITY_COUNTS,
     PUNCTUALITY_COVERAGE,
@@ -699,7 +700,7 @@ PUNCTUALITY = Family(
         "vehicles as stopped in the data received for that day, arrival is estimated when "
         "consecutive GPS fixes at most 160 s apart cross into 50 m of the stop, and first-stop "
         "departure uses the last fix within 50 m before the vehicle reaches a later stop. Without "
-        "a qualifying vehicle observation, Transit uses an exact agency time or the last "
+        f"a qualifying vehicle observation, {PRODUCT_NAME} uses an exact agency time or the last "
         "prediction before confirmed passage.",
         "Chaque arrêt prévu de chaque trajet compte une fois, et chaque part se calcule "
         "sur les arrêts dont le retard a été mesuré. Un nombre négatif indique une "
@@ -714,8 +715,8 @@ PUNCTUALITY = Family(
         "l’arrivée est estimée lorsque deux positions GPS espacées d’au plus 160\u00a0s entrent "
         "dans un rayon de 50\u00a0m de l’arrêt, et le départ au premier arrêt utilise la dernière "
         "position dans ce rayon avant qu’il soit vu à un arrêt suivant. Sans observation valide du "
-        "véhicule, Transit utilise une heure exacte de la société de transport ou la dernière "
-        "prévision avant le passage confirmé.",
+        f"véhicule, {PRODUCT_NAME} utilise une heure exacte de la société de transport ou la "
+        "dernière prévision avant le passage confirmé.",
     ),
     exclusions=Text(
         "Added trips, cancelled trips and lines without live data are left out of every rate. "

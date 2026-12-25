@@ -68,6 +68,12 @@ class Text(NamedTuple):
     fr: str
 
 
+# The product's public name, always in lower case, in English and French. It may open a text but
+# not a later sentence: the web app splits texts into sentences, and a lower-case word after a
+# full stop does not start one.
+PRODUCT_NAME = "transitstats.ca"
+
+
 # Each scheduled trip stop counts once. Lines without live data are outside every rate.
 EARLY_LIMIT_SECONDS = -60
 LATE_LIMIT_SECONDS = 300
@@ -697,11 +703,11 @@ def histogram_text(seconds: int) -> Text:
     return Text(
         f"Percentiles come from {seconds}-s bins starting at multiples of {seconds} s "
         "(lower edge included). Cumulative counts locate the two ranks for the percentile, "
-        "then Transit interpolates between their bin midpoints, within half a bin of the "
+        f"then {PRODUCT_NAME} interpolates between their bin midpoints, within half a bin of the "
         "exact sample value.",
         f"Les centiles sont calculés à partir de classes de {seconds}\u00a0s commençant aux "
         f"multiples de {seconds}\u00a0s, borne inférieure incluse. Les effectifs cumulés "
-        "situent les deux rangs du centile, puis Transit interpole entre les milieux des "
+        f"situent les deux rangs du centile, puis {PRODUCT_NAME} interpole entre les milieux des "
         "classes correspondantes, à au plus une demi-classe de la valeur exacte.",
     )
 

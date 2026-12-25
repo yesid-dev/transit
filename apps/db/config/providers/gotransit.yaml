@@ -37,8 +37,8 @@ download_licence:
     en: "The information is licensed as is, without warranty or liability for errors or omissions, under the Open Government Licence - Ontario - Metrolinx. Metrolinx names, crests, logos, trademarks and official marks are excluded."
     fr: "L’information est offerte sous licence « telle quelle », sans garantie ni responsabilité pour les erreurs ou omissions, selon la Licence du gouvernement ouvert - Ontario - Metrolinx. Les noms, emblèmes, logos, marques de commerce et marques officielles de Metrolinx sont exclus."
   non_endorsement:
-    en: "Transit is independent of Metrolinx and GO Transit. Neither sponsors nor endorses Transit."
-    fr: "Transit est indépendant de Metrolinx et de GO Transit. Aucun de ces organismes ne commandite ni n’approuve Transit."
+    en: "transitstats.ca is independent of Metrolinx and GO Transit. Neither sponsors nor endorses transitstats.ca."
+    fr: "transitstats.ca est indépendant de Metrolinx et de GO Transit. Aucun de ces organismes ne commandite ni n’approuve transitstats.ca."
   source: {en: "GO Transit (Metrolinx)", fr: "de GO Transit (Metrolinx)"}
 attribution:
   en: "Contains information licensed under the Open Government Licence - Ontario - Metrolinx."

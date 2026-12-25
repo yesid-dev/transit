@@ -40,8 +40,8 @@ download_licence:
     en: "Data used under written permission from the City of Mont-Tremblant. The data is provided as is, without warranty, and official marks and logos are excluded."
     fr: "Données utilisées selon l’autorisation écrite de la Ville de Mont-Tremblant. Les données sont fournies telles quelles, sans garantie, et les marques et logos officiels sont exclus."
   non_endorsement:
-    en: "Transit is independent of Transport en commun de Mont-Tremblant and the City of Mont-Tremblant. Neither sponsors nor endorses Transit."
-    fr: "Transit est indépendant du Transport en commun de Mont-Tremblant et de la Ville de Mont-Tremblant. Aucun de ces organismes ne commandite ni n’approuve Transit."
+    en: "transitstats.ca is independent of Transport en commun de Mont-Tremblant and the City of Mont-Tremblant. Neither sponsors nor endorses transitstats.ca."
+    fr: "transitstats.ca est indépendant du Transport en commun de Mont-Tremblant et de la Ville de Mont-Tremblant. Aucun de ces organismes ne commandite ni n’approuve transitstats.ca."
   source: {en: "Transport en commun de Mont-Tremblant (Bus Mont-Tremblant)", fr: "du Transport en commun de Mont-Tremblant (Bus Mont-Tremblant)"}
 attribution:
   en: Data from Transport en commun de Mont-Tremblant (Bus Mont-Tremblant) via Zenbus, used with written permission.

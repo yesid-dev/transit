@@ -35,8 +35,8 @@ download_licence:
     en: "The data is provided as is, without warranty, under the Region of Durham Open Data Licence v1.0."
     fr: "Les données sont fournies telles quelles, sans garantie, selon la Licence de données ouvertes de la Région de Durham v1.0."
   non_endorsement:
-    en: "Transit is independent of the Regional Municipality of Durham and Durham Region Transit (DRT). Neither sponsors nor endorses Transit."
-    fr: "Transit est indépendant de la Municipalité régionale de Durham et de Durham Region Transit (DRT). Aucun de ces organismes ne commandite ni n'approuve Transit."
+    en: "transitstats.ca is independent of the Regional Municipality of Durham and Durham Region Transit (DRT). Neither sponsors nor endorses transitstats.ca."
+    fr: "transitstats.ca est indépendant de la Municipalité régionale de Durham et de Durham Region Transit (DRT). Aucun de ces organismes ne commandite ni n'approuve transitstats.ca."
   source: {en: "Durham Region Transit (DRT)", fr: "de Durham Region Transit (DRT)"}
 attribution:
   en: Contains information licensed under the Region of Durham Open Data Licence v1.0.

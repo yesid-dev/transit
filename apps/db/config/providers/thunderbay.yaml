@@ -37,8 +37,8 @@ download_licence:
     en: "The data is provided as is, without warranty, under The Corporation of the City of Thunder Bay Open Data Licence 1.0."
     fr: "Les données sont fournies telles quelles, sans garantie, selon The Corporation of the City of Thunder Bay Open Data Licence 1.0."
   non_endorsement:
-    en: "Transit is independent of the City of Thunder Bay and Thunder Bay Transit. Neither sponsors nor endorses Transit."
-    fr: "Transit est indépendant de la Ville de Thunder Bay et de Thunder Bay Transit. Aucun de ces organismes ne commandite ni n'approuve Transit."
+    en: "transitstats.ca is independent of the City of Thunder Bay and Thunder Bay Transit. Neither sponsors nor endorses transitstats.ca."
+    fr: "transitstats.ca est indépendant de la Ville de Thunder Bay et de Thunder Bay Transit. Aucun de ces organismes ne commandite ni n'approuve transitstats.ca."
   source: {en: "Thunder Bay Transit", fr: "de Thunder Bay Transit"}
 attribution:
   en: "Contains information licensed under the Open Data Licence - The Corporation of the City of Thunder Bay."

@@ -37,8 +37,8 @@ download_licence:
     en: "The data is provided as is, without warranty, and may contain errors."
     fr: "Les données sont fournies telles quelles, sans garantie, et peuvent contenir des erreurs."
   non_endorsement:
-    en: "Transit is independent of exo (Réseau de transport métropolitain). exo does not sponsor or endorse Transit."
-    fr: "Transit est indépendant d’exo (Réseau de transport métropolitain). exo ne commandite ni n’approuve Transit."
+    en: "transitstats.ca is independent of exo (Réseau de transport métropolitain). exo does not sponsor or endorse transitstats.ca."
+    fr: "transitstats.ca est indépendant d’exo (Réseau de transport métropolitain). exo ne commandite ni n’approuve transitstats.ca."
   source: {en: "exo", fr: "d’exo"}
 attribution:
   en: "Contains exo (Réseau de transport métropolitain) - Laurentides data made available under CC BY 4.0."

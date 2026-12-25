@@ -51,8 +51,8 @@ download_licence:
     en: "TransLink grants a limited, revocable and non-exclusive licence to use, reproduce and redistribute the data, keeps all rights in it, and may end the licence on ten days' written notice. The data is provided as is, without warranty. The terms require the disclaimer above to be displayed prominently and bar any use of TransLink's domain name, trade-marks or official marks."
     fr: "TransLink accorde une licence limitée, révocable et non exclusive d'utilisation, de reproduction et de redistribution des données, conserve tous ses droits sur celles-ci et peut y mettre fin moyennant un préavis écrit de dix jours. Les données sont fournies telles quelles, sans garantie. Les conditions exigent que l'avis ci-dessus soit affiché bien en vue et interdisent tout usage du nom de domaine, des marques de commerce et des marques officielles de TransLink."
   non_endorsement:
-    en: "Transit is independent of TransLink. TransLink does not sponsor or endorse Transit."
-    fr: "Transit est indépendant de TransLink. TransLink ne commandite ni n'approuve Transit."
+    en: "transitstats.ca is independent of TransLink. TransLink does not sponsor or endorse transitstats.ca."
+    fr: "transitstats.ca est indépendant de TransLink. TransLink ne commandite ni n'approuve transitstats.ca."
   source: {en: "TransLink", fr: "de TransLink"}
 # The terms prescribe this exact English wording as the disclaimer, so it stays in English in both locales.
 attribution:

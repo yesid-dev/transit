@@ -42,8 +42,8 @@ download_licence:
     en: "The City of Saskatoon publishes its open data free to use, re-use and redistribute without legal, technological or social restriction, and its transit feeds at no charge for for-profit and non-profit applications. The data is provided as is, without warranty."
     fr: "La Ville de Saskatoon publie ses données ouvertes libres d'utilisation, de réutilisation et de redistribution, sans restriction juridique, technique ou sociale, et ses flux de transport en commun gratuitement pour les applications commerciales ou non. Les données sont fournies telles quelles, sans garantie."
   non_endorsement:
-    en: "Transit is independent of the City of Saskatoon and Saskatoon Transit. Neither sponsors nor endorses Transit."
-    fr: "Transit est indépendant de la Ville de Saskatoon et de Saskatoon Transit. Aucun de ces organismes ne commandite ni n'approuve Transit."
+    en: "transitstats.ca is independent of the City of Saskatoon and Saskatoon Transit. Neither sponsors nor endorses transitstats.ca."
+    fr: "transitstats.ca est indépendant de la Ville de Saskatoon et de Saskatoon Transit. Aucun de ces organismes ne commandite ni n'approuve transitstats.ca."
   source: {en: "Saskatoon Transit", fr: "de Saskatoon Transit"}
 attribution:
   en: Contains open data from the City of Saskatoon.

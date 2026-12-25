@@ -10,6 +10,7 @@ from transit_engine.clean_manifest import ALERTS, TRIP_DAYS
 from transit_engine.measures.model import (
     ALERT_COUNTS_ID,
     ALERT_ENTITY_GROUPS,
+    PRODUCT_NAME,
     US_PER_HOUR,
     AlertSpan,
     Batch,
@@ -311,13 +312,12 @@ ALERT_COUNTS = Family(
         "Line and stop views include only alerts tagged with that line or stop by the agency; "
         "untagged alerts stay in the network total. Effect and cause use the agency’s published "
         "labels. Zero means no matching alert appeared in the tracked record; networks for which "
-        "Transit has no record of alerts are marked not tracked.",
+        f"{PRODUCT_NAME} has no record of alerts are marked not tracked.",
         "Les vues par ligne et par arrêt retiennent uniquement les avis rattachés à cette ligne "
         "ou à cet arrêt par la société de transport\u00a0; les autres restent dans le total du "
         "réseau. L’effet et la cause reprennent les libellés publiés par la société de "
         "transport. Zéro indique qu’aucun avis correspondant n’a été enregistré\u00a0; un réseau "
-        "pour "
-        "lequel Transit n’a aucune archive des avis est indiqué comme non suivi.",
+        f"pour lequel {PRODUCT_NAME} n’a aucune archive des avis est indiqué comme non suivi.",
     ),
     limits=Text(
         "It cannot tell whether a disruption actually occurred on the street or how many riders "

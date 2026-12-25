@@ -34,8 +34,8 @@ download_licence:
     en: "The data is provided as is, without warranty, under the revocable Barrie GTFS Licence. Barrie Transit trademarks and logos are not used."
     fr: "Les données sont fournies telles quelles, sans garantie, selon la licence GTFS révocable de Barrie. Les marques et logos de Barrie Transit ne sont pas utilisés."
   non_endorsement:
-    en: "Transit is independent of the City of Barrie and Barrie Transit. Neither sponsors nor endorses Transit."
-    fr: "Transit est indépendant de la Ville de Barrie et de Barrie Transit. Aucun de ces organismes ne commandite ni n'approuve Transit."
+    en: "transitstats.ca is independent of the City of Barrie and Barrie Transit. Neither sponsors nor endorses transitstats.ca."
+    fr: "transitstats.ca est indépendant de la Ville de Barrie et de Barrie Transit. Aucun de ces organismes ne commandite ni n'approuve transitstats.ca."
   source: {en: "Barrie Transit", fr: "de Barrie Transit"}
 attribution:
   en: Contains data provided by Barrie Transit (City of Barrie) under the Barrie GTFS Licence.

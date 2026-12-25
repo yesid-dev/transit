@@ -38,8 +38,8 @@ download_licence:
     en: "The STL grants non-exclusive, limited and revocable rights to use, reproduce and redistribute its open data, while retaining all intellectual property rights. The data is provided as is, without warranty, and may be modified or withdrawn without notice. STL official marks, logos and copyrighted material may not be used without prior written authorization."
     fr: "La STL accorde des droits non exclusifs, limités et révocables d'utilisation, de reproduction et de redistribution de ses données ouvertes, tout en conservant tous ses droits de propriété intellectuelle. Les données sont fournies telles quelles, sans garantie, et peuvent être modifiées ou retirées sans préavis. Les marques officielles, logos et contenus protégés par droit d'auteur de la STL ne peuvent être utilisés sans autorisation écrite préalable."
   non_endorsement:
-    en: "Transit is independent of the STL. The STL does not sponsor or endorse Transit."
-    fr: "Transit est indépendant de la STL. La STL ne commandite ni n'approuve Transit."
+    en: "transitstats.ca is independent of the STL. The STL does not sponsor or endorse transitstats.ca."
+    fr: "transitstats.ca est indépendant de la STL. La STL ne commandite ni n'approuve transitstats.ca."
   source: {en: "the STL", fr: "de la STL"}
 attribution:
   en: "Contains open data from the Société de transport de Laval (STL)."

@@ -40,8 +40,8 @@ download_licence:
     en: "The City of Burlington grants a worldwide, royalty-free, non-exclusive and revocable licence to use, reproduce, modify and distribute the data, which anyone receiving it accepts under the same terms. The data is provided as is, without warranty, and City of Burlington marks and logos may not be used without prior written consent."
     fr: "La Ville de Burlington accorde une licence mondiale, libre de redevances, non exclusive et révocable d'utilisation, de reproduction, de modification et de distribution des données, que toute personne qui les reçoit accepte selon les mêmes conditions. Les données sont fournies telles quelles, sans garantie, et les marques et logos de la Ville de Burlington ne peuvent être utilisés sans consentement écrit préalable."
   non_endorsement:
-    en: "Transit is independent of the City of Burlington and Burlington Transit. Neither sponsors nor endorses Transit."
-    fr: "Transit est indépendant de la Ville de Burlington et de Burlington Transit. Aucun de ces organismes ne commandite ni n'approuve Transit."
+    en: "transitstats.ca is independent of the City of Burlington and Burlington Transit. Neither sponsors nor endorses transitstats.ca."
+    fr: "transitstats.ca est indépendant de la Ville de Burlington et de Burlington Transit. Aucun de ces organismes ne commandite ni n'approuve transitstats.ca."
   source: {en: "Burlington Transit", fr: "de Burlington Transit"}
 attribution:
   en: Contains data publicly available from the City of Burlington under the City of Burlington Open Data Terms of Use.
