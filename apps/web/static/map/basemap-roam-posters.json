@@ -1,16 +1,16 @@
 {
   "schema_version": 2,
   "provider_id": "roam",
-  "rendered_utc": "2026-12-25T16:23:15.057Z",
+  "rendered_utc": "2026-12-25T16:40:06.464Z",
   "source": {
     "pmtiles_url": "/data/v1/roam/static/basemap/roam.pmtiles",
-    "sha256": "f9c9283761d58af38ca08ebdb91c5e49dcafa9761bf3121a14b85f9342180bc3",
-    "bytes": 32344354,
+    "sha256": "a4c6f0846a5acfc1cce773db674d39f3f0f894f87704f83aa6844ca21c1b75ae",
+    "bytes": 45030195,
     "bounds": [
-      -116.67,
-      50.74,
+      -116.7,
+      50.55,
       -114.86,
-      51.74
+      51.95
     ],
     "osm_updated_utc": "2026-12-24T04:00:00Z",
     "attribution": "c OpenStreetMap contributors, c Protomaps",
@@ -48,21 +48,21 @@
     },
     {
       "path": "../db/config/providers/roam.yaml#posters",
-      "sha256": "cedc09b1e344a1cb9d0b599de15a26934742736748df4981e9315fff37cb2078"
+      "sha256": "44f2b7ccdb5e613bc317ef89029d03f946d6aa9a3a229d7ffbd35967d5b4d8f5"
     }
   ],
   "posters": [
     {
-      "filename": "basemap-roam-dark-mobile-f9c9283761d5.avif",
+      "filename": "basemap-roam-dark-mobile-a4c6f0846a5a.avif",
       "theme": "dark",
       "width": 390,
       "height": 844,
       "format": "avif",
-      "bytes": 14623,
-      "sha256": "3dc415f1d473ea7b93dd3b49fe3ad844934734c8cf36d2da24da9229e489b431"
+      "bytes": 16216,
+      "sha256": "6574610254dca0698bcf1e9ec59ad1bc74ba418015576766cda5a6c1ee3031b8"
     },
     {
-      "filename": "basemap-roam-dark-desktop-f9c9283761d5.avif",
+      "filename": "basemap-roam-dark-desktop-a4c6f0846a5a.avif",
       "theme": "dark",
       "width": 1280,
       "height": 720,
@@ -71,16 +71,16 @@
       "sha256": "fb68b8d54df2824423a1097a2d1ae75130cbcb20d8bb923adaccf09ffc4ade88"
     },
     {
-      "filename": "basemap-roam-light-mobile-f9c9283761d5.avif",
+      "filename": "basemap-roam-light-mobile-a4c6f0846a5a.avif",
       "theme": "light",
       "width": 390,
       "height": 844,
       "format": "avif",
-      "bytes": 13193,
-      "sha256": "7c792556bcd2b79ca197081062fd485b5020c00aadf001c72ba78ec83cd667ae"
+      "bytes": 15008,
+      "sha256": "070b3ad9752100b61ca52ef8e5ec93aff5d34b5c9686fa74698803e9f52707f7"
     },
     {
-      "filename": "basemap-roam-light-desktop-f9c9283761d5.avif",
+      "filename": "basemap-roam-light-desktop-a4c6f0846a5a.avif",
       "theme": "light",
       "width": 1280,
       "height": 720,

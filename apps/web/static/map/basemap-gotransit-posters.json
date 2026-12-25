@@ -1,16 +1,16 @@
 {
   "schema_version": 2,
   "provider_id": "gotransit",
-  "rendered_utc": "2026-12-25T16:22:01.179Z",
+  "rendered_utc": "2026-12-25T16:41:23.360Z",
   "source": {
     "pmtiles_url": "/data/v1/gotransit/static/basemap/gotransit.pmtiles",
-    "sha256": "5be3d38d814c70c455b979a7e62e5f4005767f9022e0445da6ce9abf0861d5e5",
-    "bytes": 410786048,
+    "sha256": "336f2c92d60eb8ede8fb43f6fb78778ba54aa51386eb37f005197d6dc925a132",
+    "bytes": 680873956,
     "bounds": [
-      -81.8,
-      42.45,
-      -77.45,
-      45.05
+      -82.3,
+      41.4,
+      -77,
+      46.15
     ],
     "osm_updated_utc": "2026-12-24T04:00:00Z",
     "attribution": "c OpenStreetMap contributors, c Protomaps",
@@ -48,21 +48,21 @@
     },
     {
       "path": "../db/config/providers/gotransit.yaml#posters",
-      "sha256": "914968e554a431d994d8c89c8448cbe18ab0fecc79bec8204949f0b5a5d66671"
+      "sha256": "f2177a2c3c010a993db8d5789ac7ae5ae459abe5e605b912b04e84b2ecae49d3"
     }
   ],
   "posters": [
     {
-      "filename": "basemap-gotransit-dark-mobile-5be3d38d814c.avif",
+      "filename": "basemap-gotransit-dark-mobile-336f2c92d60e.avif",
       "theme": "dark",
       "width": 390,
       "height": 844,
       "format": "avif",
-      "bytes": 13653,
-      "sha256": "cc035b85ff6c3a03aaea52a07da273f4d33150d92f325f75b1669eaf58bb9130"
+      "bytes": 18733,
+      "sha256": "86fb6ceece8246a4fd180dd33c16a0af235b0b8ff33fd7f4d162132589510e2e"
     },
     {
-      "filename": "basemap-gotransit-dark-desktop-5be3d38d814c.avif",
+      "filename": "basemap-gotransit-dark-desktop-336f2c92d60e.avif",
       "theme": "dark",
       "width": 1280,
       "height": 720,
@@ -71,16 +71,16 @@
       "sha256": "0b40add92c4c3d1aae495358ddb5754d47884733bd920cb74d33d2709942fa27"
     },
     {
-      "filename": "basemap-gotransit-light-mobile-5be3d38d814c.avif",
+      "filename": "basemap-gotransit-light-mobile-336f2c92d60e.avif",
       "theme": "light",
       "width": 390,
       "height": 844,
       "format": "avif",
-      "bytes": 15191,
-      "sha256": "36e87f5ba0010de83f9c835e36b6332f82d94d7a5e107cff0240a18754b5370c"
+      "bytes": 20425,
+      "sha256": "97398e283af78ffba8e7147400173a1e82830e92dd5fc5cbc0ac95e461bc6d13"
     },
     {
-      "filename": "basemap-gotransit-light-desktop-5be3d38d814c.avif",
+      "filename": "basemap-gotransit-light-desktop-336f2c92d60e.avif",
       "theme": "light",
       "width": 1280,
       "height": 720,
