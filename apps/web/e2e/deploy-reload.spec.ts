@@ -225,6 +225,7 @@ test('keeps browser history aligned when Back and Forward reload after a new dep
 	await expect(page.getByRole('heading', { level: 1 })).toContainText('Sherbrooke');
 	await page.locator('footer a[href*="/stops"]').first().click();
 	await expect(page).toHaveURL(/\/stops(?:\?|$)/);
+	await expect(page.getByRole('heading', { level: 1 })).toContainText('Stops');
 
 	await page.goBack();
 	await expect(page).toHaveURL(/\/lines\/24(?:\?|$)/);
@@ -256,6 +257,7 @@ test('keeps browser history aligned when Back and Forward reload after a new dep
 	await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
 	await page.locator('#line-performance a[href*="/lines/24"]').first().click();
 	await expect(page).toHaveURL(/\/lines\/24(?:\?|$)/);
+	await expect(page.getByRole('heading', { level: 1 })).toContainText('Sherbrooke');
 	await page.goBack();
 	await expect(page).toHaveURL(/\/lines(?:\?|$)/);
 	await expect(page.getByRole('heading', { level: 1 })).toContainText('Lines');
