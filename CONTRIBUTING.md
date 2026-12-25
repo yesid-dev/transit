@@ -1,7 +1,7 @@
-# Contributing to Transit
+# Contributing to transitstats.ca
 
-Transit has four apps: `apps/db` (Python raw capture, clean Parquet builds, and
-live publication), `apps/engine` (DuckDB Record query engine), `apps/data-proxy`
+transitstats.ca has four apps: `apps/db` (Python raw capture, clean Parquet builds,
+and live publication), `apps/engine` (DuckDB Record query engine), `apps/data-proxy`
 (Cloudflare `/v2/*` Worker), and `apps/web` (bilingual SvelteKit web app). Keep
 each change inside its app, preserve the `/v2/*` contracts, and leave missing
 values unknown or not measured rather than filling them in. Never commit dotenv
