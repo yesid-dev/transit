@@ -71,6 +71,7 @@ export {
 	citationSourceSentence,
 	citationSourceText,
 	citeDates,
+	citePrefix,
 	pageCitation,
 	recordCitation,
 	type CitationSource,

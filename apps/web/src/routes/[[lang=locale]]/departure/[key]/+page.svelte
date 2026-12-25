@@ -23,6 +23,7 @@
 		compactServiceDay,
 		countedUnit,
 		citeDates,
+		citePrefix,
 		dateRange,
 		delayReading,
 		longDate,
@@ -365,7 +366,7 @@
 											<CiteBlock
 												locale={data.lang}
 												text={[
-													`Transit · ${data.seoTitle}. ${title}. ${citeDates(
+													`${citePrefix(data.seoTitle)} ${title}. ${citeDates(
 														{ from: evidence.start_date, to: evidence.end_date },
 														data.lang,
 													)}.`,
