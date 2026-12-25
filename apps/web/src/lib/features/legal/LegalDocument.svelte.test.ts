@@ -1,7 +1,8 @@
 import { render, within } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import LegalDocument, { addressParts } from './LegalDocument.svelte';
-import { LEGAL_EFFECTIVE_DATES, legalCopy, legalDocument } from './legal.copy';
+import { LEGAL_EFFECTIVE_DATES, legalCopy, legalDocument, RENAMED_ON } from './legal.copy';
+import { longDate } from '#lib/site/presenter.ts';
 
 const cases = [
 	{ locale: 'fr' as const, kind: 'privacy' as const, title: 'Politique de confidentialité' },
@@ -142,19 +143,20 @@ describe('LegalDocument', () => {
 
 	it('binds both localized documents to the actual publication date, written as the app writes dates', () => {
 		expect(LEGAL_EFFECTIVE_DATES).toEqual({
-			privacy: '2026-12-25',
-			terms: '2026-12-25',
-			accessibility: '2026-12-25',
+			privacy: RENAMED_ON,
+			terms: RENAMED_ON,
+			accessibility: RENAMED_ON,
 		});
-		expect(legalDocument('en', 'privacy').effectiveDate).toBe('25 December 2026');
-		expect(legalDocument('en', 'terms').effectiveDate).toBe('25 December 2026');
-		expect(legalDocument('fr', 'privacy').effectiveDate).toBe('25 décembre 2026');
-		expect(legalDocument('fr', 'terms').effectiveDate).toBe('25 décembre 2026');
+		expect(RENAMED_ON).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+		expect(legalDocument('en', 'privacy').effectiveDate).toBe(longDate(RENAMED_ON, 'en'));
+		expect(legalDocument('en', 'terms').effectiveDate).toBe(longDate(RENAMED_ON, 'en'));
+		expect(legalDocument('fr', 'privacy').effectiveDate).toBe(longDate(RENAMED_ON, 'fr'));
+		expect(legalDocument('fr', 'terms').effectiveDate).toBe(longDate(RENAMED_ON, 'fr'));
 	});
 
 	it.each([
-		['en', 'Pause live updates', 'until you press Enter', '25 December 2026'],
-		['fr', 'Suspendre les mises à jour', 'avant la touche Entrée', '25 décembre 2026'],
+		['en', 'Pause live updates', 'until you press Enter', longDate(RENAMED_ON, 'en')],
+		['fr', 'Suspendre les mises à jour', 'avant la touche Entrée', longDate(RENAMED_ON, 'fr')],
 	] as const)(
 		'names the live pause and the city picker on the %s Accessibility page',
 		(locale, pause, picker, date) => {

@@ -5,10 +5,12 @@ import { longDate } from '#lib/site/presenter.ts';
 import { PRODUCT_NAME } from '#lib/site/deployment.ts';
 
 export type LegalPageKind = 'privacy' | 'terms' | 'accessibility';
+/** The day the site is released as transitstats.ca. Set it here; the pages and their tests follow. */
+export const RENAMED_ON = '2026-12-25';
 export const LEGAL_EFFECTIVE_DATES: Readonly<Record<LegalPageKind, string>> = {
-	privacy: '2026-12-25',
-	terms: '2026-12-25',
-	accessibility: '2026-12-25',
+	privacy: RENAMED_ON,
+	terms: RENAMED_ON,
+	accessibility: RENAMED_ON,
 };
 
 export interface LegalLinkCopy {
