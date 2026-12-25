@@ -250,6 +250,8 @@ test.describe('accessibility', { tag: '@theme' }, () => {
 					await expect(row).toBeVisible();
 					await row.screenshot({ path: info.outputPath('lines-320-whole-name.png') });
 				}
+				// The picture scrolled the page. From the top, the floating header covers no control by chance.
+				await page.evaluate(() => window.scrollTo(0, 0));
 				await expectTapTargets(page);
 				await expectNoHorizontalOverflow(page);
 				await expectAccessible(page);
