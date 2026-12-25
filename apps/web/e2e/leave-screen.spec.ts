@@ -39,6 +39,9 @@ const test = base.extend<{ visit: Visit }>({
 	],
 });
 
+// Each case opens its own page and keeps its own visit, so any worker or shard can take it.
+test.describe.configure({ mode: 'parallel' });
+
 test.beforeEach(({ browserName }, info) => {
 	test.skip(
 		browserName !== 'chromium' || info.project.name === 'tablet',
