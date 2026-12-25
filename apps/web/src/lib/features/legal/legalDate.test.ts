@@ -10,7 +10,7 @@ const reviewed = {
 	},
 	terms: {
 		date: RENAMED_ON,
-		fingerprint: '2105b0ff733595c7a8a8e25d3901bd3d9872f0d0324a98f452094a817653926d',
+		fingerprint: 'b55d29fc0a00890edee188ecfd6aa56e342997109e0bd27921c3aec88f28bb3b',
 	},
 } as const;
 

@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from './layout-test';
-import { waitForFrameClearance } from './layout-helpers';
+import { focusRing, waitForFrameClearance } from './layout-helpers';
 import { navPillCopy } from '../src/lib/i18n/messages';
 import { localizeHref } from '../src/lib/i18n/routing';
 
@@ -29,9 +29,37 @@ async function productNameAlone(pill: Locator) {
 	await expect(name).toBeVisible();
 	await singleLine(name);
 	await expect(name).toHaveAccessibleName('Transit Stats');
+	await expect(name).toHaveText('Transit.Stats');
 	await expect(brand.locator('> *')).toHaveCount(1);
 	await expect(pill.locator('a[href*="yesid.dev"]')).toHaveCount(0);
 }
+
+test('the header name has the brand orange in its dot and in its keyboard focus ring', async ({
+	page,
+}) => {
+	await page.goto(localizeHref('/privacy', 'en', 'stm'));
+	await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
+	const name = page.locator('header [data-slot="product-brand-name"]');
+	const orange = await name.evaluate((element) => {
+		const probe = element.appendChild(document.createElement('i'));
+		probe.style.color = 'var(--primary)';
+		const { color } = getComputedStyle(probe);
+		probe.remove();
+		return color;
+	});
+	expect(
+		await name
+			.locator('[data-slot="product-mark-dot"]')
+			.evaluate((dot) => getComputedStyle(dot).color),
+	).toBe(orange);
+	// A key press first: the browser then shows the ring on what takes focus.
+	await page.keyboard.press('Tab');
+	await name.focus();
+	const ring = await name.evaluate(focusRing);
+	expect(ring).toMatchObject({ visible: true, outline: 'solid' });
+	expect(ring.width).toBeGreaterThanOrEqual(2);
+	expect(await name.evaluate((element) => getComputedStyle(element).outlineColor)).toBe(orange);
+});
 
 async function singleLine(label: Locator) {
 	expect(

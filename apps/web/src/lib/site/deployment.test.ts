@@ -1,5 +1,15 @@
 import { expect, it } from 'vitest';
 import { GET } from '../../routes/[[lang=locale]]/manifest.webmanifest/+server';
+import { DEPLOYMENT_IDENTITY, markAroundDot } from './deployment';
+
+it.each([
+	[DEPLOYMENT_IDENTITY.wordmark, ['transitstats', 'ca']],
+	[DEPLOYMENT_IDENTITY.headerMark, ['Transit', 'Stats']],
+	['a.b.example', ['a.b', 'example']],
+	['yesid', ['yesid', '']],
+])('cuts the mark %s at the dot that is drawn in orange', (mark, parts) => {
+	expect(markAroundDot(mark)).toEqual(parts);
+});
 
 it('installs with a provider-neutral name in either locale', async () => {
 	for (const lang of [undefined, 'fr'] as const) {

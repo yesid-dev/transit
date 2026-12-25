@@ -191,6 +191,20 @@ test('phone announcement state leaves footer links clear through hydration', asy
 	}
 });
 
+for (const locale of ['en', 'fr'] as const)
+	test(`${locale} the link in the line under the brand shows the focus ring`, async ({ page }) => {
+		await page.setViewportSize({ width: 390, height: 900 });
+		await page.goto(localizeHref('/privacy', locale, 'stm'));
+		await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
+		const link = page.getByTestId('footer').locator('[data-slot="ai-note"] a');
+		// A key press first: the browser then shows the ring on what takes focus.
+		await page.keyboard.press('Tab');
+		await link.focus();
+		const ring = await link.evaluate(focusRing);
+		expect(ring).toMatchObject({ visible: true, outline: 'solid' });
+		expect(ring.width).toBeGreaterThanOrEqual(2);
+	});
+
 for (const brandCase of cases)
 	test(`${brandCase.locale} ${brandCase.provider} ${brandCase.route} ${brandCase.width}px ${brandCase.scale}% footer brand holds its column`, async ({
 		page,

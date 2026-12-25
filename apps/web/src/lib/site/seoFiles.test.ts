@@ -151,6 +151,8 @@ describe('SEO static files', () => {
 		expect(llms).toContain('https://yesid.dev');
 		expect(llms).toContain('https://data.yesid.dev/v2/cities');
 		expect(llms).toContain('https://data.yesid.dev/v2/how-we-measure');
+		// No visitor clicks here, so the portfolio's address carries no tag.
+		expect(llms).toContain('](https://yesid.dev): ');
 		expect(llms).not.toContain('—');
 	});
 });

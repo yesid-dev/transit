@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { parse } from 'svelte/compiler';
 import { describe, expect, it } from 'vitest';
-import { FIRST_SITE_NAME, PRODUCT_NAME } from '#lib/site/deployment.ts';
+import { DEPLOYMENT_IDENTITY, FIRST_SITE_NAME, PRODUCT_NAME } from '#lib/site/deployment.ts';
 
 /*
  * Fails when copy spells the product name instead of reading PRODUCT_NAME.
@@ -38,13 +38,15 @@ const ordinaryNouns = [
 // Tests and fixtures quote rendered text and made-up agency names ("New City Transit").
 const testOnly = /\/(?:tests|__fixtures__)\/|\.(?:test|fixture)\.ts$/;
 
-/** The first site's name in prose or in capitals, and today's name in any case, as whole words. */
+/** The first site's name in prose or in capitals, and today's names in any case, as whole words. */
 const spellings = [
 	FIRST_SITE_NAME,
 	FIRST_SITE_NAME.toUpperCase(),
-	PRODUCT_NAME,
-	PRODUCT_NAME.toUpperCase(),
-	PRODUCT_NAME.charAt(0).toUpperCase() + PRODUCT_NAME.slice(1),
+	...[PRODUCT_NAME, DEPLOYMENT_IDENTITY.shortName].flatMap((name) => [
+		name,
+		name.toUpperCase(),
+		name.charAt(0).toUpperCase() + name.slice(1),
+	]),
 ].map((name) => name.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'));
 const namesProduct = new RegExp(
 	`(?<![\\p{L}\\d_/@.])(?:${spellings.join('|')})(?![\\p{L}\\d_])`,

@@ -4,9 +4,8 @@
 	// Offer a line break after "@" or "." inside an address, so enlarged text wraps
 	// "contact@yesid.dev" between its parts instead of inside a word. Copying is unchanged. The
 	// product's name is an address as well, but it is read and drawn as one word, so it stays whole.
-	const insideAddress = new RegExp(
-		`(?<=[a-z0-9][@.])(?<!${markAroundDot(PRODUCT_NAME)[0]}\\.)(?=[a-z])`,
-	);
+	const beforeDot = markAroundDot(PRODUCT_NAME)[0].replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
+	const insideAddress = new RegExp(`(?<=[a-z0-9][@.])(?<!${beforeDot}\\.)(?=[a-z])`);
 	export function addressParts(text: string) {
 		return text.split(insideAddress);
 	}

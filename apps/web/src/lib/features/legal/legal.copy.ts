@@ -449,7 +449,7 @@ const documents = {
 			kicker: 'JURIDIQUE',
 			title: 'Conditions d’utilisation',
 			effectiveLabel: 'Entrée en vigueur et dernière mise à jour',
-			summary: `Les présentes conditions régissent le site ${PRODUCT_NAME} hébergé et ses adresses publiques qui servent les données. Le code du dépôt est offert sous une licence distincte. ${PRODUCT_NAME} est un projet d’information indépendant, et non un service officiel d’une société de transport.`,
+			summary: `Les présentes conditions régissent le site hébergé ${PRODUCT_NAME} et ses adresses publiques qui servent les données. Le code du dépôt est offert sous une licence distincte. ${PRODUCT_NAME} est un projet d’information indépendant, et non un service officiel d’une société de transport.`,
 			sections: [
 				{
 					id: 'operator-acceptance',

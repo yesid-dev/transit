@@ -8,8 +8,8 @@
 	const parts = $derived(markAroundDot(mark));
 </script>
 
-<!-- The link around the mark carries its name in aria-label, so no browser reads the three parts
-     apart. They hold no space, so the text is copied whole as well. -->
-<span class="whitespace-nowrap" data-slot="product-mark"
+<!-- A drawing: the link around it says the name in aria-label, so a screen reader never meets the
+     three parts one by one. They hold no space, so the text is copied whole. -->
+<span class="whitespace-nowrap" data-slot="product-mark" aria-hidden="true"
 	>{parts[0]}<span class="text-primary" data-slot="product-mark-dot">.</span>{parts[1]}</span
 >

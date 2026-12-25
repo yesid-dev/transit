@@ -243,7 +243,10 @@ it.each([
 	expect(name).toHaveAttribute('href', home);
 	// Drawn with an orange dot between the words; read aloud, the dot is the space it stands for.
 	expect(name.textContent).toBe('Transit.Stats');
-	expect(name.querySelector('[data-slot="product-mark-dot"]')!.textContent).toBe('.');
+	const dot = name.querySelector('[data-slot="product-mark-dot"]')!;
+	expect(dot.textContent).toBe('.');
+	expect(dot).toHaveClass('text-primary');
+	expect(name.querySelector('[data-slot="product-mark"]')).toHaveAttribute('aria-hidden', 'true');
 	// Not even hidden: the markup itself holds no house link and no divider beside the name.
 	expect(name.closest('[data-slot="product-brand"]')!.children).toHaveLength(1);
 	expect(nav.closest('header')!.querySelector('a[href*="yesid.dev"]')).toBeNull();

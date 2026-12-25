@@ -3,7 +3,8 @@
 	import ProductMark from './ProductMark.svelte';
 
 	// The header's brand is the product name alone. The kit's ProductBrand always renders the house
-	// mark and a divider beside the name, so only the footer uses it (BrandCluster).
+	// mark and a divider beside a name in plain text, so neither the header nor the footer
+	// (BrandCluster) uses it: one drops the house mark, both need the orange dot.
 	interface HeaderBrandProps {
 		/** The name as drawn, with the dot that takes the brand orange. */
 		mark: string;

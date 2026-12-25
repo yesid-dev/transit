@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createGunzip, gunzipSync } from 'node:zlib';
 import { Duplex } from 'node:stream';
 import { delocalizePath } from '#lib/i18n/routing.ts';
@@ -216,6 +217,17 @@ describe('server request locale', () => {
 		const response = await handle({ event: request, resolve });
 
 		expect(await response.text()).toBe('<html lang="fr">status</html>');
+	});
+
+	it('labels an installed app with its short name in the page template', async () => {
+		const template = readFileSync(new URL('../app.html', import.meta.url), 'utf8');
+		const resolve = vi.fn(async (_event, options) =>
+			html(options?.transformPageChunk?.({ html: template, done: true })),
+		);
+		const response = await handle({ event: event('https://transitstats.ca/status'), resolve });
+		expect(await response.text()).toContain(
+			'<meta name="apple-mobile-web-app-title" content="transitstats" />',
+		);
 	});
 });
 

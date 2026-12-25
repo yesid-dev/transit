@@ -30,8 +30,9 @@ test('links to the app description in the reader’s language', async ({ request
 			description,
 			categories: ['travel', 'utilities'],
 		});
-		const page = await request.get(`${prefix}/lines?provider=stm`);
-		expect(await page.text()).toContain(`rel="manifest" href="${href}"`);
+		const page = await (await request.get(`${prefix}/lines?provider=stm`)).text();
+		expect(page).toContain(`rel="manifest" href="${href}"`);
+		expect(page).toContain('<meta name="apple-mobile-web-app-title" content="transitstats" />');
 	}
 });
 
