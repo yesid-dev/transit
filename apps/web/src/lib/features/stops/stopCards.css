@@ -11,6 +11,26 @@
 	padding-block-end: 0;
 }
 
+/* A Live answer keeps the room of a figure, its sentence and its stamp, whatever it says and while
+   it waits, so the map card under it stays where it is. Below 40rem the figure stands above its
+   sentence, which takes two lines on a phone. */
+.stop-live-answer {
+	--figure: calc(clamp(2.25rem, var(--text-display), 2.875rem) * 1.5);
+	min-block-size: calc(var(--figure) + 6.40625rem);
+}
+
+@media (width >= 40rem) {
+	.stop-live-answer {
+		min-block-size: calc(var(--figure) + 2.65625rem);
+	}
+}
+
+@media print {
+	.stop-live-answer {
+		min-block-size: 0;
+	}
+}
+
 .stop-record {
 	/* Period navigation preserves the scroll position while the card bodies change. */
 	overflow-anchor: none;

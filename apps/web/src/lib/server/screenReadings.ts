@@ -6,6 +6,7 @@ import type { Locale } from '#lib/i18n/index.ts';
 import {
 	asksForLive,
 	distinctRouteTypes,
+	frameClock,
 	parseFrameCuts,
 	resolveCityRouteType,
 	setFrameMode,
@@ -28,6 +29,7 @@ import { readHealthRecord } from './healthRecord.ts';
 import { lineDirection, loadLineRecord } from './lineRecord.ts';
 import { loadNetworkRecord } from './networkRecord.ts';
 import { getDownloadWindow } from './downloads.ts';
+import { listedIdentity, type IdentityReading } from './lateIdentity.ts';
 import { loadAlertRecord } from './alertRecord.ts';
 import { readOverviewRecord } from './overviewRecord.ts';
 import { loadRankingsRecord } from './rankingsRecord.ts';
@@ -73,10 +75,37 @@ const samePeriod = (period: { from: string; to: string } | null, scope: EnginePe
 	period?.from === scope.from && period.to === scope.to;
 
 /**
+ * Whether a detail page's subject exists, asked again. The page was drawn without it, so once it
+ * is confirmed the browser loads the page's own data. A missing one needs nothing more.
+ */
+async function identityAgain(again: ScreenAgain): Promise<IdentityReading> {
+	const { city, visitorIp } = again.scope;
+	// The city list first: this server then keeps the timetable it reads next for the page.
+	const provider = await publicCity(city, visitorIp);
+	if (!provider) return { kind: 'busy' };
+	const clock = frameClock(provider);
+	const scope = { city, visitorIp };
+	let reading: IdentityReading = { kind: 'busy' };
+	if (again.screen === 'line' || again.screen === 'stop') {
+		const edition = await getScheduleEdition(city, visitorIp).catch(() => null);
+		reading = await listedIdentity(
+			again.screen === 'line' ? { kind: 'line', id: again.id } : { kind: 'stop', id: again.id },
+			clock,
+			scope,
+			{ current: edition },
+		);
+	}
+	return reading.kind === 'answer' && reading.answer.state === 'available'
+		? { ...reading, answer: { ...reading.answer, refresh: true } }
+		: reading;
+}
+
+/**
  * The named readings of one screen, asked again with the page's own cut, in the same places as
  * in its page data. Readings that come with another (the Overview's three stop names) come too.
  */
 export async function readScreenAgain(again: ScreenAgain, only: ReadonlySet<string>) {
+	if (only.has('identity')) return { identity: identityAgain(again) };
 	const { scope, page, lang, request } = again;
 	const { city, visitorIp } = scope;
 	const rawCuts = parseFrameCuts(page);

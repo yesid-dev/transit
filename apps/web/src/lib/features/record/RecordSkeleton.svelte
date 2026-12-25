@@ -24,6 +24,8 @@
 		answerStatus?: Snippet;
 	} = $props();
 	const s = $derived(resolveWaiting(shape));
+	const withActions = $derived(s.shape === 'answer' && s.actions);
+	const withEvidence = $derived(s.stamp && !liveAnswer);
 	const blockSize = $derived(skeletonBlockSize(shape));
 	// The shared shape keeps its rule height. A caller with taller rows can reserve more space.
 	const minRowBlockSize = $derived(
@@ -98,35 +100,40 @@
 		     answer's actions beside the statement on a desktop, with the stamp beside them when wide. -->
 		<div
 			class="answer-layout"
-			class:with-actions={s.shape === 'answer'}
+			class:with-actions={withActions}
 			class:short-context={!s.comparison && !fullWidthContext}
 			class:live-answer={liveAnswer}
 		>
 			<div class="answer-statement">
 				<Skeleton class="answer-figure-waiting w-32 max-w-full" />
-				<Skeleton class="h-5 w-96 max-w-full" />
+				<!-- With no evidence line to stand on, the waiting words take the sentence's place. -->
+				{#if answerStatus && !withEvidence}{@render answerStatus()}{:else}<Skeleton
+						class="h-5 w-96 max-w-full"
+					/>{/if}
 			</div>
-			<div class="answer-context">
-				<div class="answer-stamp"><Skeleton class="h-7 w-56 max-w-full" /></div>
-				<!-- An answer carries one evidence line ("Counted: …"); versions are never on screen. -->
-				{#if !liveAnswer}
-					<!-- Each line is one line of small text, as RecordAnswer sets its evidence. -->
-					<div class="answer-evidence">
-						<div class="evidence-line">
-							{#if answerStatus}{@render answerStatus()}{:else}<Skeleton
-									class="h-4 w-72 max-w-full"
-								/>{/if}
+			{#if s.stamp}
+				<div class="answer-context">
+					<div class="answer-stamp"><Skeleton class="h-7 w-56 max-w-full" /></div>
+					<!-- An answer carries one evidence line ("Counted: …"); versions are never on screen. -->
+					{#if withEvidence}
+						<!-- Each line is one line of small text, as RecordAnswer sets its evidence. -->
+						<div class="answer-evidence">
+							<div class="evidence-line">
+								{#if answerStatus}{@render answerStatus()}{:else}<Skeleton
+										class="h-4 w-72 max-w-full"
+									/>{/if}
+							</div>
+							{#if s.shape === 'reading'}<div class="evidence-line">
+									<Skeleton class="h-4 w-60 max-w-full" />
+								</div>{/if}
+							{#if s.comparison}<div class="evidence-line">
+									<Skeleton class="h-4 w-80 max-w-full" />
+								</div>{/if}
 						</div>
-						{#if s.shape === 'reading'}<div class="evidence-line">
-								<Skeleton class="h-4 w-60 max-w-full" />
-							</div>{/if}
-						{#if s.comparison}<div class="evidence-line">
-								<Skeleton class="h-4 w-80 max-w-full" />
-							</div>{/if}
-					</div>
-				{/if}
-			</div>
-			{#if s.shape === 'answer'}
+					{/if}
+				</div>
+			{/if}
+			{#if withActions}
 				<div class="answer-actions flex flex-wrap gap-2">
 					{#each range(liveAnswer ? 2 : printable ? 4 : 3) as action (action)}
 						<div class="answer-action-placeholder"><Skeleton class="h-11 w-full" /></div>

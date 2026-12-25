@@ -39,6 +39,10 @@ export interface RecordSkeletonSpec {
 	header?: boolean;
 	/** answer: the comparison line some screens add under the evidence. */
 	comparison?: boolean;
+	/** answer: false when no buttons sit beside it. */
+	actions?: boolean;
+	/** answer: false for a figure and its sentence alone, with no stamp or evidence line. */
+	stamp?: boolean;
 	/** tiles: a short catalogue card or a download file card. */
 	size?: 'small' | 'file';
 }
@@ -73,6 +77,8 @@ export function resolveWaiting(waiting: RecordWaiting): ResolvedSkeleton {
 		lead: spec.lead ?? 'plate',
 		header: spec.header ?? true,
 		comparison: spec.comparison ?? false,
+		actions: spec.actions ?? true,
+		stamp: spec.stamp ?? true,
 		size: spec.size ?? 'small',
 	};
 }

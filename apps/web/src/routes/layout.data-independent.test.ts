@@ -226,7 +226,12 @@ function loadedV1(lang: 'en' | 'fr'): V1Context {
 	};
 }
 
-function renderRoot(pathname: string, lang: 'en' | 'fr', v1: V1Context | null) {
+function renderRoot(
+	pathname: string,
+	lang: 'en' | 'fr',
+	v1: V1Context | null,
+	discoveryError = false,
+) {
 	harness.beforeNavigateCallbacks.length = 0;
 	harness.onNavigateCallbacks.length = 0;
 	harness.afterNavigateCallbacks.length = 0;
@@ -244,7 +249,7 @@ function renderRoot(pathname: string, lang: 'en' | 'fr', v1: V1Context | null) {
 		defaultProviderId: parseCityId('stm'),
 		provider: null,
 		providers: [],
-		discoveryError: false,
+		discoveryError,
 		redirectHref: null,
 	};
 	if (v1 && /^\/(?:fr\/)?map$/u.test(pathname)) {
@@ -282,6 +287,17 @@ afterEach(() => {
 	cleanup();
 	document.body.style.removeProperty('overflow');
 	document.body.style.removeProperty('pointer-events');
+});
+
+it('names no canonical address while the city list is missing', () => {
+	const links = () =>
+		document.head.querySelectorAll('link[rel="canonical"], link[hreflang]').length;
+	renderRoot('/lines/24', 'en', null);
+	expect(links()).toBeGreaterThan(0);
+	cleanup();
+	// Without the list the address would name another city's line 24.
+	renderRoot('/lines/24', 'en', null, true);
+	expect(links()).toBe(0);
 });
 
 describe('root layout data-independent legal routes', () => {

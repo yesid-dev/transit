@@ -48,6 +48,7 @@ const evidence = z.object({
 	days_not_measured_reasons: z.record(z.iso.date(), z.string()).optional(),
 	days_not_tracked: z.array(z.iso.date()).optional(),
 	days_excluded_low_coverage: z.array(z.iso.date()).optional(),
+	days_pending: z.array(z.iso.date()).optional(),
 	hours_covered: hoursCovered.optional(),
 	method_version: z.string(),
 	cleaning_versions: z.array(count),

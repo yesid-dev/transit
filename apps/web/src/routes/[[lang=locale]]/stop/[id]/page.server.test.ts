@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { loadStopRecord } from '#lib/server/stopRecord.ts';
 import { READY_WAIT_MS } from '#lib/server/readyAnswers.ts';
+import { rememberRequestEdition } from '#lib/server/timetable.ts';
+import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 
 const harness = vi.hoisted(() => ({
 	getRecordAnswer: vi.fn(),
@@ -203,19 +205,58 @@ describe('Stop capture and Record loading', () => {
 		},
 	);
 
+	it('answers 404 for a stop outside the timetable when no recorded day can confirm it', async () => {
+		const answer = identity(null, []);
+		Object.assign(answer.answer.evidence, { days_pending: [] });
+		harness.getRecordAnswer.mockResolvedValueOnce(answer);
+		await expect(load(event({ id: '57135', query: dated }))).rejects.toMatchObject({
+			status: 404,
+			body: { code: 'STOP_NOT_FOUND' },
+		});
+	});
+
 	it.each([
 		['the engine is unreachable', { kind: 'unreachable' }, true],
-		['the dates hold no observed day', identity(null, []), true],
+		['the record does not say whether days are still to come', identity(null, []), true],
 		['the timetable is unavailable', identity(null), false],
-	])('returns an unavailable status when %s', async (_, answer, timetable) => {
+	])('draws the page at once and waits for the stop when %s', async (_, answer, timetable) => {
 		harness.getRecordAnswer.mockResolvedValueOnce(answer);
-		await expect(load(event({ id: '57135', query: dated, timetable }))).rejects.toMatchObject({
-			status: 503,
-			body: {
-				code: 'TEMPORARILY_UNAVAILABLE',
-				message: 'transitstats.ca could not load this stop right now.',
-			},
+		const data = await load(event({ id: '57135', query: dated, timetable }));
+		expect(data).toMatchObject({
+			seed: { id: '57135' },
+			seoTitle: 'Stop 57135',
+			confirming: { from: '2026-10-20', to: '2026-10-21', identity: expect.any(Promise) },
 		});
+		await expect(data?.confirming?.identity).resolves.toEqual({ kind: 'busy' });
+		await data?.record?.delivery;
+		expect(harness.getRecordAnswer).toHaveBeenCalledOnce();
+	});
+
+	it.each([
+		['record', dated],
+		['live', 'frameMode=live'],
+	])('draws the %s page of a stop whose timetable has not been read', async (_, query) => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		const request = event({ query, timetable: false });
+		const late = Promise.withResolvers<ScheduleEdition | null>();
+		rememberRequestEdition(request.request, null, () => late.promise);
+		const loading = load(request);
+		await vi.advanceTimersByTimeAsync(1500 + READY_WAIT_MS);
+		const data = await loading;
+		expect(data).toMatchObject({ seed: { id: 'S1' }, outsideCurrentTimetable: false });
+		late.resolve({
+			date: '2026-11-24',
+			routes: [],
+			stops: [{ id: 'S1', name: 'Van Horne / Rockland', lat: 45.5, lon: -73.6, routes: [] }],
+		});
+		// The browser loads the page again, now with the stop's name and lines.
+		await expect(data?.confirming?.identity).resolves.toEqual({
+			kind: 'answer',
+			answer: { state: 'available', refresh: true },
+		});
+		expect(await data?.capture).toBeNull();
+		expect(harness.getRecordAnswer).not.toHaveBeenCalled();
+		expect(request.fetch).not.toHaveBeenCalled();
 	});
 
 	it.each([
@@ -229,10 +270,13 @@ describe('Stop capture and Record loading', () => {
 		await vi.advanceTimersByTimeAsync(1500 + READY_WAIT_MS);
 		const data = await shell;
 		expect(data?.seed.id).toBe('57135');
-		expect(data?.stopIdentity).toBeInstanceOf(Promise);
+		expect(data?.confirming?.identity).toBeInstanceOf(Promise);
 		expect(harness.getRecordAnswer).toHaveBeenCalledOnce();
 		pending.resolve(identity(null));
-		expect(await data?.stopIdentity).toBe('missing');
+		expect(await data?.confirming?.identity).toEqual({
+			kind: 'answer',
+			answer: { state: 'missing' },
+		});
 		if (data?.record) expect(await data.record.delivery).toEqual({ kind: 'unreachable' });
 		expect(harness.getRecordAnswer).toHaveBeenCalledOnce();
 	});
@@ -246,7 +290,10 @@ describe('Stop capture and Record loading', () => {
 		const data = await page;
 		expect(harness.getRecordAnswer).toHaveBeenCalledOnce();
 		pending.resolve(identity('archived'));
-		expect(await data?.stopIdentity).toBe('available');
+		expect(await data?.confirming?.identity).toEqual({
+			kind: 'answer',
+			answer: { state: 'available' },
+		});
 		await data?.record?.delivery;
 		expect(harness.getRecordAnswer).toHaveBeenCalledWith(
 			{ path: '/measure', parameters: { measure: 'service_delivered', stop: 'archived' } },
