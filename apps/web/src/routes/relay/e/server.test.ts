@@ -219,6 +219,8 @@ describe('POST /relay/e', () => {
 	});
 
 	it.each([
+		['Map Card Live', 'overview', 'footer'],
+		['Map Card Record', 'line', 'menu'],
 		['Map Open Live', 'overview', 'footer'],
 		['Map Open Record', 'line', 'menu'],
 		['Portfolio Click', 'footer', 'overview'],
@@ -241,6 +243,59 @@ describe('POST /relay/e', () => {
 			expect(sent).toEqual([{ ...context, placement: own }, context, context]);
 		},
 	);
+
+	it('marks only Map Card Live and Map Card Record as non-interactive on transitstats.ca', async () => {
+		const vars = wranglerConfig.split('\n[vars]\n')[1]!.split('\n[')[0]!;
+		for (const name of ['PUBLIC_PLAUSIBLE_DOMAIN', 'PUBLIC_SITE_ORIGIN'] as const)
+			env[name] = new RegExp(`^${name} = "(.*)"$`, 'm').exec(vars)![1]!;
+		const upstream = vi.fn(async () => new Response('', { status: 202 }));
+		vi.stubGlobal('fetch', upstream);
+		const cases = [
+			['Map Card Live', 'overview', false],
+			['Map Card Record', 'line', false],
+			['Map Open Live', 'overview', undefined],
+			['Map Open Record', 'line', undefined],
+			['pageview', undefined, undefined],
+			['theme_switch', undefined, undefined],
+			['Portfolio Click', 'footer', undefined],
+			['404', undefined, undefined],
+		] as const;
+
+		for (const [n, placement] of cases) {
+			const response = await call(
+				{
+					n,
+					d: 'transitstats.ca',
+					u: 'https://transitstats.ca/lines/24',
+					r: null,
+					interactive: false,
+					p: {
+						locale: 'en',
+						theme: 'dark',
+						provider: 'stm',
+						...(placement ? { placement } : {}),
+					},
+				},
+				'https://transitstats.ca',
+			);
+			expect(response.status, n).toBe(202);
+		}
+
+		const forwarded = (upstream.mock.calls as unknown as [string, RequestInit][]).map(
+			([, init]) => JSON.parse(init.body as string) as Record<string, unknown>,
+		);
+		expect(forwarded.map(({ n, d, u, interactive }) => [n, d, u, interactive])).toEqual(
+			cases.map(([n, , interactive]) => [
+				n,
+				'transit.yesid.dev',
+				'https://transitstats.ca/lines/24',
+				interactive,
+			]),
+		);
+		for (const body of forwarded.slice(2)) {
+			expect(Object.hasOwn(body, 'interactive'), String(body.n)).toBe(false);
+		}
+	});
 
 	it('forwards built-in theme_switch events with approved dimensions only', async () => {
 		const upstream = vi.fn(async () => new Response('', { status: 202 }));
