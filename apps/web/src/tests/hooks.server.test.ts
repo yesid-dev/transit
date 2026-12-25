@@ -74,22 +74,8 @@ it('keeps expected client errors quiet but reports deliberate server failures', 
 		error: { status: 503, message: 'private detail' },
 		event: requestEvent,
 	});
-	handleError({
-		kind: 'app',
-		error: { status: 503, code: 'TEMPORARILY_UNAVAILABLE', message: 'private detail' },
-		event: { ...requestEvent, route: { id: '/[[lang=locale]]/stop/[id]' } },
-	});
 	expect(log.mock.calls).toEqual([
 		[{ event: 'server_error', route: '/[[lang=locale]]', kind: 'app', status: 503 }],
-		[
-			{
-				event: 'server_error',
-				route: '/[[lang=locale]]/stop/[id]',
-				kind: 'app',
-				status: 503,
-				code: 'TEMPORARILY_UNAVAILABLE',
-			},
-		],
 	]);
 	expect(JSON.stringify(log.mock.calls)).not.toContain('private');
 });

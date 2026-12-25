@@ -22,7 +22,7 @@ export const init: ServerInit = configureTransitUi;
 
 export const handleError: HandleServerError = ({ kind, error, event }) => {
 	if (kind === 'validation' || (kind !== 'unknown' && error.status < 500)) return;
-	// Route templates, statuses, codes and error names are code-owned. URLs, headers,
+	// Route templates, statuses and error names are code-owned. URLs, headers,
 	// messages and stacks may contain address searches or other personal input and must not be persisted.
 	if (kind === 'unknown') {
 		console.error({
@@ -34,14 +34,7 @@ export const handleError: HandleServerError = ({ kind, error, event }) => {
 		});
 		return;
 	}
-	const code = kind === 'app' ? error.code : undefined;
-	console.error({
-		event: 'server_error',
-		route: event.route.id,
-		kind,
-		status: error.status,
-		...(code ? { code } : {}),
-	});
+	console.error({ event: 'server_error', route: event.route.id, kind, status: error.status });
 };
 
 const HTML_EDGE_TTL_S = 30;

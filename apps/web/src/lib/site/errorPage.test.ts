@@ -49,17 +49,6 @@ describe('error page shared copy', () => {
 		});
 	});
 
-	it('uses the unavailable head for a 503 with TEMPORARILY_UNAVAILABLE in both locales', () => {
-		expect(errorDocumentHead(503, 'en', 'TEMPORARILY_UNAVAILABLE')).toEqual({
-			title: '503 · Temporarily unavailable',
-			description: 'Try again in a moment.',
-		});
-		expect(errorDocumentHead(503, 'fr', 'TEMPORARILY_UNAVAILABLE')).toEqual({
-			title: '503 · Temporairement indisponible',
-			description: 'Réessayez dans un instant.',
-		});
-	});
-
 	it('uses the generic error heading for non-404 statuses', () => {
 		expect(errorDocumentHead(500, 'en').title).toBe('500 · This page could not load');
 	});

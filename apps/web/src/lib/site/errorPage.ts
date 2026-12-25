@@ -132,11 +132,6 @@ export interface ErrorPageLocaleCopy {
 		body: string;
 		suggestions: readonly { label: string; href: string }[];
 	};
-	/** A deliberate 503 when an entity cannot be confirmed right away. */
-	unavailable: {
-		heading: string;
-		body: string;
-	};
 }
 
 export const errorPageCopy: Record<Locale, ErrorPageLocaleCopy> = {
@@ -184,10 +179,6 @@ export const errorPageCopy: Record<Locale, ErrorPageLocaleCopy> = {
 				{ label: 'Aperçu', href: '/' },
 			],
 		},
-		unavailable: {
-			heading: 'Temporairement indisponible',
-			body: 'Réessayez dans un instant.',
-		},
 	},
 	en: {
 		suggestionsLabel: 'Suggested destinations',
@@ -233,10 +224,6 @@ export const errorPageCopy: Record<Locale, ErrorPageLocaleCopy> = {
 				{ label: 'Overview', href: '/' },
 			],
 		},
-		unavailable: {
-			heading: 'Temporarily unavailable',
-			body: 'Try again in a moment.',
-		},
 	},
 };
 
@@ -265,11 +252,6 @@ export function errorDocumentHead(
 		return {
 			title: `${status} · ${copy.stopNotFound.heading}`,
 			description: copy.stopNotFound.body,
-		};
-	if (status === 503 && code === 'TEMPORARILY_UNAVAILABLE')
-		return {
-			title: `${status} · ${copy.unavailable.heading}`,
-			description: copy.unavailable.body,
 		};
 	return status === 404
 		? {

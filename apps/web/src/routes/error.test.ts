@@ -104,52 +104,6 @@ describe('error route', () => {
 		expect(screen.getByRole('link', { name: home })).toHaveAttribute('href', homePath);
 	});
 
-	it.each([
-		[
-			'en',
-			'/stop/57135?provider=stm',
-			'Transit could not load this stop right now.',
-			'Try again in a moment.',
-			'Try again',
-			'Back to the overview',
-			'/',
-			'503 · Temporarily unavailable · Transit',
-		],
-		[
-			'fr',
-			'/fr/stop/57135?provider=stm',
-			'Transit n’a pas pu charger cet arrêt pour le moment.',
-			'Réessayez dans un instant.',
-			'Réessayer',
-			'Retour à l’aperçu',
-			'/fr',
-			'503 · Temporairement indisponible · Transit',
-		],
-	] as const)(
-		'draws the load’s own sentence and no out-of-service sign for a temporarily unavailable page (%s)',
-		(_locale, path, heading, body, retry, home, homePath, title) => {
-			const url = new URL(path, 'https://transit.yesid.dev');
-			pageState.value = {
-				status: 503,
-				error: { code: 'TEMPORARILY_UNAVAILABLE', message: heading },
-				url,
-			};
-
-			render(ErrorPage);
-
-			expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
-			expect(screen.getByText(body)).toBeInTheDocument();
-			expect(screen.getByRole('alert')).toHaveTextContent('503');
-			expect(screen.queryByTestId('error-label')).not.toBeInTheDocument();
-			expect(screen.queryByTestId('construction-scene')).not.toBeInTheDocument();
-			const retryLink = screen.getByRole('link', { name: retry });
-			expect(retryLink).toHaveAttribute('href', url.href);
-			expect(retryLink.closest('[data-sveltekit-reload]')).not.toBeNull();
-			expect(screen.getByRole('link', { name: home })).toHaveAttribute('href', homePath);
-			expect(document.title).toBe(title);
-		},
-	);
-
 	it('preserves the generic error treatment and never presents a 500 as a 404 construction sign', () => {
 		pageState.value = {
 			status: 500,
@@ -165,6 +119,9 @@ describe('error route', () => {
 		expect(screen.queryByText('Database unavailable')).not.toBeInTheDocument();
 		expect(screen.getByRole('alert')).toHaveTextContent('500');
 		expect(screen.getByRole('link', { name: 'Back to the overview' })).toHaveAttribute('href', '/');
+		const retry = screen.getByRole('link', { name: 'Try again' });
+		expect(retry).toHaveAttribute('href', 'https://transit.yesid.dev/network');
+		expect(retry.closest('[data-sveltekit-reload]')).not.toBeNull();
 		// The sign carries the real status: a server error reads 500, never 404.
 		expect(screen.getByTestId('construction-scene')).toHaveTextContent('500');
 		expect(screen.getByTestId('construction-scene')).not.toHaveTextContent('404');
