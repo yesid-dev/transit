@@ -2,6 +2,7 @@ import { cacheMatch, CLOSED_TTL, scheduleCachePut } from "./answer-cache.ts";
 import { cleanStorage, type CleanStorage } from "./clean-download-store.ts";
 import type { ProxyContext } from "./context.ts";
 import { exposedCorsHeaders, jsonMessage, noStoreHeaders, preflightResponse, type HeaderRecord } from "./cors.ts";
+import { isTimeoutError, tagFailureReason } from "./failure-reason.ts";
 import { formatContentRange, formatUnsatisfiableRange, parseByteRange, type ByteRange } from "./http-range.ts";
 import { CITY_ID_SEGMENT } from "./question-catalogue.ts";
 import { serviceDate } from "./question-params.ts";
@@ -186,7 +187,7 @@ export async function serveOpenData(
   if (!route) return message(404, "not found");
 
   const store = cleanStorage(ctx);
-  if (!store) return message(503, "open-data storage unavailable");
+  if (!store) return tagFailureReason(message(503, "open-data storage unavailable"), "storage");
 
   const ip = visitorIp ?? request.headers.get("cf-connecting-ip");
 
@@ -348,7 +349,10 @@ export async function serveOpenData(
       status: range ? 206 : 200,
       headers: responseHeaders,
     });
-  } catch {
-    return message(503, "open-data storage unavailable", { "retry-after": "15" });
+  } catch (error) {
+    return tagFailureReason(
+      message(503, "open-data storage unavailable", { "retry-after": "15" }),
+      isTimeoutError(error) ? "timeout" : "storage",
+    );
   }
 }

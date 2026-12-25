@@ -1,3 +1,4 @@
+import { tagFailureReason } from "./failure-reason.ts";
 import type { Authorize, EdgeCache, KvMetadata, KvStore, R2Store, WaitUntil } from "./types.ts";
 import { isRecord } from "./validate.ts";
 
@@ -1066,7 +1067,7 @@ export function createAnswerCache({
       schedule(flight.then(async (result) => {
         if (!result.ok) await result.response.body?.cancel().catch(() => {});
       }));
-      return { ok: false, response: fallbackResponse() };
+      return { ok: false, response: tagFailureReason(fallbackResponse(), "left") };
     }
     return awaited.value;
   }

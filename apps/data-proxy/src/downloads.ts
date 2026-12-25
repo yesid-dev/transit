@@ -21,6 +21,7 @@ import {
   downloadReadme,
   renderDownloadLicence,
 } from "./download-licences.ts";
+import { isTimeoutError, tagFailureReason } from "./failure-reason.ts";
 import { formatContentRange, formatUnsatisfiableRange, parseByteRange } from "./http-range.ts";
 import { CITY_ID_SEGMENT } from "./question-catalogue.ts";
 import { serviceDate } from "./question-params.ts";
@@ -225,7 +226,7 @@ async function downloadFile(
   if (!object) return message(404, "file not found");
   if (object.size !== file.byte_size) {
     await object.body?.cancel();
-    return message(503, "file differs from its manifest");
+    return tagFailureReason(message(503, "file differs from its manifest"), "storage");
   }
   if (range) headers["content-range"] = formatContentRange(range.offset, range.length, file.byte_size);
   headers["content-length"] = String(range?.length ?? file.byte_size);
@@ -340,30 +341,34 @@ export async function serveDownload(
   }
   const bucket = cleanStorage(ctx);
   if (!bucket || !ctx.env.ENGINE || !ctx.env.TRANSIT1_ENGINE_ACCESS_TOKEN) {
-    return message(503, "downloads not configured");
+    return tagFailureReason(message(503, "downloads not configured"), bucket ? "engine_error" : "storage");
   }
 
   const authorize = admitOnce(ctx.env, visitorIp);
   const denied = await authorize();
   if (denied) return denied;
 
+  let failurePhase: "engine_error" | "storage" = "engine_error";
   try {
     const cities = await loadPublicCities(ctx, url.origin, authorize);
     if (cities.error) return cities.error;
     const catalogue = readCatalogueView(cities.body);
-    if (!catalogue) return message(503, "downloads unavailable", { "retry-after": "30" });
+    if (!catalogue) return tagFailureReason(message(503, "downloads unavailable", { "retry-after": "30" }), "catalogue");
     const provider = catalogue.provider(city);
     if (!provider) return message(404, "unknown city");
 
     const today = serviceToday(provider.timezone);
-    if (!today) return message(503, "service timezone unavailable");
+    if (!today) return tagFailureReason(message(503, "service timezone unavailable"), "catalogue");
     const referenceDate = requestedRange
       ? requestedRange.to
       : (requestedDate ?? new Date(serviceDate(today) - 86_400_000).toISOString().slice(0, 10));
     const version = catalogue.version ??
       await activeVersion(ctx, url.origin, city, referenceDate);
-    if (!version) return message(503, "cleaning version unavailable", { "retry-after": "30" });
+    if (!version) {
+      return tagFailureReason(message(503, "cleaning version unavailable", { "retry-after": "30" }), "engine_error");
+    }
     if (name && requestedVersion && requestedVersion !== version) return message(404, "cleaning version unavailable");
+    failurePhase = "storage";
 
     if (requestedRange) {
       const dates = isoDateRange(requestedRange.fromMs, requestedRange.toMs);
@@ -421,7 +426,10 @@ export async function serveDownload(
     const file = rawDay.files.find((entry) => entry.name === name);
     if (!file) return message(404, "file not found");
     return await downloadFile(request, bucket, `${city}/${date}/v${version}/${name}`, filename, file);
-  } catch {
-    return message(503, "downloads unavailable", { "retry-after": "30" });
+  } catch (error) {
+    return tagFailureReason(
+      message(503, "downloads unavailable", { "retry-after": "30" }),
+      isTimeoutError(error) ? "timeout" : failurePhase,
+    );
   }
 }

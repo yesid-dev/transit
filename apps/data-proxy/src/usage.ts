@@ -3,6 +3,7 @@ import { CRAWLER_HEADER, isVerifiedCrawler } from "./crawler.ts";
 import { jsonMessage, noStoreJson, type HeaderRecord } from "./cors.ts";
 import { isDownloadPath } from "./downloads.ts";
 import { hasEngineBearer } from "./engine-auth.ts";
+import { failureReasonOf, tagFailureReason, type UsageFailureReason } from "./failure-reason.ts";
 import { isOpenDataPath } from "./open-data.ts";
 import { QUESTIONS } from "./question-catalogue.ts";
 import { serviceDate } from "./question-params.ts";
@@ -38,6 +39,8 @@ export type UsageStatusClass =
   | "5xx"
   | "other";
 
+export type { UsageFailureReason };
+
 export interface ClassifiedProxyUsage {
   day: string;
   caller: UsageCaller;
@@ -46,6 +49,7 @@ export interface ClassifiedProxyUsage {
   status: UsageStatusClass;
   cache: UsageCacheTier;
   bot: UsageBotFlag;
+  failureReason: UsageFailureReason | "";
 }
 
 export interface UsageBreakdownRow {
@@ -303,6 +307,7 @@ export function classifyProxyUsage(
     status: classifyStatus(response.status),
     cache: classifyCacheTier(response),
     bot: classifyBot(request, caller),
+    failureReason: failureReasonOf(response),
   };
 }
 
@@ -327,6 +332,7 @@ export function recordProxyUsage(
         point.status,
         point.cache,
         point.bot,
+        point.failureReason,
       ],
       doubles: [1],
     });
@@ -770,7 +776,7 @@ export async function serveAdminUsage(
   }
 
   const bucket = ctx.env.QUESTION_ANSWERS;
-  if (!bucket) return errorReply(503, "shared answer cache unavailable");
+  if (!bucket) return tagFailureReason(errorReply(503, "shared answer cache unavailable"), "storage");
 
   try {
     if (requestedDay) {
@@ -781,6 +787,6 @@ export async function serveAdminUsage(
     const summary = (await readStoredSummary(bucket)) ?? emptySummary();
     return noStoreJson(summary, { status: 200, cors: false });
   } catch {
-    return errorReply(503, "shared answer cache unavailable");
+    return tagFailureReason(errorReply(503, "shared answer cache unavailable"), "storage");
   }
 }
