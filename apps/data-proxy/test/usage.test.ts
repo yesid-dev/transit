@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import test, { after } from "node:test";
+import { resetShedding } from "../src/engine-shed.ts";
+import { tagFailureReason } from "../src/failure-reason.ts";
+import { admitOnce } from "../src/questions.ts";
 import {
   classifyProxyUsage,
   dailyUsageKey,
@@ -135,6 +138,7 @@ test("classifyProxyUsage maps routes, cities, callers, statuses, cache tiers and
     status: "206",
     cache: "edge",
     bot: "unmarked",
+    failureReason: "",
   });
 
   const websiteBasemap = classifyProxyUsage(
@@ -153,6 +157,7 @@ test("classifyProxyUsage maps routes, cities, callers, statuses, cache tiers and
     status: "206",
     cache: "none",
     bot: "unmarked",
+    failureReason: "",
   });
 
   // Browsers call data.yesid.dev cross-site from transitstats.ca, so its name is the only signal.
@@ -240,6 +245,7 @@ test("classifyProxyUsage maps routes, cities, callers, statuses, cache tiers and
     status: "404",
     cache: "last-good",
     bot: "verified-bot",
+    failureReason: "",
   });
 });
 
@@ -385,6 +391,495 @@ test("default.fetch records every public HTTP request and Questions.fetch record
   ));
   assert.equal(unrecorded.status, 200, "a failing usage write never fails a bound answer");
   assert.equal(written.length, 2);
+});
+
+const SAMPLE_CATALOG = {
+  answer_revision: "0123456789abcdef",
+  cleaning_version: 12,
+  default_provider: "city_a",
+  providers: [
+    {
+      id: "city_a",
+      timezone: "America/Toronto",
+      labels: { en: { operator: "City A" }, fr: { operator: "City A" } },
+    },
+  ],
+};
+
+function makeTrackedEnv(overrides: ProxyBindings = {}) {
+  const written: UsageDataPoint[] = [];
+  const pending: Promise<unknown>[] = [];
+  const ctx = {
+    waitUntil(promise: Promise<unknown>) {
+      pending.push(Promise.resolve(promise));
+    },
+    passThroughOnException() {},
+    props: {},
+  } as unknown as ExecutionContext;
+  const env = {
+    TRANSIT1_ENGINE_ACCESS_TOKEN: "entry-token",
+    PROXY_USAGE: {
+      writeDataPoint(point?: UsageDataPoint) {
+        if (point) written.push(point);
+      },
+    },
+    ENGINE: {
+      async fetch(request: Request) {
+        if (new URL(request.url).pathname === "/cities") {
+          return Response.json(SAMPLE_CATALOG);
+        }
+        return Response.json({ value: { on_time: 0.9 } }, {
+          headers: {
+            "x-transit-cleaning-version": "12",
+            "x-transit-answer-revision": "0123456789abcdef",
+            "x-transit-days-pending": "0",
+          },
+        });
+      },
+    },
+    QUESTION_LIMIT: {
+      async limit() {
+        return { success: true };
+      },
+    },
+    ...overrides,
+  } as unknown as Env;
+  return { env, ctx, written, flush: () => Promise.allSettled(pending) };
+}
+
+test("admitOnce preserves the failure reason across two readers without adding public headers", async () => {
+  let limitCalls = 0;
+  const limited = admitOnce(
+    {
+      TRANSIT1_ENGINE_ACCESS_TOKEN: "entry-token",
+      QUESTION_LIMIT: {
+        async limit() {
+          limitCalls += 1;
+          return { success: false };
+        },
+      },
+    },
+    "198.51.100.1",
+  );
+  const first = await limited();
+  const second = await limited();
+  assert.ok(first && second);
+  assert.notEqual(first, second);
+  assert.equal(limitCalls, 1);
+  assert.equal(await first.text(), JSON.stringify({ message: "busy, try again" }));
+  assert.equal(await second.text(), JSON.stringify({ message: "busy, try again" }));
+
+  const req = new Request("https://data.yesid.dev/v2/city_a/measure?measure=on_time&from=2020-01-01&to=2020-01-02");
+  assert.equal(classifyProxyUsage(req, first, PUBLIC_CITIES).failureReason, "limit");
+  assert.equal(classifyProxyUsage(req, second, PUBLIC_CITIES).failureReason, "limit");
+
+  const broken = admitOnce({ TRANSIT1_ENGINE_ACCESS_TOKEN: "entry-token" }, "198.51.100.1");
+  const errFirst = await broken();
+  const errSecond = await broken();
+  assert.ok(errFirst && errSecond);
+  assert.equal(await errFirst.text(), JSON.stringify({ message: "question limiter unavailable" }));
+  assert.equal(await errSecond.text(), JSON.stringify({ message: "question limiter unavailable" }));
+  assert.equal(classifyProxyUsage(req, errFirst, PUBLIC_CITIES).failureReason, "limiter_error");
+  assert.equal(classifyProxyUsage(req, errSecond, PUBLIC_CITIES).failureReason, "limiter_error");
+});
+
+test("recordProxyUsage records empty failure reason on 200, 304, 400 and 409", async (t) => {
+  const req = new Request("https://data.yesid.dev/v2/city_a/measure?measure=on_time&from=2020-01-01&to=2020-01-02");
+  for (const status of [200, 304, 400, 409]) {
+    const response = tagFailureReason(new Response(status === 304 ? null : "{}", { status }), "engine_error");
+    const points: UsageDataPoint[] = [];
+    recordProxyUsage(
+      { writeDataPoint: (point) => { if (point) points.push(point); } },
+      req,
+      response,
+      PUBLIC_CITIES,
+      new Date("2026-12-20T15:00:00Z"),
+    );
+    assert.equal(points.length, 1);
+    assert.equal(points[0]?.blobs?.length, 8);
+    assert.equal(points[0]?.blobs?.[4], String(status));
+    assert.equal(points[0]?.blobs?.[7], "");
+  }
+
+  // Also check end-to-end 200, 304, 400 and 409 through the entrypoint.
+  const catalogBody = JSON.stringify({ ok: true });
+  t.mock.method(globalThis, "fetch", async () =>
+    new Response(catalogBody, {
+      status: 200,
+      headers: {
+        "content-type": "application/json",
+        "content-length": String(catalogBody.length),
+        etag: '"cat-1"',
+      },
+    }));
+  const { env, ctx, written } = makeTrackedEnv({
+    TRANSIT1_R2_ENDPOINT: "fixture.r2.cloudflarestorage.com",
+    TRANSIT1_R2_READ_ACCESS_KEY_ID: "fixture-key",
+    TRANSIT1_R2_READ_SECRET_ACCESS_KEY: "fixture-secret",
+    ENGINE: {
+      async fetch(request: Request) {
+        const parsed = new URL(request.url);
+        if (parsed.pathname === "/cities") return Response.json(SAMPLE_CATALOG);
+        if (parsed.searchParams.get("group") === "segment") {
+          return Response.json(
+            { reason: "segment_runs_missing", message: "Clean segment runs are unavailable" },
+            {
+              status: 409,
+              headers: {
+                "x-transit-cleaning-version": "12",
+                "x-transit-answer-revision": "0123456789abcdef",
+              },
+            },
+          );
+        }
+        return Response.json({ value: { on_time: 0.9 } }, {
+          headers: {
+            "x-transit-cleaning-version": "12",
+            "x-transit-answer-revision": "0123456789abcdef",
+            "x-transit-days-pending": "0",
+          },
+        });
+      },
+    },
+  });
+
+  const ok = await entrypoint.fetch(
+    new Request("https://data.yesid.dev/v2/city_a/measure?measure=on_time&from=2020-01-01&to=2020-01-02"),
+    env,
+    ctx,
+  );
+  assert.equal(ok.status, 200);
+  const notModified = await entrypoint.fetch(
+    new Request("https://data.yesid.dev/v2/open-data/catalog.json", {
+      headers: { "if-none-match": '"cat-1"' },
+    }),
+    env,
+    ctx,
+  );
+  assert.equal(notModified.status, 304);
+  const bad = await entrypoint.fetch(
+    new Request("https://data.yesid.dev/v2/city_a/measure?measure=on_time&from=not-a-date&to=2020-01-02"),
+    env,
+    ctx,
+  );
+  assert.equal(bad.status, 400);
+  const conflict = await entrypoint.fetch(
+    new Request("https://data.yesid.dev/v2/city_a/measure?from=2020-01-01&to=2020-01-02&view=map&measure=mean_time_lost&group=segment"),
+    env,
+    ctx,
+  );
+  assert.equal(conflict.status, 409);
+
+  assert.deepEqual(
+    written.map((point) => [point.blobs?.[4], point.blobs?.[7]]),
+    [["200", ""], ["304", ""], ["400", ""], ["409", ""]],
+  );
+});
+
+test("recordProxyUsage records each 503 failure reason and keeps public headers and bodies unchanged", async () => {
+  const questionUrl = "https://data.yesid.dev/v2/city_a/measure?measure=on_time&from=2020-01-01&to=2020-01-02";
+  const expectedExpose = [
+    "Content-Range, Content-Length, Accept-Ranges, ETag, Date",
+    "Retry-After",
+    "X-Transit-Answer",
+    "X-Transit-Cache",
+    "X-Transit-Record-Receipts",
+    "Server-Timing",
+  ].join(", ");
+
+  // 1. limit (public fetch + exact headers and body check)
+  {
+    const { env, ctx, written } = makeTrackedEnv({
+      QUESTION_LIMIT: { async limit() { return { success: false }; } },
+    });
+    const res = await entrypoint.fetch(new Request(questionUrl), env, ctx);
+    assert.equal(res.status, 503);
+    assert.deepEqual(await res.json(), { message: "busy, try again" });
+    assert.deepEqual(Object.fromEntries([...res.headers].sort(([a], [b]) => a.localeCompare(b))), {
+      "access-control-allow-origin": "*",
+      "access-control-expose-headers": expectedExpose,
+      "cache-control": "no-store",
+      "content-type": "application/json",
+      "retry-after": "60",
+    });
+    assert.equal(written[0]?.blobs?.[4], "503");
+    assert.equal(written[0]?.blobs?.[7], "limit");
+  }
+
+  // 2. limiter_error (via Questions binding)
+  {
+    const { env, ctx, written } = makeTrackedEnv({
+      QUESTION_LIMIT: {
+        async limit() {
+          throw new Error("limiter down");
+        },
+      },
+    });
+    const bound = new Questions(ctx, env);
+    const res = await bound.fetch(new Request(questionUrl, { headers: { "x-transit-visitor-ip": "198.51.100.7" } }));
+    assert.equal(res.status, 503);
+    assert.deepEqual(await res.json(), { message: "question limiter unavailable" });
+    assert.equal(written[0]?.blobs?.[1], "website");
+    assert.equal(written[0]?.blobs?.[7], "limiter_error");
+  }
+
+  // 3 & 4. engine_full followed by paused (5-second shed window)
+  resetShedding();
+  try {
+    let engineMeasureCalls = 0;
+    const { env, ctx, written } = makeTrackedEnv({
+      ENGINE: {
+        async fetch(request: Request) {
+          if (new URL(request.url).pathname === "/cities") return Response.json(SAMPLE_CATALOG);
+          engineMeasureCalls += 1;
+          return Response.json(
+            { message: "busy" },
+            {
+              status: 503,
+              headers: {
+                "retry-after": "10",
+                "x-transit-busy-reason": "full",
+                "x-transit-answer-revision": "0123456789abcdef",
+              },
+            },
+          );
+        },
+      },
+    });
+    const fullRes = await entrypoint.fetch(new Request(questionUrl), env, ctx);
+    assert.equal(fullRes.status, 503);
+    assert.equal(engineMeasureCalls, 1);
+    assert.equal(written[0]?.blobs?.[7], "engine_full");
+
+    // Only a verified crawler waits out the pause.
+    const crawler = Object.assign(new Request(questionUrl), {
+      cf: { verifiedBotCategory: "Search Engine Crawler" },
+    });
+    const pausedRes = await entrypoint.fetch(crawler, env, ctx);
+    assert.equal(pausedRes.status, 503);
+    assert.equal(engineMeasureCalls, 1, "shed pause answers without calling the Engine");
+    assert.equal(pausedRes.headers.get("server-timing"), "src;desc=shed, cache;desc=miss");
+    assert.equal(written[1]?.blobs?.[7], "paused");
+
+    const personRes = await entrypoint.fetch(new Request(questionUrl), env, ctx);
+    assert.equal(personRes.status, 503);
+    assert.equal(engineMeasureCalls, 2, "a person still asks the Engine");
+    assert.equal(written[2]?.blobs?.[7], "engine_full");
+  } finally {
+    resetShedding();
+  }
+
+  // 5. engine_busy (public busy without full, plus warm-up refusal still distinguished by route)
+  {
+    const { env, ctx, written } = makeTrackedEnv({
+      ENGINE: {
+        async fetch(request: Request) {
+          if (new URL(request.url).pathname === "/cities") return Response.json(SAMPLE_CATALOG);
+          return Response.json(
+            { message: "busy" },
+            {
+              status: 503,
+              headers: {
+                "retry-after": "5",
+                "x-transit-warm-reason": "record_busy",
+                "x-transit-answer-revision": "0123456789abcdef",
+              },
+            },
+          );
+        },
+      },
+    });
+    const busyRes = await entrypoint.fetch(new Request(questionUrl), env, ctx);
+    assert.equal(busyRes.status, 503);
+    assert.equal(busyRes.headers.get("x-transit-warm-reason"), null);
+    assert.equal(written[0]?.blobs?.[2], "measure");
+    assert.equal(written[0]?.blobs?.[7], "engine_busy");
+
+    const warmRes = await entrypoint.fetch(
+      new Request(
+        "https://data.yesid.dev/v2/internal/warm/city_a/measure?measure=on_time&from=2020-01-01&to=2020-01-02",
+        { headers: { authorization: "Bearer entry-token" } },
+      ),
+      env,
+      ctx,
+    );
+    assert.equal(warmRes.status, 503);
+    assert.equal(warmRes.headers.get("x-transit-warm-reason"), "record_busy");
+    assert.equal(written[1]?.blobs?.[1], "internal");
+    assert.equal(written[1]?.blobs?.[2], "internal-warm");
+    assert.equal(written[1]?.blobs?.[7], "engine_busy");
+  }
+
+  // The Engine Worker's own busy, while the VM does not answer, is an error and not a full Engine.
+  {
+    const { env, ctx, written } = makeTrackedEnv({
+      ENGINE: {
+        async fetch(request: Request) {
+          if (new URL(request.url).pathname === "/cities") return Response.json(SAMPLE_CATALOG);
+          return Response.json({ message: "busy, try again" }, { status: 503, headers: { "retry-after": "2" } });
+        },
+      },
+    });
+    const record = await entrypoint.fetch(new Request(questionUrl), env, ctx);
+    const index = await entrypoint.fetch(
+      new Request("https://data.yesid.dev/v2/city_a/schedule-index"), env, ctx,
+    );
+    assert.deepEqual([record.status, index.status], [503, 503]);
+    assert.deepEqual(await record.json(), { message: "busy, try again" });
+    assert.equal(record.headers.get("retry-after"), "2");
+    assert.deepEqual(written.map((point) => point.blobs?.[7]), ["engine_error", "engine_error"]);
+  }
+
+  // 6. engine_error (exact headers and body check)
+  {
+    const { env, ctx, written } = makeTrackedEnv({
+      ENGINE: {
+        async fetch(request: Request) {
+          if (new URL(request.url).pathname === "/cities") return Response.json(SAMPLE_CATALOG);
+          return new Response("boom", { status: 500 });
+        },
+      },
+    });
+    const errRes = await entrypoint.fetch(new Request(questionUrl), env, ctx);
+    assert.equal(errRes.status, 503);
+    assert.deepEqual(await errRes.json(), { message: "engine unavailable" });
+    assert.deepEqual(Object.fromEntries([...errRes.headers].sort(([a], [b]) => a.localeCompare(b))), {
+      "access-control-allow-origin": "*",
+      "access-control-expose-headers": expectedExpose,
+      "cache-control": "no-store",
+      "content-type": "application/json",
+      "retry-after": "30",
+    });
+    assert.equal(written[0]?.blobs?.[7], "engine_error");
+  }
+
+  // An Engine that took too long (504 from the Engine Worker) is a timeout, for a Record answer and an index.
+  {
+    const { env, ctx, written } = makeTrackedEnv({
+      ENGINE: {
+        async fetch(request: Request) {
+          if (new URL(request.url).pathname === "/cities") return Response.json(SAMPLE_CATALOG);
+          return Response.json({ message: "Engine origin timed out" }, { status: 504 });
+        },
+      },
+    });
+    const record = await entrypoint.fetch(new Request(questionUrl), env, ctx);
+    const index = await entrypoint.fetch(
+      new Request("https://data.yesid.dev/v2/city_a/schedule-index"), env, ctx,
+    );
+    assert.deepEqual([record.status, index.status], [503, 503]);
+    assert.deepEqual(await record.json(), { message: "engine unavailable" });
+    assert.deepEqual(await index.json(), { message: "index unavailable" });
+    assert.deepEqual(written.map((point) => point.blobs?.[7]), ["timeout", "timeout"]);
+  }
+
+  // 7. timeout (deadline via x-transit-record-deadline on Questions binding)
+  {
+    const { env, ctx, written } = makeTrackedEnv({
+      ENGINE: {
+        async fetch(request: Request) {
+          if (new URL(request.url).pathname === "/cities") return Response.json(SAMPLE_CATALOG);
+          return await new Promise<Response>((_resolve, reject) => {
+            // The Engine is at work. A deadline alone does not keep Node running until it passes.
+            const work = setTimeout(() => reject(new Error("the deadline never came")), 5_000);
+            request.signal.addEventListener("abort", () => {
+              clearTimeout(work);
+              reject(request.signal.reason);
+            }, { once: true });
+          });
+        },
+      },
+    });
+    const bound = new Questions(ctx, env);
+    const timeoutRes = await bound.fetch(new Request(questionUrl, {
+      headers: { "x-transit-record-deadline": String(Date.now() + 25) },
+    }));
+    assert.equal(timeoutRes.status, 503);
+    assert.deepEqual(await timeoutRes.json(), { message: "engine unavailable" });
+    assert.equal(written[0]?.blobs?.[1], "website");
+    assert.equal(written[0]?.blobs?.[7], "timeout");
+  }
+
+  // 8. left (visitor/page render aborts while Engine call is in flight)
+  {
+    let releaseEngine!: () => void;
+    let engineStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      engineStarted = resolve;
+    });
+    const { env, ctx, written, flush } = makeTrackedEnv({
+      ENGINE: {
+        async fetch(request: Request) {
+          if (new URL(request.url).pathname === "/cities") return Response.json(SAMPLE_CATALOG);
+          engineStarted();
+          await new Promise<void>((resolve) => {
+            releaseEngine = resolve;
+          });
+          return Response.json({ value: { on_time: 0.9 } }, {
+            headers: {
+              "x-transit-cleaning-version": "12",
+              "x-transit-answer-revision": "0123456789abcdef",
+              "x-transit-days-pending": "0",
+            },
+          });
+        },
+      },
+    });
+    const controller = new AbortController();
+    const bound = new Questions(ctx, env);
+    const pendingResponse = bound.fetch(new Request(questionUrl, { signal: controller.signal }));
+    await started;
+    controller.abort(new DOMException("visitor left", "AbortError"));
+    const leftRes = await pendingResponse;
+    assert.equal(leftRes.status, 503);
+    assert.deepEqual(await leftRes.json(), { message: "engine unavailable" });
+    assert.equal(written[0]?.blobs?.[7], "left");
+    releaseEngine();
+    await flush();
+  }
+
+  // 9. catalogue (/v2/cities failure)
+  {
+    const { env, ctx, written } = makeTrackedEnv({
+      ENGINE: {
+        async fetch() {
+          return new Response("down", { status: 502 });
+        },
+      },
+    });
+    const catRes = await entrypoint.fetch(new Request("https://data.yesid.dev/v2/cities"), env, ctx);
+    assert.equal(catRes.status, 503);
+    assert.equal(written[0]?.blobs?.[7], "catalogue");
+  }
+
+  // 10. live (live publication disabled)
+  {
+    const { env, ctx, written } = makeTrackedEnv({ TRANSIT1_LIVE_ENABLED: "0" });
+    const liveRes = await entrypoint.fetch(new Request("https://data.yesid.dev/v2/city_a/live"), env, ctx);
+    assert.equal(liveRes.status, 503);
+    assert.equal(written[0]?.blobs?.[7], "live");
+  }
+
+  // 11. storage (open-data storage unconfigured)
+  {
+    const { env, ctx, written } = makeTrackedEnv();
+    const storageRes = await entrypoint.fetch(new Request("https://data.yesid.dev/v2/open-data/catalog.json"), env, ctx);
+    assert.equal(storageRes.status, 503);
+    assert.equal(written[0]?.blobs?.[7], "storage");
+  }
+
+  // 12. other (defensive fallback for any untagged 503)
+  {
+    const points: UsageDataPoint[] = [];
+    recordProxyUsage(
+      { writeDataPoint: (point) => { if (point) points.push(point); } },
+      new Request(questionUrl),
+      new Response(null, { status: 503 }),
+      PUBLIC_CITIES,
+    );
+    assert.equal(points[0]?.blobs?.[4], "503");
+    assert.equal(points[0]?.blobs?.[7], "other");
+  }
 });
 
 test("rollupProxyUsage skips cleanly when TRANSIT1_ANALYTICS_READ_TOKEN is absent", async () => {

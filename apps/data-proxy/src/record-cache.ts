@@ -2,6 +2,7 @@ import { cacheMatch, cachePut, OPEN_TTL, scheduleCachePut } from "./answer-cache
 import type { ProxyContext } from "./context.ts";
 import { jsonMessage, noStoreJson, type HeaderRecord } from "./cors.ts";
 import { hasEngineBearer } from "./engine-auth.ts";
+import { tagFailureReason } from "./failure-reason.ts";
 import { serviceDate } from "./question-params.ts";
 import type { EdgeCache, R2Store, StretchReceipts, WaitUntil } from "./types.ts";
 
@@ -146,7 +147,7 @@ export async function purgeRecord(
     return errorReply(400, "provide a public city and an ordered date range of at most 400 days");
   }
   const bucket = ctx.env.QUESTION_ANSWERS;
-  if (!bucket) return errorReply(503, "shared answer cache unavailable");
+  if (!bucket) return tagFailureReason(errorReply(503, "shared answer cache unavailable"), "storage");
   const revision = crypto.randomUUID();
   try {
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -169,6 +170,6 @@ export async function purgeRecord(
     }
     return errorReply(409, "concurrent purge, try again");
   } catch {
-    return errorReply(503, "shared answer cache unavailable");
+    return tagFailureReason(errorReply(503, "shared answer cache unavailable"), "storage");
   }
 }

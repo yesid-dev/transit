@@ -131,10 +131,12 @@ const budgets: Partial<Record<Screen, Budget>> = {
 // transitstats.ca (#1852) it gained a notice of what changed, what the site does with a location,
 // other companies and cookies, and the footer a line on who wrote the code. Hosted CI measured all
 // of it but the last texts (run 51817153328); what those add was measured before and after them.
+// On 2026-12-26 it began to say why an answer failed (#1877; runs 51989756431 for 390px and
+// 51991892220 for 1440px).
 const caseBudgets: Partial<Record<string, Budget>> = {
 	'privacy/stm/en': {
-		390: { height: 15957, beforeFigure: 0 },
-		1440: { height: 9237, beforeFigure: 0 },
+		390: { height: 16228, beforeFigure: 0 },
+		1440: { height: 9340, beforeFigure: 0 },
 	},
 	'terms/stm/en': {
 		390: { height: 6090, beforeFigure: 0 },
@@ -149,8 +151,8 @@ const caseBudgets: Partial<Record<string, Budget>> = {
 		1440: { height: 1360, beforeFigure: 0 },
 	},
 	'privacy/octranspo/en': {
-		390: { height: 15904, beforeFigure: 0 },
-		1440: { height: 9185, beforeFigure: 0 },
+		390: { height: 16176, beforeFigure: 0 },
+		1440: { height: 9287, beforeFigure: 0 },
 	},
 	'terms/octranspo/en': {
 		390: { height: 6040, beforeFigure: 0 },
@@ -165,8 +167,8 @@ const caseBudgets: Partial<Record<string, Budget>> = {
 		1440: { height: 1310, beforeFigure: 0 },
 	},
 	'privacy/stm/fr': {
-		390: { height: 18670, beforeFigure: 0 },
-		1440: { height: 10589, beforeFigure: 0 },
+		390: { height: 18972, beforeFigure: 0 },
+		1440: { height: 10725, beforeFigure: 0 },
 	},
 	'terms/stm/fr': {
 		390: { height: 6920, beforeFigure: 0 },
@@ -181,8 +183,8 @@ const caseBudgets: Partial<Record<string, Budget>> = {
 		1440: { height: 1360, beforeFigure: 0 },
 	},
 	'privacy/octranspo/fr': {
-		390: { height: 18617, beforeFigure: 0 },
-		1440: { height: 10536, beforeFigure: 0 },
+		390: { height: 18920, beforeFigure: 0 },
+		1440: { height: 10672, beforeFigure: 0 },
 	},
 	'terms/octranspo/fr': {
 		390: { height: 6870, beforeFigure: 0 },

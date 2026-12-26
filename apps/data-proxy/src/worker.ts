@@ -2,6 +2,7 @@ import { serveCleanBasemap } from "./basemap.ts";
 import type { ProxyContext } from "./context.ts";
 import { exposedCorsHeaders, noStoreResponse, preflightResponse } from "./cors.ts";
 import { isDownloadPath, serveDownload } from "./downloads.ts";
+import { isTimeoutError, tagFailureReason } from "./failure-reason.ts";
 import { serveLiveKpis } from "./live-kpis.ts";
 import { isOpenDataPath, serveOpenData } from "./open-data.ts";
 import { CITY_ID_SEGMENT } from "./question-catalogue.ts";
@@ -61,12 +62,15 @@ export default {
       let response: Response | null;
       try {
         response = await serveCleanBasemap(request, ctx, city, file);
-      } catch {
+      } catch (error) {
         request.signal.throwIfAborted();
-        return noStoreResponse(null, {
-          status: 503,
-          headers: { ...exposedCorsHeaders("Retry-After"), "retry-after": "30" },
-        });
+        return tagFailureReason(
+          noStoreResponse(null, {
+            status: 503,
+            headers: { ...exposedCorsHeaders("Retry-After"), "retry-after": "30" },
+          }),
+          isTimeoutError(error) ? "timeout" : "storage",
+        );
       }
       if (!response) return noStoreResponse(null, { status: 404 });
       for (const [name, value] of Object.entries(exposedCorsHeaders("X-Transit-Source", "X-Transit-Cache"))) {

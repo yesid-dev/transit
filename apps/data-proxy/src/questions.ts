@@ -18,6 +18,7 @@ import { shedSeconds, startShedding } from "./engine-shed.ts";
 import {
   decide, engineCapabilities, refusedByAnotherRelease, type EngineCapabilities,
 } from "./engine-skew.ts";
+import { isTimeoutError, readFailureReason, tagFailureReason, type UsageFailureReason } from "./failure-reason.ts";
 import { readLiveArrivals } from "./live-arrivals.ts";
 import {
   LIVE_STALE_MS,
@@ -125,12 +126,30 @@ function parseWarmReason(response: Response, warm: boolean): string | undefined 
   return reason && /^[a-z0-9_-]{1,32}$/.test(reason) ? reason : undefined;
 }
 
-function busy(retryAfter: string, timing?: string, warmReason?: string): Response {
-  return message(503, "busy, try again", {
-    "retry-after": retryAfter,
-    ...(timing && { "server-timing": timing }),
-    ...(warmReason && { "x-transit-warm-reason": warmReason }),
-  });
+function busy(retryAfter: string, reason: UsageFailureReason, timing?: string, warmReason?: string): Response {
+  return tagFailureReason(
+    message(503, "busy, try again", {
+      "retry-after": retryAfter,
+      ...(timing && { "server-timing": timing }),
+      ...(warmReason && { "x-transit-warm-reason": warmReason }),
+    }),
+    reason,
+  );
+}
+
+function engineUnavailable(reason: UsageFailureReason = "engine_error"): Response {
+  return tagFailureReason(message(503, "engine unavailable", { "retry-after": "30" }), reason);
+}
+
+/** The Engine puts its revision on every answer; a busy without one is the Engine Worker's, whose VM did not answer. */
+function engineBusyReason(response: Response): "engine_full" | "engine_busy" | "engine_error" {
+  if (response.headers.get("x-transit-busy-reason") === "full") return "engine_full";
+  return response.headers.has("x-transit-answer-revision") ? "engine_busy" : "engine_error";
+}
+
+/** The Engine Worker answers 504 when the Engine took too long; its other failures are errors. */
+function engineFailureReason(response: Response): "timeout" | "engine_error" {
+  return response.status === 504 ? "timeout" : "engine_error";
 }
 
 function engineTiming(response: Response, started: number): string {
@@ -240,6 +259,7 @@ interface Refusal {
   status: number;
   headers: [string, string][];
   body: string;
+  reason?: UsageFailureReason;
 }
 
 /**
@@ -252,11 +272,18 @@ export function admitOnce(env: ProxyBindings, visitorIp: string | null | undefin
   const decide = async (): Promise<Refusal | null> => {
     const denied = await admit(env, visitorIp);
     if (!denied) return null;
-    return { status: denied.status, headers: [...denied.headers], body: await denied.text() };
+    return {
+      status: denied.status,
+      headers: [...denied.headers],
+      body: await denied.text(),
+      reason: readFailureReason(denied),
+    };
   };
   return async () => {
     const refusal = await (decision ??= decide());
-    return refusal ? new Response(refusal.body, { status: refusal.status, headers: refusal.headers }) : null;
+    if (!refusal) return null;
+    const response = new Response(refusal.body, { status: refusal.status, headers: refusal.headers });
+    return refusal.reason ? tagFailureReason(response, refusal.reason) : response;
   };
 }
 
@@ -265,9 +292,9 @@ export async function admit(env: ProxyBindings, visitorIp: string | null | undef
     if (!env.QUESTION_LIMIT) throw new Error("question limiter unavailable");
     const key = await visitorLimitKey(env.TRANSIT1_ENGINE_ACCESS_TOKEN, visitorIp);
     const { success } = await env.QUESTION_LIMIT.limit({ key });
-    return success ? null : busy("60");
+    return success ? null : busy("60", "limit");
   } catch {
-    return message(503, "question limiter unavailable", { "retry-after": "60" });
+    return tagFailureReason(message(503, "question limiter unavailable", { "retry-after": "60" }), "limiter_error");
   }
 }
 
@@ -321,7 +348,11 @@ export async function loadPublicCities(
       } catch {} finally {
         clearTimeout(timer);
       }
-      return { ok: false, response: message(503, "provider catalog unavailable"), failed: true };
+      return {
+        ok: false,
+        response: tagFailureReason(message(503, "provider catalog unavailable"), "catalogue"),
+        failed: true,
+      };
     },
   });
   if (!result.ok) return { error: result.response, failed: result.failed };
@@ -386,7 +417,8 @@ export async function probeEngine(
     } catch {}
   }
   const health: ProxyHealthAnswer = { engine };
-  return noStoreJson(health, { status: engine === "ok" ? 200 : 503, cors: false });
+  const reply = noStoreJson(health, { status: engine === "ok" ? 200 : 503, cors: false });
+  return engine === "ok" ? reply : tagFailureReason(reply, "engine_error");
 }
 
 function isPublicCity(publicCities: ReadonlySet<string>, city: string | null): city is CityId {
@@ -400,10 +432,12 @@ async function serveLive(
   city: CityId,
   authorize: Authorize,
 ): Promise<Response> {
-  if (ctx.env.TRANSIT1_LIVE_ENABLED === "0") return message(503, "live publication unavailable");
+  if (ctx.env.TRANSIT1_LIVE_ENABLED === "0") {
+    return tagFailureReason(message(503, "live publication unavailable"), "live");
+  }
   const r2 = r2LiveSource(ctx);
   const tunnel = tunnelLiveSource(ctx);
-  if (!r2 && !tunnel) return message(503, "live publication unavailable");
+  if (!r2 && !tunnel) return tagFailureReason(message(503, "live publication unavailable"), "live");
   const key = new Request(`${origin}/__transit_question_cache/v2/live${question.key}`);
   const memoKey = `${key.url}|${tunnel ? ctx.env.LIVE_ORIGIN ?? "" : ""}|${r2 ? ctx.env.TRANSIT1_R2_ENDPOINT ?? "" : ""}`;
 
@@ -462,9 +496,9 @@ async function serveLive(
   } catch (error) {
     if (error instanceof CleanObjectChanged) {
       const refreshing: LiveTripsRefreshing = { message: "live trips refreshing", state: "refreshing" };
-      return publicJson(503, refreshing, { "retry-after": "1" });
+      return tagFailureReason(publicJson(503, refreshing, { "retry-after": "1" }), "live");
     }
-    return message(503, "live publication unavailable");
+    return tagFailureReason(message(503, "live publication unavailable"), "live");
   }
 }
 
@@ -512,7 +546,7 @@ async function answerQuestion(
   }
 
   if (!ctx.env.ENGINE || !ctx.env.TRANSIT1_ENGINE_ACCESS_TOKEN) {
-    return message(503, "engine not configured");
+    return tagFailureReason(message(503, "engine not configured"), "engine_error");
   }
 
   const citiesCacheControl =
@@ -538,7 +572,7 @@ async function answerQuestion(
   if (question.route === "cities") {
     if (cities.error) return cities.error;
     const view = readCatalogueView(cities.body);
-    if (!view) return message(503, "provider catalog unavailable");
+    if (!view) return tagFailureReason(message(503, "provider catalog unavailable"), "catalogue");
     const response = publicAnswer(view.publicJson(url.origin), "application/json", cities);
     if (view.receiptsHeader) {
       response.headers.set(RECEIPTS_HEADER, view.receiptsHeader);
@@ -595,7 +629,7 @@ async function answerQuestion(
     kvKey: storageKey,
     r2Key,
     signal: request.signal,
-    fallbackResponse: () => message(503, "engine unavailable", { "retry-after": "30" }),
+    fallbackResponse: () => engineUnavailable("engine_error"),
     fetch: async function ask(duringPause = false): Promise<VersionedFetchResult> {
       const decision = decide(question, engine);
       if (decision.kind === "unavailable") {
@@ -611,7 +645,7 @@ async function answerQuestion(
           return {
             ok: false,
             fallback: true,
-            response: busy(String(wait), answerTiming("shed", "miss")),
+            response: busy(String(wait), "paused", answerTiming("shed", "miss")),
             ...(!crawler && { otherwise: () => ask(true) }),
           };
         }
@@ -622,11 +656,12 @@ async function answerQuestion(
       if (requirePublicCity) headers["x-transit-require-public-city"] = "1";
       if (warm) headers["x-transit-warm"] = "1";
       if (crawler) headers[CRAWLER_HEADER] = "1";
+      const timeoutSignal = deadline ? AbortSignal.timeout(Math.max(0, deadline - Date.now())) : undefined;
       try {
         const signal = keepsAnswer
-          ? (deadline ? AbortSignal.timeout(Math.max(0, deadline - Date.now())) : undefined)
-          : (deadline
-            ? AbortSignal.any([request.signal, AbortSignal.timeout(Math.max(0, deadline - Date.now()))])
+          ? timeoutSignal
+          : (timeoutSignal
+            ? AbortSignal.any([request.signal, timeoutSignal])
             : request.signal);
         const {
           response,
@@ -640,19 +675,23 @@ async function answerQuestion(
         // Without the catalog, only an answer the Engine itself marked proves it checked that the
         // city is public. The Engine Worker's own errors carry no revision.
         if (requirePublicCity && !reportedRevision) {
-          return { ok: false, response: cities.error ?? message(503, "provider catalog unavailable") };
+          return {
+            ok: false,
+            response: cities.error ?? tagFailureReason(message(503, "provider catalog unavailable"), "catalogue"),
+          };
         }
         const retryAfter = response.headers.get("retry-after");
         if (response.status === 503 && retryAfter) {
           await response.body?.cancel();
           // Only the Engine's full line means overload. A question still running, short of memory,
           // or an unreachable origin (the Engine Worker fails over by itself) says busy without it.
-          if (!warm && response.headers.get("x-transit-busy-reason") === "full") {
+          const busyReason = engineBusyReason(response);
+          if (!warm && busyReason === "engine_full") {
             startShedding(ctx.cache, url.origin, ctx.waitUntil);
           }
           return {
             ok: false,
-            response: busy(retryAfter, answerTiming("engine", "miss", timing), parseWarmReason(response, warm)),
+            response: busy(retryAfter, busyReason, answerTiming("engine", "miss", timing), parseWarmReason(response, warm)),
           };
         }
         if ((question.networkCorridors || question.layerMap) && response.status === 409) {
@@ -685,7 +724,7 @@ async function answerQuestion(
           if (question.csv && [404, 409, 422].includes(response.status)) {
             return { ok: false, response: message(response.status, "invalid export selection") };
           }
-          return { ok: false, fallback: true };
+          return { ok: false, fallback: true, response: engineUnavailable(engineFailureReason(response)) };
         }
 
         const contentType = response.headers.get("content-type");
@@ -714,8 +753,13 @@ async function answerQuestion(
           source: "engine",
           timing,
         };
-      } catch {
-        return { ok: false, fallback: true };
+      } catch (error) {
+        const reason: UsageFailureReason = timeoutSignal?.aborted || isTimeoutError(error)
+          ? "timeout"
+          : request.signal.aborted
+            ? "left"
+            : "engine_error";
+        return { ok: false, fallback: true, response: engineUnavailable(reason) };
       }
     },
   });
@@ -795,15 +839,24 @@ async function serveIndex(
           return {
             ok: false,
             response: retryAfter
-              ? busy(retryAfter, answerTiming("engine", "miss", timing), parseWarmReason(response, warm))
-              : message(503, "index unavailable"),
+              ? busy(
+                retryAfter,
+                engineBusyReason(response),
+                answerTiming("engine", "miss", timing),
+                parseWarmReason(response, warm),
+              )
+              : tagFailureReason(message(503, "index unavailable"), engineFailureReason(response)),
             failed: true,
           };
         }
         const body = await response.text();
         const index: unknown = JSON.parse(body);
         if (!index || typeof index !== "object" || Array.isArray(index)) {
-          return { ok: false, response: message(503, "index unavailable"), failed: true };
+          return {
+            ok: false,
+            response: tagFailureReason(message(503, "index unavailable"), "engine_error"),
+            failed: true,
+          };
         }
         const matchesCatalog = reportedVersion === version && reportedRevision === revision;
         return {
@@ -816,8 +869,15 @@ async function serveIndex(
           source: "engine",
           timing,
         };
-      } catch {
-        return { ok: false, response: message(503, "index unavailable"), failed: true };
+      } catch (error) {
+        return {
+          ok: false,
+          response: tagFailureReason(
+            message(503, "index unavailable"),
+            isTimeoutError(error) ? "timeout" : "engine_error",
+          ),
+          failed: true,
+        };
       }
     },
   });
