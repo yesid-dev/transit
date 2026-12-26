@@ -141,8 +141,10 @@ function engineUnavailable(reason: UsageFailureReason = "engine_error"): Respons
   return tagFailureReason(message(503, "engine unavailable", { "retry-after": "30" }), reason);
 }
 
-function engineBusyReason(response: Response): "engine_full" | "engine_busy" {
-  return response.headers.get("x-transit-busy-reason") === "full" ? "engine_full" : "engine_busy";
+/** The Engine puts its revision on every answer; a busy without one is the Engine Worker's, whose VM did not answer. */
+function engineBusyReason(response: Response): "engine_full" | "engine_busy" | "engine_error" {
+  if (response.headers.get("x-transit-busy-reason") === "full") return "engine_full";
+  return response.headers.has("x-transit-answer-revision") ? "engine_busy" : "engine_error";
 }
 
 /** The Engine Worker answers 504 when the Engine took too long; its other failures are errors. */

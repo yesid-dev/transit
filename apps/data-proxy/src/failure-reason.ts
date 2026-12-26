@@ -6,6 +6,7 @@ export type UsageFailureReason =
   | "paused"
   | "engine_error"
   | "timeout"
+  // The caller stopped waiting: a visitor who left, or a page of the website whose own 20 s ran out.
   | "left"
   | "catalogue"
   | "live"

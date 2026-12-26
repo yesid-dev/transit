@@ -710,6 +710,26 @@ test("recordProxyUsage records each 503 failure reason and keeps public headers 
     assert.equal(written[1]?.blobs?.[7], "engine_busy");
   }
 
+  // The Engine Worker's own busy, while the VM does not answer, is an error and not a full Engine.
+  {
+    const { env, ctx, written } = makeTrackedEnv({
+      ENGINE: {
+        async fetch(request: Request) {
+          if (new URL(request.url).pathname === "/cities") return Response.json(SAMPLE_CATALOG);
+          return Response.json({ message: "busy, try again" }, { status: 503, headers: { "retry-after": "2" } });
+        },
+      },
+    });
+    const record = await entrypoint.fetch(new Request(questionUrl), env, ctx);
+    const index = await entrypoint.fetch(
+      new Request("https://data.yesid.dev/v2/city_a/schedule-index"), env, ctx,
+    );
+    assert.deepEqual([record.status, index.status], [503, 503]);
+    assert.deepEqual(await record.json(), { message: "busy, try again" });
+    assert.equal(record.headers.get("retry-after"), "2");
+    assert.deepEqual(written.map((point) => point.blobs?.[7]), ["engine_error", "engine_error"]);
+  }
+
   // 6. engine_error (exact headers and body check)
   {
     const { env, ctx, written } = makeTrackedEnv({
