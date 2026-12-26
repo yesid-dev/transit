@@ -287,7 +287,9 @@ for (const brandCase of cases)
 				? 'yesid.dev (s’ouvre dans un nouvel onglet)'
 				: 'yesid.dev (opens in a new tab)',
 		);
-		expect(measured.credit.href).toBe('https://yesid.dev');
+		expect(measured.credit.href).toBe(
+			locale === 'fr' ? 'https://yesid.dev/fr' : 'https://yesid.dev',
+		);
 		expect(measured.credit.target).toBe('_blank');
 		expect(measured.credit.rel).toBe('noopener');
 		expect(measured.credit.fontSize, 'credit link font size').toBe(scale === 200 ? '32px' : '16px');
