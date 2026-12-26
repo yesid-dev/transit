@@ -4,6 +4,7 @@
 	import { RoutePlate } from '@yesid/ui/brand';
 	import { intl, type Locale } from '#lib/i18n/index.ts';
 	import { foldSearchText } from '#lib/search/normalize.ts';
+	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import type { RouteIndexEntry } from '#lib/schemas/routes_index.ts';
 
@@ -45,7 +46,9 @@
 		routes
 			.map((route) => {
 				const code = route.short || display.line(route.id);
-				const sublabel = route.long ? display.readName(route.long, locale) : undefined;
+				const sublabel = route.long
+					? stopDisplayName(display.readName(route.long, locale))
+					: undefined;
 				return {
 					value: route.id,
 					label: code,
@@ -72,7 +75,9 @@
 			options.some(
 				(candidate) => candidate.value !== option.value && candidate.label === option.label,
 			);
-		return shared ? `${option.label} · ${option.sublabel}` : option.label;
+		if (!shared) return option.label;
+		const named = display.lineName(option.value, option.sublabel);
+		return named.number ? named.label : `${option.label} · ${option.sublabel}`;
 	});
 	const inputValue = $derived(query ?? (additive ? '' : selectedLabel));
 	const activeOptionId = $derived(

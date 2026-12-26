@@ -6,7 +6,9 @@
 	import type { LiveMapChoice } from '#lib/search/liveMapChoice.ts';
 	import { foldSearchText } from '#lib/search/normalize.ts';
 	import { lineIsScheduleOnly } from '#lib/site/providerCapabilities.ts';
-	import { lineLabel } from '#lib/site/transitDisplay.ts';
+	import { lineName } from '#lib/site/presenter.ts';
+	import { lineLabel, stopDisplayName } from '#lib/site/transitDisplay.ts';
+	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import type { RouteIndexEntry } from '#lib/schemas/index.ts';
 	import type { PublicCity } from '#lib/schemas/providers.ts';
 	import type { LiveTripOption } from './mapReportState.svelte';
@@ -53,17 +55,26 @@
 		onchoose,
 	}: Props = $props();
 
+	const display = transitDisplay();
 	const tr = (en: string, fr: string) => (locale === 'fr' ? fr : en);
 	const selectionCopy = $derived(MAP_SELECTION_DETAIL_COPY[locale]);
 	const routeTitle = $derived.by(() => {
 		if (!detail || detail.kind !== 'route') return '';
 		const entry = routesIndex.find((r) => r.id === detail.id);
 		const short = entry?.short?.trim() || '';
-		const long = detail.route.long?.trim() || entry?.long?.trim() || '';
 		const sharedShort =
 			Boolean(short) && routesIndex.filter((r) => r.short?.trim() === short).length > 1;
-		return sharedShort && long && long !== short
-			? `${short} · ${long}`
+		if (!sharedShort) return lineLabel(detail.id, routesIndex);
+		const named = display.lineName(detail.id, detail.route.long);
+		if (named.number) return named.label;
+		const long = detail.route.long?.trim() || entry?.long?.trim() || '';
+		return long
+			? lineName(
+					short,
+					stopDisplayName(display.readName(long, locale)),
+					() => lineLabel(detail.id, routesIndex),
+					display.directory.spoken,
+				).label
 			: lineLabel(detail.id, routesIndex);
 	});
 </script>
