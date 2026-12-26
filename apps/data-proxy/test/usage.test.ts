@@ -760,7 +760,12 @@ test("recordProxyUsage records each 503 failure reason and keeps public headers 
         async fetch(request: Request) {
           if (new URL(request.url).pathname === "/cities") return Response.json(SAMPLE_CATALOG);
           return await new Promise<Response>((_resolve, reject) => {
-            request.signal.addEventListener("abort", () => reject(request.signal.reason), { once: true });
+            // The Engine is at work. A deadline alone does not keep Node running until it passes.
+            const work = setTimeout(() => reject(new Error("the deadline never came")), 5_000);
+            request.signal.addEventListener("abort", () => {
+              clearTimeout(work);
+              reject(request.signal.reason);
+            }, { once: true });
           });
         },
       },
