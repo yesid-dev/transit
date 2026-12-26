@@ -423,7 +423,7 @@ function createBootHarness(initialProps: Partial<MapBootPropsSnapshot> = {}) {
 		},
 		createResizeObserver: (callback) => new FakeObserver(callback, state),
 		captureRecoveryFocus: () => state.focus,
-		restoreRecoveryFocus: (_runtime, _instance, focus) => {
+		restoreRecoveryFocus: (_instance, focus) => {
 			state.restoredFocuses.push(focus);
 		},
 		isTrustedContextRestored: (instance, value) => {

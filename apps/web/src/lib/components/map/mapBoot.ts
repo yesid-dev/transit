@@ -126,19 +126,12 @@ function defaultLoseRuntimeContexts(runtimeContainer: HTMLElement): void {
 	}
 }
 
-function defaultCaptureRecoveryFocus(
-	_runtimeContainer: HTMLElement | null,
-	instance: MapLibreMap,
-): RecoveryFocus {
+function defaultCaptureRecoveryFocus(instance: MapLibreMap): RecoveryFocus {
 	if (typeof document === 'undefined') return null;
 	return document.activeElement === instance.getCanvas() ? { kind: 'canvas' } : null;
 }
 
-function defaultRestoreRecoveryFocus(
-	_runtimeContainer: HTMLElement | null,
-	instance: MapLibreMap,
-	focus: RecoveryFocus,
-): void {
+function defaultRestoreRecoveryFocus(instance: MapLibreMap, focus: RecoveryFocus): void {
 	if (!focus || typeof document === 'undefined' || document.activeElement !== document.body) return;
 	const target: HTMLElement | null = instance.getCanvas();
 	if (target?.isConnected && !target.closest('[inert]')) target.focus({ preventScroll: true });
@@ -171,15 +164,8 @@ export interface MapBootEnvironment {
 	readonly loseRuntimeContexts?: (runtimeContainer: HTMLElement) => void;
 	readonly createRuntimeContainer?: (host: HTMLElement) => HTMLDivElement;
 	readonly createResizeObserver?: (callback: () => void) => MapBootResizeObserver;
-	readonly captureRecoveryFocus?: (
-		runtimeContainer: HTMLElement | null,
-		instance: MapLibreMap,
-	) => RecoveryFocus;
-	readonly restoreRecoveryFocus?: (
-		runtimeContainer: HTMLElement | null,
-		instance: MapLibreMap,
-		focus: RecoveryFocus,
-	) => void;
+	readonly captureRecoveryFocus?: (instance: MapLibreMap) => RecoveryFocus;
+	readonly restoreRecoveryFocus?: (instance: MapLibreMap, focus: RecoveryFocus) => void;
 	readonly isTrustedContextRestored?: (instance: MapLibreMap, event: unknown) => boolean;
 	readonly reloadPage?: () => void;
 	readonly afterAttemptBump?: () => Promise<void>;
@@ -474,7 +460,7 @@ export function createMapBoot(options: MapBootOptions): MapBootController {
 		const props = options.readProps();
 		const view: RecoveryView = {
 			...props.camera.capture(instance, props.cameraInputs()),
-			focus: captureRecoveryFocus(attempt.runtimeContainer, instance),
+			focus: captureRecoveryFocus(instance),
 		};
 		activeRecoveryView = view;
 		try {
@@ -696,7 +682,7 @@ export function createMapBoot(options: MapBootOptions): MapBootController {
 				if (recoveryView?.focus) {
 					void afterAttemptBump().then(() => {
 						if (isCurrentAttempt(attempt)) {
-							restoreRecoveryFocus(attempt.runtimeContainer, instance, recoveryView.focus);
+							restoreRecoveryFocus(instance, recoveryView.focus);
 						}
 					});
 				}

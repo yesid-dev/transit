@@ -302,12 +302,15 @@
 				<a href={mapCredit.data.href}>{mapCredit.data.label}</a>
 				<span aria-hidden="true"> · </span>
 				<a href={mapCredit.tiles.href}>{mapCredit.tiles.label}</a>
-				{#if sourceCredit}<span class="poster-mobile-credit">{sourceCredit()}</span>{/if}
+				{#if phase === 'failed' && sourceCredit}<span class="poster-credit">{sourceCredit()}</span
+					>{/if}
 			</p>
 
 			<noscript
 				><p class="map-progressive-noscript">
-					{record ? t.recordPoster.noScript : t.staticNoScript}
+					{record ? t.recordPoster.noScript : t.staticNoScript}{#if sourceCredit}<span
+							class="poster-credit">{sourceCredit()}</span
+						>{/if}
 				</p></noscript
 			>
 		{/if}
@@ -452,12 +455,17 @@
 		line-height: 1.35;
 	}
 
+	.map-progressive-attribution {
+		max-width: min(var(--measure-lede), calc(100% - 1.3rem));
+	}
+
 	.map-progressive-attribution a {
 		color: var(--reflective);
 		text-decoration: underline;
 		text-underline-offset: 0.14em;
 	}
-	.poster-mobile-credit {
+
+	.poster-credit {
 		display: block;
 	}
 
