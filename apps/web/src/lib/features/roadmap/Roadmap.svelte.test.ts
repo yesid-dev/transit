@@ -88,9 +88,9 @@ it('uses singular English and French copy when either capturing group has one ne
 	expect(pendingEntry?.title.en).toBe('One more Canadian network');
 	expect(pendingEntry?.title.fr).toBe('Un autre réseau canadien');
 	expect(pendingEntry?.description.en).toBe(
-		'One network is recording privately while we ask its operator to confirm that its data may be reused: Belleville Transit. It goes public once its operator says yes.',
+		'One network is recording privately: Belleville Transit. It opens once its data is ready, without downloads until its operator confirms how its data may be reused.',
 	);
 	expect(pendingEntry?.description.fr).toBe(
-		'Un réseau enregistre déjà ses données en privé pendant que nous demandons à sa société de transport de confirmer la réutilisation de ses données\u00a0: Belleville Transit. Il sera publié dès qu’elle dira oui.',
+		'Un réseau enregistre déjà ses données en privé\u00a0: Belleville Transit. Il ouvrira dès que ses données seront prêtes, sans téléchargements tant que sa société de transport n’aura pas confirmé comment elles peuvent être réutilisées.',
 	);
 });

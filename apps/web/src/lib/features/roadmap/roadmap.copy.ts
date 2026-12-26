@@ -111,12 +111,12 @@ export function roadmapEntries(networks: RoadmapNetworks): readonly RoadmapEntry
 			description: {
 				en:
 					count === 1
-						? `One network is recording privately while we ask its operator to confirm that its data may be reused: ${listEn}. It goes public once its operator says yes.`
-						: `${count} networks across Ontario, Alberta and Québec are recording privately while we ask each operator to confirm that its data may be reused: ${listEn}. Each one goes public once its operator says yes.`,
+						? `One network is recording privately: ${listEn}. It opens once its data is ready, without downloads until its operator confirms how its data may be reused.`
+						: `${count} networks across Ontario, Alberta and Québec are recording privately: ${listEn}. Each one opens once its data is ready, without downloads until its operator confirms how its data may be reused.`,
 				fr:
 					count === 1
-						? `Un réseau enregistre déjà ses données en privé pendant que nous demandons à sa société de transport de confirmer la réutilisation de ses données\u00a0: ${listFr}. Il sera publié dès qu’elle dira oui.`
-						: `${count} réseaux en Ontario, en Alberta et au Québec enregistrent déjà leurs données en privé pendant que nous demandons à chaque société de transport de confirmer la réutilisation de ses données\u00a0: ${listFr}. Chacun sera publié dès qu’elle dira oui.`,
+						? `Un réseau enregistre déjà ses données en privé\u00a0: ${listFr}. Il ouvrira dès que ses données seront prêtes, sans téléchargements tant que sa société de transport n’aura pas confirmé comment elles peuvent être réutilisées.`
+						: `${count} réseaux en Ontario, en Alberta et au Québec enregistrent déjà leurs données en privé\u00a0: ${listFr}. Chacun ouvrira dès que ses données seront prêtes, sans téléchargements tant que sa société de transport n’aura pas confirmé comment elles peuvent être réutilisées.`,
 			},
 		});
 	}
