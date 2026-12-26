@@ -27,8 +27,13 @@ export function servedRequest() {
  * alone proves nothing, so an unverified one counts as a person.
  */
 export function servedToCrawler() {
-	const { cf } = (servedRequest() ?? {}) as { cf?: { verifiedBotCategory?: unknown } };
-	return typeof cf?.verifiedBotCategory === 'string' && cf.verifiedBotCategory.trim() !== '';
+	const { cf } = (servedRequest() ?? {}) as {
+		cf?: { verifiedBotCategory?: unknown; botManagement?: { verifiedBot?: unknown } };
+	};
+	return (
+		cf?.botManagement?.verifiedBot === true ||
+		(typeof cf?.verifiedBotCategory === 'string' && cf.verifiedBotCategory.trim() !== '')
+	);
 }
 
 /**

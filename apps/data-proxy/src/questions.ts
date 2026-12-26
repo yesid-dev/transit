@@ -6,6 +6,7 @@ import {
   SHARED_ANSWER_PREFIX,
   type AnswerCache,
   type PersistMode,
+  type VersionedFetchResult,
 } from "./answer-cache.ts";
 import { answerRevision, cleaningVersion, readCatalogueView } from "./catalogue-view.ts";
 import { CleanObjectChanged } from "./clean-download-store.ts";
@@ -580,19 +581,24 @@ async function answerQuestion(
     r2Key,
     signal: request.signal,
     fallbackResponse: () => message(503, "engine unavailable", { "retry-after": "30" }),
-    fetch: async () => {
+    fetch: async function ask(duringPause = false): Promise<VersionedFetchResult> {
       const decision = decide(question, engine);
       if (decision.kind === "unavailable") {
         return decision.conflict
           ? { ok: false, response: publicJson(409, decision.conflict) }
           : { ok: false, fallback: true };
       }
-      if (!warm) {
+      if (!warm && !duringPause) {
         const wait = await shedSeconds(ctx.cache, url.origin);
         // The Engine said it was full moments ago. A kept answer spares it a question; without one a
         // person still asks, and a crawler gets a quick busy.
-        if (wait > 0 && (crawler || await answerCache.hasLastGood(storageKey))) {
-          return { ok: false, fallback: true, response: busy(String(wait), answerTiming("shed", "miss")) };
+        if (wait > 0) {
+          return {
+            ok: false,
+            fallback: true,
+            response: busy(String(wait), answerTiming("shed", "miss")),
+            ...(!crawler && { otherwise: () => ask(true) }),
+          };
         }
       }
       const headers: HeaderRecord = {};

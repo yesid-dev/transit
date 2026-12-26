@@ -230,6 +230,8 @@ export type VersionedFetchResult =
       fallback: true;
       /** Sent when no last-good answer exists; the caller's fallbackResponse otherwise. */
       response?: Response;
+      /** Asked instead of sending `response` when no last-good answer exists. */
+      otherwise?: () => Promise<VersionedFetchResult>;
     }
   | {
       ok: false;
@@ -260,8 +262,6 @@ export interface AnswerCache {
   readSwr(options: ReadSwrOptions): Promise<AnswerResult<BodyInit | null>>;
   readVersioned(options: ReadVersionedOptions): Promise<AnswerResult<BodyInit | null>>;
   readCachedSwr(options: { edgeKey?: Request | null; kvKey?: string | null }): Promise<CachedSwrResult | null>;
-  /** Whether a last good answer is kept, without reading it into an answer. */
-  hasLastGood(kvKey: string | null): Promise<boolean>;
 }
 
 export function createRefreshState(): RefreshState {
@@ -651,15 +651,6 @@ export function createAnswerCache({
     }
   }
 
-  async function hasLastGood(kvKey: string | null): Promise<boolean> {
-    try {
-      const saved = await safeKvGet(kvKey);
-      return saved?.value != null && Boolean(saved.metadata?.contentType);
-    } catch {
-      return false;
-    }
-  }
-
   async function readLastGood(
     kvKey: string | null | undefined,
     fallbackResponse: () => Response,
@@ -884,13 +875,18 @@ export function createAnswerCache({
       fallbackResponse: () => Response;
     },
   ): Promise<AnswerResult<BodyInit | null>> {
-    const result = await fetchFresh();
+    let result = await fetchFresh();
     if (!result.ok) {
       if (!result.fallback) return { ok: false, response: result.response };
       const instead = result.response;
       const lastGood = await readLastGood(kvKey, instead ? () => instead : fallbackResponse);
       if (lastGood.ok && instead) await instead.body?.cancel().catch(() => {});
-      return lastGood;
+      if (lastGood.ok || !result.otherwise) return lastGood;
+      await lastGood.response.body?.cancel().catch(() => {});
+      result = await result.otherwise();
+      if (!result.ok) {
+        return { ok: false, response: result.response ?? fallbackResponse() };
+      }
     }
 
     let timing = result.timing;
@@ -987,6 +983,5 @@ export function createAnswerCache({
     readSwr,
     readVersioned,
     readCachedSwr,
-    hasLastGood,
   };
 }
