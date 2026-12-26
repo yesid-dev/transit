@@ -20,7 +20,8 @@ from typing import Any
 import pytest
 from test_engine import http
 
-from transit_engine.server import Engine, QueryLane
+from transit_engine.lanes import QueryLane, Ticket
+from transit_engine.server import Engine
 from transit_engine.store import Store
 
 BASELINE = Path(__file__).parent / "fixtures" / "question-behaviour.json"
@@ -367,10 +368,14 @@ async def _ask(
         lane: QueryLane = getattr(engine, name)
 
         def acquire(
-            *, wait: bool = True, _lane: QueryLane = lane, _name: str = name
+            ticket: Ticket | None = None,
+            *,
+            wait: bool = True,
+            _lane: QueryLane = lane,
+            _name: str = name,
         ) -> Any:
             lanes.append(f"{_name}:{'wait' if wait else 'nowait'}")
-            return QueryLane.acquire(_lane, wait=wait)
+            return QueryLane.acquire(_lane, ticket, wait=wait)
 
         lane.acquire = acquire  # type: ignore[method-assign]
     # Publish a receipts revision so dated answers carry it.

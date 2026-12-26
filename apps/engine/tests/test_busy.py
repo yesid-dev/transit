@@ -1,7 +1,7 @@
 import asyncio
 
 from transit_engine.busy import BusyWindow
-from transit_engine.server import QueryLane
+from transit_engine.lanes import QueryLane
 
 
 class Clock:

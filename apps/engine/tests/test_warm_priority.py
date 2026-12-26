@@ -524,7 +524,7 @@ def test_visitor_counter_resets_after_disconnect_and_error(
             await asyncio.wait_for(client, 3)
         finally:
             release.set()
-        await _until(lambda: not app.record.slots.locked())
+        await _until(lambda: not app.record.is_full())
         assert app._visitors_active == 0
         assert (await http(app, "/data-health", day_qs, headers=warm_headers))[0] == 200
 

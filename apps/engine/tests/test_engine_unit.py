@@ -36,18 +36,33 @@ def _mib(limit: str) -> int:
 
 def test_every_lane_can_use_its_memory_inside_the_unit_limit() -> None:
     environment, service = _settings()
-    concurrency = int(environment["ENGINE_CONCURRENCY"])
-    query_mib = int(environment["ENGINE_QUERY_MEMORY_MIB"])
+    record_mib = int(environment["ENGINE_CONCURRENCY"]) * int(
+        environment["ENGINE_QUERY_MEMORY_MIB"]
+    )
+    heavy_mib = int(environment["ENGINE_HEAVY_CONCURRENCY"]) * int(
+        environment["ENGINE_HEAVY_QUERY_MEMORY_MIB"]
+    )
     partials_mib = int(environment.get("ENGINE_PARTIALS_MAX_MIB", DEFAULT_PARTIALS_MAX_MIB))
-    # The record and heavy lanes each run ENGINE_CONCURRENCY queries.
-    needed = 2 * concurrency * query_mib + 2 * SMALL_LANE_MIB + PYTHON_MIB + partials_mib
-    assert needed <= _mib(service["MemoryMax"])
+    questions_mib = record_mib + heavy_mib + 2 * SMALL_LANE_MIB
+    # The feed checks can leave the host 8 GiB.
+    assert questions_mib <= 8 * 1024
+    assert questions_mib + PYTHON_MIB + partials_mib <= _mib(service["MemoryMax"])
+
+
+def test_ordinary_questions_use_the_cores_the_unit_may_take() -> None:
+    environment, service = _settings()
+    threads = int(environment["ENGINE_QUERY_THREADS"])
+    cores = int(service["CPUQuota"].removesuffix("%")) // 100
+    assert int(environment["ENGINE_CONCURRENCY"]) * threads == cores == 3
+    assert int(environment["ENGINE_HEAVY_CONCURRENCY"]) == 1
+    assert int(environment["ENGINE_HEAVY_QUERY_THREADS"]) == 2
+    # engine.env on the host owns these two and would win over the unit.
+    assert not {"ENGINE_QUEUE_SIZE", "ENGINE_QUEUE_WAIT_MS"} & environment.keys()
 
 
 def test_unit_enables_overridable_warm_preemption_and_cpu_ceiling() -> None:
     environment, service = _settings()
     assert environment["ENGINE_WARM_PREEMPT"] == "1"
-    assert int(environment["ENGINE_CONCURRENCY"]) == 1
     assert service["CPUQuota"] == "300%"
     assert service["CPUWeight"] == "25"
     assert service["Nice"] == "10"
@@ -65,7 +80,8 @@ def test_unit_configures_bounded_spill_directory_and_memory_limit() -> None:
     assert service["CacheDirectoryMode"] == "0700"
     assert environment["ENGINE_TEMP_DIR"] == "%C/transit-engine-tmp"
     assert int(environment["ENGINE_MAX_TEMP_MIB"]) == 2048
-    assert int(environment["ENGINE_QUERY_MEMORY_MIB"]) == 4096
+    assert int(environment["ENGINE_QUERY_MEMORY_MIB"]) == 1536
+    assert int(environment["ENGINE_HEAVY_QUERY_MEMORY_MIB"]) == 3072
     assert service["MemoryMax"] == "10G"
 
 

@@ -407,3 +407,35 @@ def test_update_engine_verifies_after_activate_on_first_install_and_rolls_back_o
     ) == "old-transit-engine.service\n"
     assert fail_systemctl == ["stop transit-engine.service"]
     assert not (fail_dir / "unit_backup").exists()
+
+
+def test_update_engine_warns_when_engine_env_overrides_a_unit_setting(tmp_path: Path) -> None:
+    unit = tmp_path / "transit-engine.service"
+    unit.write_text(
+        "[Service]\n# Environment=COMMENTED=1\nEnvironment=ENGINE_CONCURRENCY=3 ENGINE_THREADS=1\n"
+        "Environment=ENGINE_TEMP_DIR=%C/tmp\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    settings = tmp_path / "engine.env"
+    settings.write_text(
+        "ENGINE_THREADS=2\nENGINE_QUEUE_SIZE=48\nMY_ENGINE_CONCURRENCY=9\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    function = _extract_function(SCRIPT.read_text(encoding="utf-8"), "warn_overridden_settings")
+
+    script = f'set -euo pipefail\n{function}\nwarn_overridden_settings "$1" "$2"'
+
+    def warnings(path: Path) -> list[str]:
+        result = subprocess.run(
+            [_find_bash(), "-c", script, "bash", unit.as_posix(), path.as_posix()],
+            capture_output=True, text=True, check=True, timeout=30,
+        )  # fmt: skip
+        assert result.stdout == ""
+        return result.stderr.splitlines()
+
+    assert warnings(settings) == [
+        f"Warning: {settings.as_posix()} overrides ENGINE_THREADS of the unit"
+    ]
+    assert warnings(tmp_path / "missing.env") == []

@@ -417,9 +417,9 @@ def test_a_slow_stretch_question_says_busy_then_answers_the_retry(
     async def run() -> tuple[Any, ...]:
         first = await http(app, "/measure", params)
         # The query keeps going after the busy answer, holding its heavy-lane slot.
-        assert app.heavy.slots.locked()
+        assert app.heavy.is_full()
         await asyncio.gather(*app.stretch_pending.values())
-        assert not app.heavy.slots.locked()
+        assert not app.heavy.is_full()
         second = await http(app, "/measure", params)
         return first, second
 
