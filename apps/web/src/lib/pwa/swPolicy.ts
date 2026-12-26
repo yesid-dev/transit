@@ -89,6 +89,7 @@ export function precacheStaticFiles(assetUrls: readonly string[], origin: string
 			const path = new URL(file, origin).pathname;
 			return (
 				path !== '/offline.html' &&
+				path !== KILL_FLAG_PATH &&
 				!path.startsWith(MAP_POSTER_PATH_PREFIX) &&
 				!path.startsWith(MAP_GLYPHS_PATH_PREFIX) &&
 				!path.startsWith(SHARE_CARD_PATH_PREFIX)
