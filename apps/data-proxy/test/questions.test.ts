@@ -3315,3 +3315,165 @@ test("every question keeps its cache keys, lifetimes, stored keys and warm admis
   assert.deepEqual(Object.keys(observed).sort(), Object.keys(recorded).sort());
   for (const key of Object.keys(recorded)) assert.deepEqual(observed[key], recorded[key], key);
 });
+
+test("/v2/cities with Cache-Control: max-stale=0 returns newly opened networks once stale and keeps fresh hits cached", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-26T09:08:30Z") });
+  let citiesOffline = false;
+  const f = fixture(t);
+  const originalEngineFetch = f.env.ENGINE!.fetch;
+  f.env.ENGINE!.fetch = async (request) => {
+    if (citiesOffline && new URL(request.url).pathname === "/cities") {
+      return new Response("down", { status: 503 });
+    }
+    return originalEngineFetch(request);
+  };
+
+  // Warm the proxy before the Engine release.
+  const before = await f.fetch("/v2/cities");
+  assert.equal(before.status, 200);
+  assert.equal(f.cityRequests.length, 1);
+
+  // Engine releases translink and monttremblant at 09:08:58.
+  const openedCatalog = parsePublicCityCatalog(JSON.stringify({
+    ...f.cities,
+    providers: [
+      ...f.cities.providers,
+      { id: "translink", timezone: "America/Vancouver" },
+      { id: "monttremblant", timezone: "America/Toronto" },
+    ],
+  }))!;
+  f.cities.providers = openedCatalog.providers;
+
+  // Inside the 30 s window, max-stale=0 still serves the fresh edge copy without asking the Engine.
+  t.mock.timers.tick(10_000);
+  const stillFresh = await f.fetch("/v2/cities", { "cache-control": "max-stale=0" });
+  assert.equal(stillFresh.status, 200);
+  assert.equal(stillFresh.headers.get("x-transit-cache"), null);
+  assert.equal(f.cityRequests.length, 1);
+
+  // Past 30 s (09:09:30+), max-stale=0 awaits the Engine so the first ask sees the new networks.
+  t.mock.timers.tick(21_000);
+  const opened = await f.fetch("/v2/cities", { "cache-control": "max-stale=0" });
+  assert.equal(opened.status, 200);
+  assert.equal(opened.headers.get("x-transit-cache"), null);
+  assert.equal(f.cityRequests.length, 2);
+  const openedBody = await opened.json() as { providers: { id: string }[] };
+  assert.ok(openedBody.providers.some(({ id }) => id === "translink"));
+  assert.ok(openedBody.providers.some(({ id }) => id === "monttremblant"));
+
+  // Evict edge and age past 30 s: stale KV copy also revalidates synchronously on max-stale=0.
+  f.answers.clear();
+  f.cities.providers = parsePublicCityCatalog(JSON.stringify({
+    ...f.cities,
+    providers: [...f.cities.providers, { id: "third-city", timezone: "America/Toronto" }],
+  }))!.providers;
+  t.mock.timers.tick(31_000);
+  const fromStaleKv = await f.fetch("/v2/cities", { "cache-control": "max-stale=0" });
+  assert.equal(fromStaleKv.status, 200);
+  assert.equal(fromStaleKv.headers.get("x-transit-cache"), null);
+  assert.equal(f.cityRequests.length, 3);
+  const kvBody = await fromStaleKv.json() as { providers: { id: string }[] };
+  assert.ok(kvBody.providers.some(({ id }) => id === "third-city"));
+
+  // If the Engine fails when revalidating a stale copy, max-stale=0 still falls back to last-good.
+  citiesOffline = true;
+  t.mock.timers.tick(31_000);
+  const lastGood = await f.fetch("/v2/cities", { "cache-control": "max-stale=0" });
+  assert.equal(lastGood.status, 200);
+  assert.equal(lastGood.headers.get("x-transit-cache"), "stale");
+  assert.equal(lastGood.headers.get("x-transit-answer"), "last-good");
+});
+
+test("/v2/cities bounds stale max-stale=0 wait to ~700 ms, finishes in waitUntil, and gives /cities a timeout", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: new Date("2026-12-26T09:08:30Z") });
+  let pendingCities: PromiseWithResolvers<void> | null = null;
+  let fetchStarted: PromiseWithResolvers<void> | null = null;
+  let lastSignal: AbortSignal | undefined;
+  const f = fixture(t);
+  const originalEngineFetch = f.env.ENGINE!.fetch;
+  f.env.ENGINE!.fetch = async (request) => {
+    if (new URL(request.url).pathname === "/cities") {
+      lastSignal = request.signal;
+      fetchStarted?.resolve();
+      if (pendingCities) await pendingCities.promise;
+    }
+    return originalEngineFetch(request);
+  };
+  const background: Promise<unknown>[] = [];
+  const rawFetch = (path: string, headers: Record<string, string> = {}) =>
+    worker.fetch(
+      new Request(`https://data.yesid.dev${path}`, {
+        headers: { origin: "https://transit1.yesid.dev", ...headers },
+      }),
+      f.context({ waitUntil: (task) => { background.push(task); } }),
+    );
+  const drainBackground = async () => {
+    while (background.length) await Promise.all(background.splice(0));
+  };
+
+  // Warm the proxy before the new network opens.
+  assert.equal((await f.fetch("/v2/cities")).status, 200);
+  assert.ok(lastSignal, "/cities fetch must pass a timeout AbortSignal");
+  assert.equal(f.cityRequests.length, 1);
+
+  // 31 s later the Engine lists translink, then monttremblant, taking 2 s and 8 s to answer.
+  for (const [cityId, serverMs] of [["translink", 2_000], ["monttremblant", 8_000]] as const) {
+    t.mock.timers.tick(31_000);
+    f.cities.providers = parsePublicCityCatalog(JSON.stringify({
+      ...f.cities,
+      providers: [...f.cities.providers, { id: cityId, timezone: "America/Vancouver" }],
+    }))!.providers;
+
+    pendingCities = Promise.withResolvers<void>();
+    fetchStarted = Promise.withResolvers<void>();
+    const pendingStale = rawFetch("/v2/cities", { "cache-control": "max-stale=0" });
+    await fetchStarted.promise;
+    await Promise.resolve();
+    let settled = false;
+    void pendingStale.then(() => { settled = true; });
+    t.mock.timers.tick(699);
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(settled, false);
+
+    // At 700 ms the proxy returns the kept list instead of blocking for 2 s or 8 s.
+    t.mock.timers.tick(1);
+    const kept = await pendingStale;
+    assert.equal(kept.status, 200);
+    assert.equal(kept.headers.get("x-transit-cache"), "stale");
+    assert.equal(kept.headers.get("x-transit-answer"), null);
+
+    // Server answers after 2 s / 8 s: waitUntil updates the cache and the next read sees the new city at once.
+    t.mock.timers.tick(serverMs - 700);
+    pendingCities.resolve();
+    pendingCities = null;
+    fetchStarted = null;
+    await drainBackground();
+
+    const fresh = await f.fetch("/v2/cities");
+    assert.equal(fresh.status, 200);
+    assert.equal(fresh.headers.get("x-transit-cache"), null);
+    const body = await fresh.json() as { providers: { id: string }[] };
+    assert.ok(body.providers.some(({ id }) => id === cityId), `${cityId} present after ${serverMs} ms`);
+  }
+
+  // A hanging Engine /cities request is aborted at the proxy's own 10 s timeout.
+  t.mock.timers.tick(31_000);
+  const hang = Promise.withResolvers<void>();
+  pendingCities = hang;
+  fetchStarted = Promise.withResolvers<void>();
+  const hanging = rawFetch("/v2/cities", { "cache-control": "max-stale=0" });
+  await fetchStarted.promise;
+  await Promise.resolve();
+  t.mock.timers.tick(700);
+  const keptOnHang = await hanging;
+  assert.equal(keptOnHang.status, 200);
+  assert.equal(keptOnHang.headers.get("x-transit-cache"), "stale");
+  assert.equal(lastSignal?.aborted, false);
+  t.mock.timers.tick(9_300);
+  assert.equal(lastSignal?.aborted, true, "/cities fetch must abort at the proxy timeout");
+  hang.resolve();
+  pendingCities = null;
+  fetchStarted = null;
+  await drainBackground();
+});

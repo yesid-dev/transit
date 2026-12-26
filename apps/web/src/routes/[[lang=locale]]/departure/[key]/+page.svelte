@@ -68,6 +68,10 @@
 	import StateMark from '#lib/features/record/StateMark.svelte';
 	import DeparturePredictions from '#lib/features/trips/DeparturePredictions.svelte';
 	import { isBeforeTodaysDeparture } from '#lib/features/trips/departureLive.ts';
+	import { captureFeedHealth } from '#lib/live/feedHealth.ts';
+	import { pauseNotice, pausedLiveStamp } from '#lib/live/liveNotice.ts';
+	import { getV1Runtime } from '#lib/live/runtime.ts';
+	import { pausePlace } from '#lib/site/providerDisplay.ts';
 	import type { EngineResult, RecordAnswer as Answer, RecordSeries } from '#lib/server/engine.ts';
 	import { addIsoDays } from '#lib/record/selection.ts';
 	import { recoverReadings } from '#lib/features/record/recordRecovery.svelte.ts';
@@ -141,6 +145,9 @@
 		}),
 	);
 	const liveTrips = arrival(() => data.liveTrips);
+	const livePauseFeed = arrival(() => data.livePauseFeed);
+	const { clock: liveClock } = getV1Runtime();
+	const place = $derived(pausePlace(data.provider ?? page.data.provider));
 	/** The door to this departure's line on the live map. */
 	const entry = $derived.by(() => {
 		if (!data.identity) return null;
@@ -714,103 +721,125 @@
 	{@render content()}
 {/if}
 
+{#snippet liveDeparture()}
+	{@const pauseFeed = livePauseFeed()?.value ?? null}
+	{@const paused = pauseFeed
+		? pauseNotice(
+				[
+					captureFeedHealth(pauseFeed.feed, liveClock.serverNow, {
+						publishedAt: pauseFeed.publishedAt,
+					}),
+				],
+				data.lang,
+				place,
+			)
+		: null}
+	{@const pausedStamp = paused ? pausedLiveStamp(paused, data.lang) : undefined}
+	<RecordGroup class="gap-(--space-card-gap) py-(--space-card-gap)">
+		<div data-screen-intro class="min-[1280px]:-mb-4">{@render heading()}</div>
+		<!-- Drawn once: the report fills it when it arrives, and the map card never leaves it. -->
+		{@const report = liveTrips()}
+		{@const trips = report?.value?.trips ?? []}
+		{@const selected = report?.value?.selected ?? (trips.length === 1 ? trips[0] : null)}
+		<div data-slot="screen-answer" class="live-answer min-[1280px]:-mb-4">
+			{#if paused}
+				<RecordAnswer
+					value={null}
+					locale={data.lang}
+					time={pausedStamp}
+					sentence={paused.message}
+				/>
+			{:else if !report}
+				<RecordPending
+					locale={data.lang}
+					shape={{ shape: 'answer', actions: false, stamp: false }}
+					live
+				/>
+			{:else if selected && data.v1}
+				<RecordAnswer
+					value={clock}
+					sentence={direction ?? t('Reported predictions', 'Prévisions communiquées')}
+					locale={data.lang}
+				/>
+			{:else if !trips.length && beforeDeparture}
+				<RecordAnswer
+					value={clock}
+					sentence={t('Scheduled departure', 'Départ prévu')}
+					locale={data.lang}
+				/>
+			{:else}
+				<RecordAnswer
+					value={null}
+					state="no_live_data"
+					locale={data.lang}
+					sentence={trips.length
+						? t(
+								'Choose a trip to see its predictions.',
+								'Choisissez un trajet pour voir ses prévisions.',
+							)
+						: t(
+								'No live data for this departure today.',
+								'Aucune donnée en direct pour ce départ aujourd’hui.',
+							)}
+				/>
+			{/if}
+		</div>
+		{@render lineDoor()}
+		{#if paused}
+			<RecordCard title={tripCopy[data.lang].reportedPredictions}>
+				<p>{paused.message}</p>
+			</RecordCard>
+		{:else if !report}
+			<RecordCard title={tripCopy[data.lang].reportedPredictions}>
+				<RecordPending locale={data.lang} shape={predictionsShape} live />
+			</RecordCard>
+		{:else if selected && data.v1}{#key selected}<DeparturePredictions
+					id={selected}
+					locale={data.lang}
+					stopNames={data.stopNames}
+				/>{/key}
+		{:else}
+			<RecordCard title={tripCopy[data.lang].reportedPredictions}>
+				{#if !trips.length && beforeDeparture}
+					<p>
+						{t(
+							`This departure is scheduled for ${clock}. Live data appears once its vehicle starts reporting.`,
+							`Ce départ est prévu à ${clock}. Les données en direct s’affichent dès que son véhicule commence à transmettre.`,
+						)}
+					</p>
+				{:else}
+					<p>{tripCopy[data.lang].noPredictions}</p>
+					{#if !trips.length && !data.lineMissing && clock}
+						<a class="inline-flex min-h-11 items-center text-primary underline" href={recordHref}>
+							{t('See this departure’s Record', 'Voir le bilan de ce départ')}
+						</a>
+					{/if}
+				{/if}
+			</RecordCard>
+		{/if}
+		{#if !paused && trips.length > 1}
+			<ul class="grid gap-2">
+				{#each trips as id (id)}
+					<li>
+						<a
+							class="inline-flex min-h-11 items-center text-primary underline"
+							href={departureLink(id)}
+						>
+							{t(`Prediction report for trip ${id}`, `Rapport de prévisions du trajet ${id}`)}
+						</a>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	</RecordGroup>
+{/snippet}
+
 {#snippet content()}
 	<Surface>
 		<RecordScreen>
 			<div data-slot="screen-content">
 				{#if data.mode === 'live'}
-					<RecordGroup class="gap-(--space-card-gap) py-(--space-card-gap)">
-						<div data-screen-intro class="min-[1280px]:-mb-4">{@render heading()}</div>
-						<!-- Drawn once: the report fills it when it arrives, and the map card never leaves it. -->
-						{@const report = liveTrips()}
-						{@const trips = report?.value?.trips ?? []}
-						{@const selected = report?.value?.selected ?? (trips.length === 1 ? trips[0] : null)}
-						<div data-slot="screen-answer" class="live-answer min-[1280px]:-mb-4">
-							{#if !report}
-								<RecordPending
-									locale={data.lang}
-									shape={{ shape: 'answer', actions: false, stamp: false }}
-									live
-								/>
-							{:else if selected && data.v1}
-								<RecordAnswer
-									value={clock}
-									sentence={direction ?? t('Reported predictions', 'Prévisions communiquées')}
-									locale={data.lang}
-								/>
-							{:else if !trips.length && beforeDeparture}
-								<RecordAnswer
-									value={clock}
-									sentence={t('Scheduled departure', 'Départ prévu')}
-									locale={data.lang}
-								/>
-							{:else}
-								<RecordAnswer
-									value={null}
-									state="no_live_data"
-									locale={data.lang}
-									sentence={trips.length
-										? t(
-												'Choose a trip to see its predictions.',
-												'Choisissez un trajet pour voir ses prévisions.',
-											)
-										: t(
-												'No live data for this departure today.',
-												'Aucune donnée en direct pour ce départ aujourd’hui.',
-											)}
-								/>
-							{/if}
-						</div>
-						{@render lineDoor()}
-						{#if !report}
-							<RecordCard title={tripCopy[data.lang].reportedPredictions}>
-								<RecordPending locale={data.lang} shape={predictionsShape} live />
-							</RecordCard>
-						{:else if selected && data.v1}{#key selected}<DeparturePredictions
-									id={selected}
-									locale={data.lang}
-									stopNames={data.stopNames}
-								/>{/key}
-						{:else}
-							<RecordCard title={tripCopy[data.lang].reportedPredictions}>
-								{#if !trips.length && beforeDeparture}
-									<p>
-										{t(
-											`This departure is scheduled for ${clock}. Live data appears once its vehicle starts reporting.`,
-											`Ce départ est prévu à ${clock}. Les données en direct s’affichent dès que son véhicule commence à transmettre.`,
-										)}
-									</p>
-								{:else}
-									<p>{tripCopy[data.lang].noPredictions}</p>
-									{#if !trips.length && !data.lineMissing && clock}
-										<a
-											class="inline-flex min-h-11 items-center text-primary underline"
-											href={recordHref}
-										>
-											{t('See this departure’s Record', 'Voir le bilan de ce départ')}
-										</a>
-									{/if}
-								{/if}
-							</RecordCard>
-						{/if}
-						{#if trips.length > 1}
-							<ul class="grid gap-2">
-								{#each trips as id (id)}
-									<li>
-										<a
-											class="inline-flex min-h-11 items-center text-primary underline"
-											href={departureLink(id)}
-										>
-											{t(
-												`Prediction report for trip ${id}`,
-												`Rapport de prévisions du trajet ${id}`,
-											)}
-										</a>
-									</li>
-								{/each}
-							</ul>
-						{/if}
-					</RecordGroup>
+					{@render liveDeparture()}
 				{:else if observed}
 					{#await missingLine then missing}
 						{#if missing}

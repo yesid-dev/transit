@@ -216,6 +216,20 @@ def in_quiet_hours(quiet: QuietHours, zone: ZoneInfo, at: datetime) -> bool:
     return local >= start or local < end
 
 
+def quiet_hours_start(quiet: QuietHours, zone: ZoneInfo, at: datetime) -> datetime:
+    """The latest UTC instant at or before ``at`` at which local time reached the window start."""
+    local = at.astimezone(zone)
+    moment = at.astimezone(UTC)
+    candidates = [
+        datetime.combine(local.date() + timedelta(days=offset), quiet.start_time, tzinfo=zone)
+        .replace(fold=fold)
+        .astimezone(UTC)
+        for offset in (-2, -1, 0, 1)
+        for fold in (0, 1)
+    ]
+    return max(candidate for candidate in candidates if candidate <= moment)
+
+
 def quiet_hours_end(quiet: QuietHours, zone: ZoneInfo, at: datetime) -> datetime:
     """The next UTC instant after ``at`` at which local time reaches the window end."""
     local = at.astimezone(zone)
@@ -231,6 +245,33 @@ def quiet_hours_end(quiet: QuietHours, zone: ZoneInfo, at: datetime) -> datetime
         for fold in (0, 1)
     ]
     return min(candidate for candidate in candidates if candidate > moment)
+
+
+def quiet_hours_window(
+    quiet: QuietHours, zone: ZoneInfo, at: datetime, *, grace_seconds: float = 0
+) -> tuple[datetime, datetime] | None:
+    """The quiet-hours window ``(start_utc, end_utc)`` active at ``at``.
+
+    Includes up to ``grace_seconds`` past the window end so feeds waiting on
+    their first post-pause capture stay marked paused rather than late.
+    """
+    if in_quiet_hours(quiet, zone, at):
+        return quiet_hours_start(quiet, zone, at), quiet_hours_end(quiet, zone, at)
+    if grace_seconds <= 0:
+        return None
+    local = at.astimezone(zone)
+    moment = at.astimezone(UTC)
+    candidates = [
+        datetime.combine(local.date() + timedelta(days=offset), quiet.end_time, tzinfo=zone)
+        .replace(fold=fold)
+        .astimezone(UTC)
+        for offset in (-2, -1, 0, 1)
+        for fold in (0, 1)
+    ]
+    end = max(candidate for candidate in candidates if candidate <= moment)
+    if (moment - end).total_seconds() >= grace_seconds:
+        return None
+    return quiet_hours_start(quiet, zone, end - timedelta(seconds=1)), end
 
 
 class NoRedirect(HTTPRedirectHandler):

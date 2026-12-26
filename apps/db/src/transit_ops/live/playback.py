@@ -44,6 +44,7 @@ from transit_ops.ingestion.storage import (
 )
 from transit_ops.live.models import (
     UNMEASURED,
+    FeedPause,
     FeedStatus,
     LiveSnapshot,
     LiveStopUpdate,
@@ -86,6 +87,7 @@ from transit_ops.raw_capture import (
     LIVE_BACKOFF_SECONDS,
     SOURCE_UNREACHABLE,
     SOURCE_UNREADABLE,
+    quiet_hours_window,
 )
 from transit_ops.realtime_decode import (
     DecodedVehicle,
@@ -117,6 +119,9 @@ NO_CAPTURES_EXIT_CODE = 75
 # In quiet hours the capture worker records one paused poll in its spool each UTC hour,
 # so a paused poll this recent still shows that it spools the feed.
 SPOOL_QUIET_POLL_SECONDS = 3600 + 300
+# After quiet hours end, keep the pause active until a feed's first post-pause capture,
+# up to one poll interval plus this margin.
+PAUSE_RESUME_GRACE_SECONDS = 60
 
 
 def _default_capture_state(city: str) -> Path:
@@ -500,6 +505,7 @@ class LivePublisher:
         raw_spool: Path | None = None,
     ):
         self.manifest = manifest
+        self._zone = ZoneInfo(manifest.timezone)
         self.raw = raw
         self.prefix = prefix
         self.capture_state = capture_state
@@ -679,7 +685,12 @@ class LivePublisher:
         return None
 
     def _spool_recent(
-        self, city: str, endpoint: str, family: str, now: datetime, max_age: float
+        self,
+        city: str,
+        endpoint: str,
+        family: str,
+        now: datetime,
+        max_age: float,
     ) -> tuple[BronzeStorage, list[LooseCapture]] | None:
         """Fresh spool captures, newest first, or None when raw storage must be read.
 
@@ -705,6 +716,20 @@ class LivePublisher:
             return spool, []
         return None
 
+    def _active_pause(
+        self, now: datetime, *, grace_seconds: float = 0
+    ) -> tuple[FeedPause, datetime] | None:
+        quiet = self.manifest.quiet_hours
+        if quiet is None or quiet.interval_seconds is not None:
+            return None
+        window = quiet_hours_window(quiet, self._zone, now, grace_seconds=grace_seconds)
+        if window is None:
+            return None
+        start_utc, end_utc = window
+        start = start_utc.astimezone(self._zone)
+        end = end_utc.astimezone(self._zone)
+        return FeedPause(from_at=start.isoformat(), until=end.isoformat()), end_utc
+
     def poll(self, now: datetime) -> LiveSnapshot:
         city = self.manifest.id
         vehicles: list[LiveVehiclePosition] | None = None
@@ -720,6 +745,11 @@ class LivePublisher:
             interval = self.manifest.endpoints[endpoint].interval_seconds
             fresh_for = max(60, 3 * interval)
             observed = self.captures.get(endpoint)
+            active_pause = self._active_pause(
+                now, grace_seconds=interval + PAUSE_RESUME_GRACE_SECONDS
+            )
+            window_pause = active_pause[0] if active_pause is not None else None
+            pause_end = active_pause[1] if active_pause is not None else None
             if (
                 endpoint not in self.checked
                 or (now - self.checked[endpoint]).total_seconds() >= cadence
@@ -804,6 +834,13 @@ class LivePublisher:
                     shown=observed.captured if observed else None,
                 )
             attempted_at, attempt_failure = self.attempts.get(endpoint, (None, None))
+            feed_pause = (
+                window_pause
+                if window_pause is not None
+                and pause_end is not None
+                and (now < pause_end or observed is None or observed.captured < pause_end)
+                else None
+            )
             feeds[endpoint] = FeedStatus(
                 family=family,
                 captured_at=_iso(observed.captured) if observed else None,
@@ -815,6 +852,7 @@ class LivePublisher:
                 bytes=observed.payload_bytes if observed else None,
                 attempted_at=attempted_at,
                 attempt_failure=attempt_failure,
+                paused=feed_pause,
             )
             if observed:
                 if is_alert:

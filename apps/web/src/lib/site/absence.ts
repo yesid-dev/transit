@@ -8,6 +8,7 @@ export type { AbsenceReasonKey as ServiceWindowReasonKey } from './serviceWindow
 export type { AbsenceReason, AbsenceSignals } from './serviceWindow';
 
 export type ValueAbsenceKey =
+	| 'paused'
 	| 'report-behind'
 	| 'refresh-unavailable'
 	| 'not-loaded'
@@ -24,6 +25,7 @@ type ReasonCopy = { readonly short: string; readonly why: string };
 
 export const ABSENCE_COPY: Record<Locale, Record<AbsenceReasonKey, ReasonCopy>> = {
 	en: {
+		paused: { short: 'Paused', why: 'live data for this network is paused' },
 		'report-behind': { short: 'Report behind', why: 'the live report is behind' },
 		'refresh-unavailable': {
 			short: 'Refresh unavailable',
@@ -53,6 +55,7 @@ export const ABSENCE_COPY: Record<Locale, Record<AbsenceReasonKey, ReasonCopy>> 
 		},
 	},
 	fr: {
+		paused: { short: 'En pause', why: 'les données en direct de ce réseau sont en pause' },
 		'report-behind': { short: 'Rapport en retard', why: 'le rapport en direct est en retard' },
 		'refresh-unavailable': {
 			short: 'Indisponible',
@@ -152,6 +155,7 @@ export function liveAbsenceReason(
 	if (context.unsupported) return 'metro-no-realtime';
 	if (context.scheduleMissing) return 'not-in-schedule';
 	const state = context.familyStates?.[LIVE_FIELD_FAMILY[field]]?.health.state;
+	if (state === 'paused') return 'paused';
 	if (state === 'retrying' || state === 'failed-no-data') return 'refresh-unavailable';
 	if (state === 'stale' || state === 'refresh-unavailable') return 'report-behind';
 	if (state === 'never-loaded') return 'not-loaded';

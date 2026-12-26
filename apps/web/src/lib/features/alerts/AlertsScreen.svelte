@@ -43,6 +43,8 @@
 	import LiveCapture from '#lib/live/LiveCapture.svelte';
 	import { captureFamily, type CaptureSnapshot } from '#lib/live/captureSnapshot.ts';
 	import { captureFeedHealth } from '#lib/live/feedHealth.ts';
+	import { pauseNotice, pausedLiveStamp } from '#lib/live/liveNotice.ts';
+	import { pausePlace } from '#lib/site/providerDisplay.ts';
 	import type { DateWindow } from '#lib/record/window.ts';
 	import AboutFigures from '../record/AboutFigures.svelte';
 	import { aboutMethodField, aboutTransitHref } from '../record/aboutMethodRow.ts';
@@ -552,7 +554,7 @@
 	</RecordAnswer>
 {/snippet}
 
-{#snippet liveAbout(age: string | null)}
+{#snippet liveAbout(age: string | null, pausedText: string | null = null)}
 	<AboutLiveFigures
 		{locale}
 		operator={locale === 'fr' && data.operator ? frenchAgency(operator).subject : data.operator}
@@ -567,7 +569,9 @@
 			'A notice counts when this moment falls inside one of its published periods, or when the agency gives no period.',
 			'Un avis compte quand ce moment se trouve dans une de ses périodes publiées, ou quand la société de transport ne publie aucune période.',
 		)}
-		captureText={t(`Notices: ${age ?? 'unavailable'}.`, `Avis\u00a0: ${age ?? 'indisponibles'}.`)}
+		captureText={age
+			? t(`Notices: ${age}.`, `Avis\u00a0: ${age}.`)
+			: (pausedText ?? t('Notices: unavailable.', 'Avis\u00a0: indisponibles.'))}
 	/>
 {/snippet}
 
@@ -632,11 +636,17 @@
 					{/snippet}
 					{#snippet children(snapshot, now)}
 						{@const alertFeed = captureFamily(snapshot, 'alerts')}
+						{@const alertHealth = captureFeedHealth(alertFeed, now)}
+						{@const alertPaused = pauseNotice(
+							[alertHealth],
+							locale,
+							pausePlace(page.data.provider),
+						)}
 						{@const age = captureAge(alertFeed?.captured_at ?? null, now, locale, { short: false })}
 						{@const alertReady = !!(
 							snapshot?.alerts &&
 							alertFeed?.captured_at &&
-							captureFeedHealth(alertFeed, now).state === 'live'
+							alertHealth.state === 'live'
 						)}
 						{@const liveCards = alertReady ? liveAlertCards(snapshot?.alerts ?? [], now) : []}
 						{@const liveNotices = groupAlertCards(liveCards)}
@@ -705,6 +715,19 @@
 									{/snippet}
 								</RecordCard>
 							</RecordGroup>
+						{:else if alertPaused}
+							{@const pausedStamp = pausedLiveStamp(alertPaused, locale, 'alerts')}
+							<RecordGroup>
+								<ScreenTitle {title} {subtitle} />
+								<div id="alerts-window" data-slot="screen-answer">
+									<RecordAnswer
+										value={null}
+										{locale}
+										time={pausedStamp}
+										sentence={alertPaused.message}
+									/>
+								</div>
+							</RecordGroup>
 						{:else}
 							<RecordGroup>
 								<ScreenTitle {title} {subtitle} />
@@ -720,7 +743,7 @@
 							</RecordGroup>
 						{/if}
 						<RecordGroup density="compact">
-							{@render liveAbout(age)}
+							{@render liveAbout(age, alertPaused?.message ?? null)}
 						</RecordGroup>
 					{/snippet}
 				</LiveCapture>

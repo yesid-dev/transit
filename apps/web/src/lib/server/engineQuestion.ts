@@ -11,7 +11,11 @@ export type EnginePeriod = DateWindow &
 		city: CityId;
 		visitorIp?: string | null;
 	};
-export type EngineQuestion = { path: string; parameters: Record<string, string> };
+export type EngineQuestion = {
+	path: string;
+	parameters: Record<string, string>;
+	revalidate?: boolean;
+};
 /** A /measure or /ranking question. Literal parameters give AnswerFor its exact answer. */
 export type RecordQuery<P extends Record<string, string> = Record<string, string>> = {
 	path: '/measure' | '/ranking';
@@ -213,6 +217,11 @@ export function fleetSupplyQuestion(
 
 export const methodQuestion: EngineQuestion = { path: '/how-we-measure', parameters: {} };
 export const citiesQuestion: EngineQuestion = { path: '/cities', parameters: {} };
+export const freshCitiesQuestion: EngineQuestion = {
+	path: '/cities',
+	parameters: {},
+	revalidate: true,
+};
 
 export function scheduleQuestion(city: CityId) {
 	return cityQuestion(city, '/schedule-index');

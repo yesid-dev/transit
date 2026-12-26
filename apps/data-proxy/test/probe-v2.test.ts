@@ -167,6 +167,102 @@ test("monitoring and deploy smoke excuse a feed with no capture time only while 
   }
 });
 
+test("monitoring and deploy smoke accept a snapshot without readings only while paused covers now", async () => {
+  const pause = {
+    from: "2026-12-26T02:00:00-07:00",
+    until: "2026-12-26T04:00:00-07:00",
+  };
+  const duringMs = Date.parse("2026-12-26T10:33:00Z"); // 03:33 -07:00
+  const beforeMs = Date.parse("2026-12-26T08:59:59Z"); // 01:59:59 -07:00
+  const graceMs = Date.parse("2026-12-26T11:00:30Z"); // 04:00:30 -07:00 (inside poll interval + 60 s)
+  const pastGraceMs = Date.parse("2026-12-26T11:06:00Z"); // 04:06:00 -07:00 (past 300 + 60 s)
+
+  const probeAt = (changes: Record<string, unknown>, nowMs: number, requireFresh: boolean) =>
+    probeV2({
+      fetchFn: withFeed(changes),
+      dataOrigin: "https://data.example",
+      requireFresh,
+      now: () => nowMs,
+    });
+
+  const pausedEmpty = {
+    captured_at: null,
+    source_at: null,
+    read_failed: false,
+    expected_every_seconds: 300,
+    paused: pause,
+  };
+  // Inside the pause and during the post-pause grace window before the first capture arrives,
+  // both deploy smoke and scheduled monitoring accept no readings and stale pre-pause readings.
+  for (const okNow of [duringMs, graceMs]) {
+    assert.deepEqual(await probeAt(pausedEmpty, okNow, false), []);
+    assert.deepEqual(await probeAt(pausedEmpty, okNow, true), []);
+    assert.deepEqual(
+      await probeAt({
+        captured_at: "2026-12-26T08:58:00Z",
+        source_at: "2026-12-26T08:58:00Z",
+        expected_every_seconds: 300,
+        paused: pause,
+      }, okNow, true),
+      [],
+    );
+  }
+
+  // Outside the pause window (before start or past until + poll interval + 60 s), no readings fail shape
+  // and stale retained readings fail monitoring.
+  const deployShape = ["v2 fixture live answer failed (shape)", "v2 fixture live trips failed (shape)"];
+  const freshShape = ["v2 fixture fresh live failed (shape)", "v2 fixture live trips failed (shape)"];
+  for (const outside of [beforeMs, pastGraceMs]) {
+    assert.deepEqual(await probeAt(pausedEmpty, outside, false), deployShape);
+    assert.deepEqual(await probeAt(pausedEmpty, outside, true), freshShape);
+  }
+  assert.deepEqual(
+    await probeAt({
+      captured_at: "2026-12-26T08:58:00Z",
+      source_at: "2026-12-26T08:58:00Z",
+      expected_every_seconds: 300,
+      paused: pause,
+    }, pastGraceMs, true),
+    ["v2 fixture fresh live failed (stale)", "v2 fixture live trips failed (stale)"],
+  );
+
+  // Read failures, malformed pause fields, and corrupt timestamps still fail inside the pause.
+  for (const broken of [
+    { ...pausedEmpty, read_failed: true },
+    { ...pausedEmpty, paused: { from: "2026-12-26T02:00:00", until: "2026-12-26T04:00:00" } },
+    { ...pausedEmpty, paused: { from: pause.until, until: pause.from } },
+    { ...pausedEmpty, paused: "2026-12-26T04:00:00-07:00" },
+    { ...pausedEmpty, captured_at: "unavailable" },
+  ]) {
+    assert.deepEqual(await probeAt(broken, duringMs, false), deployShape);
+    assert.deepEqual(await probeAt(broken, duringMs, true), freshShape);
+  }
+
+  // Another network without paused still fails when it has no readings while translink is paused.
+  const twoCities: ProbeFetch = async (url) => {
+    const [, , id, endpoint] = new URL(url instanceof Request ? url.url : url).pathname.split("/");
+    if (id === "cities") {
+      return Response.json({
+        default_provider: "stm",
+        providers: [
+          { id: "stm", inputs: { trip_updates: true } },
+          { id: "translink", inputs: { trip_updates: true } },
+        ],
+      });
+    }
+    const status = id === "translink"
+      ? { ...feed, ...pausedEmpty }
+      : { ...feed, captured_at: null, source_at: null };
+    return endpoint === "live"
+      ? Response.json({ version: 2, city: id, feeds: { trip_updates: status } })
+      : Response.json({ version: 2, city: id, feed: status, trip_updates: [] });
+  };
+  assert.deepEqual(
+    await probeV2({ fetchFn: twoCities, dataOrigin: "https://data.example", now: () => duringMs }),
+    ["v2 stm live answer failed (shape)", "v2 stm live trips failed (shape)"],
+  );
+});
+
 test("scheduled monitoring still fails a city with one feed excused and another stale", async () => {
   const now = Date.parse(captured) + 120_000;
   const excused = {

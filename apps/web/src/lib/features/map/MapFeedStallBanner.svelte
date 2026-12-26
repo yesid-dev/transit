@@ -77,6 +77,7 @@
 	}
 	@media (--desktop-max) {
 		.map-live-edge:is(
+			[data-state='paused'],
 			[data-state='unavailable'],
 			[data-state='selected-family-failure'],
 			[data-state='no-vehicles']

@@ -5,6 +5,7 @@ import type { Locale } from '#lib/i18n/index.ts';
 const LOCALES: Locale[] = ['en', 'fr'];
 
 const ALL_KEYS: AbsenceReasonKey[] = [
+	'paused',
 	'report-behind',
 	'refresh-unavailable',
 	'not-loaded',

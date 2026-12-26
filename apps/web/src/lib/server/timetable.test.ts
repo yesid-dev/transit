@@ -479,11 +479,15 @@ it('reuses an in-flight stale refresh for an unknown city while known cities sti
 	expect(query).toHaveBeenCalledTimes(1);
 });
 
-it('behaves as before when the list is fresh, or when the stale refresh fails or takes too long', async () => {
+it('skips re-asking inside the unknown-city cooldown and falls back when a refresh fails or takes too long', async () => {
 	query.mockResolvedValueOnce(answer(catalog));
-	await readTimetable({ ...options, needsSchedule: false }).loadCatalog();
+	await readTimetable({
+		url: new URL('https://transit.test/lines?provider=missing'),
+		visitorIp: null,
+		needsSchedule: false,
+	}).loadCatalog();
 
-	// Fresh list (< 30 s): unknown city decides immediately with zero catalog queries.
+	// Inside the 30 s unknown-city cooldown: another unknown city decides immediately with zero catalog queries.
 	query.mockClear();
 	await vi.advanceTimersByTimeAsync(10_000);
 	const freshBoot = readTimetable({
@@ -558,4 +562,210 @@ it('asks for the catalog at most once per 30 s window when given made-up city na
 		).resolves.toBe(catalog);
 	}
 	expect(query).toHaveBeenCalledTimes(1);
+});
+
+it('rechecks the catalog once for a newly opened network even inside the 30 s window, without redirecting', async () => {
+	let currentCatalog = catalog;
+	query.mockImplementation(({ path }) =>
+		Promise.resolve(path === '/cities' ? answer(currentCatalog) : answer({ schedule: edition })),
+	);
+
+	// A normal visit warms this isolate 10 s before the proxy exposes the newly opened networks.
+	await expect(readTimetable({ ...options, needsSchedule: false }).loadCatalog()).resolves.toBe(
+		catalog,
+	);
+	await vi.advanceTimersByTimeAsync(10_000);
+	query.mockClear();
+
+	// The proxy now lists the newly opened city; /, /?frameMode=live and /map must not 307 to demo.
+	currentCatalog = catalogWithAdded;
+	for (const path of [
+		'https://transit.test/?provider=added',
+		'https://transit.test/?frameMode=live&provider=added',
+		'https://transit.test/map?provider=added',
+	]) {
+		const url = new URL(path);
+		const boot = readTimetable({ url, visitorIp: null, needsSchedule: false });
+		await expect(
+			bootProvider(url, boot.loadCatalog, null, boot.lastCatalog),
+		).resolves.toMatchObject({
+			providerId: ADDED,
+			redirectHref: null,
+			discoveryError: false,
+		});
+	}
+	expect(query).toHaveBeenCalledTimes(1);
+});
+
+it('caps made-up network names to one catalog question per 30 s even right after a normal request or cold boot', async () => {
+	query.mockResolvedValue(answer(catalog));
+
+	// Cold boot with a made-up name: one query, then zero queries for other made-up names for 30 s.
+	await expect(
+		readTimetable({
+			url: new URL('https://transit.test/?provider=madeup_cold'),
+			visitorIp: null,
+			needsSchedule: false,
+		}).loadCatalog(),
+	).resolves.toBe(catalog);
+	expect(query).toHaveBeenCalledTimes(1);
+
+	await vi.advanceTimersByTimeAsync(5_000);
+	await expect(
+		readTimetable({
+			url: new URL('https://transit.test/?provider=madeup_cold_two'),
+			visitorIp: null,
+			needsSchedule: false,
+		}).loadCatalog(),
+	).resolves.toBe(catalog);
+	expect(query).toHaveBeenCalledTimes(1);
+
+	// After 30 s, a normal visit refreshes the list; a made-up name checks at most once in 30 s.
+	await vi.advanceTimersByTimeAsync(25_000);
+	await readTimetable({ ...options, needsSchedule: false }).loadCatalog();
+	query.mockClear();
+
+	await vi.advanceTimersByTimeAsync(10_000);
+	for (const name of ['madeup_a', 'madeup_b', 'madeup_c']) {
+		await expect(
+			readTimetable({
+				url: new URL(`https://transit.test/?provider=${name}`),
+				visitorIp: null,
+				needsSchedule: false,
+			}).loadCatalog(),
+		).resolves.toBe(catalog);
+		await vi.advanceTimersByTimeAsync(5_000);
+	}
+	expect(query).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+	['2 s slow Engine', 2_000],
+	['8 s slow Engine', 8_000],
+	['dead Engine', 'dead'],
+] as const)(
+	'with a 31 s stale proxy list and %s: known city opens immediately and new city opens once the server answers',
+	async (_label, serverMode) => {
+		let serverAnswered = false;
+		let engineRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+		let proxyCalls = 0;
+		const revalidatedCalls: boolean[] = [];
+
+		// Simulate the proxy holding a 31 s old list [demo]: normal reads return it at once and
+		// finish refreshing via waitUntil; max-stale=0 waits at most 700 ms before returning it.
+		query.mockImplementation(async (question) => {
+			if (question.path !== '/cities') return answer({ schedule: edition });
+			proxyCalls += 1;
+			const revalidate = Boolean((question as { revalidate?: boolean }).revalidate);
+			revalidatedCalls.push(revalidate);
+			if (serverAnswered) return answer(catalogWithAdded);
+			if (serverMode === 'dead') {
+				return { kind: 'answer', answer: catalog, cacheStale: true, lastGood: true };
+			}
+			if (!engineRefreshTimer) {
+				engineRefreshTimer = setTimeout(() => {
+					serverAnswered = true;
+				}, serverMode);
+			}
+			if (revalidate) {
+				await new Promise((resolve) => setTimeout(resolve, 700));
+			}
+			return serverAnswered
+				? answer(catalogWithAdded)
+				: { kind: 'answer', answer: catalog, cacheStale: true };
+		});
+
+		// Cold isolate requesting known city `demo`: must NOT send max-stale=0 and opens at once.
+		const knownUrl = new URL('https://transit.test/?provider=demo');
+		const knownBoot = readTimetable({ url: knownUrl, visitorIp: null, needsSchedule: false });
+		await expect(
+			bootProvider(knownUrl, knownBoot.loadCatalog, null, knownBoot.lastCatalog),
+		).resolves.toMatchObject({ providerId: DEMO, redirectHref: null, discoveryError: false });
+		expect(revalidatedCalls).toEqual([false]);
+
+		// Visitor asks for new city `added` while the server has not answered yet: sends max-stale=0 once.
+		const addedUrl = new URL('https://transit.test/?provider=added');
+		const earlyBoot = readTimetable({ url: addedUrl, visitorIp: null, needsSchedule: false });
+		const earlyPromise = bootProvider(addedUrl, earlyBoot.loadCatalog, null, earlyBoot.lastCatalog);
+		await vi.advanceTimersByTimeAsync(700);
+		await expect(earlyPromise).resolves.toMatchObject({ discoveryError: false });
+		expect(revalidatedCalls).toEqual([false, true]);
+
+		if (serverMode === 'dead') {
+			// Dead server returned lastGood: unknown-city cooldown holds for 30 s.
+			const callsBefore = proxyCalls;
+			await vi.advanceTimersByTimeAsync(5_000);
+			await readTimetable({ url: addedUrl, visitorIp: null, needsSchedule: false }).loadCatalog();
+			expect(proxyCalls).toBe(callsBefore);
+			return;
+		}
+
+		// As soon as the slow server answers (at 2 s or 8 s), `added` opens immediately without waiting 30 s.
+		await vi.advanceTimersByTimeAsync(serverMode - 700);
+		expect(serverAnswered).toBe(true);
+		const openedBoot = readTimetable({ url: addedUrl, visitorIp: null, needsSchedule: false });
+		await expect(
+			bootProvider(addedUrl, openedBoot.loadCatalog, null, openedBoot.lastCatalog),
+		).resolves.toMatchObject({ providerId: ADDED, redirectHref: null, discoveryError: false });
+		// Picking up the completed proxy background refresh does not need another max-stale=0.
+		expect(revalidatedCalls.at(-1)).toBe(false);
+	},
+);
+
+it('caps list questions to at most once a second while a slow server refreshes, and opens a new network right after', async () => {
+	let serverAnswered = false;
+	let engineRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+	let proxyCalls = 0;
+
+	// Warm the isolate with the old list that only knows demo.
+	query.mockResolvedValueOnce(answer(catalog));
+	await readTimetable({ ...options, needsSchedule: false }).loadCatalog();
+	query.mockClear();
+
+	// Proxy holds a stale list while the Engine needs 8 s to answer with `added`.
+	query.mockImplementation(async (question) => {
+		if (question.path !== '/cities') return answer({ schedule: edition });
+		proxyCalls += 1;
+		if (serverAnswered) return answer(catalogWithAdded);
+		if (!engineRefreshTimer) {
+			engineRefreshTimer = setTimeout(() => {
+				serverAnswered = true;
+			}, 8_000);
+		}
+		if ((question as { revalidate?: boolean }).revalidate) {
+			await new Promise((resolve) => setTimeout(resolve, 700));
+		}
+		return serverAnswered
+			? answer(catalogWithAdded)
+			: { kind: 'answer', answer: catalog, cacheStale: true };
+	});
+
+	// Send 215 distinct unknown network names over ~14 s (one every 65 ms).
+	const pending: Array<Promise<unknown>> = [];
+	for (let i = 0; i < 215; i += 1) {
+		const url = new URL(`https://transit.test/?provider=madeup_${i}`);
+		const boot = readTimetable({ url, visitorIp: null, needsSchedule: false });
+		pending.push(boot.loadCatalog());
+		if (i === 138) {
+			// Advance from 8_970 ms to 9_000 ms (within 1 s of the 8 s Engine answer) and open `added`.
+			await vi.advanceTimersByTimeAsync(30);
+			const addedUrl = new URL('https://transit.test/?provider=added');
+			const addedBoot = readTimetable({ url: addedUrl, visitorIp: null, needsSchedule: false });
+			await expect(
+				bootProvider(addedUrl, addedBoot.loadCatalog, null, addedBoot.lastCatalog),
+			).resolves.toMatchObject({
+				providerId: ADDED,
+				redirectHref: null,
+				discoveryError: false,
+			});
+			await vi.advanceTimersByTimeAsync(35);
+			continue;
+		}
+		await vi.advanceTimersByTimeAsync(65);
+	}
+	await Promise.all(pending);
+
+	// 1 initial revalidate + at most 1 edge poll per second until the 8 s answer lands, then 0.
+	expect(proxyCalls).toBeGreaterThanOrEqual(8);
+	expect(proxyCalls).toBeLessThanOrEqual(10);
 });

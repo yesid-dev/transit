@@ -262,6 +262,12 @@ export type CaptureFamily = (typeof CAPTURE_FAMILIES)[number];
 export const CAPTURE_ATTEMPT_FAILURES = ["source_unreadable", "source_unreachable"] as const;
 export type CaptureAttemptFailure = (typeof CAPTURE_ATTEMPT_FAILURES)[number];
 
+/** Planned quiet-hours pause window with server-computed local UTC offsets. */
+export interface CaptureFeedPause {
+  from: string;
+  until: string;
+}
+
 /** `feeds[*]` in `GET /v2/{city}/live` and `feed` in `GET /v2/{city}/live-trips`. */
 export interface CaptureFeed {
   family: CaptureFamily;
@@ -274,6 +280,7 @@ export interface CaptureFeed {
   bytes?: number | null;
   attempted_at?: string | null;
   attempt_failure?: CaptureAttemptFailure | null;
+  paused?: CaptureFeedPause | null;
 }
 
 export const CAPTURE_SCOPE_KINDS = ["line", "stop", "trip"] as const;

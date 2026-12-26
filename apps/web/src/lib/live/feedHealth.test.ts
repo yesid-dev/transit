@@ -442,4 +442,74 @@ describe('Feed health from the live store', () => {
 			retryingEmptyWithGap,
 		]).toHaveLength(5);
 	});
+
+	it('keeps a declared pause active through [from, until) and one poll interval plus 60 s until the first post-pause capture', () => {
+		const pause = {
+			from: '2026-12-26T02:00:00-07:00',
+			until: '2026-12-26T04:00:00-07:00',
+		};
+		const during = Date.parse('2026-12-26T09:14:00Z'); // 02:14 -07:00
+		const grace = Date.parse('2026-12-26T11:00:30Z'); // 04:00:30 -07:00 (inside 150 + 60 s grace)
+		const pastGrace = Date.parse('2026-12-26T11:03:30Z'); // 04:03:30 -07:00 (past 150 + 60 s grace)
+		const entry = feed('vehicle_positions', {
+			captured_at: '2026-12-26T08:58:00Z',
+			source_at: '2026-12-26T08:58:00Z',
+			expected_every_seconds: 150,
+			fresh_for_seconds: 450,
+			paused: pause,
+		});
+		for (const at of [during, grace]) {
+			expect(healthView(captureFeedHealth(entry, at))).toMatchObject({
+				state: 'paused',
+				isStale: false,
+				retained: false,
+				notice: null,
+			});
+			expect(
+				healthView(
+					storeFeedHealth(
+						evidence({
+							now: at,
+							payload: { generated_utc: entry.captured_at, captureFeed: entry },
+						}),
+					),
+				),
+			).toMatchObject({ state: 'paused', isStale: false, retained: false, notice: null });
+		}
+
+		// As soon as a capture arrives at or after until (04:00:47), the feed reads as live.
+		const firstAfter = feed('vehicle_positions', {
+			captured_at: '2026-12-26T11:00:47Z',
+			source_at: '2026-12-26T11:00:42Z',
+			expected_every_seconds: 150,
+			fresh_for_seconds: 450,
+			paused: pause,
+		});
+		expect(
+			healthView(captureFeedHealth(firstAfter, Date.parse('2026-12-26T11:00:50Z'))),
+		).toMatchObject({ state: 'live', isStale: false });
+
+		// Once poll interval + 60 s elapses without a post-pause capture, the feed reads as stale.
+		expect(healthView(captureFeedHealth(entry, pastGrace))).toMatchObject({
+			state: 'stale',
+			isStale: true,
+		});
+		expect(
+			healthView(
+				storeFeedHealth(
+					evidence({
+						now: pastGrace,
+						payload: { generated_utc: entry.captured_at, captureFeed: entry },
+					}),
+				),
+			),
+		).toMatchObject({ state: 'stale', isStale: true });
+
+		// Feeds without a paused field behave identically to before.
+		const withoutPause = feed('vehicle_positions', {
+			captured_at: '2026-12-26T08:58:00Z',
+			source_at: '2026-12-26T08:58:00Z',
+		});
+		expect(captureFeedHealth(withoutPause, during).state).toBe('stale');
+	});
 });

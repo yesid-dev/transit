@@ -1,8 +1,10 @@
 import {
+	activeFeedPause,
 	captureDisplayState,
 	captureSourceStale,
 	feedState,
 	type CaptureFeed,
+	type CaptureFeedPause,
 } from './captureSnapshot.ts';
 import type { LiveDataGap } from '#lib/site/format/gaps.ts';
 import { freshnessAgeSeconds } from './freshness.ts';
@@ -40,6 +42,12 @@ export type FeedHealth =
 	| { readonly state: 'retrying'; readonly retained: RetainedFeed | null }
 	/** Data held and current. */
 	| { readonly state: 'live'; readonly age: FeedAge }
+	/** Inside a planned quiet-hours pause declared by the live publisher. */
+	| {
+			readonly state: 'paused';
+			readonly pause: CaptureFeedPause;
+			readonly age: FeedAge | null;
+	  }
 	/** Data held but behind, or of unknown age; the last refresh itself worked. */
 	| { readonly state: 'stale'; readonly age: FeedAge | null; readonly gap: FeedGap }
 	/** Data held, but the last refresh failed; `behind` says whether the data is also late. */
@@ -75,6 +83,7 @@ export function feedRetained(health: FeedHealth): boolean {
 		case 'not-tracked':
 		case 'never-loaded':
 		case 'failed-no-data':
+		case 'paused':
 			return false;
 		default:
 			return exhaustive(health);
@@ -97,6 +106,7 @@ export function feedIsStale(health: FeedHealth): boolean {
 		case 'not-tracked':
 		case 'never-loaded':
 		case 'live':
+		case 'paused':
 			return false;
 		default:
 			return exhaustive(health);
@@ -109,6 +119,7 @@ export function feedAge(health: FeedHealth): FeedAge | null {
 		case 'live':
 		case 'stale':
 		case 'refresh-unavailable':
+		case 'paused':
 			return health.age;
 		case 'retrying':
 			return health.retained?.age ?? null;
@@ -133,6 +144,7 @@ export function feedWarning(health: FeedHealth): 'stale' | 'refresh-unavailable'
 		case 'not-tracked':
 		case 'never-loaded':
 		case 'live':
+		case 'paused':
 			return null;
 		default:
 			return exhaustive(health);
@@ -151,10 +163,16 @@ export function feedGap(health: FeedHealth): FeedGap {
 		case 'never-loaded':
 		case 'failed-no-data':
 		case 'live':
+		case 'paused':
 			return 'unknown';
 		default:
 			return exhaustive(health);
 	}
+}
+
+/** The active planned pause window, or null when the feed is not in a planned pause. */
+export function feedPause(health: FeedHealth): CaptureFeedPause | null {
+	return health.state === 'paused' ? health.pause : null;
 }
 
 /**
@@ -210,11 +228,20 @@ export function captureFeedHealth(
 	now: number,
 	options: { readonly publishedAt?: string | null; readonly deliveryGraceSeconds?: number } = {},
 ): FeedHealth {
+	if (!feed) return { state: 'not-tracked' };
+	const pause = activeFeedPause(feed, now);
+	if (pause) {
+		const timestamp = captureTimestamp(feed);
+		const seconds = timestamp ? freshnessAgeSeconds(timestamp, now, 5) : null;
+		const age: FeedAge | null =
+			seconds == null ? null : { seconds, timestamp, source: 'serving-capture' };
+		return { state: 'paused', pause, age };
+	}
 	const state =
-		feed?.family === 'vehicle_positions'
+		feed.family === 'vehicle_positions'
 			? captureDisplayState(feed, now, options.publishedAt)
 			: feedState(feed, now, options.deliveryGraceSeconds ?? 0);
-	if (!feed || state === 'not_tracked') return { state: 'not-tracked' };
+	if (state === 'not_tracked') return { state: 'not-tracked' };
 	if (state === 'no_live_data') return { state: 'failed-no-data' };
 	const timestamp = captureTimestamp(feed);
 	const seconds = state === 'unknown' ? null : freshnessAgeSeconds(timestamp, now, 5);
@@ -305,6 +332,8 @@ export function storeFeedHealth(evidence: StoreFamilyEvidence): FeedHealth {
 		if (retrying) return { state: 'retrying', retained: null };
 		return refreshFailed ? { state: 'failed-no-data' } : { state: 'never-loaded' };
 	}
+	const pause = activeFeedPause(feed, now);
+	if (pause) return { state: 'paused', pause, age };
 	if (retrying) return { state: 'retrying', retained: { age, behind, gap: 'transit' } };
 	if (refreshFailed || feed?.read_failed)
 		return { state: 'refresh-unavailable', age, behind, gap: gapOf(feed, true, now, captureState) };

@@ -29,6 +29,7 @@ import {
 } from '#lib/server/lateIdentity.ts';
 import { lateScheduleEdition } from '#lib/server/timetable.ts';
 import { linesHaveRealTime } from '#lib/site/providerCapabilities.ts';
+import { liveSummarySchema } from '#lib/features/home/liveSummary.ts';
 import { READY_WAIT_MS, readyAnswers, streamed } from '#lib/server/readyAnswers.ts';
 
 export const load: PageServerLoad = async (event) => {
@@ -186,6 +187,26 @@ export const load: PageServerLoad = async (event) => {
 				(schedule?.stops ?? []).flatMap((stop) => (stop.code ? [[stop.id, stop.code]] : [])),
 			),
 			sections,
+			// Read only the tiny live-summary pause metadata (~500 B), never the full city snapshot.
+			livePauseFeed:
+				!confirming && mode === 'live' && provider && event.fetch
+					? streamed(
+							event
+								.fetch(`/api/live-summary?${new URLSearchParams({ city: providerId })}`, {
+									signal: event.request.signal,
+								})
+								.then(async (response) => {
+									if (!response.ok) return null;
+									const summary = liveSummarySchema.parse(await response.json());
+									if (summary.city !== providerId || !summary.network.captureFeed) return null;
+									return {
+										feed: summary.network.captureFeed,
+										publishedAt: summary.network.capturePublishedAt ?? null,
+									};
+								})
+								.catch(() => null),
+						)
+					: null,
 			liveTrips: confirming
 				? null
 				: mode === 'live' && v1 && onlyTrip

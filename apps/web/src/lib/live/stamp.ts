@@ -23,20 +23,23 @@ export function liveStamp(input: {
 	readonly isStale?: boolean;
 	readonly notResponding?: boolean;
 	readonly lateLabel?: string | null;
+	readonly pausedLabel?: string | null;
 }): LiveStamp {
 	return {
 		form: 'live',
 		subject: input.subject ?? 'data',
-		state: input.notResponding
-			? 'not-responding'
-			: input.ageSeconds == null
-				? 'unknown'
-				: input.isStale
-					? 'behind'
-					: 'current',
+		state: input.pausedLabel
+			? 'paused'
+			: input.notResponding
+				? 'not-responding'
+				: input.ageSeconds == null
+					? 'unknown'
+					: input.isStale
+						? 'behind'
+						: 'current',
 		ageSeconds: input.ageSeconds,
 		generatedUtc: input.generatedUtc ?? null,
-		lateLabel: input.notResponding ? (input.lateLabel ?? null) : null,
+		lateLabel: input.pausedLabel ?? (input.notResponding ? (input.lateLabel ?? null) : null),
 	};
 }
 

@@ -7,7 +7,7 @@ import { CityCatalogSchema } from '#lib/schemas/providers.ts';
 import type { ApproximateLocation } from '#lib/providers/requestLocation.ts';
 import { scheduleIndexSchema, type ScheduleEdition } from '#lib/search/searchIndex.ts';
 import { query } from './engineTransport.ts';
-import { citiesQuestion, scheduleQuestion } from './engineQuestion.ts';
+import { citiesQuestion, freshCitiesQuestion, scheduleQuestion } from './engineQuestion.ts';
 
 const catalogSchema = CityCatalogSchema.safeExtend({
 	answer_revision: z
@@ -19,6 +19,7 @@ const catalogSchema = CityCatalogSchema.safeExtend({
 const _exactVersionedCatalog: z.infer<typeof catalogSchema> = {} as VersionedCityCatalog;
 type Catalog = VersionedCityCatalog;
 const CATALOG_REFRESH_MS = 30_000;
+const UNKNOWN_REFRESH_POLL_MS = 1_000;
 const TIMETABLE_REFRESH_MS = 60 * 60 * 1000;
 const BOOT_BUDGET_MS = 1500;
 /**
@@ -32,6 +33,8 @@ const LATE_EDITION_MS = 10_000;
 interface SharedRead {
 	work: Promise<void>;
 	since: number;
+	revalidate?: boolean;
+	askedUnknown?: Set<CityId>;
 }
 const inFlight = (read: SharedRead | undefined) =>
 	read && Date.now() - read.since < READ_LIMIT_MS ? read : undefined;
@@ -39,6 +42,9 @@ const inFlight = (read: SharedRead | undefined) =>
 let catalog: Catalog | undefined;
 let catalogRead: SharedRead | undefined;
 let catalogRetryAt = 0;
+let unknownCatalogRetryAt = 0;
+let unknownProxyRefreshPending = false;
+let unknownProxyRefreshRetryAt = 0;
 let discoveryFailed = false;
 const timetables = new Map<
 	CityId,
@@ -50,26 +56,75 @@ const timetables = new Map<
 	}
 >();
 
-function ensureCatalogRead(visitorIp: string | null, waitUntil?: (work: Promise<void>) => void) {
+function ensureCatalogRead(
+	visitorIp: string | null,
+	waitUntil?: (work: Promise<void>) => void,
+	{
+		force = false,
+		revalidate = false,
+		askedUnknown,
+	}: { force?: boolean; revalidate?: boolean; askedUnknown?: CityId } = {},
+) {
 	const running = inFlight(catalogRead);
-	if (!running && Date.now() < catalogRetryAt) return;
-	const read: SharedRead = running ?? {
+	if (running) {
+		if (askedUnknown) {
+			running.askedUnknown ??= new Set();
+			running.askedUnknown.add(askedUnknown);
+		}
+		waitUntil?.(running.work);
+		return;
+	}
+	if (!force && Date.now() < catalogRetryAt) return;
+	const asked = askedUnknown ? new Set<CityId>([askedUnknown]) : new Set<CityId>();
+	const read: SharedRead = {
 		since: Date.now(),
-		work: query(citiesQuestion, catalogSchema, visitorIp)
+		revalidate,
+		askedUnknown: asked,
+		work: query(revalidate ? freshCitiesQuestion : citiesQuestion, catalogSchema, visitorIp)
 			.then((result) => {
 				if (catalogRead !== read) return;
 				discoveryFailed = result.kind !== 'answer';
 				if (result.kind === 'answer') {
 					catalog = result.answer;
+					const proxyRefreshing = Boolean(result.cacheStale && !result.lastGood);
 					catalogRetryAt = Date.now() + CATALOG_REFRESH_MS;
+					if (!proxyRefreshing) {
+						unknownProxyRefreshPending = false;
+						unknownProxyRefreshRetryAt = 0;
+					} else if (unknownProxyRefreshPending) {
+						unknownProxyRefreshRetryAt = Date.now() + UNKNOWN_REFRESH_POLL_MS;
+					}
+					const stillUnknown = [...asked].some(
+						(city) => !catalog!.providers.some(({ id }) => id === city),
+					);
+					if (stillUnknown) {
+						if (revalidate) {
+							unknownCatalogRetryAt = Date.now() + CATALOG_REFRESH_MS;
+							if (proxyRefreshing) {
+								unknownProxyRefreshPending = true;
+								unknownProxyRefreshRetryAt = Date.now() + UNKNOWN_REFRESH_POLL_MS;
+							}
+						} else if (!proxyRefreshing) {
+							unknownCatalogRetryAt = Date.now() + CATALOG_REFRESH_MS;
+						}
+					}
 					for (const city of timetables.keys()) {
 						if (!catalog.providers.some(({ id }) => id === city)) timetables.delete(city);
 					}
 				} else if (result.kind === 'busy') {
+					unknownProxyRefreshPending = false;
+					unknownProxyRefreshRetryAt = 0;
 					catalogRetryAt =
 						Date.now() + Math.min(result.retryAfterMs ?? CATALOG_REFRESH_MS, CATALOG_REFRESH_MS);
+					if (asked.size > 0)
+						unknownCatalogRetryAt = Math.max(unknownCatalogRetryAt, catalogRetryAt);
 				} else {
+					unknownProxyRefreshPending = false;
+					unknownProxyRefreshRetryAt = 0;
 					catalogRetryAt = catalog ? Date.now() + CATALOG_REFRESH_MS : 0;
+					if (catalog && asked.size > 0) {
+						unknownCatalogRetryAt = Math.max(unknownCatalogRetryAt, catalogRetryAt);
+					}
 				}
 			})
 			.finally(() => {
@@ -252,25 +307,32 @@ export function readTimetable({
 	waitUntil?: (work: Promise<void>) => void;
 }) {
 	const started = performance.now();
-	ensureCatalogRead(visitorIp, waitUntil);
-
 	const lastCatalog = catalog;
 	const requested = url.searchParams.getAll('provider');
 	const askedCity = requested.length === 1 && validCityId(requested[0]) ? requested[0] : undefined;
-	const unknownInStale = (known: Catalog | undefined) =>
-		Boolean(
-			askedCity &&
-			known &&
-			Date.now() >= catalogRetryAt &&
-			!known.providers.some(({ id }) => id === askedCity),
-		);
+	const missingFromCatalog = (known: Catalog | undefined) =>
+		Boolean(askedCity && known && !known.providers.some(({ id }) => id === askedCity));
+	const confirmUnknown = (known: Catalog | undefined) =>
+		missingFromCatalog(known) &&
+		(Date.now() >= unknownCatalogRetryAt ||
+			(unknownProxyRefreshPending && Date.now() >= unknownProxyRefreshRetryAt));
+	const needsUnknownConfirm = confirmUnknown(lastCatalog);
+
+	ensureCatalogRead(visitorIp, waitUntil, {
+		force: needsUnknownConfirm,
+		// Only revalidate stale proxy lists when confirming a network missing from our kept list.
+		revalidate: needsUnknownConfirm && !unknownProxyRefreshPending,
+		askedUnknown:
+			askedCity && (!lastCatalog || missingFromCatalog(lastCatalog)) ? askedCity : undefined,
+	});
+
 	const likelyCity = lastCatalog
 		? resolveProvider(url, lastCatalog, location).provider.id
 		: v1Provider(url);
 
 	// Speculate on the explicit or last-known city while discovery is in flight.
 	const speculative =
-		needsSchedule && !unknownInStale(lastCatalog)
+		needsSchedule && !needsUnknownConfirm
 			? readEdition(likelyCity, lastCatalog, visitorIp, waitUntil)
 			: undefined;
 	const editionState = (city: CityId) => {
@@ -282,8 +344,25 @@ export function readTimetable({
 		return state;
 	};
 	const loadCatalog = async () => {
-		const read = inFlight(catalogRead);
-		if (read && (!catalog || unknownInStale(catalog))) await withinBootBudget(read.work, started);
+		const first = inFlight(catalogRead);
+		if (first && (!catalog || confirmUnknown(catalog))) await withinBootBudget(first.work, started);
+		// If the read we awaited was not already a fresh check for this unknown city (e.g. cold
+		// boot or an earlier background refresh that returned a stale kept list), run one now.
+		if (
+			catalog &&
+			!discoveryFailed &&
+			confirmUnknown(catalog) &&
+			!unknownProxyRefreshPending &&
+			!first?.revalidate
+		) {
+			ensureCatalogRead(visitorIp, waitUntil, {
+				force: true,
+				revalidate: true,
+				askedUnknown: askedCity,
+			});
+			const second = inFlight(catalogRead);
+			if (second) await withinBootBudget(second.work, started);
+		}
 		if (!catalog || discoveryFailed) throw new Error('Provider catalog unavailable');
 		return catalog;
 	};

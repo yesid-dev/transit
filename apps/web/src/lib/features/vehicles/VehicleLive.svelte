@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
 	import { FactList, FactRow } from '@yesid/ui/reporting';
@@ -44,7 +45,8 @@
 	import { closeSentence } from '#lib/site/format/sentence.ts';
 	import { createLiveStore } from '#lib/live/store.svelte.ts';
 	import { feedAge, feedIsStale } from '#lib/live/feedHealth.ts';
-	import { lateNotice } from '#lib/live/liveNotice.ts';
+	import { lateNotice, pauseNotice, pausedLiveStamp } from '#lib/live/liveNotice.ts';
+	import { pausePlace } from '#lib/site/providerDisplay.ts';
 	import {
 		getScheduleShapes,
 		withScheduleShapes,
@@ -117,16 +119,19 @@
 	const cutoff = $derived(liveTimingFor(manifest).staleCutoffS);
 	const health = $derived(live.familyStates.vehicles.health);
 	const healthStale = $derived(feedIsStale(health));
+	const paused = $derived(pauseNotice([health], locale, pausePlace(page.data.provider)));
 	const late = $derived(
-		lateNotice([health], { agency: resolvedAgency, locale, countNoData: false }),
+		paused ? null : lateNotice([health], { agency: resolvedAgency, locale, countNoData: false }),
 	);
 	const hiddenLate = $derived(
-		lateNotice([health], {
-			agency: resolvedAgency,
-			locale,
-			shown: false,
-			countNoData: false,
-		}),
+		paused
+			? null
+			: lateNotice([health], {
+					agency: resolvedAgency,
+					locale,
+					shown: false,
+					countNoData: false,
+				}),
 	);
 	const reportsSettled = $derived(
 		Boolean(live.vehicles) || live.familyStates.vehicles.phase === 'failed',
@@ -203,7 +208,7 @@
 		selected ? notReporting(selected, clock.serverNow, cutoff) !== null : false,
 	);
 
-	const liveReading = $derived(selected && (!silent || healthStale) ? selected : null);
+	const liveReading = $derived(selected && !paused && (!silent || healthStale) ? selected : null);
 	// A reporting vehicle is drawn once, with its direction, stop names and departure in hand,
 	// or after a short wait without them; until then the page keeps the not-reporting shape.
 	let detailsDue = $state(false);
@@ -274,9 +279,11 @@
 	);
 	// One stamp per screen: the vehicle's report, or the feed's capture when it is not in it.
 	const feedTime = $derived(
-		live.vehicles?.generated_utc
-			? tickingLiveStamp(new Date(live.vehicles.generated_utc), locale, { late: healthStale })
-			: undefined,
+		paused
+			? pausedLiveStamp(paused, locale)
+			: live.vehicles?.generated_utc
+				? tickingLiveStamp(new Date(live.vehicles.generated_utc), locale, { late: healthStale })
+				: undefined,
 	);
 	const waitingTime = $derived({
 		kind: 'live' as const,
@@ -322,13 +329,16 @@
 		return previousId ? stops?.stops.find(({ id }) => id === previousId) : undefined;
 	});
 	const readingState = $derived(
-		liveReading
-			? 'delay_unknown'
-			: live.vehicles && !healthStale
-				? 'not_reporting'
-				: 'no_live_data',
+		paused
+			? undefined
+			: liveReading
+				? 'delay_unknown'
+				: live.vehicles && !healthStale
+					? 'not_reporting'
+					: 'no_live_data',
 	);
 	const liveSentence = $derived.by(() => {
+		if (paused) return paused.message;
 		if (liveReading && headline) {
 			const line = liveReading.route ? display.line(liveReading.route) : null;
 			const parts = [
@@ -563,7 +573,11 @@
 						statement={view === 'waiting' ? waitingStatement : undefined}
 						sentence={view === 'waiting' ? t('Loading…', 'Chargement…') : liveSentence}
 						{locale}
-						time={view === 'waiting' ? waitingTime : (liveTime ?? feedTime ?? waitingTime)}
+						time={view === 'waiting'
+							? waitingTime
+							: paused
+								? feedTime
+								: (liveTime ?? feedTime ?? waitingTime)}
 					/>
 				</div>
 				<DashboardGrid gutter={false} minTile="20rem" class="items-start">
@@ -591,7 +605,7 @@
 											'Le flux n’indique pas s’il est toujours en service.',
 										)}{/if}
 								</p>
-								{#if report}<p class="text-small text-muted-foreground">
+								{#if report && !paused}<p class="text-small text-muted-foreground">
 										{t('Last report', 'Dernier signalement')} · {@render reportedAt()}
 									</p>{/if}
 							{/if}
@@ -612,6 +626,7 @@
 					{operator}
 					healthLink={href('/status')}
 					captureAge={feedAge(health)?.seconds ?? null}
+					captureText={paused && feedAge(health) == null ? paused.message : undefined}
 				/>
 			</RecordGroup>{/if}
 	</div>

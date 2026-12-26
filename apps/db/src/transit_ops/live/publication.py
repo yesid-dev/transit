@@ -462,6 +462,12 @@ class LivePublication:
         )
         updates = snapshot.trip_updates
         if (
+            updates is None
+            and resolved_trip_feed is not None
+            and resolved_trip_feed.paused is not None
+        ):
+            updates = ()
+        if (
             updates is not None
             and resolved_trip_feed is not None
             and resolved_trip_feed.captured_at

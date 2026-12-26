@@ -209,7 +209,7 @@ test('a retained Live reading says it is stale and agrees with the French singul
 			/Les données en direct sont en retard\. Les données affichées ont été mises à jour il y a 3\sminutes\./u,
 		),
 	).toBeVisible();
-	await expect(live.getByText('véhicule transmet sa position.')).toBeVisible();
+	await expect(live.getByText('véhicule dans le dernier relevé.')).toBeVisible();
 	await expect(live.getByText('Retard inconnu')).toBeVisible();
 	await expect(live.getByText('Non mesuré', { exact: true })).toBeVisible();
 });

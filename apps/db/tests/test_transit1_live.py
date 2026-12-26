@@ -1013,3 +1013,195 @@ def test_vehicles_resolve_route_id_and_route_type_from_schedule_when_raw_route_i
     assert rows[0].trip_id == "trip-bus"
     assert rows[0].route_id == "301"
     assert rows[0].route_type == 3
+
+
+def test_live_publisher_writes_local_offset_pause_window_during_quiet_hours(tmp_path):
+    """During a declared quiet_hours pause, every feed carries the local-offset pause window."""
+    from transit_ops.providers.declaration import QuietHours
+
+    manifest = declaration_for("translink")
+    publisher = LivePublisher(manifest, LocalBronzeStorage("local", tmp_path))
+    target = MemoryPublicationTarget()
+    publication = LivePublication([TargetSpec(target)])
+
+    # 2026-12-26 02:14 Vancouver time (BC stays at UTC-7 all year -> 09:14 UTC).
+    during = datetime(2026, 12, 26, 9, 14, 0, tzinfo=UTC)
+    paused_snapshot = publisher.poll(during)
+    expected = {
+        "from": "2026-12-26T02:00:00-07:00",
+        "until": "2026-12-26T04:00:00-07:00",
+    }
+    assert publication.publish(paused_snapshot, during).ok
+    live_doc = json.loads(target.objects["live/v2/translink.json"].body)
+    trips_doc = json.loads(target.objects["live/v2/translink/trips.json"].body)
+    for feed_doc in live_doc["feeds"].values():
+        assert feed_doc["paused"] == expected
+    assert trips_doc["feed"]["paused"] == expected
+
+    # Right after the pause ends (04:00:30 Vancouver time), before the first post-pause
+    # capture arrives, every feed keeps paused for up to one poll interval plus 60 s.
+    just_after = datetime(2026, 12, 26, 11, 0, 30, tzinfo=UTC)
+    grace_snapshot = publisher.poll(just_after)
+    for feed_doc in grace_snapshot.to_public_wire()["feeds"].values():
+        assert feed_doc["paused"] == expected
+
+    # As soon as vehicle_positions receives its first capture after 04:00 (04:00:47),
+    # that feed clears paused while trip_updates and service_alerts wait for theirs.
+    first_vp = datetime(2026, 12, 26, 11, 0, 47, tzinfo=UTC)
+    vp, _, _ = _translink_captures(first_vp)
+    capture(tmp_path, "vehicle_positions", vp, first_vp, city="translink")
+    partial_doc = publisher.poll(datetime(2026, 12, 26, 11, 0, 50, tzinfo=UTC)).to_public_wire()
+    assert "paused" not in partial_doc["feeds"]["vehicle_positions"]
+    assert partial_doc["feeds"]["trip_updates"]["paused"] == expected
+    assert partial_doc["feeds"]["service_alerts"]["paused"] == expected
+
+    # Without any post-pause capture, each feed drops paused once its grace (interval + 60 s)
+    # ends: vehicles 04:03:30 (150+60 s), trips 04:06:00 (300+60 s), alerts 04:21:00 (1200+60 s).
+    empty_publisher = LivePublisher(manifest, LocalBronzeStorage("local", tmp_path / "no-resume"))
+    at_04_03_30 = empty_publisher.poll(
+        datetime(2026, 12, 26, 11, 3, 30, tzinfo=UTC)
+    ).to_public_wire()
+    assert "paused" not in at_04_03_30["feeds"]["vehicle_positions"]
+    assert at_04_03_30["feeds"]["trip_updates"]["paused"] == expected
+    assert at_04_03_30["feeds"]["service_alerts"]["paused"] == expected
+    at_04_06_00 = empty_publisher.poll(
+        datetime(2026, 12, 26, 11, 6, 0, tzinfo=UTC)
+    ).to_public_wire()
+    assert "paused" not in at_04_06_00["feeds"]["trip_updates"]
+    assert at_04_06_00["feeds"]["service_alerts"]["paused"] == expected
+    at_04_21_00 = empty_publisher.poll(
+        datetime(2026, 12, 26, 11, 21, 0, tzinfo=UTC)
+    ).to_public_wire()
+    assert "paused" not in at_04_21_00["feeds"]["service_alerts"]
+
+    # Wrap-past-midnight quiet_hours (23:00 to 05:00) resolves start on the prior local day.
+    wrapping = manifest.model_copy(
+        update={"quiet_hours": QuietHours(start_local="23:00", end_local="05:00")}
+    )
+    wrap_publisher = LivePublisher(wrapping, LocalBronzeStorage("local", tmp_path))
+    after_midnight = datetime(2026, 12, 26, 8, 30, 0, tzinfo=UTC)  # 01:30 -07:00
+    wrap_doc = wrap_publisher.poll(after_midnight).to_public_wire()
+    assert wrap_doc["feeds"]["vehicle_positions"]["paused"] == {
+        "from": "2026-12-25T23:00:00-07:00",
+        "until": "2026-12-26T05:00:00-07:00",
+    }
+
+    # Slower quiet_hours (with interval_seconds set) is not a pause.
+    slower = manifest.model_copy(
+        update={
+            "quiet_hours": QuietHours(
+                start_local="02:00", end_local="04:00", interval_seconds=300
+            )
+        }
+    )
+    slower_publisher = LivePublisher(slower, LocalBronzeStorage("local", tmp_path))
+    slower_doc = slower_publisher.poll(during).to_public_wire()
+    assert "paused" not in slower_doc["feeds"]["vehicle_positions"]
+
+
+def _translink_captures(captured: datetime) -> tuple[FeedMessage, FeedMessage, FeedMessage]:
+    vp = FeedMessage()
+    vp.header.gtfs_realtime_version = "2.0"
+    vp.header.timestamp = int(captured.timestamp()) - 5
+    ent = vp.entity.add(id="v1")
+    ent.vehicle.vehicle.id = "9101"
+    ent.vehicle.trip.trip_id = "T1"
+    ent.vehicle.trip.route_id = "99"
+    ent.vehicle.position.latitude = 49.26
+    ent.vehicle.position.longitude = -123.12
+
+    tu = FeedMessage()
+    tu.header.gtfs_realtime_version = "2.0"
+    tu.header.timestamp = int(captured.timestamp()) - 5
+    upd = tu.entity.add(id="u1").trip_update
+    upd.trip.trip_id = "T1"
+    upd.trip.route_id = "99"
+    stop = upd.stop_time_update.add(stop_id="50001", stop_sequence=1)
+    stop.departure.time = int(captured.timestamp()) + 300
+    stop.departure.delay = 60
+
+    al = FeedMessage()
+    al.header.gtfs_realtime_version = "2.0"
+    al.header.timestamp = int(captured.timestamp()) - 5
+    alert = al.entity.add(id="a1").alert
+    alert.header_text.translation.add(text="Night work", language="en")
+    return vp, tu, al
+
+
+def test_live_publisher_restart_during_pause_stays_paused_across_schedule_load(tmp_path):
+    """Starting inside quiet hours, reading captures then loading the schedule stays paused."""
+    from transit_ops.live.trip_schedule import DaySchedule
+
+    manifest = declaration_for("translink")
+    before_pause = datetime(2026, 12, 26, 8, 58, 0, tzinfo=UTC)  # 01:58 -07:00
+    expected_pause = {
+        "from": "2026-12-26T02:00:00-07:00",
+        "until": "2026-12-26T04:00:00-07:00",
+    }
+    vp, tu, al = _translink_captures(before_pause)
+    for endpoint, msg in (
+        ("vehicle_positions", vp),
+        ("trip_updates", tu),
+        ("service_alerts", al),
+    ):
+        capture(tmp_path, endpoint, msg, before_pause, city="translink")
+
+    publisher = LivePublisher(manifest, LocalBronzeStorage("local", tmp_path))
+    target = MemoryPublicationTarget()
+    publication = LivePublication([TargetSpec(target, heartbeat_seconds=60)])
+
+    # Tick 1 (02:59:30 -07:00): starts inside the pause and reads the 08:xx captures
+    # before the schedule has loaded.
+    tick1 = datetime(2026, 12, 26, 9, 59, 30, tzinfo=UTC)
+    snap1 = publisher.poll(tick1)
+    assert publication.publish(snap1, tick1).ok
+    assert snap1.vehicle_positions is not None and len(snap1.vehicle_positions) == 1
+    assert snap1.trip_updates is not None and len(snap1.trip_updates) == 1
+    assert snap1.alerts is not None and len(snap1.alerts) == 1
+    live1 = json.loads(target.objects["live/v2/translink.json"].body)
+    trips1 = json.loads(target.objects["live/v2/translink/trips.json"].body)
+    for feed_doc in live1["feeds"].values():
+        assert feed_doc["captured_at"] == before_pause.isoformat()
+        assert feed_doc["paused"] == expected_pause
+        assert feed_doc["read_failed"] is False
+    assert trips1["feed"]["paused"] == expected_pause
+    assert trips1["feed"]["read_failed"] is False
+
+    # Schedule finishes loading and clears cached captures.
+    today = date(2026, 12, 26)
+    publisher.use_schedule(
+        {
+            today: DaySchedule(
+                tmp_path / "unused.sqlite",
+                {"T1": TripSpan("T1", "99", 0, 600, 0, None)},
+                route_types={"99": 3},
+            )
+        },
+        today,
+    )
+    assert publisher.captures == {}
+
+    # Ticks 2, 3 and 4 (03:00:10, 03:00:30 and 03:33:00 -07:00): past the 08:xx window so no
+    # captures remain; every tick publishes a valid paused snapshot and never an empty late one.
+    for tick in (
+        datetime(2026, 12, 26, 10, 0, 10, tzinfo=UTC),
+        datetime(2026, 12, 26, 10, 0, 30, tzinfo=UTC),
+        datetime(2026, 12, 26, 10, 33, 0, tzinfo=UTC),
+    ):
+        snap = publisher.poll(tick)
+        assert publication.publish(snap, tick).ok
+        assert snap.vehicle_positions is None
+        assert snap.trip_updates is None
+        assert snap.alerts is None
+        live_doc = json.loads(target.objects["live/v2/translink.json"].body)
+        trips_doc = json.loads(target.objects["live/v2/translink/trips.json"].body)
+        assert live_doc["vehicle_positions"] is None
+        assert live_doc["alerts"] is None
+        for feed_doc in live_doc["feeds"].values():
+            assert feed_doc["captured_at"] is None
+            assert feed_doc["paused"] == expected_pause
+            assert feed_doc["read_failed"] is False
+        assert trips_doc["feed"]["captured_at"] is None
+        assert trips_doc["feed"]["paused"] == expected_pause
+        assert trips_doc["feed"]["read_failed"] is False
+        assert trips_doc["ranges"] == {}

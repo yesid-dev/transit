@@ -3,6 +3,8 @@
 	import type { Locale } from '#lib/i18n/index.ts';
 	import { captureFamily, type CaptureSnapshot } from '#lib/live/captureSnapshot.ts';
 	import { captureFeedHealth } from '#lib/live/feedHealth.ts';
+	import { pauseNotice, pausedLiveStamp } from '#lib/live/liveNotice.ts';
+	import { pausePlace } from '#lib/site/providerDisplay.ts';
 	import { sortAgencyMessages } from '#lib/site/agencyMessages.ts';
 	import { page } from '$app/state';
 	import {
@@ -53,13 +55,15 @@
 		Object.hasOwn(stopNames, id) && stopNames[id] ? display.readName(stopNames[id], locale) : id;
 	const officialAlertsUrl = $derived(city?.alert_links?.[locale]);
 	const feed = $derived(captureFamily(snapshot, 'alerts'));
-	const ready = $derived(
-		tracked && captureFeedHealth(feed, now).state === 'live' && snapshot?.alerts != null,
-	);
+	const health = $derived(captureFeedHealth(feed, now));
+	const paused = $derived(tracked ? pauseNotice([health], locale, pausePlace(city)) : null);
+	const ready = $derived(tracked && health.state === 'live' && snapshot?.alerts != null);
 	const stamp = $derived(
-		ready && feed?.captured_at
-			? tickingLiveStamp(new Date(feed.captured_at), locale, { now })
-			: undefined,
+		paused
+			? pausedLiveStamp(paused, locale, 'alerts')
+			: ready && feed?.captured_at
+				? tickingLiveStamp(new Date(feed.captured_at), locale, { now })
+				: undefined,
 	);
 	const cards = $derived(ready ? liveAlertCards(snapshot?.alerts ?? [], now) : []);
 	const notices = $derived(
@@ -115,6 +119,8 @@
 		<RecordPending {locale} live shape={{ shape: 'notice', count: 2 }} />
 	{:else if !tracked}
 		{@render empty(alertsNotPublishedLine(agency, locale, Boolean(officialAlertsUrl)))}
+	{:else if paused}
+		{@render empty(paused.message)}
 	{:else if !ready}
 		{@render empty(
 			t(

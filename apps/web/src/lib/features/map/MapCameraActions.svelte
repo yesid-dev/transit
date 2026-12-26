@@ -136,12 +136,12 @@
 <style>
 	.map-camera-controls {
 		position: absolute;
-		inset-block-start: 0.75rem;
-		inset-inline-end: 0.75rem;
+		inset-block-start: min(0.75rem, 12px);
+		inset-inline-end: min(0.75rem, 12px);
 		z-index: 1;
 		display: grid;
 		justify-items: end;
-		gap: 0.5rem;
+		gap: min(0.5rem, 8px);
 	}
 
 	.map-camera-controls[data-orientation='horizontal'] {

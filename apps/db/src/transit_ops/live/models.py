@@ -10,6 +10,17 @@ from transit_ops.realtime_decode import bounded_predicted_second
 
 
 @dataclass(frozen=True, slots=True)
+class FeedPause:
+    """A planned quiet-hours pause window with server-computed local offsets."""
+
+    from_at: str
+    until: str
+
+    def to_wire(self) -> dict[str, str]:
+        return {"from": self.from_at, "until": self.until}
+
+
+@dataclass(frozen=True, slots=True)
 class FeedStatus:
     family: str
     captured_at: str | None
@@ -26,6 +37,9 @@ class FeedStatus:
     attempted_at: str | None = None
     attempt_failure: str | None = None
     idle: bool = False
+    # Present only during a declared quiet_hours pause (no interval_seconds), carrying
+    # ISO timestamps with the provider's server-computed local UTC offset.
+    paused: FeedPause | None = None
 
     def to_wire(self) -> dict[str, object]:
         wire: dict[str, object] = {
@@ -45,6 +59,8 @@ class FeedStatus:
             wire["attempt_failure"] = self.attempt_failure
         if self.idle:
             wire["idle"] = True
+        if self.paused is not None:
+            wire["paused"] = self.paused.to_wire()
         return wire
 
 
@@ -130,6 +146,14 @@ def combined_feed(
     else:
         fresh_for = min(feed.fresh_for_seconds for feed in members)
     attempts = [feed.attempted_at for feed in members]
+    pauses = [feed.paused for feed in members]
+    combined_pause: FeedPause | None = None
+    if all(pause is not None for pause in pauses):
+        non_none = [pause for pause in pauses if pause is not None]
+        start = max(non_none, key=lambda item: _utc_key(item.from_at)).from_at
+        end = min(non_none, key=lambda item: _utc_key(item.until)).until
+        if _utc_key(start) < _utc_key(end):
+            combined_pause = FeedPause(from_at=start, until=end)
     return replace(
         members[0],
         captured_at=oldest_captured,
@@ -145,6 +169,7 @@ def combined_feed(
         else sum(feed.bytes or 0 for feed in members),
         attempted_at=None if None in attempts else min(attempts, key=_utc_key),
         attempt_failure=_family_failure(members, now),
+        paused=combined_pause,
     )
 
 

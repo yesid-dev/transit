@@ -63,6 +63,8 @@ const REVISION_HEADER = "x-transit-answer-revision";
 const RECEIPTS_HEADER = "x-transit-record-receipts";
 const PENDING_DAYS_HEADER = "x-transit-days-pending";
 const MAX_RECORD_BUDGET_MS = 45_000;
+const CITIES_REVALIDATE_WAIT_MS = 700;
+const CITIES_ENGINE_TIMEOUT_MS = 10_000;
 const PUBLIC_HEADERS = noStoreHeaders(
   exposedCorsHeaders(
     "Retry-After",
@@ -290,7 +292,10 @@ export async function loadPublicCities(
   ctx: ProxyContext,
   origin: string,
   authorize: Authorize | null,
-  refresh = false,
+  { forceRefresh = false, revalidateOnStale = false }: {
+    forceRefresh?: boolean;
+    revalidateOnStale?: boolean;
+  } = {},
 ): Promise<PublicCitiesResult> {
   const answerCache = answerCacheFor(ctx, authorize);
   const key = new Request(`${origin}/__transit_question_cache/v2/unversioned/cities`);
@@ -298,11 +303,14 @@ export async function loadPublicCities(
     freshness: { class: "catalogue" },
     edgeKey: key,
     kvKey: CITY_CATALOG_KEY,
-    forceRefresh: refresh,
+    forceRefresh,
+    revalidateWaitMs: revalidateOnStale ? CITIES_REVALIDATE_WAIT_MS : 0,
     textBody: true,
     fetch: async () => {
+      const timeout = new AbortController();
+      const timer = setTimeout(() => timeout.abort(new Error("cities fetch timed out")), CITIES_ENGINE_TIMEOUT_MS);
       try {
-        const { response, timing } = await fetchEngine(ctx.env, "/cities");
+        const { response, timing } = await fetchEngine(ctx.env, "/cities", { signal: timeout.signal });
         if (response.ok && response.headers.get("content-type")?.startsWith("application/json")) {
           const body = await response.text();
           const view = readCatalogueView(body);
@@ -310,7 +318,9 @@ export async function loadPublicCities(
             return { ok: true, body, contentType: "application/json", cacheable: true, source: "engine", timing };
           }
         }
-      } catch {}
+      } catch {} finally {
+        clearTimeout(timer);
+      }
       return { ok: false, response: message(503, "provider catalog unavailable"), failed: true };
     },
   });
@@ -505,12 +515,17 @@ async function answerQuestion(
     return message(503, "engine not configured");
   }
 
+  const citiesCacheControl =
+    question.route === "cities" ? request.headers.get("cache-control") ?? "" : "";
   const [cities, purges] = await Promise.all([
     loadPublicCities(
       ctx, url.origin, authorize,
-      // The mirror's warm-up revalidates the public catalog immediately after copying.
-      question.route === "cities" &&
-        /(?:^|,)\s*no-cache\s*(?:,|$)/i.test(request.headers.get("cache-control") ?? ""),
+      {
+        // The mirror's warm-up revalidates the public catalog immediately after copying.
+        forceRefresh: /(?:^|,)\s*no-cache\s*(?:,|$)/i.test(citiesCacheControl),
+        // The website asks with max-stale=0 so a stale edge or KV copy revalidates synchronously.
+        revalidateOnStale: /(?:^|,)\s*max-stale=0\s*(?:,|$)/i.test(citiesCacheControl),
+      },
     ),
     dated && question.city && ctx.publicCities.has(question.city) && ctx.env.QUESTION_ANSWERS
       ? loadPurgeState(ctx.env.QUESTION_ANSWERS, question.city, {

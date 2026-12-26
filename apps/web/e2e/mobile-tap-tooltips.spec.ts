@@ -93,10 +93,13 @@ test('mobile touch tap opens and dismisses Record Map hover peek and legend tool
 	// Wait past MapLibre's 500ms double-tap-zoom window before re-tapping.
 	await page.waitForTimeout(550);
 
-	// Re-open on tap, then dismiss cleanly by tapping empty map space.
+	// Re-open on tap, then dismiss cleanly by tapping empty map space beside the card.
 	await page.touchscreen.tap(cx, cy);
 	await expect(peek).toBeVisible();
-	await page.touchscreen.tap(Math.round(box.x + 28), Math.round(chrome.y + chrome.height + 28));
+	const dismissBox = (await peek.boundingBox())!;
+	const emptyY =
+		dismissBox.y < cy ? Math.round(bottomBar.y - 28) : Math.round(chrome.y + chrome.height + 28);
+	await page.touchscreen.tap(Math.round(box.x + 28), emptyY);
 	await expect(peek).toHaveCount(0);
 
 	// Legend swatches inside the mobile Legend sheet also open touch tooltips cleanly.

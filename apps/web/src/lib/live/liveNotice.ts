@@ -1,17 +1,31 @@
 import type { Locale } from '#lib/i18n/index.ts';
 import type { AgencyName } from '#lib/site/format/agency.ts';
-import { liveDataLate, liveDataLateShort } from '#lib/site/format/gaps.ts';
+import {
+	liveDataLate,
+	liveDataLateShort,
+	liveDataPaused,
+	liveDataPausedShort,
+	liveDataPausedStatus,
+	type PausePlace,
+} from '#lib/site/format/gaps.ts';
+import { liveStamp, stampText } from './stamp.ts';
 import { formatRelativeSeconds } from '#lib/utils/time.ts';
 import {
 	captureFeedHealth,
 	feedAge,
 	feedGap,
 	feedIsStale,
+	feedPause,
 	feedRetained,
 	type FeedGap,
 	type FeedHealth,
 } from './feedHealth.ts';
-import { captureFamily, type CaptureFamily, type CaptureSnapshot } from './captureSnapshot.ts';
+import {
+	captureFamily,
+	type CaptureFamily,
+	type CaptureFeedPause,
+	type CaptureSnapshot,
+} from './captureSnapshot.ts';
 
 /**
  * The Live notice a page speaks when its data is late: one message, chosen from the feed health
@@ -27,6 +41,55 @@ export interface LateNotice {
 	readonly message: string;
 	/** A few words for a stamp that replaces its age; names the agency when the gap is its own. */
 	readonly short: string;
+}
+
+/** The Live notice a page speaks during a declared quiet-hours pause. */
+export interface PauseNotice {
+	readonly pause: CaptureFeedPause;
+	readonly message: string;
+	readonly short: string;
+	readonly status: string;
+}
+
+/**
+ * The planned pause notice when the families a page shows are in a declared pause (and none is
+ * actively live), or null otherwise.
+ */
+export function pauseNotice(
+	families: readonly FeedHealth[],
+	locale: Locale,
+	place?: PausePlace | null,
+): PauseNotice | null {
+	if (families.some((health) => health.state === 'live')) return null;
+	for (const health of families) {
+		const pause = feedPause(health);
+		if (pause) {
+			return {
+				pause,
+				message: liveDataPaused(pause, locale, place),
+				short: liveDataPausedShort(pause, locale, place),
+				status: liveDataPausedStatus(pause, locale, place),
+			};
+		}
+	}
+	return null;
+}
+
+/** Stamp props for a screen or card showing a declared quiet-hours pause. */
+export function pausedLiveStamp(
+	paused: PauseNotice,
+	locale: Locale,
+	subject?: 'data' | 'alerts',
+): { readonly kind: 'live'; readonly label: string; readonly late: false } {
+	return {
+		kind: 'live',
+		label: stampText(
+			liveStamp({ subject, ageSeconds: null, pausedLabel: paused.short }),
+			locale,
+			undefined,
+		),
+		late: false,
+	};
 }
 
 export interface LateNoticeContext {
@@ -99,12 +162,21 @@ export function capturePageHealth(
 	},
 	now: number,
 ): [FeedHealth, ...FeedHealth[]] {
-	const health = (family: CaptureFamily) =>
-		family === 'trip_updates' && sources.tripFeed !== undefined
-			? captureFeedHealth(sources.tripFeed ?? undefined, now)
-			: captureFeedHealth(captureFamily(sources.snapshot ?? null, family), now, {
-					publishedAt: sources.snapshot?.published_at,
-				});
+	const health = (family: CaptureFamily): FeedHealth => {
+		if (family === 'trip_updates' && sources.tripFeed !== undefined) {
+			if (sources.tripFeed) return captureFeedHealth(sources.tripFeed, now);
+			// When the trip report failed, use the snapshot only to detect a declared pause,
+			// never to claim the missing predictions were updated recently.
+			const snapshotTrip = captureFeedHealth(
+				captureFamily(sources.snapshot ?? null, 'trip_updates'),
+				now,
+			);
+			return snapshotTrip.state === 'paused' ? snapshotTrip : { state: 'not-tracked' };
+		}
+		return captureFeedHealth(captureFamily(sources.snapshot ?? null, family), now, {
+			publishedAt: sources.snapshot?.published_at,
+		});
+	};
 	const [first, ...rest] = CAPTURE_PAGE_FAMILIES[page];
 	return [health(first), ...rest.map(health)];
 }

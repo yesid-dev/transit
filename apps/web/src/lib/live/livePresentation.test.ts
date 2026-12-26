@@ -151,6 +151,29 @@ describe.each(['en', 'fr'] as const)('Live notice in %s', (locale) => {
 			'whole-feed-stall',
 		);
 	});
+	it('presents a planned pause neutrally with local resume time and no stall warning', () => {
+		const paused = family({
+			state: 'paused',
+			pause: { from: '2026-12-26T02:00:00-07:00', until: '2026-12-26T04:00:00-07:00' },
+		});
+		const result = present({ vehicles: paused }, { locale });
+		expect(result.bannerState).toBe('paused');
+		expect(result.notice).toMatchObject({
+			kind: 'paused',
+			tone: 'neutral',
+			message:
+				locale === 'en'
+					? 'Live data for this network pauses from 2 to 4 a.m. It resumes at 4 a.m.'
+					: 'Les données en direct de ce réseau font une pause de 2\u00a0h à 4\u00a0h. Elles reprennent à 4\u00a0h.',
+		});
+		expect(result.stamp).toMatchObject({
+			isStale: false,
+			degraded: false,
+			paused: true,
+			ageLabel: locale === 'en' ? 'paused until 4 a.m.' : 'en pause jusqu’à 4\u00a0h',
+			visible: true,
+		});
+	});
 	it('retains selection failure precedence and candidate order while retrying', () => {
 		const retry = family({ state: 'retrying', ageSeconds: null });
 		for (const [kind, familyName] of [
