@@ -61,17 +61,19 @@ name = "QUESTION_LIMIT"
 namespace_id = "25261122"
 # Counted per internet address, and a campus or a phone company shares one. In the load test of
 # 26 December 2026, 20 people who each opened two pages a minute asked 190 new questions, and 50
-# people asked 450; with a limit of 100, a quarter of the questions of those 20 were refused. One
-# rider needs at most 100: a Line record is the largest page at 16 questions, and three lines on two
-# periods are 96. Answers already kept never count.
+# people asked 450. With a limit of 100 those 20 lost 91 questions. One rider needs at most 100: a
+# Line record is the largest page at 16 questions, and three lines on two periods are 96. Answers
+# already kept never count.
 simple = { limit = 300, period = 60 }
 
 [[ratelimits]]
 name = "CRAWLER_QUESTION_LIMIT"
 namespace_id = "25261226"
-# Verified crawlers only, counted apart from people. On 26 December 2026 an AI search crawler read
-# about 55 pages a minute, some 450 new questions, and a limit of 100 refused 350 of them.
-simple = { limit = 600, period = 60 }
+# Verified crawlers only, counted apart from people. Together they ask about 730 new questions a
+# minute, which takes 1.8 of the Engine's 3 cores (26 December 2026), and one of them asks 450 in a
+# burst. Let through whole, such a burst filled the Engine's line in the load test, and the pause
+# after that turned away four in five crawler questions. So this stays well below the burst.
+simple = { limit = 200, period = 60 }
 
 [observability]
 redact_query_string = true
@@ -142,4 +144,4 @@ simple = { limit = 300, period = 60 }
 [[env.staging.ratelimits]]
 name = "CRAWLER_QUESTION_LIMIT"
 namespace_id = "25261227"
-simple = { limit = 600, period = 60 }
+simple = { limit = 200, period = 60 }

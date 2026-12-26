@@ -26,7 +26,7 @@ promotion workflow (`.github/workflows/deploy-now.yml`).
 - `scripts/probe-v2.mjs` checks the public answers after a deploy. Its pacer asks at
   most 80 uncached questions a minute, because real visitors share the Engine.
 - `wrangler.toml` holds two limits of uncached questions a minute for each address:
-  one for people, and a higher one for the crawlers that Cloudflare verified.
+  one for people, and a lower one for the crawlers that Cloudflare verified.
 - Answer shapes shared with the web app live in `../../contracts/v2.ts`.
 
 ```bash

@@ -288,8 +288,8 @@ export function admitOnce(env: ProxyBindings, visitorIp: string | null | undefin
 }
 
 /**
- * Verified crawlers have a limit of their own: a search engine reads many pages from one address, and the Engine
- * already answers people first. Apart, neither uses up what the other may ask behind a shared address.
+ * Verified crawlers have a limit of their own, so neither they nor the people behind a shared address use up what
+ * the other may ask.
  */
 export async function admit(
   env: ProxyBindings,

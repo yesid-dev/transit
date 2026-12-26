@@ -1617,9 +1617,10 @@ test("a verified crawler and the people behind the same address never use up eac
   const config = readFileSync(resolve(import.meta.dirname, "../wrangler.toml"), "utf8");
   const limitOf = (name: string) =>
     Number(config.match(new RegExp(`name = "${name}"\\n[^[]*?limit = (\\d+)`))?.[1]);
-  // A crawler that reads 55 pages a minute asks about 450 new questions.
-  assert.ok(limitOf("CRAWLER_QUESTION_LIMIT") > 450);
-  assert.ok(limitOf("QUESTION_LIMIT") < limitOf("CRAWLER_QUESTION_LIMIT"));
+  // Twenty people who open two pages a minute ask 190 new questions. A crawler's burst of 450 stays cut.
+  assert.ok(limitOf("QUESTION_LIMIT") > 190);
+  assert.ok(limitOf("CRAWLER_QUESTION_LIMIT") < 450);
+  assert.ok(limitOf("CRAWLER_QUESTION_LIMIT") <= limitOf("QUESTION_LIMIT"));
 
   const asked: string[] = [];
   const full = new Set<string>();
@@ -1646,12 +1647,15 @@ test("a verified crawler and the people behind the same address never use up eac
   assert.equal(await page(false), 503);
   assert.deepEqual(asked, ["crawlers", "people", "crawlers", "people"]);
 
-  // A direct caller who only claims to be a crawler is counted with people.
+  // A direct caller who only claims to be a crawler is counted with people; one that Cloudflare verified is not.
   asked.length = 0;
-  assert.equal((await f.fetch(`${MEASURE}&line=claims`, {
-    "cf-connecting-ip": ip, "x-transit-crawler": "1", "user-agent": "Googlebot/2.1",
-  })).status, 503);
-  assert.deepEqual(asked, ["people"]);
+  const claims = { "cf-connecting-ip": ip, "x-transit-crawler": "1", "user-agent": "Googlebot/2.1" };
+  assert.equal((await f.fetch(`${MEASURE}&line=claims`, claims)).status, 503);
+  const verified = Object.assign(new Request(`https://data.yesid.dev${MEASURE}&line=verified`, {
+    headers: { "cf-connecting-ip": ip },
+  }), { cf: { verifiedBotCategory: "Search Engine Crawler" } });
+  assert.equal((await worker.fetch(verified, f.context())).status, 200);
+  assert.deepEqual(asked, ["people", "crawlers"]);
 });
 
 test("question rate keys are secret-derived, rotate at UTC midnight and share an anonymous fallback", async (t) => {
