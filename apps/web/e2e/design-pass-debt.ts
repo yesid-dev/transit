@@ -113,8 +113,9 @@ const budgets: Partial<Record<Screen, Budget>> = {
 		390: { height: 5250, beforeFigure: 3 },
 		1440: { height: 3351, beforeFigure: 3 },
 	},
+	// 6000 and the footer's "Made by yesid.dev" line, a 44px target.
 	overview: {
-		390: { height: 6000, beforeFigure: 3 },
+		390: { height: 6044, beforeFigure: 3 },
 		1440: { height: 3500, beforeFigure: 3 },
 	},
 	'how-we-measure': {
