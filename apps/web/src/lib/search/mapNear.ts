@@ -11,6 +11,11 @@ export interface MapNearTarget {
 export const MAP_NEAR_PARAM = 'near';
 export const MAP_NEAR_LABEL_PARAM = 'nearLabel';
 export const MAP_NEAR_PRECISION_PARAM = 'nearPrecision';
+export const MAP_NEAR_PARAMS = [
+	MAP_NEAR_PARAM,
+	MAP_NEAR_LABEL_PARAM,
+	MAP_NEAR_PRECISION_PARAM,
+] as const;
 
 const VALID_PRECISIONS = new Set<GeocodePrecision>([
 	'address',
@@ -58,9 +63,7 @@ export function setNearTargetSearchParams(
 }
 
 export function clearNearTargetSearchParams(searchParams: URLSearchParams): void {
-	searchParams.delete(MAP_NEAR_PARAM);
-	searchParams.delete(MAP_NEAR_LABEL_PARAM);
-	searchParams.delete(MAP_NEAR_PRECISION_PARAM);
+	for (const param of MAP_NEAR_PARAMS) searchParams.delete(param);
 }
 
 export function copyNearTargetSearchParams(from: URLSearchParams, to: URLSearchParams): void {

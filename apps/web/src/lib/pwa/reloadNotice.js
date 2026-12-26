@@ -23,18 +23,33 @@
 		notice.hidden = false;
 	};
 
+	// Keep aligned with MAP_NEAR_PARAMS in apps/web/src/lib/search/mapNear.ts
+	// and reloadNoteUrl in apps/web/src/lib/pwa/appVersion.ts.
+	const PLACE_PARAMS = ['near', 'nearLabel', 'nearPrecision'];
+	/** @param {string} href */
+	const reloadNoteUrl = (href) => {
+		try {
+			const url = new URL(href);
+			for (const param of PLACE_PARAMS) url.searchParams.delete(param);
+			return url.href;
+		} catch {
+			return href;
+		}
+	};
+
 	// A script that fails to load during a deploy belongs to the page's version; a fresh load gets a
 	// consistent one. Reload once by itself; within a minute on the same address, offer the button.
 	const reloadOnce = () => {
 		const key = 'transit:load-failed-reload';
+		const url = reloadNoteUrl(location.href);
 		try {
 			const last = JSON.parse(sessionStorage.getItem(key) ?? 'null');
-			if (last?.url === location.href && Date.now() - last.at < 60_000) return false;
-			sessionStorage.setItem(key, JSON.stringify({ url: location.href, at: Date.now() }));
+			if (last?.url === url && Date.now() - last.at < 60_000) return false;
+			sessionStorage.setItem(key, JSON.stringify({ url, at: Date.now() }));
 		} catch {
 			return false;
 		}
-		document.documentElement.dataset.reloading = location.href;
+		document.documentElement.dataset.reloading = url;
 		location.reload();
 		return true;
 	};

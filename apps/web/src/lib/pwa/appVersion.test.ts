@@ -141,6 +141,44 @@ describe('createFreshnessOnNavigate', () => {
 		expect(replace).toHaveBeenCalledTimes(2);
 	});
 
+	it('drops chosen map place params from transit:version-reload while navigating to the full address', async () => {
+		let clock = 10_000;
+		const replace = vi.fn();
+		const fallback = vi.fn(() => 'transition');
+		const stored = new Map<string, string>();
+		const storage = {
+			getItem: (key: string) => stored.get(key) ?? null,
+			setItem: (key: string, value: string) => {
+				stored.set(key, value);
+			},
+		};
+		const handler = createFreshnessOnNavigate({
+			hasNewVersion: () => true,
+			replace,
+			fallback,
+			currentOrigin: () => 'https://transit.test',
+			now: () => clock,
+			storage,
+		});
+
+		const withPlace = new URL(
+			'https://transit.test/map?provider=stm&route=24&near=45.525686%2C-73.594764&nearLabel=123+Main+St&nearPrecision=address#panel',
+		);
+		await expectPending(handler({ willUnload: false, type: 'link', to: { url: withPlace } }));
+		expect(replace).toHaveBeenCalledExactlyOnceWith(withPlace.href);
+		expect(JSON.parse(stored.get('transit:version-reload') ?? 'null')).toEqual({
+			url: 'https://transit.test/map?provider=stm&route=24#panel',
+			at: 10_000,
+		});
+
+		// After clearing the chosen place, the once-a-minute guard still matches the reduced address.
+		clock += 10_000;
+		const cleared = new URL('https://transit.test/map?provider=stm&route=24#panel');
+		expect(handler({ willUnload: false, type: 'link', to: { url: cleared } })).toBe('transition');
+		expect(replace).toHaveBeenCalledOnce();
+		expect(fallback).toHaveBeenCalledOnce();
+	});
+
 	it('skips unloading, shallow goto, null-target, cross-origin, and blocked-storage cases', () => {
 		const replace = vi.fn();
 		const fallback = vi.fn(() => 'transition');

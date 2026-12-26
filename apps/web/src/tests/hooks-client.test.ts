@@ -1332,4 +1332,97 @@ describe('client init', () => {
 			route: '/[[lang=locale]]/lines',
 		});
 	});
+
+	it('drops chosen map place params from transit:load-failed-reload and dataset.reloading while keeping guard and Back parity', async () => {
+		const store = new Map<string, string>();
+		vi.stubGlobal('sessionStorage', {
+			getItem: (key: string) => store.get(key) ?? null,
+			setItem: (key: string, value: string) => {
+				store.set(key, value);
+			},
+		});
+		const docDataset: Record<string, string | undefined> = {};
+		vi.stubGlobal('document', { documentElement: { dataset: docDataset } });
+		const assign = vi.fn();
+		const reload = vi.fn();
+		const reportFetch = stubReportFetch();
+		const linesUrl = new URL('https://transit.yesid.dev/lines?provider=stm');
+		const mapWithPlace = new URL(
+			'https://transit.yesid.dev/map?provider=stm&route=24&near=45.525686%2C-73.594764&nearLabel=123+Main+St&nearPrecision=address',
+		);
+		const mapCleared = new URL('https://transit.yesid.dev/map?provider=stm&route=24');
+
+		try {
+			mocks.page.url = linesUrl;
+			mocks.page.route = { id: '/[[lang=locale]]/lines' };
+			mocks.navigating.to = { url: mapWithPlace, route: { id: '/[[lang=locale]]/map' } };
+			vi.stubGlobal('window', {
+				location: {
+					origin: linesUrl.origin,
+					pathname: linesUrl.pathname,
+					search: linesUrl.search,
+					href: linesUrl.href,
+					assign,
+					reload,
+				},
+			});
+
+			const pending = handleError({
+				kind: 'unknown',
+				error: new TypeError('Failed to fetch dynamically imported module: /_app/immutable/map.js'),
+				event: {
+					params: {},
+					route: { id: '/[[lang=locale]]/map' },
+					url: mapWithPlace,
+				},
+			});
+			await expectPending(pending);
+			expect(assign).toHaveBeenCalledExactlyOnceWith(mapWithPlace.href);
+			expect(JSON.parse(store.get('transit:load-failed-reload') ?? 'null')).toMatchObject({
+				url: mapCleared.href,
+			});
+			expect(docDataset.reloading).toBe(mapCleared.href);
+
+			// Duplicate failure on the same reloading page (with place or without) stays pending.
+			assign.mockClear();
+			reportFetch.mockClear();
+			const duplicate = handleError({
+				kind: 'unknown',
+				error: new TypeError('Failed to fetch dynamically imported module: /_app/immutable/map.js'),
+				event: {
+					params: {},
+					route: { id: '/[[lang=locale]]/map' },
+					url: mapWithPlace,
+				},
+			});
+			await expectPending(duplicate);
+			expect(assign).not.toHaveBeenCalled();
+			expect(reportFetch).not.toHaveBeenCalled();
+
+			// After bfcache restore clears dataset.reloading, a cleared-place retry within 60 s hits the cap.
+			delete docDataset.reloading;
+			mocks.navigating.to = { url: mapCleared, route: { id: '/[[lang=locale]]/map' } };
+			expect(
+				handleError({
+					kind: 'unknown',
+					error: new TypeError(
+						'Failed to fetch dynamically imported module: /_app/immutable/map.js',
+					),
+					event: {
+						params: {},
+						route: { id: '/[[lang=locale]]/map' },
+						url: mapCleared,
+					},
+				}),
+			).toBeUndefined();
+			expect(assign).not.toHaveBeenCalled();
+			expect(JSON.parse(lastReportCall(reportFetch))).toMatchObject({
+				kind: 'unknown',
+				status: 500,
+				name: 'page_chunk_load_failed',
+			});
+		} finally {
+			vi.stubGlobal('document', undefined);
+		}
+	});
 });
