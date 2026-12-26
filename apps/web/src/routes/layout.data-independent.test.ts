@@ -86,7 +86,10 @@ it.each([
 		expect(footer.querySelector('[data-slot="made-by"]')!.textContent!.trim()).toBe(
 			locale === 'fr' ? 'Fait par yesid.dev' : 'Made by yesid.dev',
 		);
-		expect(credit).toHaveAttribute('href', 'https://yesid.dev');
+		expect(credit).toHaveAttribute(
+			'href',
+			locale === 'fr' ? 'https://yesid.dev/fr' : 'https://yesid.dev',
+		);
 		expect(credit).toHaveAttribute('target', '_blank');
 		expect(credit).toHaveAttribute('rel', 'noopener');
 		expect(credit).toHaveAccessibleName(/^yesid\.dev \(.+\)$/);
