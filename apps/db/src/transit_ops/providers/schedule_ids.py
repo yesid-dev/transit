@@ -178,12 +178,52 @@ def _first_overlap_date(
     return best
 
 
+def nearest_period_prefixes(
+    day: date,
+    service_spans: Mapping[str, tuple[date, date]],
+    normalizer: ScheduleIdNormalizer,
+) -> tuple[str, ...]:
+    """Return the booking prefix(es) covering ``day``, else the single nearest by date."""
+    in_span = sorted(
+        {
+            p
+            for sid, (start, end) in service_spans.items()
+            if start <= day <= end and (p := normalizer.prefix_of(sid)) is not None
+        }
+    )
+    if in_span:
+        return tuple(in_span)
+    prefix_spans: dict[str, tuple[date, date]] = {}
+    for sid, (start, end) in service_spans.items():
+        if (p := normalizer.prefix_of(sid)) is None:
+            continue
+        prev = prefix_spans.get(p)
+        prefix_spans[p] = (
+            (start, end) if prev is None else (min(prev[0], start), max(prev[1], end))
+        )
+    if not prefix_spans:
+        return ()
+
+    def _distance(item: tuple[str, tuple[date, date]]) -> tuple[int, date, str]:
+        prefix, (p_start, p_end) = item
+        if day < p_start:
+            gap = (p_start - day).days
+        elif day > p_end:
+            gap = (day - p_end).days
+        else:
+            gap = 0
+        return (gap, p_start, prefix)
+
+    return (min(prefix_spans.items(), key=_distance)[0],)
+
+
 def check_active_overlaps(
     regular: Sequence[CalendarRule],
     exceptions: Sequence[CalendarException],
     trips: Iterable[tuple[str, str, str]],
+    normalizer: ScheduleIdNormalizer,
 ) -> None:
-    """Refuse plain trip_id collisions that run on the same service date.
+    """Refuse plain trip_id or service_id collisions that run on the same service date.
 
     ``trips`` yields ``(raw_trip_id, plain_trip_id, raw_service_id)`` tuples.
     """
@@ -232,6 +272,23 @@ def check_active_overlaps(
                         "trip_id_prefix_conflict",
                         f"Trip IDs {raw_a!r} and {raw_b!r} both normalize to {plain_trip!r} "
                         f"and both run on {conflict_day.isoformat()}",
+                    )
+
+    services_by_plain: dict[str, list[str]] = defaultdict(list)
+    for raw_service in sorted(set(regular_by_service) | set(added_by_service)):
+        services_by_plain[normalizer.strip(raw_service)].append(raw_service)
+
+    for plain_service, raw_services in services_by_plain.items():
+        if len(raw_services) < 2:
+            continue
+        for idx, svc_a in enumerate(raw_services):
+            for svc_b in raw_services[idx + 1 :]:
+                conflict_day = overlap(svc_a, svc_b)
+                if conflict_day is not None:
+                    raise ScheduleIdPrefixError(
+                        "service_id_prefix_conflict",
+                        f"Service IDs {svc_a!r} and {svc_b!r} both normalize to "
+                        f"{plain_service!r} and both run on {conflict_day.isoformat()}",
                     )
 
 
@@ -708,14 +765,24 @@ def rewrite_schedule_zip_ids(
             p for sid in active_today if (p := normalizer.prefix_of(sid)) is not None
         }
         if not active_prefixes and service_date is not None:
-            span_services = {
-                rule.service_id
-                for rule in regular
-                if rule.start_date <= service_date <= rule.end_date
-            }
-            active_prefixes = {
-                p for sid in span_services if (p := normalizer.prefix_of(sid)) is not None
-            }
+            spans: dict[str, tuple[date, date]] = {}
+            for rule in regular:
+                if any(rule.weekdays):
+                    prev = spans.get(rule.service_id)
+                    spans[rule.service_id] = (
+                        (rule.start_date, rule.end_date)
+                        if prev is None
+                        else (min(prev[0], rule.start_date), max(prev[1], rule.end_date))
+                    )
+            for exc in exceptions:
+                if exc.added:
+                    prev = spans.get(exc.service_id)
+                    spans[exc.service_id] = (
+                        (exc.service_date, exc.service_date)
+                        if prev is None
+                        else (min(prev[0], exc.service_date), max(prev[1], exc.service_date))
+                    )
+            active_prefixes = set(nearest_period_prefixes(service_date, spans, normalizer))
 
         route_row_by_plain: dict[str, int] = {}
         blank_route_rows: set[int] = set()
@@ -816,7 +883,7 @@ def rewrite_schedule_zip_ids(
                         if raw_shp is not None:
                             tracker.strip(raw_shp)
 
-        check_active_overlaps(regular, exceptions, trip_entries)
+        check_active_overlaps(regular, exceptions, trip_entries, normalizer)
 
         multi_booking = len(tracker.prefixes) > 1
         trip_id_map: dict[str, str] = {}

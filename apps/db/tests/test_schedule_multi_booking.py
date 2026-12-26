@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
+import json
 import logging
 import sqlite3
 from concurrent.futures import Future
@@ -679,8 +680,11 @@ def test_overlapping_date_with_same_plain_trip_id_refuses_edition(tmp_path: Path
     assert fallback == zip_path
 
 
-def test_overlapping_date_with_distinct_trip_ids_is_accepted() -> None:
-    # No reader uses plain service_id; distinct trip_ids on the same date remain usable.
+def test_overlapping_date_with_same_plain_service_id_and_distinct_trips_refuses_edition(
+    tmp_path: Path,
+) -> None:
+    # Two periods whose plain service_id matches (SEM) and both run on 2027-01-08 would
+    # double-count service even when their trip_ids do not collide; fail closed.
     raw_zip = _zip_from_tables(
         _two_period_tables(
             octo_end="20270108",
@@ -699,8 +703,231 @@ def test_overlapping_date_with_distinct_trip_ids_is_accepted() -> None:
             ),
         )
     )
-    ctx = _context(raw_zip, [OCTO_DAY])
-    assert ctx.days[OCTO_DAY].trip_ids == frozenset({"12E_A", "12E_B"})
+    with pytest.raises(InvalidScheduleEdition) as caught:
+        _context(raw_zip, [OCTO_DAY])
+    assert caught.value.reason == "service_id_prefix_conflict"
+
+    manifest = _load_manifest(tmp_path, PATTERN)
+    zip_path = tmp_path / "double_service.zip"
+    zip_path.write_bytes(raw_zip)
+    with pytest.raises(SCHEDULE_ERRORS, match="2027-01-08"):
+        build_days(zip_path, tmp_path / "double_service.sqlite", manifest, [OCTO_DAY])
+
+    out_dir = tmp_path / "rt_double_service"
+    out_dir.mkdir()
+    assert (
+        realtime_schedule(
+            zip_path, out_dir, schedule_id_prefix_pattern=PATTERN, provider_id="fixture_prefix"
+        )
+        == zip_path
+    )
+
+
+def test_holiday_subprefixes_and_distinct_plain_services_on_same_date_are_accepted() -> None:
+    # Different holiday trip prefixes (NOEL26, JRAN27) inside OCTO26 and distinct plain
+    # service_ids (SEM + SPE) on the same date with distinct trip_ids stay accepted.
+    raw_zip = _zip_from_tables(
+        _two_period_tables(
+            calendar_dates=(
+                "service_id,date,exception_type\n"
+                "OCTO26SEM,20261225,2\n"
+                "OCTO26NOE,20261225,1\n"
+                "OCTO26SEM,20270101,2\n"
+                "OCTO26JRA,20270101,1\n"
+                "NOEL26SPE,20270108,1\n"
+            ),
+            trips=(
+                "route_id,service_id,trip_id,trip_headsign,direction_id,shape_id\n"
+                "OCTO2612E,OCTO26SEM,OCTO2612E_A,Est,0,OCTO2612E1\n"
+                "OCTO2612E,OCTO26NOE,NOEL2612E_HOL,Est,0,OCTO2612E1\n"
+                "OCTO2612E,OCTO26JRA,JRAN2712E_HOL,Est,0,OCTO2612E1\n"
+                "OCTO2612E,NOEL26SPE,NOEL2612E_SPE,Est,0,OCTO2612E1\n"
+                "JANV2712E,JANV27SEM,JANV2712E_A,Est,0,JANV2712E1\n"
+            ),
+            stop_times=(
+                "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n"
+                "OCTO2612E_A,08:00:00,08:00:00,OCTO2641001,1\n"
+                "OCTO2612E_A,08:10:00,08:10:00,OCTO2641002,2\n"
+                "NOEL2612E_HOL,09:00:00,09:00:00,OCTO2641001,1\n"
+                "NOEL2612E_HOL,09:10:00,09:10:00,OCTO2641002,2\n"
+                "JRAN2712E_HOL,09:00:00,09:00:00,OCTO2641001,1\n"
+                "JRAN2712E_HOL,09:10:00,09:10:00,OCTO2641002,2\n"
+                "NOEL2612E_SPE,10:00:00,10:00:00,OCTO2641001,1\n"
+                "NOEL2612E_SPE,10:10:00,10:10:00,OCTO2641002,2\n"
+                "JANV2712E_A,08:05:00,08:05:00,JANV2741001,1\n"
+                "JANV2712E_A,08:18:00,08:18:00,JANV2741002,2\n"
+            ),
+        )
+    )
+    ctx = _context(raw_zip, [date(2026, 12, 25), date(2027, 1, 1), OCTO_DAY, JANV_DAY])
+    assert ctx.days[date(2026, 12, 25)].trip_ids == frozenset({"12E_HOL"})
+    assert ctx.days[date(2027, 1, 1)].trip_ids == frozenset({"12E_HOL"})
+    assert ctx.days[OCTO_DAY].trip_ids == frozenset({"12E_A", "12E_SPE"})
+    assert ctx.days[JANV_DAY].trip_ids == frozenset({"12E_A"})
+
+
+def test_route_shapes_and_corridor_paths_follow_period_in_force() -> None:
+    # Line 31N keeps the same route_id and headsign ("Auteuil") across bookings, but
+    # moves its route shape ~1.2 km east in JANV27; OCTO26 has more trips (3 vs 1) so
+    # an edition-wide view would draw the October geometry on January 9.
+    raw_zip = _zip_from_tables(
+        _two_period_tables(
+            routes=(
+                "route_id,agency_id,route_short_name,route_long_name,route_type\n"
+                "OCTO2631N,EX,31,Auteuil,3\n"
+                "JANV2731N,EX,31,Auteuil,3\n"
+                "JANV27717N,EX,717,Laval-Ouest,3\n"
+            ),
+            stops=(
+                "stop_id,stop_code,stop_name,stop_lat,stop_lon,location_type,parent_station\n"
+                "OCTO2641001,41001,Arret A,45.550000,-73.700000,0,\n"
+                "OCTO2641002,41002,Arret B,45.560000,-73.700000,0,\n"
+                "JANV2741001,41001,Arret A,45.550000,-73.700000,0,\n"
+                "JANV2741002,41002,Arret B,45.560000,-73.685000,0,\n"
+            ),
+            shapes=(
+                "shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence\n"
+                "OCTO2631N1,45.550000,-73.700000,1\n"
+                "OCTO2631N1,45.555000,-73.700000,2\n"
+                "OCTO2631N1,45.560000,-73.700000,3\n"
+                "JANV2731N1,45.550000,-73.700000,1\n"
+                "JANV2731N1,45.555000,-73.685000,2\n"
+                "JANV2731N1,45.560000,-73.685000,3\n"
+                "JANV27717N1,45.550000,-73.700000,1\n"
+                "JANV27717N1,45.560000,-73.685000,2\n"
+            ),
+            trips=(
+                "route_id,service_id,trip_id,trip_headsign,direction_id,shape_id\n"
+                "OCTO2631N,OCTO26SEM,OCTO2631N_T1,Auteuil,0,OCTO2631N1\n"
+                "OCTO2631N,OCTO26SEM,OCTO2631N_T2,Auteuil,0,OCTO2631N1\n"
+                "OCTO2631N,OCTO26SEM,OCTO2631N_T3,Auteuil,0,OCTO2631N1\n"
+                "JANV2731N,JANV27SEM,JANV2731N_T1,Auteuil,0,JANV2731N1\n"
+                "JANV27717N,JANV27SEM,JANV27717N_T1,Laval-Ouest,0,JANV27717N1\n"
+            ),
+            stop_times=(
+                "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n"
+                "OCTO2631N_T1,08:00:00,08:00:00,OCTO2641001,1\n"
+                "OCTO2631N_T1,08:10:00,08:10:00,OCTO2641002,2\n"
+                "OCTO2631N_T2,08:20:00,08:20:00,OCTO2641001,1\n"
+                "OCTO2631N_T2,08:30:00,08:30:00,OCTO2641002,2\n"
+                "OCTO2631N_T3,08:40:00,08:40:00,OCTO2641001,1\n"
+                "OCTO2631N_T3,08:50:00,08:50:00,OCTO2641002,2\n"
+                "JANV2731N_T1,08:00:00,08:00:00,JANV2741001,1\n"
+                "JANV2731N_T1,08:10:00,08:10:00,JANV2741002,2\n"
+                "JANV27717N_T1,08:15:00,08:15:00,JANV2741001,1\n"
+                "JANV27717N_T1,08:25:00,08:25:00,JANV2741002,2\n"
+            ),
+        )
+    )
+    ctx = _context(raw_zip, [OCTO_DAY, JANV_DAY])
+    octo_shapes = ctx.route_shapes_for(OCTO_DAY)
+    janv_shapes = ctx.route_shapes_for(JANV_DAY)
+    assert set(octo_shapes) == {"31N"}
+    assert set(janv_shapes) == {"31N", "717N"}
+    assert octo_shapes["31N"][0]["shape"]["coordinates"][1] == (-73.7, 45.555)
+    assert janv_shapes["31N"][0]["shape"]["coordinates"][1] == (-73.685, 45.555)
+
+    octo_corridors = {
+        (route, from_stop, to_stop): coords
+        for route, _, from_stop, to_stop, coords in ctx.corridor_paths_for(OCTO_DAY)
+    }
+    janv_corridors = {
+        (route, from_stop, to_stop): coords
+        for route, _, from_stop, to_stop, coords in ctx.corridor_paths_for(JANV_DAY)
+    }
+    assert ("717N", "41001", "41002") not in octo_corridors
+    assert ("717N", "41001", "41002") in janv_corridors
+    assert octo_corridors["31N", "41001", "41002"][-1] == (-73.7, 45.56)
+    assert janv_corridors["31N", "41001", "41002"][-1] == (-73.685, 45.56)
+    assert (-73.685, 45.555) in janv_corridors["31N", "41001", "41002"]
+
+    # for_dates() preserves dated shape and corridor selection.
+    sliced = ctx.for_dates([JANV_DAY])
+    assert sliced.route_shapes_for(JANV_DAY)["31N"][0]["shape"]["coordinates"][1] == (
+        -73.685,
+        45.555,
+    )
+    assert sliced.corridor_paths_for(JANV_DAY) == ctx.corridor_paths_for(JANV_DAY)
+
+    # _publish_search_schedule writes maps/v1 and corridors/v1 for each day's active period.
+    from tempfile import TemporaryDirectory
+
+    from transit_ops.clean_days import _publish_search_schedule
+
+    with TemporaryDirectory() as td:
+        clean = LocalBronzeStorage("local", Path(td))
+        _publish_search_schedule(clean, "", ctx, OCTO_DAY, "fixture_prefix")
+        _publish_search_schedule(clean, "", ctx, JANV_DAY, "fixture_prefix")
+        octo_map = json.loads(clean.read_bytes(f"maps/v1/fixture_prefix/{OCTO_DAY}/v14.json"))
+        janv_map = json.loads(clean.read_bytes(f"maps/v1/fixture_prefix/{JANV_DAY}/v14.json"))
+        assert set(octo_map["route_shapes"]) == {"31N"}
+        assert set(janv_map["route_shapes"]) == {"31N", "717N"}
+        assert octo_map["route_shapes"]["31N"][0]["shape"]["coordinates"][1] == [-73.7, 45.555]
+        assert janv_map["route_shapes"]["31N"][0]["shape"]["coordinates"][1] == [-73.685, 45.555]
+        octo_cor = json.loads(clean.read_bytes(f"corridors/v1/fixture_prefix/{OCTO_DAY}/v14.json"))
+        janv_cor = json.loads(clean.read_bytes(f"corridors/v1/fixture_prefix/{JANV_DAY}/v14.json"))
+        assert {p[0] for p in octo_cor["paths"]} == {"31N"}
+        assert {p[0] for p in janv_cor["paths"]} == {"31N", "717N"}
+
+
+def test_outside_every_period_chooses_nearest_period_by_date_not_by_name() -> None:
+    # OCTO26 (2026-10-31..2027-01-08) and JANV27 (2027-01-12..2027-03-19) leave a
+    # three-day gap; alphabetically "JANV27" precedes "OCTO26", so date distance must win.
+    raw_zip = _zip_from_tables(
+        _two_period_tables(
+            octo_end="20270108",
+            janv_start="20270112",
+            routes=(
+                "route_id,agency_id,route_short_name,route_long_name,route_type\n"
+                "OCTO2631S,EX,31,Metro Henri-Bourassa,3\n"
+                "JANV2731S,EX,31,Metro Cartier,3\n"
+            ),
+            stops=(
+                "stop_id,stop_code,stop_name,stop_lat,stop_lon,location_type,parent_station\n"
+                "OCTO2641001,41001,Arret A,45.550000,-73.700000,0,\n"
+                "OCTO2641002,41002,Arret B,45.560000,-73.700000,0,\n"
+                "JANV2741001,41001,Arret A,45.550000,-73.700000,0,\n"
+                "JANV2741002,41002,Arret B,45.560000,-73.685000,0,\n"
+            ),
+            shapes=(
+                "shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence\n"
+                "OCTO2631S1,45.550000,-73.700000,1\n"
+                "OCTO2631S1,45.560000,-73.700000,2\n"
+                "JANV2731S1,45.550000,-73.700000,1\n"
+                "JANV2731S1,45.560000,-73.685000,2\n"
+            ),
+            trips=(
+                "route_id,service_id,trip_id,trip_headsign,direction_id,shape_id\n"
+                "OCTO2631S,OCTO26SEM,OCTO2631S_T1,Henri-Bourassa,0,OCTO2631S1\n"
+                "JANV2731S,JANV27SEM,JANV2731S_T1,Cartier,0,JANV2731S1\n"
+            ),
+            stop_times=(
+                "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n"
+                "OCTO2631S_T1,08:00:00,08:00:00,OCTO2641001,1\n"
+                "OCTO2631S_T1,08:10:00,08:10:00,OCTO2641002,2\n"
+                "JANV2731S_T1,08:00:00,08:00:00,JANV2741001,1\n"
+                "JANV2731S_T1,08:10:00,08:10:00,JANV2741002,2\n"
+            ),
+        )
+    )
+    before_all = date(2026, 10, 15)  # 16 days before OCTO26 vs 89 before JANV27
+    gap_near_octo = date(2027, 1, 9)  # 1 day after OCTO26 vs 3 before JANV27
+    gap_near_janv = date(2027, 1, 11)  # 3 days after OCTO26 vs 1 before JANV27
+    after_all = date(2027, 4, 1)  # 13 days after JANV27 vs 83 after OCTO26
+    ctx = _context(raw_zip, [before_all, gap_near_octo, gap_near_janv, after_all])
+
+    for day, expected_long, expected_lon in (
+        (before_all, "Metro Henri-Bourassa", -73.7),
+        (gap_near_octo, "Metro Henri-Bourassa", -73.7),
+        (gap_near_janv, "Metro Cartier", -73.685),
+        (after_all, "Metro Cartier", -73.685),
+    ):
+        idx = ctx.search_index(day)
+        assert idx["routes"][0]["long"] == expected_long
+        stop_b = ctx.stop(day, "41002")
+        assert stop_b is not None and stop_b.lon == expected_lon
+        assert ctx.route_shapes_for(day)["31S"][0]["shape"]["coordinates"][1][0] == expected_lon
+        assert ctx.corridor_paths_for(day)[0][4][1][0] == expected_lon
 
 
 class _ImmediateExecutor:

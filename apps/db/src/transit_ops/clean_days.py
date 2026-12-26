@@ -115,7 +115,7 @@ def _publish_search_schedule(
         corridors = Path(temporary) / "corridors.json"
         corridors.write_text(
             json.dumps(
-                {"date": day.isoformat(), "paths": schedule.corridor_paths},
+                {"date": day.isoformat(), "paths": schedule.corridor_paths_for(day)},
                 ensure_ascii=False,
                 separators=(",", ":"),
             ),
@@ -125,7 +125,7 @@ def _publish_search_schedule(
         shapes = Path(temporary) / "shapes.json"
         shapes.write_text(
             json.dumps(
-                {"date": day.isoformat(), "route_shapes": dict(schedule.route_shapes)},
+                {"date": day.isoformat(), "route_shapes": dict(schedule.route_shapes_for(day))},
                 ensure_ascii=False,
                 separators=(",", ":"),
             ),
