@@ -245,13 +245,14 @@
 		inset-inline-end: var(--map-credit-right, 0.75rem);
 		inset-block-end: var(--map-credit-bottom, 0.75rem);
 		z-index: 12;
+		display: grid;
 		inline-size: var(--map-credit-size);
 		block-size: var(--map-credit-size);
 		pointer-events: auto;
 	}
 
 	.map-credit-toggle {
-		position: relative;
+		grid-area: 1 / 1;
 		z-index: 2;
 		display: grid;
 		place-items: center;
@@ -270,11 +271,7 @@
 	.map-credit-toggle::after {
 		content: '';
 		position: absolute;
-		top: 50%;
-		left: 50%;
-		inline-size: var(--size-tap-min);
-		block-size: var(--size-tap-min);
-		transform: translate(-50%, -50%);
+		inset: -4px;
 	}
 
 	.map-credit-toggle:hover {
@@ -291,8 +288,7 @@
 	}
 
 	.map-credit-icon {
-		position: absolute;
-		inset: 0;
+		grid-area: 1 / 1;
 		display: grid;
 		place-items: center;
 		pointer-events: none;

@@ -30,6 +30,7 @@ const shareCards = 'scripts/build-og.ts';
  * it from the name where a capital starts the text, so each case is listed here.
  */
 const ordinaryNouns = [
+	'src/lib/components/map/MapCredit.svelte: Transit data',
 	'src/lib/components/map/MapStage.svelte: Transit map',
 	'src/lib/i18n/messages.ts: Transit network',
 	'src/lib/site/frameRoutes.ts: Transit network overview',

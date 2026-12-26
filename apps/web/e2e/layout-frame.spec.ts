@@ -226,15 +226,22 @@ for (const locale of ['en', 'fr'] as const) {
 				locale === 'fr'
 					? `Site non officiel, sans affiliation avec ${frenchAgencyByCity[city]}.`
 					: `Unofficial website, not affiliated with ${agency}.`;
-			for (const href of ['/', '/?frameMode=live', '/map']) {
+			for (const href of ['/', '/?frameMode=live']) {
 				await open(page, localizeHref(href, locale, city));
 				const footer = page.getByRole('contentinfo');
-				if (href !== '/map') {
-					await expect(footer.locator('[data-slot="footer-hazard-edge"]')).toBeVisible();
-				}
+				await expect(footer.locator('[data-slot="footer-hazard-edge"]')).toBeVisible();
 				await expect(footer.locator('[data-slot="source-credit"]')).toHaveText(licences[locale]);
 				await expect(footer.locator('[data-slot="agency-disclaimer"]')).toHaveText(disclaimer);
 			}
+			await open(page, localizeHref('/map', locale, city));
+			await expect(page.getByRole('contentinfo')).toHaveCount(0);
+			const creditToggle = page.locator('[data-slot="map-credit-toggle"]');
+			await expect(creditToggle).toBeVisible();
+			await creditToggle.click();
+			const creditPanel = page.locator('[data-slot="map-credit-panel"]');
+			await expect(creditPanel).toBeVisible();
+			await expect(creditPanel).toContainText(licences[locale]);
+			await expect(creditPanel).toContainText(disclaimer);
 			await open(page, localizeHref('/privacy', locale, city));
 			const legal = page.getByTestId('footer');
 			await expect(legal.locator('[data-slot="footer-hazard-edge"]')).toBeVisible();
