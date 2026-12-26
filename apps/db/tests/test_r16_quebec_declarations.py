@@ -40,6 +40,7 @@ CITY_OF = {
     "mrchsl": "du Haut-Saint-Laurent",
 }
 ACCEPTED_R16 = frozenset({"monttremblant", "montcalm"})
+PUBLIC_R16 = frozenset({"monttremblant"})
 R16 = tuple(sorted(STOPS_BBOX))
 REALTIME = ("vehicle_positions", "trip_updates")
 
@@ -63,7 +64,7 @@ def _others() -> list[Declaration]:
 def test_declaration_stage_licence_labels_and_language(provider: str) -> None:
     declaration = _declaration(provider)
 
-    assert declaration.stage == "capturing"
+    assert declaration.stage == ("public" if provider in PUBLIC_R16 else "capturing")
     assert declaration.capture_enabled is True
     assert declaration.clean_days_from == date(2026, 12, 19)
     assert declaration.timezone == "America/Toronto"
@@ -213,24 +214,26 @@ def test_schedule_runs_overnight_local_and_realtime_phases_are_unique() -> None:
 
 
 @pytest.mark.parametrize("provider", R16)
-def test_provider_is_active_private_and_keyless(registry: ProviderRegistry, provider: str) -> None:
+def test_provider_is_active_and_keyless(registry: ProviderRegistry, provider: str) -> None:
     manifest = registry.get_provider(provider)
+    is_public = provider in PUBLIC_R16
 
     assert provider in registry.list_active_provider_ids()
     assert manifest.capture_enabled is True
     assert manifest.is_active is True
-    assert manifest.is_public is False
-    assert {"provider": provider, "private": True} in plan_entries(registry)
+    assert manifest.is_public is is_public
+    assert {"provider": provider, "private": not is_public} in plan_entries(registry)
     assert all(feed.auth is None for feed in manifest.feeds)
     assert {"static_schedule", "trip_updates", "vehicle_positions"} <= set(manifest.endpoints)
 
 
 @pytest.mark.parametrize("provider", R16)
-def test_basemap_planning_is_private_by_default(registry: ProviderRegistry, provider: str) -> None:
+def test_basemap_planning_matches_public_stage(registry: ProviderRegistry, provider: str) -> None:
     (job,) = basemap_plan(registry, provider, plan_only=True)
     assert job["provider"] == provider
     assert re.fullmatch(rf"v1/{provider}/static/basemap/[a-z-]+\.pmtiles", job["key"])
-    assert provider not in {entry["provider"] for entry in basemap_plan(registry)}
+    planned = {entry["provider"] for entry in basemap_plan(registry)}
+    assert (provider in planned) is (provider in PUBLIC_R16)
 
 
 def test_every_declared_network_publishes_vehicles_or_trip_updates() -> None:

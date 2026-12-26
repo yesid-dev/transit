@@ -224,6 +224,7 @@ def test_catalog_excludes_nonpublic_cities_and_requires_one_default(
         "kingston",
         "london",
         "miway",
+        "monttremblant",
         "nanaimo",
         "princegeorge",
         "roam",
@@ -232,6 +233,7 @@ def test_catalog_excludes_nonpublic_cities_and_requires_one_default(
         "squamish",
         "sts",
         "thunderbay",
+        "translink",
         "ttc",
         "upexpress",
         "victoria",
@@ -244,7 +246,7 @@ def test_promoted_cities_appear_in_the_catalog(city: str) -> None:
     assert city in {provider["id"] for provider in city_catalog()["providers"]}
 
 
-@pytest.mark.parametrize("city", ["montcalm", "monttremblant", "stl", "translink"])
+@pytest.mark.parametrize("city", ["montcalm", "stl"])
 def test_unpromoted_licensed_cities_stay_out_of_the_catalog(city: str) -> None:
     assert "stage: capturing" in (DECLARATIONS / f"{city}.yaml").read_text(encoding="utf-8")
     with pytest.raises(UnknownCity, match="unknown city"):

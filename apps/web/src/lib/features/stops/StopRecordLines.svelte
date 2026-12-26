@@ -57,7 +57,7 @@
 					id,
 					name,
 					label: name.name ?? '',
-					plate: { code: name.number ?? id },
+					plate: name.number ? { code: name.number } : name.name ? undefined : { code: id },
 					href: carryFrameState(
 						localizeHref('/lines/' + encodeURIComponent(id), locale, city),
 						pinned,

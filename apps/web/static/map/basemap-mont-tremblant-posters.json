@@ -1,0 +1,92 @@
+{
+  "schema_version": 2,
+  "provider_id": "monttremblant",
+  "rendered_utc": "2026-12-26T07:50:26.292Z",
+  "source": {
+    "pmtiles_url": "/data/v1/monttremblant/static/basemap/mont-tremblant.pmtiles",
+    "sha256": "0ec38d3e98b55634dd11ae47ed74a4a2473f29104709753bc1c7dc2804ff6f16",
+    "bytes": 31123640,
+    "bounds": [
+      -75.1,
+      45.65,
+      -74.1,
+      46.7
+    ],
+    "osm_updated_utc": "2026-12-24T04:00:00Z",
+    "attribution": "c OpenStreetMap contributors, c Protomaps",
+    "min_zoom": 0,
+    "max_zoom": 15
+  },
+  "reproduced_with": {
+    "playwright_core_version": "1.62.0",
+    "chromium_version": "151.0.7922.34"
+  },
+  "render_inputs": [
+    {
+      "path": "browser-toolchain.json",
+      "sha256": "e20c01b5a24b2f71e495edd72c931a5914ea7ec2c8d449a753744e6c18ea27b7"
+    },
+    {
+      "path": "scripts/build-map-posters.ts",
+      "sha256": "aa1c632a6ca8d6ab3d6e7aa24e62dc0a3b204f0fd5a7a127a422ad1cd41e1423"
+    },
+    {
+      "path": "src/lib/components/map/basemap.ts",
+      "sha256": "097cf480c31eaa7b355dc5bd47d786a09756c78d1b8048fe04af3673af4aca53"
+    },
+    {
+      "path": "src/lib/components/map/mapGlyphs.ts",
+      "sha256": "a6acb072be99be958e1ff79d19e41b073cdf6ad8eda904c293ebefaf1ab0b598"
+    },
+    {
+      "path": "src/lib/components/map/viewport.ts",
+      "sha256": "5ccee1e270403c8221629836e2c08002e1c69eb32d63ecf28358d3c66c1ffa7d"
+    },
+    {
+      "path": "src/lib/features/map/mapCameraFraming.ts",
+      "sha256": "103d882be5f71406a38510a99eed813947812bb56bb4f83fe66df77c54810da3"
+    },
+    {
+      "path": "../db/config/providers/monttremblant.yaml#posters",
+      "sha256": "b278159253c0608762394a3bf371529e1d34fae2d500e9ef876d6e9e1e015032"
+    }
+  ],
+  "posters": [
+    {
+      "filename": "basemap-mont-tremblant-dark-mobile-0ec38d3e98b5.avif",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 18126,
+      "sha256": "e32dbea85381a455dfef3ced574d68f2dadf9d6f35b938d3a59bb96d1b5906f6"
+    },
+    {
+      "filename": "basemap-mont-tremblant-dark-desktop-0ec38d3e98b5.avif",
+      "theme": "dark",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 49671,
+      "sha256": "1c2410168ebdb5b3af9e38167c9b8f2c37109c91b100a3f4077d6af94ad2f4da"
+    },
+    {
+      "filename": "basemap-mont-tremblant-light-mobile-0ec38d3e98b5.avif",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 19200,
+      "sha256": "5e5045d0c07e5672b9e6ff01bbe6941f4b6991b36b2827c1c9d887b88a94d43a"
+    },
+    {
+      "filename": "basemap-mont-tremblant-light-desktop-0ec38d3e98b5.avif",
+      "theme": "light",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 52698,
+      "sha256": "0f3c8b28c5849170efca70d65fb2d509b681abe4e68ac9c631068db44ef2f1ab"
+    }
+  ]
+}

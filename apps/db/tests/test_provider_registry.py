@@ -43,6 +43,7 @@ PUBLIC = [
     "kingston",
     "london",
     "miway",
+    "monttremblant",
     "nanaimo",
     "octranspo",
     "princegeorge",
@@ -54,6 +55,7 @@ PUBLIC = [
     "sto",
     "sts",
     "thunderbay",
+    "translink",
     "ttc",
     "upexpress",
     "victoria",
@@ -64,7 +66,6 @@ CAPTURING = [
     "linter",
     "medicinehat",
     "montcalm",
-    "monttremblant",
     "mrchsl",
     "northbay",
     "ontarionorthland",
@@ -74,7 +75,6 @@ CAPTURING = [
     "sjsr",
     "stl",
     "sudbury",
-    "translink",
     "woodbuffalo",
 ]
 DECLARED = sorted(PUBLIC + CAPTURING)

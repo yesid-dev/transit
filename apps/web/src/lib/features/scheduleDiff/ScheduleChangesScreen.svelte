@@ -124,15 +124,16 @@
 	const routeMeta = $derived(
 		new Map(
 			routes.map((route) => {
-				const code = route.short?.trim() || route.id;
+				const short = route.short?.trim() || '';
 				const name = route.long ? display.readName(route.long, locale) : '';
-				const cleanName = name && name !== code ? name : '';
+				const cleanName = name && name !== short ? name : '';
+				const code = short || (cleanName ? '' : route.id);
 				return [
 					route.id,
 					{
 						code,
 						name: cleanName,
-						full: cleanName ? `${code} · ${cleanName}` : code,
+						full: code && cleanName ? `${code} · ${cleanName}` : cleanName || code,
 					},
 				];
 			}),
@@ -248,7 +249,7 @@
 	type LineRow = {
 		id: string;
 		label: string;
-		plate: { code: string };
+		plate?: { code: string };
 		href: string;
 		status: string;
 		before: string;
@@ -547,7 +548,11 @@
 					const meta = routeMeta.get(row.route_id);
 					return {
 						id: row.route_id,
-						plate: { code: meta?.code ?? row.route_id },
+						plate: meta?.code
+							? { code: meta.code }
+							: meta?.name
+								? undefined
+								: { code: row.route_id },
 						label: meta?.name || meta?.code || row.route_id,
 						href: buildUrl({
 							before: answer.before,
