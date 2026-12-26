@@ -64,13 +64,35 @@ export interface SitemapEntities {
 	readonly providerId?: string;
 }
 
+const PRIVATE_PATHS = ['/_kit', '/fr/_kit', '/api/'];
+// They draw the card of a link that someone shares, and such a link may carry dates.
+const LINK_PREVIEW_AGENTS = [
+	'facebookexternalhit',
+	'Twitterbot',
+	'LinkedInBot',
+	'Slackbot',
+	'Discordbot',
+	'TelegramBot',
+	'WhatsApp',
+	'redditbot',
+	'Bluesky Cardyb',
+];
+
 export function buildRobotsTxt(config: PublicSiteConfig): string {
-	return robotsTxt({
+	const everyone = robotsTxt({
 		// Crawlers must be able to read the noindex response header.
 		indexing: true,
 		sitemap: config.indexing ? `${config.siteOrigin}/sitemap.xml` : undefined,
-		disallow: ['/_kit', '/fr/_kit', '/api/'],
+		// A page with other dates is a copy of the plain page: its canonical link names the plain one,
+		// and so does the sitemap. The dates move daily, so crawlers would find new copies without end.
+		disallow: [...PRIVATE_PATHS, '/*recordFrom='],
 	});
+	const linkPreviews = [
+		...LINK_PREVIEW_AGENTS.map((agent) => `User-agent: ${agent}`),
+		'Allow: /',
+		...PRIVATE_PATHS.map((path) => `Disallow: ${path}`),
+	];
+	return `${everyone.trimEnd()}\n\n${linkPreviews.join('\n')}\n`;
 }
 
 export function buildLlmsTxt(

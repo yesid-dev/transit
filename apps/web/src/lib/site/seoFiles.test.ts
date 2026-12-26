@@ -61,6 +61,17 @@ describe('SEO static files', () => {
 		expect(robots).toContain('Disallow: /api/');
 	});
 
+	it('spares crawlers the dated copies of a page, and lets link previews read them', () => {
+		const robots = buildRobotsTxt({ siteOrigin: DEFAULT_SITE_ORIGIN, indexing: true });
+		const [everyone = '', previews = ''] = robots.split(/\n\n(?=User-agent: facebookexternalhit)/);
+
+		expect(everyone).toContain('Disallow: /*recordFrom=');
+		expect(previews).toContain('User-agent: Twitterbot');
+		expect(previews).toContain('Allow: /');
+		expect(previews).toContain('Disallow: /api/');
+		expect(previews).not.toContain('recordFrom');
+	});
+
 	it('keeps search and SEO crawlers welcome under the wildcard allow group', () => {
 		const robots = buildRobotsTxt({
 			siteOrigin: DEFAULT_SITE_ORIGIN,
