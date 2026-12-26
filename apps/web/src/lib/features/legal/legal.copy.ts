@@ -8,7 +8,7 @@ export type LegalPageKind = 'privacy' | 'terms' | 'accessibility';
 /** The day the site is released as transitstats.ca. Set it here; the pages and their tests follow. */
 export const RENAMED_ON = '2026-12-25';
 /** The day the count of data requests began to note why an answer failed. Set it to the live day. */
-export const REASONS_COUNTED_ON = '2026-12-27';
+export const REASONS_COUNTED_ON = '2026-12-26';
 export const LEGAL_EFFECTIVE_DATES: Readonly<Record<LegalPageKind, string>> = {
 	privacy: REASONS_COUNTED_ON,
 	terms: RENAMED_ON,
