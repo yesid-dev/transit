@@ -647,6 +647,7 @@ def realtime_schedule(
     *,
     schedule_id_prefix_pattern: str | None = None,
     provider_id: str = "",
+    service_date: date | None = None,
 ) -> Path:
     """The schedule archive in a form the realtime validator can read.
 
@@ -687,6 +688,7 @@ def realtime_schedule(
             normalizer,
             provider_id=provider_id,
             drop_members=(_AREAS_FILE,) if drop_areas else (),
+            service_date=service_date,
             logger=LOGGER,
         )
     except (BadZipFile, OSError, csv.Error, UnicodeDecodeError, ValueError) as error:
@@ -883,6 +885,7 @@ def validate_realtime(
     *,
     schedule_id_prefix_pattern: str | None = None,
     provider_id: str = "",
+    service_date: date | None = None,
 ) -> dict[str, Any]:
     """Validate every realtime endpoint, one at a time, and merge what they report."""
     section = _unavailable(REALTIME_VALIDATOR, tools.realtime_jar, "no_recent_polls")
@@ -891,6 +894,7 @@ def validate_realtime(
         workdir,
         schedule_id_prefix_pattern=schedule_id_prefix_pattern,
         provider_id=provider_id,
+        service_date=service_date,
     )
     records = []
     reported = []
@@ -1048,6 +1052,7 @@ def audit_city(
                     recent,
                     schedule_id_prefix_pattern=declaration.schedule_id_prefix_pattern,
                     provider_id=city,
+                    service_date=service_date,
                 )
     return {
         "schema_version": SCHEMA_VERSION,

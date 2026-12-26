@@ -1,0 +1,582 @@
+"""Multi-booking static schedule prefix normalization across all schedule readers."""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import logging
+from datetime import UTC, date, datetime
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
+from zoneinfo import ZoneInfo
+
+import pytest
+from test_schedule_id_normalization import _load_manifest, _tu_pb, _vp_pb
+
+from transit_ops.clean_day_inputs import clean_from_inputs, load_contexts
+from transit_ops.clean_day_output import write_clean_day
+from transit_ops.clean_day_realtime import DayCapture
+from transit_ops.edition_in_force import Edition
+from transit_ops.feed_validation import realtime_schedule
+from transit_ops.live.trip_schedule import SCHEDULE_ERRORS, build_days
+from transit_ops.providers.schedule import InvalidScheduleEdition
+from transit_ops.providers.schedule_archive import ArchiveScheduleContext
+from transit_ops.stretch_day import build_from_clean_dir
+
+PATTERN = "^[A-Z]{3,6}[0-9]{2}"
+ZONE = ZoneInfo("America/Toronto")
+# Period 1 (OCTO26): 2026-12-01..2027-01-08. Period 2 (JANV27): 2027-01-09..2027-03-19.
+OCTO_DAY = date(2027, 1, 8)  # Friday, last day of OCTO26
+JANV_DAY = date(2027, 1, 11)  # Monday, weekday in JANV27
+JANV_SAT = date(2027, 1, 9)  # Saturday, first day of JANV27
+HOLIDAY_DAY = date(2026, 12, 25)  # Christmas (NOEL26 trips under OCTO26NOE)
+SUNDAY_DAY = date(2026, 12, 27)  # Sunday (OCTO26DIM)
+
+
+def _zip_from_tables(tables: dict[str, str]) -> bytes:
+    buf = io.BytesIO()
+    with ZipFile(buf, "w", ZIP_DEFLATED) as zf:
+        for name, content in tables.items():
+            zf.writestr(name, content)
+    return buf.getvalue()
+
+
+def _two_period_tables(
+    *,
+    octo_end: str = "20270108",
+    janv_start: str = "20270109",
+    routes: str | None = None,
+    stops: str | None = None,
+    calendar: str | None = None,
+    calendar_dates: str | None = None,
+    shapes: str | None = None,
+    trips: str | None = None,
+    stop_times: str | None = None,
+) -> dict[str, str]:
+    """Build a small two-booking GTFS archive with OCTO26 followed by JANV27."""
+    return {
+        "agency.txt": (
+            "agency_id,agency_name,agency_url,agency_timezone,agency_lang\n"
+            "EX,Example Transit,https://example.test,America/Toronto,fr\n"
+        ),
+        "routes.txt": routes
+        if routes is not None
+        else (
+            "route_id,agency_id,route_short_name,route_long_name,route_type\n"
+            "OCTO2612E,EX,12,Est Ancien,3\n"
+            "JANV2712E,EX,12,Est Nouveau,3\n"
+            "JANV2799N,EX,99,Nord,3\n"
+        ),
+        "stops.txt": stops
+        if stops is not None
+        else (
+            "stop_id,stop_code,stop_name,stop_lat,stop_lon,location_type,parent_station\n"
+            "OCTO26ST1,1000,Station,45.550000,-73.700000,1,\n"
+            "OCTO2641001,41001,Arret A,45.551000,-73.701000,0,OCTO26ST1\n"
+            "OCTO2641002,41002,Arret B,45.560000,-73.710000,0,\n"
+            "JANV27ST1,1000,Station,45.550009,-73.700002,1,\n"
+            "JANV2741001,41001,Arret A,45.551009,-73.701002,0,JANV27ST1\n"
+            "JANV2741002,41002,Arret B,45.560009,-73.710002,0,\n"
+            "JANV2741003,41003,Arret C,45.570000,-73.720000,0,\n"
+        ),
+        "calendar.txt": calendar
+        if calendar is not None
+        else (
+            "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n"
+            f"OCTO26SEM,1,1,1,1,1,0,0,20261201,{octo_end}\n"
+            f"OCTO26DIM,0,0,0,0,0,0,1,20261201,{octo_end}\n"
+            f"JANV27SEM,1,1,1,1,1,0,0,{janv_start},20270319\n"
+            f"JANV27SAM,0,0,0,0,0,1,0,{janv_start},20270319\n"
+        ),
+        "calendar_dates.txt": calendar_dates
+        if calendar_dates is not None
+        else (
+            "service_id,date,exception_type\n"
+            "OCTO26SEM,20261225,2\n"
+            "OCTO26NOE,20261225,1\n"
+        ),
+        "shapes.txt": shapes
+        if shapes is not None
+        else (
+            "shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence\n"
+            "OCTO2612E1,45.551,-73.701,1\n"
+            "OCTO2612E1,45.555,-73.705,2\n"
+            "OCTO2612E1,45.560,-73.710,3\n"
+            "JANV2712E1,45.551,-73.701,1\n"
+            "JANV2712E1,45.560,-73.710,2\n"
+            "JANV2799N1,45.551,-73.701,1\n"
+            "JANV2799N1,45.570,-73.720,2\n"
+        ),
+        "trips.txt": trips
+        if trips is not None
+        else (
+            "route_id,service_id,trip_id,trip_headsign,direction_id,shape_id\n"
+            "OCTO2612E,OCTO26SEM,OCTO2612E_T1,Est,0,OCTO2612E1\n"
+            "OCTO2612E,OCTO26DIM,OCTO2612E_D1,Est,0,OCTO2612E1\n"
+            "OCTO2612E,OCTO26NOE,NOEL2612E_D1,Est,0,OCTO2612E1\n"
+            "JANV2712E,JANV27SEM,JANV2712E_T1,Est,0,JANV2712E1\n"
+            "JANV2799N,JANV27SAM,JANV2799N_S1,Nord,0,JANV2799N1\n"
+        ),
+        "stop_times.txt": stop_times
+        if stop_times is not None
+        else (
+            "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n"
+            "OCTO2612E_T1,08:00:00,08:00:00,OCTO2641001,1\n"
+            "OCTO2612E_T1,08:10:00,08:10:00,OCTO2641002,2\n"
+            "OCTO2612E_D1,09:00:00,09:00:00,OCTO2641001,1\n"
+            "OCTO2612E_D1,09:15:00,09:15:00,OCTO2641002,2\n"
+            "NOEL2612E_D1,09:05:00,09:05:00,OCTO2641001,1\n"
+            "NOEL2612E_D1,09:20:00,09:20:00,OCTO2641002,2\n"
+            "JANV2712E_T1,08:05:00,08:05:00,JANV2741001,1\n"
+            "JANV2712E_T1,08:18:00,08:18:00,JANV2741002,2\n"
+            "JANV2799N_S1,10:00:00,10:00:00,JANV2741001,1\n"
+            "JANV2799N_S1,10:12:00,10:12:00,JANV2741003,2\n"
+        ),
+    }
+
+
+def _context(raw_zip: bytes, days: list[date]) -> ArchiveScheduleContext:
+    return ArchiveScheduleContext(
+        provider_id="fixture_prefix",
+        dataset_version_id=1,
+        edition_sha256=hashlib.sha256(raw_zip).hexdigest(),
+        archive_bytes=raw_zip,
+        service_dates=days,
+        timezone=ZONE,
+        schedule_id_prefix_pattern=PATTERN,
+    )
+
+
+# 1. Two periods one after the other (and shared route/stop deduplication)
+
+
+def test_two_consecutive_periods_are_accepted_and_isolated_by_date(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    raw_zip = _zip_from_tables(_two_period_tables())
+    with caplog.at_level(logging.INFO):
+        ctx = _context(raw_zip, [HOLIDAY_DAY, SUNDAY_DAY, OCTO_DAY, JANV_SAT, JANV_DAY])
+
+    # Shared routes and stops collapse to one route/stop each.
+    assert dict(ctx.route_types) == {"12E": 3, "99N": 3}
+    assert [r["id"] for r in ctx.search_routes] == ["12E", "99N"]
+    assert [s["id"] for s in ctx.search_stops] == ["41001", "41002", "41003"]
+    stop_a = ctx.stop(OCTO_DAY, "41001")
+    assert stop_a is not None
+    assert stop_a.parent_station == "ST1"
+
+    # Each date sees only the trips of the period/service active on that date.
+    assert ctx.days[OCTO_DAY].trip_ids == frozenset({"12E_T1"})
+    assert ctx.days[JANV_SAT].trip_ids == frozenset({"99N_S1"})
+    assert ctx.days[JANV_DAY].trip_ids == frozenset({"12E_T1"})
+    assert ctx.days[HOLIDAY_DAY].trip_ids == frozenset({"12E_D1"})
+    assert ctx.days[SUNDAY_DAY].trip_ids == frozenset({"12E_D1"})
+
+    # Search index lists only routes in force on the day (no future 99N in OCTO26).
+    octo_index = ctx.search_index(OCTO_DAY)
+    janv_index = ctx.search_index(JANV_DAY)
+    assert [r["id"] for r in octo_index["routes"]] == ["12E"]
+    assert [r["id"] for r in janv_index["routes"]] == ["12E", "99N"]
+
+    # Prefix summary lists all distinct prefixes found.
+    assert ctx.schedule_id_prefix is not None
+    assert ctx.schedule_id_prefix["prefixes"] == ["JANV27", "NOEL26", "OCTO26"]
+    assert isinstance(ctx.schedule_id_prefix["matched_ids"], int)
+    assert ctx.schedule_id_prefix["matched_ids"] > 0
+
+    # Live schedule reader handles consecutive days spanning holiday and period rollovers.
+    manifest = _load_manifest(tmp_path, PATTERN)
+    zip_path = tmp_path / "two_periods.zip"
+    zip_path.write_bytes(raw_zip)
+    built = build_days(
+        zip_path,
+        tmp_path / "live.sqlite",
+        manifest,
+        [HOLIDAY_DAY, SUNDAY_DAY, OCTO_DAY, JANV_SAT, JANV_DAY],
+    )
+    try:
+        assert set(built[OCTO_DAY].trips) == {"12E_T1"}  # type: ignore[union-attr]
+        assert set(built[JANV_SAT].trips) == {"99N_S1"}  # type: ignore[union-attr]
+        assert set(built[JANV_DAY].trips) == {"12E_T1"}  # type: ignore[union-attr]
+        assert set(built[HOLIDAY_DAY].trips) == {"12E_D1"}  # type: ignore[union-attr]
+        assert set(built[SUNDAY_DAY].trips) == {"12E_D1"}  # type: ignore[union-attr]
+        assert dict(built[OCTO_DAY].route_types) == {"12E": 3, "99N": 3}  # type: ignore[union-attr]
+    finally:
+        for ds in built.values():
+            if ds is not None:
+                ds.close()
+
+
+# 2. A shared stop across periods (including small datum/pole shift within tolerance)
+
+
+def test_shared_stop_within_tolerance_collapses_to_one_stop(tmp_path: Path) -> None:
+    # ~48 m pole relocation (like real STL stop 46064) stays one stop; first row is kept.
+    raw_zip = _zip_from_tables(
+        _two_period_tables(
+            stops=(
+                "stop_id,stop_code,stop_name,stop_lat,stop_lon,location_type,parent_station\n"
+                "OCTO26ST1,1000,Station,45.550000,-73.700000,1,\n"
+                "OCTO2641001,41001,Arret A,45.551000,-73.701000,0,OCTO26ST1\n"
+                "OCTO2641002,41002,Arret B,45.560000,-73.710000,0,\n"
+                "JANV27ST1,1000,Station,45.550009,-73.700002,1,\n"
+                "JANV2741001,41001,Arret A Quai 2,45.551250,-73.700500,0,JANV27ST1\n"
+                "JANV2741002,41002,Arret B,45.560009,-73.710002,0,\n"
+                "JANV2741003,41003,Arret C,45.570000,-73.720000,0,\n"
+            )
+        )
+    )
+    ctx = _context(raw_zip, [OCTO_DAY, JANV_DAY])
+    stop = ctx.stop(OCTO_DAY, "41001")
+    assert stop is not None
+    assert (stop.lat, stop.lon) == (45.551, -73.701)
+    assert [s["id"] for s in ctx.search_stops if s["id"] == "41001"] == ["41001"]
+
+    # Realtime validator schedule copy keeps one stop row per stripped stop_id.
+    src = tmp_path / "shared_stop.zip"
+    src.write_bytes(raw_zip)
+    rewritten = realtime_schedule(
+        src, tmp_path, schedule_id_prefix_pattern=PATTERN, provider_id="fixture_prefix"
+    )
+    assert rewritten != src
+    with ZipFile(rewritten) as zf:
+        stops = list(csv.DictReader(io.TextIOWrapper(zf.open("stops.txt"), encoding="utf-8")))
+    stop_ids = [s["stop_id"] for s in stops]
+    assert len(stop_ids) == len(set(stop_ids))
+    assert set(stop_ids) == {"ST1", "41001", "41002", "41003"}
+
+
+# 3. A changed stop position (and other differing stop/route collisions) stays refused
+
+
+def test_changed_stop_position_refuses_edition_across_readers(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Stop 41001 moves ~550 m between bookings -> different stop, must refuse.
+    raw_zip = _zip_from_tables(
+        _two_period_tables(
+            stops=(
+                "stop_id,stop_code,stop_name,stop_lat,stop_lon,location_type,parent_station\n"
+                "OCTO26ST1,1000,Station,45.550000,-73.700000,1,\n"
+                "OCTO2641001,41001,Arret A,45.551000,-73.701000,0,OCTO26ST1\n"
+                "OCTO2641002,41002,Arret B,45.560000,-73.710000,0,\n"
+                "JANV27ST1,1000,Station,45.550009,-73.700002,1,\n"
+                "JANV2741001,41001,Arret A,45.556000,-73.701000,0,JANV27ST1\n"
+                "JANV2741002,41002,Arret B,45.560009,-73.710002,0,\n"
+                "JANV2741003,41003,Arret C,45.570000,-73.720000,0,\n"
+            )
+        )
+    )
+    with pytest.raises(InvalidScheduleEdition) as caught:
+        _context(raw_zip, [OCTO_DAY, JANV_DAY])
+    assert caught.value.reason == "stop_id_prefix_conflict"
+
+    manifest = _load_manifest(tmp_path, PATTERN)
+    zip_path = tmp_path / "moved_stop.zip"
+    zip_path.write_bytes(raw_zip)
+    with pytest.raises(SCHEDULE_ERRORS, match="apart"):
+        build_days(zip_path, tmp_path / "moved.sqlite", manifest, [OCTO_DAY])
+
+    out_dir = tmp_path / "rt_out"
+    out_dir.mkdir()
+    with caplog.at_level(logging.WARNING):
+        fallback = realtime_schedule(
+            zip_path, out_dir, schedule_id_prefix_pattern=PATTERN, provider_id="fixture_prefix"
+        )
+    assert fallback == zip_path
+
+
+@pytest.mark.parametrize(
+    ("override_key", "override_value", "expected_reason"),
+    [
+        (
+            "routes",
+            "route_id,agency_id,route_short_name,route_long_name,route_type\n"
+            "OCTO2612E,EX,12,Est,3\n"
+            "JANV2712E,EX,12,Est Rail,2\n"
+            "JANV2799N,EX,99,Nord,3\n",
+            "route_id_prefix_conflict",
+        ),
+        (
+            "routes",
+            "route_id,agency_id,route_short_name,route_long_name,route_type\n"
+            "OCTO2612E,EX,12,Est,3\n"
+            "JANV2712E,EX,42,Autre,3\n"
+            "JANV2799N,EX,99,Nord,3\n",
+            "route_id_prefix_conflict",
+        ),
+        (
+            "stops",
+            "stop_id,stop_code,stop_name,stop_lat,stop_lon,location_type,parent_station\n"
+            "OCTO26ST1,1000,Station,45.550000,-73.700000,1,\n"
+            "OCTO2641001,41001,Arret A,45.551000,-73.701000,0,OCTO26ST1\n"
+            "OCTO2641002,41002,Arret B,45.560000,-73.710000,0,\n"
+            "JANV27ST1,1000,Station,45.550000,-73.700000,0,\n"
+            "JANV2741001,41001,Arret A,45.551000,-73.701000,0,JANV27ST1\n"
+            "JANV2741002,41002,Arret B,45.560000,-73.710000,0,\n"
+            "JANV2741003,41003,Arret C,45.570000,-73.720000,0,\n",
+            "stop_id_prefix_conflict",
+        ),
+        (
+            "stops",
+            "stop_id,stop_code,stop_name,stop_lat,stop_lon,location_type,parent_station\n"
+            "OCTO26ST1,1000,Station,45.550000,-73.700000,1,\n"
+            "OCTO2641001,41001,Arret A,45.551000,-73.701000,0,OCTO26ST1\n"
+            "OCTO2641002,41002,Arret B,45.560000,-73.710000,0,\n"
+            "JANV27ST1,1000,Station,45.550000,-73.700000,1,\n"
+            "JANV2741001,41001,Arret A,45.551000,-73.701000,0,\n"
+            "JANV2741002,41002,Arret B,45.560000,-73.710000,0,\n"
+            "JANV2741003,41003,Arret C,45.570000,-73.720000,0,\n",
+            "stop_id_prefix_conflict",
+        ),
+    ],
+)
+def test_conflicting_routes_or_stops_stay_refused(
+    override_key: str, override_value: str, expected_reason: str
+) -> None:
+    raw_zip = _zip_from_tables(_two_period_tables(**{override_key: override_value}))  # type: ignore[arg-type]
+    with pytest.raises(InvalidScheduleEdition) as caught:
+        _context(raw_zip, [OCTO_DAY, JANV_DAY])
+    assert caught.value.reason == expected_reason
+
+
+# 4. Same trip_id in both periods (different stop_times and shapes, non-overlapping dates)
+
+
+def test_same_plain_trip_id_in_both_periods_keeps_each_periods_times_and_shape(
+    tmp_path: Path,
+) -> None:
+    raw_zip = _zip_from_tables(_two_period_tables())
+    raw_sha = hashlib.sha256(raw_zip).hexdigest()
+    ctx = _context(raw_zip, [HOLIDAY_DAY, SUNDAY_DAY, OCTO_DAY, JANV_DAY])
+
+    # OCTO2612E_T1 starts at 08:00 (28800 s), JANV2712E_T1 starts at 08:05 (29100 s).
+    octo_trip = ctx.trip(OCTO_DAY, "12E_T1")
+    janv_trip = ctx.trip(JANV_DAY, "12E_T1")
+    assert octo_trip is not None and janv_trip is not None
+    assert (octo_trip.first_departure_s, octo_trip.last_arrival_s) == (28800, 29400)
+    assert (janv_trip.first_departure_s, janv_trip.last_arrival_s) == (29100, 29880)
+    assert [st.departure_s for st in ctx.stop_times(OCTO_DAY, "12E_T1")] == [28800, 29400]
+    assert [st.departure_s for st in ctx.stop_times(JANV_DAY, "12E_T1")] == [29100, 29880]
+
+    # Holiday trip NOEL2612E_D1 (09:05) vs Sunday trip OCTO2612E_D1 (09:00) stay separate.
+    hol_trip = ctx.trip(HOLIDAY_DAY, "12E_D1")
+    sun_trip = ctx.trip(SUNDAY_DAY, "12E_D1")
+    assert hol_trip is not None and sun_trip is not None
+    assert hol_trip.first_departure_s == 9 * 3600 + 5 * 60
+    assert sun_trip.first_departure_s == 9 * 3600
+
+    # Live schedule built across BOTH periods in one call returns each day's own stop times.
+    manifest = _load_manifest(tmp_path, PATTERN)
+    zip_path = tmp_path / "same_trip.zip"
+    zip_path.write_bytes(raw_zip)
+    built = build_days(
+        zip_path,
+        tmp_path / "live_both.sqlite",
+        manifest,
+        [HOLIDAY_DAY, SUNDAY_DAY, OCTO_DAY, JANV_DAY],
+    )
+    try:
+        octo_live = built[OCTO_DAY]
+        janv_live = built[JANV_DAY]
+        hol_live = built[HOLIDAY_DAY]
+        sun_live = built[SUNDAY_DAY]
+        assert octo_live is not None and janv_live is not None
+        assert hol_live is not None and sun_live is not None
+        assert [s[3] for s in octo_live.stops(["12E_T1"])["12E_T1"]] == [28800, 29400]
+        assert [s[3] for s in janv_live.stops(["12E_T1"])["12E_T1"]] == [29100, 29880]
+        assert [s[3] for s in hol_live.stops(["12E_D1"])["12E_D1"]] == [
+            9 * 3600 + 5 * 60,
+            9 * 3600 + 20 * 60,
+        ]
+        assert [s[3] for s in sun_live.stops(["12E_D1"])["12E_D1"]] == [
+            9 * 3600,
+            9 * 3600 + 15 * 60,
+        ]
+    finally:
+        for ds in built.values():
+            if ds is not None:
+                ds.close()
+
+    # Clean day + stretch day join plain RT IDs on both periods and keep each period's shape.
+    edition = Edition("schedule.zip", raw_sha)
+    for service_day, expected_points in ((OCTO_DAY, 3), (JANV_DAY, 2)):
+        schedules, ignored = load_contexts(
+            manifest, service_day, {date(2026, 12, 1): (edition,)}, lambda _: raw_zip
+        )
+        assert ignored == []
+        start_ymd = service_day.strftime("%Y%m%d")
+        t1 = datetime(service_day.year, service_day.month, service_day.day, 13, 6, tzinfo=UTC)
+        t2 = datetime(service_day.year, service_day.month, service_day.day, 13, 7, tzinfo=UTC)
+        # Build VP/TU payloads referencing plain IDs with matching start_date.
+        vp1 = _vp_pb(int(t1.timestamp()), "12E_T1", "12E", "41001").replace(
+            b"20261207", start_ymd.encode()
+        )
+        vp2 = _vp_pb(int(t2.timestamp()), "12E_T1", "12E", "41001").replace(
+            b"20261207", start_ymd.encode()
+        )
+        tu1 = _tu_pb(int(t1.timestamp()), "12E_T1", "12E", "41002").replace(
+            b"20261207", start_ymd.encode()
+        )
+        captures = [
+            DayCapture("vehicle_positions", "vehicle_positions", t1, "vp1.pb", vp1),
+            DayCapture("trip_updates", "trip_updates", t1, "tu1.pb", tu1),
+            DayCapture("vehicle_positions", "vehicle_positions", t2, "vp2.pb", vp2),
+        ]
+        cleaned = clean_from_inputs(manifest, service_day, schedules, captures)
+        assert set(cleaned.trips) == {"12E_T1"}
+        assert cleaned.trips["12E_T1"].first_capture is not None
+        staged = write_clean_day(cleaned, tmp_path / f"clean_{start_ymd}")
+        stretch_tmp = tmp_path / f"stretch_{start_ymd}"
+        stretch_tmp.mkdir()
+        stretch = build_from_clean_dir(
+            "fixture_prefix",
+            service_day,
+            staged,
+            raw_zip,
+            stretch_tmp,
+            schedule_id_prefix_pattern=PATTERN,
+        )
+        assert stretch.facts.unknown_trip == 0
+        assert stretch.facts.trips_without_shape == 0
+        assert stretch.facts.placed > 0
+        # Verify day_paths picked the active booking's own shape (3 pts in OCTO26, 2 in JANV27).
+        from transit_ops.stretch_day import day_paths
+
+        paths = day_paths(
+            staged,
+            raw_zip,
+            "fixture_prefix",
+            stretch_tmp,
+            schedule_id_prefix_pattern=PATTERN,
+            day=service_day,
+        )
+        assert paths["12E_T1"].shape_id == "12E1"
+        assert len(paths["12E_T1"].shape) == expected_points
+
+
+# 5. A date on which both periods run stays refused
+
+
+def test_overlapping_date_with_same_plain_trip_id_refuses_edition(tmp_path: Path) -> None:
+    # OCTO26SEM ends 2027-01-08 and JANV27SEM starts 2027-01-08 (both run on Friday 2027-01-08).
+    raw_zip = _zip_from_tables(_two_period_tables(octo_end="20270108", janv_start="20270108"))
+
+    # Refused even when caller asks for a non-overlapping date (edition-wide guard).
+    with pytest.raises(InvalidScheduleEdition) as caught:
+        _context(raw_zip, [date(2026, 12, 15)])
+    assert caught.value.reason == "trip_id_prefix_conflict"
+
+    manifest = _load_manifest(tmp_path, PATTERN)
+    zip_path = tmp_path / "overlap_trip.zip"
+    zip_path.write_bytes(raw_zip)
+    with pytest.raises(SCHEDULE_ERRORS, match="2027-01-08"):
+        build_days(zip_path, tmp_path / "overlap.sqlite", manifest, [OCTO_DAY])
+
+    out_dir = tmp_path / "rt_overlap"
+    out_dir.mkdir()
+    fallback = realtime_schedule(
+        zip_path, out_dir, schedule_id_prefix_pattern=PATTERN, provider_id="fixture_prefix"
+    )
+    assert fallback == zip_path
+
+
+def test_overlapping_date_with_same_plain_service_id_refuses_edition() -> None:
+    # Even when trip IDs differ, OCTO26SEM and JANV27SEM both active on 2027-01-08 must refuse.
+    raw_zip = _zip_from_tables(
+        _two_period_tables(
+            octo_end="20270108",
+            janv_start="20270108",
+            trips=(
+                "route_id,service_id,trip_id,trip_headsign,direction_id,shape_id\n"
+                "OCTO2612E,OCTO26SEM,OCTO2612E_A,Est,0,OCTO2612E1\n"
+                "JANV2712E,JANV27SEM,JANV2712E_B,Est,0,JANV2712E1\n"
+            ),
+            stop_times=(
+                "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n"
+                "OCTO2612E_A,08:00:00,08:00:00,OCTO2641001,1\n"
+                "OCTO2612E_A,08:10:00,08:10:00,OCTO2641002,2\n"
+                "JANV2712E_B,08:05:00,08:05:00,JANV2741001,1\n"
+                "JANV2712E_B,08:18:00,08:18:00,JANV2741002,2\n"
+            ),
+        )
+    )
+    with pytest.raises(InvalidScheduleEdition) as caught:
+        _context(raw_zip, [OCTO_DAY])
+    assert caught.value.reason == "service_id_prefix_conflict"
+
+
+def test_overlapping_date_via_calendar_dates_addition_refuses_edition() -> None:
+    # No calendar.txt overlap, but calendar_dates adds JANV27SEM onto 2027-01-08.
+    raw_zip = _zip_from_tables(
+        _two_period_tables(
+            calendar_dates=(
+                "service_id,date,exception_type\n"
+                "OCTO26SEM,20261225,2\n"
+                "OCTO26NOE,20261225,1\n"
+                "JANV27SEM,20270108,1\n"
+            )
+        )
+    )
+    with pytest.raises(InvalidScheduleEdition) as caught:
+        _context(raw_zip, [OCTO_DAY])
+    assert caught.value.reason == "trip_id_prefix_conflict"
+
+
+def test_partial_prefix_match_in_multi_booking_edition_stays_refused(tmp_path: Path) -> None:
+    tables = _two_period_tables()
+    tables["stops.txt"] += "99999,99999,Unprefixed,45.58,-73.73,0,\n"
+    raw_zip = _zip_from_tables(tables)
+    with pytest.raises(InvalidScheduleEdition) as caught:
+        _context(raw_zip, [OCTO_DAY])
+    assert caught.value.reason == "id_prefix_partial_match"
+
+    manifest = _load_manifest(tmp_path, PATTERN)
+    zip_path = tmp_path / "partial.zip"
+    zip_path.write_bytes(raw_zip)
+    with pytest.raises(SCHEDULE_ERRORS, match="matched only"):
+        build_days(zip_path, tmp_path / "partial.sqlite", manifest, [OCTO_DAY])
+
+
+def test_realtime_schedule_two_bookings_deduplicates_keys_and_strips_active_day_trips(
+    tmp_path: Path,
+) -> None:
+    raw_zip = _zip_from_tables(_two_period_tables())
+    src = tmp_path / "two_bookings.zip"
+    src.write_bytes(raw_zip)
+
+    out_janv = tmp_path / "out_janv"
+    out_janv.mkdir()
+    rewritten = realtime_schedule(
+        src,
+        out_janv,
+        schedule_id_prefix_pattern=PATTERN,
+        provider_id="fixture_prefix",
+        service_date=JANV_DAY,
+    )
+    assert rewritten != src
+    with ZipFile(rewritten) as zf:
+        routes = list(csv.DictReader(io.TextIOWrapper(zf.open("routes.txt"), encoding="utf-8")))
+        stops = list(csv.DictReader(io.TextIOWrapper(zf.open("stops.txt"), encoding="utf-8")))
+        cal = list(csv.DictReader(io.TextIOWrapper(zf.open("calendar.txt"), encoding="utf-8")))
+        trips = list(csv.DictReader(io.TextIOWrapper(zf.open("trips.txt"), encoding="utf-8")))
+        st = list(csv.DictReader(io.TextIOWrapper(zf.open("stop_times.txt"), encoding="utf-8")))
+        shapes = list(csv.DictReader(io.TextIOWrapper(zf.open("shapes.txt"), encoding="utf-8")))
+
+    # Primary keys must be unique for the Java GTFS-RT validator.
+    assert len(routes) == len({r["route_id"] for r in routes}) == 2
+    assert len(stops) == len({s["stop_id"] for s in stops}) == 4
+    assert len(cal) == len({c["service_id"] for c in cal}) == 4
+    assert len(trips) == len({t["trip_id"] for t in trips}) == 5
+    # On JANV_DAY, JANV27SEM's trip gets the plain trip_id "12E_T1" so RT joins it.
+    by_trip = {t["trip_id"]: t for t in trips}
+    assert by_trip["12E_T1"]["service_id"] == "JANV27SEM"
+    assert by_trip["OCTO2612E_T1"]["service_id"] == "OCTO26SEM"
+    # stop_times matches trips cleanly with no duplicate (trip_id, stop_sequence).
+    st_keys = [(row["trip_id"], row["stop_sequence"]) for row in st]
+    assert len(st_keys) == len(set(st_keys))
+    assert {row["trip_id"] for row in st} == set(by_trip)
+    # shapes stay distinct per booking without colliding (shape_id, shape_pt_sequence).
+    shape_keys = [(row["shape_id"], row["shape_pt_sequence"]) for row in shapes]
+    assert len(shape_keys) == len(set(shape_keys))

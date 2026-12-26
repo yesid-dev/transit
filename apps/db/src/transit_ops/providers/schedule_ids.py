@@ -4,14 +4,19 @@ from __future__ import annotations
 
 import csv
 import logging
+import math
 import re
 import shutil
-from collections.abc import Collection, Mapping
+from collections import defaultdict
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 from io import TextIOWrapper
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, ClassVar
 from zipfile import ZIP_DEFLATED, ZipFile
+
+from transit_ops.gtfs.types import normalize_route_type, parse_gtfs_date
 
 # GTFS static tables and their identifier columns that carry a booking prefix.
 SCHEDULE_ID_COLUMNS: Mapping[str, tuple[str, ...]] = {
@@ -37,6 +42,26 @@ SCHEDULE_ID_COLUMNS: Mapping[str, tuple[str, ...]] = {
     "attributions.txt": ("route_id", "trip_id"),
 }
 
+_TRIP_REF_COLUMNS = frozenset({"trip_id", "from_trip_id", "to_trip_id"})
+_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+_EARTH_RADIUS_METRES = 6_371_000.0
+# Maximum coordinate drift allowed between two prefixed rows normalizing to the same
+# stop_id across booking periods: absorbs datum shifts and same-intersection pole moves
+# while refusing genuinely different stops that collide onto one plain ID.
+MAX_STOP_POSITION_DRIFT_METRES = 100.0
+_MAX_TRACKED_PREFIXES = 64
+
+type PrefixSummary = dict[str, int | str | list[str] | None]
+
+
+def _distance_metres(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    arc = math.sin(math.radians(lat1 - lat2) / 2) ** 2 + (
+        math.cos(math.radians(lat1))
+        * math.cos(math.radians(lat2))
+        * math.sin(math.radians(lon1 - lon2) / 2) ** 2
+    )
+    return 2 * _EARTH_RADIUS_METRES * math.asin(math.sqrt(min(1.0, arc)))
+
 
 class ScheduleIdPrefixError(ValueError):
     """A declared static schedule ID prefix failed consistency or collision checks."""
@@ -59,53 +84,350 @@ def validate_prefix_pattern(pattern: str) -> re.Pattern[str]:
     return compiled
 
 
-@dataclass
-class PrefixMatchTracker:
-    """Apply a declared prefix pattern across one schedule edition and enforce consistency.
+@dataclass(frozen=True, slots=True)
+class CalendarRule:
+    """One regular calendar.txt service rule keyed by raw service_id."""
 
-    Enforces three invariants in one place across every normalized column:
-    1. Two distinct raw values never strip to the same normalized identifier.
-    2. Once any ID matches, every normalized ID cell must match (no silent partial match).
-    3. At most one distinct prefix may match across the edition.
+    service_id: str
+    start_date: date
+    end_date: date
+    weekdays: tuple[bool, bool, bool, bool, bool, bool, bool]
+
+
+@dataclass(frozen=True, slots=True)
+class CalendarException:
+    """One calendar_dates.txt service exception keyed by raw service_id."""
+
+    service_id: str
+    service_date: date
+    added: bool
+
+
+def active_services_on(
+    day: date,
+    regular: Sequence[CalendarRule],
+    exceptions: Sequence[CalendarException],
+) -> set[str]:
+    """Return raw service_ids active on ``day``."""
+    weekday = day.weekday()
+    active = {
+        rule.service_id
+        for rule in regular
+        if rule.start_date <= day <= rule.end_date and rule.weekdays[weekday]
+    }
+    day_exceptions = [exc for exc in exceptions if exc.service_date == day]
+    active -= {exc.service_id for exc in day_exceptions if not exc.added}
+    active |= {exc.service_id for exc in day_exceptions if exc.added}
+    return active
+
+
+def _first_overlap_date(
+    service_a: str,
+    service_b: str,
+    regular_by_service: Mapping[str, list[CalendarRule]],
+    added_by_service: Mapping[str, set[date]],
+    removed_by_service: Mapping[str, set[date]],
+) -> date | None:
+    """Return the earliest date on which both raw services are active, or None."""
+    reg_a = regular_by_service.get(service_a, ())
+    reg_b = regular_by_service.get(service_b, ())
+    add_a = added_by_service.get(service_a, set())
+    add_b = added_by_service.get(service_b, set())
+    rem_a = removed_by_service.get(service_a, set())
+    rem_b = removed_by_service.get(service_b, set())
+
+    def is_active(
+        day: date,
+        reg: Sequence[CalendarRule],
+        added: set[date],
+        removed: set[date],
+    ) -> bool:
+        if day in added:
+            return True
+        if day in removed:
+            return False
+        wd = day.weekday()
+        return any(rule.start_date <= day <= rule.end_date and rule.weekdays[wd] for rule in reg)
+
+    best: date | None = None
+    for day in add_a | add_b:
+        if (best is None or day < best) and (
+            is_active(day, reg_a, add_a, rem_a) and is_active(day, reg_b, add_b, rem_b)
+        ):
+            best = day
+
+    both_removed = rem_a | rem_b
+    for rule_a in reg_a:
+        for rule_b in reg_b:
+            lo = max(rule_a.start_date, rule_b.start_date)
+            hi = min(rule_a.end_date, rule_b.end_date)
+            if best is not None:
+                hi = min(hi, best - timedelta(days=1))
+            if lo > hi:
+                continue
+            for wd in range(7):
+                if not (rule_a.weekdays[wd] and rule_b.weekdays[wd]):
+                    continue
+                offset = (wd - lo.weekday()) % 7
+                day = lo + timedelta(days=offset)
+                while day <= hi:
+                    if day not in both_removed:
+                        best = day
+                        hi = day - timedelta(days=1)
+                        break
+                    day += timedelta(days=7)
+    return best
+
+
+def check_active_overlaps(
+    regular: Sequence[CalendarRule],
+    exceptions: Sequence[CalendarException],
+    trips: Iterable[tuple[str, str, str]],
+    service_plain_by_raw: Mapping[str, str],
+) -> None:
+    """Refuse plain trip_id or service_id collisions that run on the same service date.
+
+    ``trips`` yields ``(raw_trip_id, plain_trip_id, raw_service_id)`` tuples.
+    """
+    regular_by_service: dict[str, list[CalendarRule]] = defaultdict(list)
+    for rule in regular:
+        regular_by_service[rule.service_id].append(rule)
+    added_by_service: dict[str, set[date]] = defaultdict(set)
+    removed_by_service: dict[str, set[date]] = defaultdict(set)
+    for exc in exceptions:
+        if exc.added:
+            added_by_service[exc.service_id].add(exc.service_date)
+        else:
+            removed_by_service[exc.service_id].add(exc.service_date)
+
+    overlap_cache: dict[tuple[str, str], date | None] = {}
+
+    def overlap(svc_a: str, svc_b: str) -> date | None:
+        key = (svc_a, svc_b) if svc_a <= svc_b else (svc_b, svc_a)
+        if key not in overlap_cache:
+            overlap_cache[key] = _first_overlap_date(
+                svc_a,
+                svc_b,
+                regular_by_service,
+                added_by_service,
+                removed_by_service,
+            )
+        return overlap_cache[key]
+
+    trips_by_plain: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    for raw_trip, plain_trip, raw_service in trips:
+        trips_by_plain[plain_trip].append((raw_trip, raw_service))
+
+    for plain_trip, entries in trips_by_plain.items():
+        if len(entries) < 2:
+            continue
+        for idx, (raw_a, svc_a) in enumerate(entries):
+            for raw_b, svc_b in entries[idx + 1 :]:
+                if raw_a == raw_b:
+                    raise ScheduleIdPrefixError(
+                        "duplicate_trip_ids",
+                        f"Duplicate static trip ID {raw_a!r}",
+                    )
+                conflict_day = overlap(svc_a, svc_b)
+                if conflict_day is not None:
+                    raise ScheduleIdPrefixError(
+                        "trip_id_prefix_conflict",
+                        f"Trip IDs {raw_a!r} and {raw_b!r} both normalize to {plain_trip!r} "
+                        f"and both run on {conflict_day.isoformat()}",
+                    )
+
+    services_by_plain: dict[str, list[str]] = defaultdict(list)
+    for raw_service, plain_service in service_plain_by_raw.items():
+        services_by_plain[plain_service].append(raw_service)
+
+    for plain_service, raw_services in services_by_plain.items():
+        if len(raw_services) < 2:
+            continue
+        for idx, svc_a in enumerate(raw_services):
+            for svc_b in raw_services[idx + 1 :]:
+                conflict_day = overlap(svc_a, svc_b)
+                if conflict_day is not None:
+                    raise ScheduleIdPrefixError(
+                        "service_id_prefix_conflict",
+                        f"Service IDs {svc_a!r} and {svc_b!r} both normalize to "
+                        f"{plain_service!r} and both run on {conflict_day.isoformat()}",
+                    )
+
+
+@dataclass
+class _PrefixTracker:
+    """Shared prefix-stripping and route-identity deduplication across one edition.
+
+    Both ``route_id_prefix_pattern`` (GO Transit, routes only, unprefixed allowed) and
+    ``schedule_id_prefix_pattern`` (STL, all static IDs, partial matches refused) share
+    prefix stripping, empty-remainder rejection, multi-prefix tracking, and route
+    deduplication through this base tracker.
     """
 
     normalizer: ScheduleIdNormalizer
     seen: int = 0
     matched: int = 0
     prefixes: set[str] = field(default_factory=set)
-    _raw_by_normalized: dict[str, str] = field(default_factory=dict)
+    _routes: dict[str, tuple[str, object, str | None]] = field(default_factory=dict)
+
+    _empty_reason: ClassVar[str]
+    _field_name: ClassVar[str]
+    _id_label: ClassVar[str]
 
     def strip(self, value: str) -> str:
         self.seen += 1
         match = self.normalizer.pattern.match(value)
-        if match is not None:
-            end = match.end()
-            if 0 < end < len(value):
-                self.matched += 1
-                if len(self.prefixes) < 10:
-                    self.prefixes.add(value[:end])
-                normalized = value[end:]
-            else:
-                normalized = value
-        else:
-            normalized = value
-        previous = self._raw_by_normalized.get(normalized)
-        if previous is None:
-            self._raw_by_normalized[normalized] = value
-        elif previous != value:
+        if match is None:
+            return value
+        end = match.end()
+        if end >= len(value):
             raise ScheduleIdPrefixError(
-                "id_prefix_collision",
-                f"Distinct static schedule IDs {previous!r} and {value!r} "
-                f"both normalize to {normalized!r}",
+                self._empty_reason,
+                f"Declared {self._field_name} {self.normalizer.source!r} leaves "
+                f"nothing of {self._id_label} {value!r}",
             )
-        return normalized
+        self.matched += 1
+        if len(self.prefixes) < _MAX_TRACKED_PREFIXES:
+            self.prefixes.add(value[:end])
+        return value[end:]
 
     def strip_optional(self, value: str | None) -> str | None:
         return None if value is None else self.strip(value)
 
-    def finish(
-        self, logger: logging.Logger | None, *, provider_id: str
-    ) -> dict[str, int | str | None]:
+    def keep_route(
+        self,
+        raw_route_id: str,
+        route_id: str,
+        route_type: object,
+        route_short_name: str | None = None,
+    ) -> bool:
+        """Register one routes.txt row by its stripped ID. False for a repeat of a kept route."""
+        kept = self._routes.get(route_id)
+        if kept is None:
+            self._routes[route_id] = (raw_route_id, route_type, route_short_name)
+            return True
+        first, first_type, first_short = kept
+        if first_type != route_type:
+            raise ScheduleIdPrefixError(
+                "route_id_prefix_conflict",
+                f"Route IDs {first!r} and {raw_route_id!r} both normalize to {route_id!r} "
+                f"but disagree on route_type ({first_type!r} and {route_type!r})",
+            )
+        if first_short != route_short_name:
+            raise ScheduleIdPrefixError(
+                "route_id_prefix_conflict",
+                f"Route IDs {first!r} and {raw_route_id!r} both normalize to {route_id!r} "
+                f"but disagree on route_short_name ({first_short!r} and {route_short_name!r})",
+            )
+        return False
+
+
+@dataclass
+class PrefixMatchTracker(_PrefixTracker):
+    """Apply a declared booking-code prefix across one schedule edition.
+
+    Accepts editions carrying one or several booking periods (such as an active
+    booking alongside the upcoming booking or holiday sub-prefixes):
+    1. Every normalized ID cell must either all match or all not match (no partial match).
+    2. Repeated routes that strip to the same plain route_id collapse to the first row
+       when route_type and route_short_name agree; disagreements fail closed.
+    3. Repeated stops that strip to the same plain stop_id collapse to the first row
+       when location_type, parent_station, stop_code, and position (within
+       ``MAX_STOP_POSITION_DRIFT_METRES``) agree; disagreements fail closed.
+    4. Trips and services stay keyed by raw ID across periods; same-date collisions on
+       plain trip_id or plain service_id are refused by :func:`check_active_overlaps`.
+    """
+
+    _stops: dict[
+        str,
+        tuple[str, int, str | None, float | None, float | None, str | None, str | None],
+    ] = field(default_factory=dict)
+
+    _empty_reason: ClassVar[str] = "id_prefix_empty"
+    _field_name: ClassVar[str] = "schedule_id_prefix_pattern"
+    _id_label: ClassVar[str] = "static schedule ID"
+
+    def keep_stop(
+        self,
+        raw_stop_id: str,
+        stop_id: str,
+        *,
+        location_type: int | None = None,
+        parent_station: str | None = None,
+        lat: float | None = None,
+        lon: float | None = None,
+        stop_code: str | None = None,
+        stop_name: str | None = None,
+    ) -> bool:
+        """Register one stops.txt row by its stripped ID. False for a repeat of a kept stop."""
+        norm_loc = 0 if location_type is None else location_type
+        kept = self._stops.get(stop_id)
+        if kept is None:
+            self._stops[stop_id] = (
+                raw_stop_id,
+                norm_loc,
+                parent_station,
+                lat,
+                lon,
+                stop_code,
+                stop_name,
+            )
+            return True
+        (
+            first_raw,
+            first_loc,
+            first_parent,
+            first_lat,
+            first_lon,
+            first_code,
+            first_name,
+        ) = kept
+        if first_raw == raw_stop_id:
+            raise ScheduleIdPrefixError(
+                "duplicate_stop_ids",
+                f"Duplicate static stop ID {raw_stop_id!r}",
+            )
+        if first_loc != norm_loc:
+            raise ScheduleIdPrefixError(
+                "stop_id_prefix_conflict",
+                f"Stop IDs {first_raw!r} and {raw_stop_id!r} both normalize to {stop_id!r} "
+                f"but disagree on location_type ({first_loc!r} and {norm_loc!r})",
+            )
+        if first_parent != parent_station:
+            raise ScheduleIdPrefixError(
+                "stop_id_prefix_conflict",
+                f"Stop IDs {first_raw!r} and {raw_stop_id!r} both normalize to {stop_id!r} "
+                f"but disagree on parent_station ({first_parent!r} and {parent_station!r})",
+            )
+        if first_code is not None and stop_code is not None and first_code != stop_code:
+            raise ScheduleIdPrefixError(
+                "stop_id_prefix_conflict",
+                f"Stop IDs {first_raw!r} and {raw_stop_id!r} both normalize to {stop_id!r} "
+                f"but disagree on stop_code ({first_code!r} and {stop_code!r})",
+            )
+        if (first_lat is None) != (lat is None) or (first_lon is None) != (lon is None):
+            raise ScheduleIdPrefixError(
+                "stop_id_prefix_conflict",
+                f"Stop IDs {first_raw!r} and {raw_stop_id!r} both normalize to {stop_id!r} "
+                "but only one supplies coordinates",
+            )
+        if first_lat is not None and first_lon is not None and lat is not None and lon is not None:
+            drift = _distance_metres(first_lat, first_lon, lat, lon)
+            if drift > MAX_STOP_POSITION_DRIFT_METRES:
+                raise ScheduleIdPrefixError(
+                    "stop_id_prefix_conflict",
+                    f"Stop IDs {first_raw!r} and {raw_stop_id!r} both normalize to {stop_id!r} "
+                    f"but are {drift:.1f} m apart (limit {MAX_STOP_POSITION_DRIFT_METRES:.0f} m)",
+                )
+        elif first_name != stop_name:
+            raise ScheduleIdPrefixError(
+                "stop_id_prefix_conflict",
+                f"Stop IDs {first_raw!r} and {raw_stop_id!r} both normalize to {stop_id!r} "
+                f"but disagree on stop_name ({first_name!r} and {stop_name!r})",
+            )
+        return False
+
+    def finish(self, logger: logging.Logger | None, *, provider_id: str) -> PrefixSummary:
         """Validate edition-wide prefix consistency, log a summary, and return manifest metadata."""
         if self.seen == 0:
             return {"prefix": None, "matched_ids": 0}
@@ -125,22 +447,62 @@ class PrefixMatchTracker:
                 f"Declared schedule_id_prefix_pattern {self.normalizer.source!r} matched only "
                 f"{self.matched} of {self.seen} static schedule IDs for {provider_id}",
             )
-        if len(self.prefixes) > 1:
-            found = ", ".join(sorted(self.prefixes))
-            raise ScheduleIdPrefixError(
-                "id_prefix_multiple_prefixes",
-                f"Declared schedule_id_prefix_pattern {self.normalizer.source!r} matched "
-                f"multiple distinct prefixes ({found}) for {provider_id}",
-            )
-        prefix = next(iter(self.prefixes))
+        if len(self.prefixes) == 1:
+            prefix = next(iter(self.prefixes))
+            if logger is not None:
+                logger.info(
+                    "Normalized %d static schedule IDs for %s with booking prefix %r",
+                    self.matched,
+                    provider_id,
+                    prefix,
+                )
+            return {"prefix": prefix, "matched_ids": self.matched}
+        found = sorted(self.prefixes)
         if logger is not None:
             logger.info(
-                "Normalized %d static schedule IDs for %s with booking prefix %r",
+                "Normalized %d static schedule IDs for %s with booking prefixes %s",
                 self.matched,
                 provider_id,
-                prefix,
+                ", ".join(found),
             )
-        return {"prefix": prefix, "matched_ids": self.matched}
+        return {"prefixes": found, "matched_ids": self.matched}
+
+
+@dataclass
+class RouteIdPrefixTracker(_PrefixTracker):
+    """Strip a declared edition prefix from route IDs only, across one schedule edition.
+
+    Some publishers rotate a prefix on route_id with every timetable period
+    (``11260127-LW``, then ``01270427-LW``) while trip, stop, service and shape IDs
+    stay bare, and a transition edition lists the same route under both prefixes.
+    Several distinct prefixes and unprefixed route IDs are allowed; two routes.txt
+    rows that strip to the same route ID keep the first row when their identity agrees.
+    """
+
+    _empty_reason: ClassVar[str] = "route_id_prefix_empty"
+    _field_name: ClassVar[str] = "route_id_prefix_pattern"
+    _id_label: ClassVar[str] = "route ID"
+
+    def finish(
+        self, logger: logging.Logger | None, *, provider_id: str
+    ) -> dict[str, int | list[str]]:
+        """Log how many route IDs lost a prefix and return a summary."""
+        if self.seen and not self.matched and logger is not None:
+            logger.warning(
+                "Declared route_id_prefix_pattern %r matched 0 of %d route IDs for %s; "
+                "the route prefix format may have changed or been removed",
+                self.normalizer.source,
+                self.seen,
+                provider_id,
+            )
+        elif self.matched and logger is not None:
+            logger.info(
+                "Normalized %d route IDs for %s with route prefixes %s",
+                self.matched,
+                provider_id,
+                ", ".join(sorted(self.prefixes)),
+            )
+        return {"prefixes": sorted(self.prefixes), "matched_ids": self.matched}
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,77 +534,50 @@ class ScheduleIdNormalizer:
         return RouteIdPrefixTracker(self)
 
 
-@dataclass
-class RouteIdPrefixTracker:
-    """Strip a declared edition prefix from route IDs only, across one schedule edition.
+def deduplicate_routes(
+    rows: list[dict[str, Any]],
+    tracker: _PrefixTracker,
+) -> list[dict[str, Any]]:
+    """Strip route_id in parsed routes.txt rows and keep one row per plain route_id."""
+    kept = []
+    for row in rows:
+        raw = row["route_id"]
+        row["route_id"] = tracker.strip(raw)
+        if tracker.keep_route(
+            raw,
+            row["route_id"],
+            row["route_type"],
+            row.get("route_short_name"),
+        ):
+            kept.append(row)
+    return kept
 
-    Some publishers rotate a prefix on route_id with every timetable period
-    (``11260127-LW``, then ``01270427-LW``) while trip, stop, service and shape IDs
-    stay bare, and a transition edition lists the same route under both prefixes.
-    Unlike :class:`PrefixMatchTracker`, several distinct prefixes and unprefixed
-    route IDs are allowed. Two routes.txt rows that strip to the same route ID are
-    one route: the first row in file order is kept, and the rows must agree on
-    route_type.
-    """
 
-    normalizer: ScheduleIdNormalizer
-    seen: int = 0
-    matched: int = 0
-    prefixes: set[str] = field(default_factory=set)
-    _kept: dict[str, tuple[str, object]] = field(default_factory=dict)
-
-    def strip(self, value: str) -> str:
-        self.seen += 1
-        match = self.normalizer.pattern.match(value)
-        if match is None:
-            return value
-        end = match.end()
-        if end >= len(value):
-            raise ScheduleIdPrefixError(
-                "route_id_prefix_empty",
-                f"Declared route_id_prefix_pattern {self.normalizer.source!r} leaves "
-                f"nothing of route ID {value!r}",
-            )
-        self.matched += 1
-        if len(self.prefixes) < 10:
-            self.prefixes.add(value[:end])
-        return value[end:]
-
-    def keep_route(self, raw_route_id: str, route_id: str, route_type: object) -> bool:
-        """Register one routes.txt row by its stripped ID. False for a repeat of a kept route."""
-        kept = self._kept.get(route_id)
-        if kept is None:
-            self._kept[route_id] = (raw_route_id, route_type)
-            return True
-        first, first_type = kept
-        if first_type != route_type:
-            raise ScheduleIdPrefixError(
-                "route_id_prefix_conflict",
-                f"Route IDs {first!r} and {raw_route_id!r} both normalize to {route_id!r} "
-                f"but disagree on route_type ({first_type!r} and {route_type!r})",
-            )
-        return False
-
-    def finish(
-        self, logger: logging.Logger | None, *, provider_id: str
-    ) -> dict[str, int | list[str]]:
-        """Log how many route IDs lost a prefix and return a summary."""
-        if self.seen and not self.matched and logger is not None:
-            logger.warning(
-                "Declared route_id_prefix_pattern %r matched 0 of %d route IDs for %s; "
-                "the route prefix format may have changed or been removed",
-                self.normalizer.source,
-                self.seen,
-                provider_id,
-            )
-        elif self.matched and logger is not None:
-            logger.info(
-                "Normalized %d route IDs for %s with route prefixes %s",
-                self.matched,
-                provider_id,
-                ", ".join(sorted(self.prefixes)),
-            )
-        return {"prefixes": sorted(self.prefixes), "matched_ids": self.matched}
+def deduplicate_stops(
+    rows: list[dict[str, Any]],
+    tracker: PrefixMatchTracker,
+) -> list[dict[str, Any]]:
+    """Strip stop_id and parent_station in parsed stops.txt rows; one row per plain stop_id."""
+    kept = []
+    for row in rows:
+        raw = row["stop_id"]
+        plain = tracker.strip(raw)
+        raw_parent = row.get("parent_station")
+        plain_parent = tracker.strip_optional(raw_parent)
+        row["stop_id"] = plain
+        row["parent_station"] = plain_parent
+        if tracker.keep_stop(
+            raw,
+            plain,
+            location_type=row.get("location_type"),
+            parent_station=plain_parent,
+            lat=row.get("stop_lat"),
+            lon=row.get("stop_lon"),
+            stop_code=row.get("stop_code"),
+            stop_name=row.get("stop_name"),
+        ):
+            kept.append(row)
+    return kept
 
 
 def strip_route_ids(
@@ -251,15 +586,27 @@ def strip_route_ids(
     tracker: RouteIdPrefixTracker,
 ) -> list[dict[str, Any]]:
     """Strip route IDs in parsed routes and trips rows; one routes row per stripped ID."""
-    kept = []
-    for row in rows:
-        raw = row["route_id"]
-        row["route_id"] = tracker.strip(raw)
-        if tracker.keep_route(raw, row["route_id"], row["route_type"]):
-            kept.append(row)
+    kept = deduplicate_routes(rows, tracker)
     for trip in trips:
         trip["route_id"] = tracker.strip(trip["route_id"])
     return kept
+
+
+def _opt_cell(row: Sequence[str], idx: int | None) -> str | None:
+    if idx is None or idx >= len(row):
+        return None
+    val = row[idx].strip()
+    return val or None
+
+
+def _opt_int_cell(row: Sequence[str], idx: int | None) -> int | None:
+    val = _opt_cell(row, idx)
+    return int(val) if val is not None else None
+
+
+def _opt_float_cell(row: Sequence[str], idx: int | None) -> float | None:
+    val = _opt_cell(row, idx)
+    return float(val) if val is not None else None
 
 
 def rewrite_schedule_zip_ids(
@@ -269,52 +616,315 @@ def rewrite_schedule_zip_ids(
     *,
     provider_id: str,
     drop_members: Collection[str] = (),
+    service_date: date | None = None,
     logger: logging.Logger | None = None,
 ) -> PrefixMatchTracker:
-    """Copy a GTFS archive while normalizing declared prefix IDs in core CSV tables."""
+    """Copy a GTFS archive while normalizing declared prefix IDs in core CSV tables.
+
+    For single-booking editions every ID column is stripped identically to the plain ID.
+    For multi-booking editions:
+    - routes.txt and stops.txt are deduplicated after conflict checks,
+    - service_id and shape_id stay raw so bookings and geometry never mix,
+    - when a plain trip_id repeats on non-overlapping dates, the trip active on
+      ``service_date`` (or the preceding day, else first in file order) gets its plain
+      trip_id while inactive repeats keep their raw trip_id so every primary key stays
+      unique for downstream validators.
+    """
     dropped = {name.lower() for name in drop_members}
     tracker = normalizer.tracker()
-    with ZipFile(source) as archive, ZipFile(target, "w", ZIP_DEFLATED, compresslevel=1) as copy:
-        for info in archive.infolist():
-            if info.is_dir():
-                continue
-            base = PurePosixPath(info.filename).name.lower()
-            if base in dropped:
-                continue
-            id_columns = SCHEDULE_ID_COLUMNS.get(base)
-            if id_columns is None:
-                with (
-                    archive.open(info) as src_stream,
-                    copy.open(info.filename, "w", force_zip64=True) as dst_stream,
-                ):
-                    shutil.copyfileobj(src_stream, dst_stream, 1 << 20)
-                continue
+
+    with ZipFile(source) as archive:
+        member_by_base = {
+            PurePosixPath(info.filename).name.lower(): info
+            for info in archive.infolist()
+            if not info.is_dir()
+        }
+
+        # Pass 1: inspect core entity and calendar tables to validate consistency,
+        # deduplicate shared routes/stops, check same-date overlaps, and map trip IDs.
+        regular: list[CalendarRule] = []
+        exceptions: list[CalendarException] = []
+        service_plain: dict[str, str] = {}
+
+        if (cal_info := member_by_base.get("calendar.txt")) is not None:
             with (
-                archive.open(info) as raw_in,
+                archive.open(cal_info) as raw_in,
                 TextIOWrapper(raw_in, encoding="utf-8-sig", newline="") as text_in,
-                copy.open(info.filename, "w", force_zip64=True) as raw_out,
-                TextIOWrapper(raw_out, encoding="utf-8", newline="") as text_out,
             ):
-                csv_reader = csv.reader(text_in)
-                csv_writer = csv.writer(text_out, lineterminator="\n")
-                header = next(csv_reader, None)
-                if header is None:
+                reader = csv.reader(text_in)
+                header = next(reader, None)
+                if header:
+                    cols = {col.strip(): i for i, col in enumerate(header)}
+                    i_sid = cols.get("service_id")
+                    i_start = cols.get("start_date")
+                    i_end = cols.get("end_date")
+                    wd_idx = [cols.get(day) for day in _WEEKDAYS]
+                    for row in reader:
+                        raw_sid = _opt_cell(row, i_sid)
+                        if raw_sid is None:
+                            continue
+                        service_plain[raw_sid] = tracker.strip(raw_sid)
+                        start_s = _opt_cell(row, i_start)
+                        end_s = _opt_cell(row, i_end)
+                        if start_s and end_s and all(i is not None for i in wd_idx):
+                            wds = tuple(_opt_cell(row, i) == "1" for i in wd_idx)
+                            assert len(wds) == 7
+                            regular.append(
+                                CalendarRule(
+                                    raw_sid,
+                                    parse_gtfs_date(start_s, field_name="calendar.start_date"),
+                                    parse_gtfs_date(end_s, field_name="calendar.end_date"),
+                                    wds,
+                                )
+                            )
+
+        if (cd_info := member_by_base.get("calendar_dates.txt")) is not None:
+            with (
+                archive.open(cd_info) as raw_in,
+                TextIOWrapper(raw_in, encoding="utf-8-sig", newline="") as text_in,
+            ):
+                reader = csv.reader(text_in)
+                header = next(reader, None)
+                if header:
+                    cols = {col.strip(): i for i, col in enumerate(header)}
+                    i_sid = cols.get("service_id")
+                    i_date = cols.get("date")
+                    i_exc = cols.get("exception_type")
+                    for row in reader:
+                        raw_sid = _opt_cell(row, i_sid)
+                        if raw_sid is None:
+                            continue
+                        service_plain[raw_sid] = tracker.strip(raw_sid)
+                        date_s = _opt_cell(row, i_date)
+                        exc_s = _opt_cell(row, i_exc)
+                        if date_s and exc_s in ("1", "2"):
+                            exceptions.append(
+                                CalendarException(
+                                    raw_sid,
+                                    parse_gtfs_date(date_s, field_name="calendar_dates.date"),
+                                    exc_s == "1",
+                                )
+                            )
+
+        kept_route_rows: set[int] = set()
+        route_plain: dict[str, str] = {}
+        if (routes_info := member_by_base.get("routes.txt")) is not None:
+            with (
+                archive.open(routes_info) as raw_in,
+                TextIOWrapper(raw_in, encoding="utf-8-sig", newline="") as text_in,
+            ):
+                reader = csv.reader(text_in)
+                header = next(reader, None)
+                if header:
+                    cols = {col.strip(): i for i, col in enumerate(header)}
+                    i_rid = cols.get("route_id")
+                    i_rtype = cols.get("route_type")
+                    i_short = cols.get("route_short_name")
+                    for row_idx, row in enumerate(reader):
+                        raw_rid = _opt_cell(row, i_rid)
+                        if raw_rid is None:
+                            kept_route_rows.add(row_idx)
+                            continue
+                        plain_rid = tracker.strip(raw_rid)
+                        route_plain[raw_rid] = plain_rid
+                        raw_rtype = _opt_cell(row, i_rtype)
+                        rtype_val: object = (
+                            normalize_route_type(int(raw_rtype))
+                            if raw_rtype is not None
+                            else None
+                        )
+                        if tracker.keep_route(
+                            raw_rid, plain_rid, rtype_val, _opt_cell(row, i_short)
+                        ):
+                            kept_route_rows.add(row_idx)
+
+        kept_stop_rows: set[int] = set()
+        stop_plain: dict[str, str] = {}
+        if (stops_info := member_by_base.get("stops.txt")) is not None:
+            with (
+                archive.open(stops_info) as raw_in,
+                TextIOWrapper(raw_in, encoding="utf-8-sig", newline="") as text_in,
+            ):
+                reader = csv.reader(text_in)
+                header = next(reader, None)
+                if header:
+                    cols = {col.strip(): i for i, col in enumerate(header)}
+                    i_sid = cols.get("stop_id")
+                    i_parent = cols.get("parent_station")
+                    i_loc = cols.get("location_type")
+                    i_lat = cols.get("stop_lat")
+                    i_lon = cols.get("stop_lon")
+                    i_code = cols.get("stop_code")
+                    i_name = cols.get("stop_name")
+                    for row_idx, row in enumerate(reader):
+                        raw_sid = _opt_cell(row, i_sid)
+                        if raw_sid is None:
+                            kept_stop_rows.add(row_idx)
+                            continue
+                        plain_sid = tracker.strip(raw_sid)
+                        stop_plain[raw_sid] = plain_sid
+                        raw_parent = _opt_cell(row, i_parent)
+                        plain_parent = tracker.strip_optional(raw_parent)
+                        if raw_parent is not None and plain_parent is not None:
+                            stop_plain[raw_parent] = plain_parent
+                        if tracker.keep_stop(
+                            raw_sid,
+                            plain_sid,
+                            location_type=_opt_int_cell(row, i_loc),
+                            parent_station=plain_parent,
+                            lat=_opt_float_cell(row, i_lat),
+                            lon=_opt_float_cell(row, i_lon),
+                            stop_code=_opt_cell(row, i_code),
+                            stop_name=_opt_cell(row, i_name),
+                        ):
+                            kept_stop_rows.add(row_idx)
+
+        trip_entries: list[tuple[str, str, str]] = []
+        trip_plain: dict[str, str] = {}
+        shape_plain: dict[str, str] = {}
+        if (trips_info := member_by_base.get("trips.txt")) is not None:
+            with (
+                archive.open(trips_info) as raw_in,
+                TextIOWrapper(raw_in, encoding="utf-8-sig", newline="") as text_in,
+            ):
+                reader = csv.reader(text_in)
+                header = next(reader, None)
+                if header:
+                    cols = {col.strip(): i for i, col in enumerate(header)}
+                    i_tid = cols.get("trip_id")
+                    i_rid = cols.get("route_id")
+                    i_sid = cols.get("service_id")
+                    i_shp = cols.get("shape_id")
+                    for row in reader:
+                        raw_tid = _opt_cell(row, i_tid)
+                        raw_rid = _opt_cell(row, i_rid)
+                        raw_sid = _opt_cell(row, i_sid)
+                        raw_shp = _opt_cell(row, i_shp)
+                        if raw_tid is not None:
+                            plain_tid = tracker.strip(raw_tid)
+                            trip_plain[raw_tid] = plain_tid
+                            if raw_sid is not None:
+                                trip_entries.append((raw_tid, plain_tid, raw_sid))
+                        if raw_rid is not None:
+                            route_plain[raw_rid] = tracker.strip(raw_rid)
+                        if raw_sid is not None:
+                            service_plain.setdefault(raw_sid, tracker.strip(raw_sid))
+                        if raw_shp is not None:
+                            shape_plain[raw_shp] = tracker.strip(raw_shp)
+
+        check_active_overlaps(regular, exceptions, trip_entries, service_plain)
+
+        multi_booking = len(tracker.prefixes) > 1
+        trip_id_map: dict[str, str] = {}
+        if not multi_booking:
+            trip_id_map.update(trip_plain)
+        else:
+            active_today = (
+                active_services_on(service_date, regular, exceptions)
+                if service_date is not None
+                else set()
+            )
+            active_prev = (
+                active_services_on(service_date - timedelta(days=1), regular, exceptions)
+                if service_date is not None
+                else set()
+            )
+            grouped: dict[str, list[tuple[str, str]]] = defaultdict(list)
+            for raw_tid, plain_tid, raw_sid in trip_entries:
+                grouped[plain_tid].append((raw_tid, raw_sid))
+            for plain_tid, entries in grouped.items():
+                if len(entries) == 1:
+                    trip_id_map[entries[0][0]] = plain_tid
                     continue
-                csv_writer.writerow(header)
-                indices = tuple(
-                    idx for idx, col in enumerate(header) if col.strip() in id_columns
+                winner = next(
+                    (raw_tid for raw_tid, raw_sid in entries if raw_sid in active_today),
+                    None,
                 )
-                if not indices:
-                    for row in csv_reader:
-                        csv_writer.writerow(row)
+                if winner is None:
+                    winner = next(
+                        (raw_tid for raw_tid, raw_sid in entries if raw_sid in active_prev),
+                        entries[0][0],
+                    )
+                for raw_tid, _ in entries:
+                    trip_id_map[raw_tid] = plain_tid if raw_tid == winner else raw_tid
+
+        pass1_tables = frozenset(
+            {"calendar.txt", "calendar_dates.txt", "routes.txt", "stops.txt", "trips.txt"}
+        )
+
+        # Pass 2: stream every archive member into the rewritten ZIP.
+        with ZipFile(target, "w", ZIP_DEFLATED, compresslevel=1) as copy:
+            for info in archive.infolist():
+                if info.is_dir():
                     continue
-                for row in csv_reader:
-                    row_len = len(row)
-                    for idx in indices:
-                        if idx < row_len:
+                base = PurePosixPath(info.filename).name.lower()
+                if base in dropped:
+                    continue
+                id_columns = SCHEDULE_ID_COLUMNS.get(base)
+                if id_columns is None:
+                    with (
+                        archive.open(info) as src_stream,
+                        copy.open(info.filename, "w", force_zip64=True) as dst_stream,
+                    ):
+                        shutil.copyfileobj(src_stream, dst_stream, 1 << 20)
+                    continue
+                with (
+                    archive.open(info) as raw_in,
+                    TextIOWrapper(raw_in, encoding="utf-8-sig", newline="") as text_in,
+                    copy.open(info.filename, "w", force_zip64=True) as raw_out,
+                    TextIOWrapper(raw_out, encoding="utf-8", newline="") as text_out,
+                ):
+                    csv_reader = csv.reader(text_in)
+                    csv_writer = csv.writer(text_out, lineterminator="\n")
+                    header = next(csv_reader, None)
+                    if header is None:
+                        continue
+                    csv_writer.writerow(header)
+                    col_specs = tuple(
+                        (idx, col.strip())
+                        for idx, col in enumerate(header)
+                        if col.strip() in id_columns
+                    )
+                    if not col_specs:
+                        for row in csv_reader:
+                            csv_writer.writerow(row)
+                        continue
+                    already_tracked = base in pass1_tables
+                    dedupe_rows = multi_booking and base not in pass1_tables and base not in (
+                        "stop_times.txt",
+                        "shapes.txt",
+                        "frequencies.txt",
+                    )
+                    seen_rows: set[tuple[str, ...]] = set()
+                    for row_idx, row in enumerate(csv_reader):
+                        if base == "routes.txt" and row_idx not in kept_route_rows:
+                            continue
+                        if base == "stops.txt" and row_idx not in kept_stop_rows:
+                            continue
+                        row_len = len(row)
+                        for idx, col_name in col_specs:
+                            if idx >= row_len:
+                                continue
                             cell = row[idx].strip()
-                            if cell:
-                                row[idx] = tracker.strip(cell)
-                    csv_writer.writerow(row)
+                            if not cell:
+                                continue
+                            plain = (
+                                normalizer.strip(cell) if already_tracked else tracker.strip(cell)
+                            )
+                            if col_name == "service_id":
+                                row[idx] = cell if multi_booking else plain
+                            elif col_name == "shape_id":
+                                row[idx] = cell if multi_booking else plain
+                            elif col_name in _TRIP_REF_COLUMNS:
+                                row[idx] = trip_id_map.get(cell, plain)
+                            else:
+                                row[idx] = plain
+                        if dedupe_rows:
+                            key = tuple(row)
+                            if key in seen_rows:
+                                continue
+                            seen_rows.add(key)
+                        csv_writer.writerow(row)
+
     tracker.finish(logger, provider_id=provider_id)
     return tracker

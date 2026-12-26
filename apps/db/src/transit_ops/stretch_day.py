@@ -32,7 +32,13 @@ from transit_ops.ingestion.storage import BronzeStorage
 from transit_ops.lake.objects import builder_git_commit, publish_version, put_create_only
 from transit_ops.lake.parquet_codec import connect, stage_table_parquet
 from transit_ops.providers.schedule_archive import shape_coordinates
-from transit_ops.providers.schedule_ids import ScheduleIdNormalizer
+from transit_ops.providers.schedule_ids import (
+    CalendarException,
+    CalendarRule,
+    ScheduleIdNormalizer,
+    active_services_on,
+    check_active_overlaps,
+)
 from transit_ops.stretch_passes import (
     STRETCH_PASSES,
     STRETCH_SUMMARY,
@@ -148,7 +154,7 @@ class _DayPaths(Mapping[str, TripPath]):
         self,
         *,
         trip_meta: dict[str, tuple[int, int, str | None, int | None]],
-        shape_of: dict[str, str],
+        shape_of: dict[str, tuple[str, str]],
         shapes: dict[str, list[tuple[float, float]]],
         kinds: dict[str, int],
         stop_ids: tuple[str, ...],
@@ -178,7 +184,7 @@ class _DayPaths(Mapping[str, TripPath]):
 
     def __getitem__(self, trip_id: str) -> TripPath:
         start, end, route_id, direction_id = self._trip_meta[trip_id]
-        shape_id = self._shape_of.get(trip_id, "")
+        plain_shape_id, raw_shape_id = self._shape_of.get(trip_id, ("", ""))
         stop_ids = self._stop_ids
         stop_lats = self._stop_lats
         stop_lons = self._stop_lons
@@ -198,11 +204,14 @@ class _DayPaths(Mapping[str, TripPath]):
         return TripPath(
             route_id,
             direction_id,
-            shape_id,
-            self._shapes.get(shape_id, _EMPTY_SHAPE),
+            plain_shape_id,
+            self._shapes.get(raw_shape_id, _EMPTY_SHAPE),
             ordered,
             self._kinds.get(trip_id),
         )
+
+
+_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
 
 def day_paths(
@@ -212,6 +221,7 @@ def day_paths(
     temp_dir: Path,
     *,
     schedule_id_prefix_pattern: str | None = None,
+    day: date | None = None,
 ) -> Mapping[str, TripPath]:
     """The day's scheduled trips with their shapes, ordered stops and vehicle type."""
     stop_ids: list[str] = []
@@ -272,31 +282,122 @@ def day_paths(
         if current_trip is not None:
             trip_meta[current_trip] = (current_start, pos, current_route, current_dir)
 
+    if day is None:
+        manifest_path = clean_dir / "manifest.json"
+        if manifest_path.is_file():
+            raw_date = json.loads(manifest_path.read_bytes()).get("service_date")
+            if isinstance(raw_date, str):
+                day = date.fromisoformat(raw_date)
     stop_lats = array("d", [math.nan]) * len(stop_ids)
     stop_lons = array("d", [math.nan]) * len(stop_ids)
     normalizer = ScheduleIdNormalizer.from_pattern(schedule_id_prefix_pattern)
     tracker = normalizer.tracker() if normalizer is not None else None
-    id_normalizer = tracker.strip if tracker is not None else None
     with ZipFile(BytesIO(archive)) as zipped:
         shape_intern: dict[str, str] = {}
-        shape_of: dict[str, str] = {}
-        for row in _member(zipped, "trips.txt", provider, id_normalizer=id_normalizer):
-            shape_val = row.get("shape_id")
-            if not shape_val:
-                continue
-            trip_s = str(row["trip_id"])
-            if trip_s in trip_meta:
-                shape_s = str(shape_val)
-                shape_of[trip_s] = shape_intern.setdefault(shape_s, shape_s)
-        for row in _member(zipped, "stops.txt", provider, id_normalizer=id_normalizer):
-            sidx = stop_index.get(str(row["stop_id"]))
-            if sidx is not None:
+        shape_of: dict[str, tuple[str, str]] = {}
+        active_services: set[str] | None = None
+        if tracker is not None:
+            service_plain: dict[str, str] = {}
+            regular_rules: list[CalendarRule] = []
+            for row in _member(zipped, "calendar.txt", provider):
+                raw_sid = str(row["service_id"])
+                service_plain[raw_sid] = tracker.strip(raw_sid)
+                start_d = row["start_date"]
+                end_d = row["end_date"]
+                assert isinstance(start_d, date) and isinstance(end_d, date)
+                wds = tuple(bool(row[wd]) for wd in _WEEKDAYS)
+                assert len(wds) == 7
+                regular_rules.append(CalendarRule(raw_sid, start_d, end_d, wds))
+            exception_rules: list[CalendarException] = []
+            for row in _member(zipped, "calendar_dates.txt", provider):
+                raw_sid = str(row["service_id"])
+                service_plain[raw_sid] = tracker.strip(raw_sid)
+                exc_d = row["service_date"]
+                exc_type = row["exception_type"]
+                assert isinstance(exc_d, date)
+                if exc_type in (1, 2):
+                    exception_rules.append(CalendarException(raw_sid, exc_d, exc_type == 1))
+            if day is not None and (regular_rules or exception_rules):
+                active_services = active_services_on(day, regular_rules, exception_rules)
+            for row in _member(zipped, "routes.txt", provider):
+                raw_rid = str(row["route_id"])
+                plain_rid = tracker.strip(raw_rid)
+                short = row.get("route_short_name")
+                tracker.keep_route(
+                    raw_rid,
+                    plain_rid,
+                    row["route_type"],
+                    short if isinstance(short, str) else None,
+                )
+            trip_entries: list[tuple[str, str, str]] = []
+            for row in _member(zipped, "trips.txt", provider):
+                raw_trip = str(row["trip_id"])
+                plain_trip = tracker.strip(raw_trip)
+                tracker.strip(str(row["route_id"]))
+                raw_sid = str(row["service_id"])
+                service_plain.setdefault(raw_sid, tracker.strip(raw_sid))
+                raw_shape = row.get("shape_id")
+                plain_shape = tracker.strip(str(raw_shape)) if raw_shape else None
+                trip_entries.append((raw_trip, plain_trip, raw_sid))
+                if not raw_shape or plain_shape is None:
+                    continue
+                if active_services is not None and raw_sid not in active_services:
+                    continue
+                if plain_trip in trip_meta:
+                    raw_s = shape_intern.setdefault(str(raw_shape), str(raw_shape))
+                    plain_s = shape_intern.setdefault(plain_shape, plain_shape)
+                    shape_of[plain_trip] = (plain_s, raw_s)
+            check_active_overlaps(regular_rules, exception_rules, trip_entries, service_plain)
+            for row in _member(zipped, "stops.txt", provider):
+                raw_stop = str(row["stop_id"])
+                plain_stop = tracker.strip(raw_stop)
+                raw_parent = row.get("parent_station")
+                plain_parent = (
+                    tracker.strip(raw_parent) if isinstance(raw_parent, str) else None
+                )
+                loc = row.get("location_type")
                 lat, lon = row["stop_lat"], row["stop_lon"]
-                stop_lats[sidx] = lat if isinstance(lat, float) else math.nan
-                stop_lons[sidx] = lon if isinstance(lon, float) else math.nan
-        shapes = shape_coordinates(
-            zipped, provider, 0, set(shape_of.values()), id_normalizer=id_normalizer
-        )
+                code = row.get("stop_code")
+                name = row.get("stop_name")
+                kept = tracker.keep_stop(
+                    raw_stop,
+                    plain_stop,
+                    location_type=loc if isinstance(loc, int) else None,
+                    parent_station=plain_parent,
+                    lat=lat if isinstance(lat, float) else None,
+                    lon=lon if isinstance(lon, float) else None,
+                    stop_code=code if isinstance(code, str) else None,
+                    stop_name=name if isinstance(name, str) else None,
+                )
+                if kept and (sidx := stop_index.get(plain_stop)) is not None:
+                    stop_lats[sidx] = lat if isinstance(lat, float) else math.nan
+                    stop_lons[sidx] = lon if isinstance(lon, float) else math.nan
+            selected_raw_shapes = {raw_s for _, raw_s in shape_of.values()}
+            shapes = shape_coordinates(
+                zipped,
+                provider,
+                0,
+                selected_raw_shapes,
+                id_normalizer=lambda raw: (tracker.strip(raw), raw)[1],
+            )
+        else:
+            for row in _member(zipped, "trips.txt", provider):
+                shape_val = row.get("shape_id")
+                if not shape_val:
+                    continue
+                trip_s = str(row["trip_id"])
+                if trip_s in trip_meta:
+                    shape_s = shape_intern.setdefault(str(shape_val), str(shape_val))
+                    shape_of[trip_s] = (shape_s, shape_s)
+            for row in _member(zipped, "stops.txt", provider):
+                sidx = stop_index.get(str(row["stop_id"]))
+                if sidx is not None:
+                    lat, lon = row["stop_lat"], row["stop_lon"]
+                    stop_lats[sidx] = lat if isinstance(lat, float) else math.nan
+                    stop_lons[sidx] = lon if isinstance(lon, float) else math.nan
+            shapes = shape_coordinates(
+                zipped, provider, 0, {raw_s for _, raw_s in shape_of.values()}
+            )
     if tracker is not None:
         tracker.finish(LOGGER, provider_id=provider)
 
@@ -350,6 +451,7 @@ def build_from_clean_dir(
         provider,
         temp_dir,
         schedule_id_prefix_pattern=schedule_id_prefix_pattern,
+        day=day,
     )
     intervals = intervals_from_parquet(clean_dir / "vehicle_positions.parquet", day, temp_dir)
     return build_stretch_day(provider, day, paths, intervals)

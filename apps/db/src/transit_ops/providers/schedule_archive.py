@@ -41,8 +41,15 @@ from transit_ops.providers.schedule import (
     service_day_start,
 )
 from transit_ops.providers.schedule_ids import (
+    CalendarException,
+    CalendarRule,
+    PrefixMatchTracker,
+    PrefixSummary,
     ScheduleIdNormalizer,
     ScheduleIdPrefixError,
+    check_active_overlaps,
+    deduplicate_routes,
+    deduplicate_stops,
     strip_route_ids,
 )
 
@@ -191,7 +198,9 @@ class ArchiveScheduleContext:
     timezone: ZoneInfo
     edition_sha256: str
     days: Mapping[date, ScheduleDay]
+    _day_raw_trips: Mapping[date, Mapping[str, str]]
     _trips: Mapping[str, ScheduledTrip]
+    _trip_raw_service: Mapping[str, str]
     _times: _CompactStopTimes
     _stops: Mapping[str, ScheduledStop]
     _calendar: tuple[dict[str, Any], ...]
@@ -203,7 +212,7 @@ class ArchiveScheduleContext:
     route_shapes: Mapping[str, list[dict[str, Any]]]
     _corridor_patterns: tuple[Pattern, ...]
     _shape_paths: Mapping[str, list[Coordinate]]
-    schedule_id_prefix: dict[str, int | str | None] | None
+    schedule_id_prefix: PrefixSummary | None
     route_id_prefix: ScheduleIdNormalizer | None
 
     def __init__(
@@ -223,7 +232,6 @@ class ArchiveScheduleContext:
             raise ScheduleMembersUnknown("schedule_members_unknown")
         normalizer = ScheduleIdNormalizer.from_pattern(schedule_id_prefix_pattern)
         tracker = normalizer.tracker() if normalizer is not None else None
-        id_normalizer = tracker.strip if tracker is not None else None
         route_prefix = ScheduleIdNormalizer.from_pattern(route_id_prefix_pattern)
         route_tracker = route_prefix.route_tracker() if route_prefix is not None else None
         try:
@@ -236,12 +244,12 @@ class ArchiveScheduleContext:
         with archive:
             if sha256(archive_bytes).hexdigest() != edition_sha256:
                 raise InvalidScheduleEdition(dataset_version_id, "checksum_mismatch")
-            rows, times, trips_columns, stops_columns = _read_members(
+            rows, times, trips_columns, stops_columns, trip_plain_ids = _read_members(
                 archive,
                 names,
                 provider_id,
                 dataset_version_id,
-                id_normalizer=id_normalizer,
+                tracker=tracker,
             )
             if route_tracker is not None:
                 try:
@@ -249,11 +257,12 @@ class ArchiveScheduleContext:
                 except ScheduleIdPrefixError as error:
                     raise InvalidScheduleEdition(dataset_version_id, error.reason) from error
                 route_tracker.finish(LOGGER, provider_id=provider_id)
-            trips = _trips(
+            trips, trip_raw_service = _trips(
                 rows,
                 times,
                 dataset_version_id,
                 wheelchair_accessible_present="wheelchair_accessible" in trips_columns,
+                trip_plain_ids=trip_plain_ids,
             )
             boarding = {
                 r["stop_id"]: _declared_value(
@@ -280,15 +289,15 @@ class ArchiveScheduleContext:
                 tuple[str, int, str, tuple[str, ...]], Counter[str]
             ] = defaultdict(Counter)
             for row in rows["trips"]:
-                trip_id = row["trip_id"]
-                if trip_id in trips:
+                raw_trip_id = row["trip_id"]
+                if raw_trip_id in trips:
                     direction = row["direction_id"] or 0
                     headsign = row["trip_headsign"] or ""
-                    pattern = times.stop_ids_of(trip_id)
+                    pattern = times.stop_ids_of(raw_trip_id)
                     branches[row["route_id"], direction, headsign][pattern] += 1
-                    if shape_id := trips[trip_id].shape_id:
+                    if raw_shape_id := row["shape_id"]:
                         shapes_by_branch[row["route_id"], direction, headsign, pattern][
-                            shape_id
+                            raw_shape_id
                         ] += 1
             directions: dict[str, list[dict[str, Any]]] = defaultdict(list)
             branches_with_shape = []
@@ -310,14 +319,17 @@ class ArchiveScheduleContext:
                 for shape, count in candidates.items()
             )
             selected_shapes = {shape for _, _, _, _, shape in ranked_patterns}
+            shape_validator: Callable[[str], str] | None = (
+                (lambda raw: (tracker.strip(raw), raw)[1]) if tracker is not None else None
+            )
             shapes = _read_shapes_and_verify_remaining(
                 archive,
                 provider_id,
                 dataset_version_id,
                 selected_shapes,
-                id_normalizer=id_normalizer,
+                id_normalizer=shape_validator,
             )
-        prefix_summary: dict[str, int | str | None] | None = None
+        prefix_summary: PrefixSummary | None = None
         if tracker is not None:
             try:
                 prefix_summary = tracker.finish(LOGGER, provider_id=provider_id)
@@ -325,7 +337,9 @@ class ArchiveScheduleContext:
                 raise InvalidScheduleEdition(dataset_version_id, error.reason) from error
         calendar = tuple(rows["calendar"])
         calendar_dates = tuple(rows["calendar_dates"])
-        days = _days(calendar, calendar_dates, trips, dates, edition_sha256)
+        days, day_raw_trips = _days(
+            calendar, calendar_dates, trips, trip_raw_service, dates, edition_sha256
+        )
         route_shapes: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for route, branch, shape_id in branches_with_shape:
             if len(coords := shapes.get(shape_id, [])) > 1:
@@ -346,7 +360,9 @@ class ArchiveScheduleContext:
         object.__setattr__(self, "timezone", timezone)
         object.__setattr__(self, "edition_sha256", edition_sha256)
         object.__setattr__(self, "days", MappingProxyType(days))
+        object.__setattr__(self, "_day_raw_trips", MappingProxyType(day_raw_trips))
         object.__setattr__(self, "_trips", MappingProxyType(trips))
+        object.__setattr__(self, "_trip_raw_service", MappingProxyType(trip_raw_service))
         object.__setattr__(self, "_times", times)
         object.__setattr__(self, "_stops", MappingProxyType(stops))
         object.__setattr__(self, "_calendar", calendar)
@@ -404,6 +420,7 @@ class ArchiveScheduleContext:
             "timezone",
             "edition_sha256",
             "_trips",
+            "_trip_raw_service",
             "_times",
             "_stops",
             "_calendar",
@@ -422,10 +439,16 @@ class ArchiveScheduleContext:
         for cached_name in ("corridor_paths", "service_span", "_service_spans"):
             if cached_name in self.__dict__:
                 object.__setattr__(copy, cached_name, self.__dict__[cached_name])
-        days = _days(
-            self._calendar, self._calendar_dates, self._trips, requested, self.edition_sha256
+        days, day_raw_trips = _days(
+            self._calendar,
+            self._calendar_dates,
+            self._trips,
+            self._trip_raw_service,
+            requested,
+            self.edition_sha256,
         )
         object.__setattr__(copy, "days", MappingProxyType(days))
+        object.__setattr__(copy, "_day_raw_trips", MappingProxyType(day_raw_trips))
         return copy
 
     @cached_property
@@ -490,14 +513,14 @@ class ArchiveScheduleContext:
         if not services_in_force:
             # A day between two bookings, or outside every calendar, has no service in
             # force. Listing the whole edition is better than publishing an empty index.
-            services_in_force = {trip.service_id for trip in self._trips.values()}
+            services_in_force = set(self._trip_raw_service.values())
         routes_in_force: set[str] = set()
         routes_by_stop: dict[str, set[str]] = defaultdict(set)
-        for trip_id, trip in self._trips.items():
-            if trip.service_id not in services_in_force:
+        for raw_trip_id, trip in self._trips.items():
+            if self._trip_raw_service[raw_trip_id] not in services_in_force:
                 continue
             routes_in_force.add(trip.route_id)
-            for stop_id in self._times.iter_stop_ids(trip_id):
+            for stop_id in self._times.iter_stop_ids(raw_trip_id):
                 routes_by_stop[stop_id].add(trip.route_id)
         stops = []
         modes = {0: "tram", 1: "metro", 2: "rail", 3: "bus", 4: "ferry"}
@@ -523,12 +546,12 @@ class ArchiveScheduleContext:
         }
 
     def trip(self, service_date: date, trip_id: str) -> ScheduledTrip | None:
-        return self._trips[trip_id] if trip_id in self.days[service_date].trip_ids else None
+        raw_id = self._day_raw_trips[service_date].get(trip_id)
+        return self._trips[raw_id] if raw_id is not None else None
 
     def stop_times(self, service_date: date, trip_id: str) -> tuple[ScheduledStopTime, ...]:
-        return (
-            self._times.for_trip(trip_id) if trip_id in self.days[service_date].trip_ids else ()
-        )
+        raw_id = self._day_raw_trips[service_date].get(trip_id)
+        return self._times.for_trip(raw_id) if raw_id is not None else ()
 
     def stop(self, service_date: date, stop_id: str) -> ScheduledStop | None:
         self.days[service_date]
@@ -660,7 +683,8 @@ def _trips(
     edition: int,
     *,
     wheelchair_accessible_present: bool,
-) -> dict[str, ScheduledTrip]:
+    trip_plain_ids: Mapping[str, tuple[str, str, str | None]] | None = None,
+) -> tuple[dict[str, ScheduledTrip], dict[str, str]]:
     trip_ids = [r["trip_id"] for r in rows["trips"]]
     if len(set(trip_ids)) != len(trip_ids):
         raise InvalidScheduleEdition(edition, "duplicate_trip_ids")
@@ -675,12 +699,13 @@ def _trips(
         return strings.setdefault(value, value)
 
     trips: dict[str, ScheduledTrip] = {}
+    trip_raw_service: dict[str, str] = {}
     skipped_unstopped = 0
     for r in rows["trips"]:
-        trip_id = r["trip_id"]
-        endpoints = times.trip_endpoints(trip_id)
+        raw_trip_id = r["trip_id"]
+        endpoints = times.trip_endpoints(raw_trip_id)
         if endpoints is None:
-            if trip_id in frequency_ids:
+            if raw_trip_id in frequency_ids:
                 raise InvalidScheduleEdition(edition, "missing_trip_endpoints")
             skipped_unstopped += 1
             continue
@@ -688,9 +713,17 @@ def _trips(
         if first_dep is None or last_arr is None:
             raise InvalidScheduleEdition(edition, "missing_trip_endpoints")
         route_id = strings.setdefault(r["route_id"], r["route_id"])
-        service_id = strings.setdefault(r["service_id"], r["service_id"])
-        trips[trip_id] = ScheduledTrip(
-            trip_id,
+        raw_service_id = strings.setdefault(r["service_id"], r["service_id"])
+        if trip_plain_ids is not None:
+            plain_trip_id, plain_service_id, plain_shape_id = trip_plain_ids[raw_trip_id]
+            service_id = strings.setdefault(plain_service_id, plain_service_id)
+            shape_id = pool(plain_shape_id)
+        else:
+            plain_trip_id = raw_trip_id
+            service_id = raw_service_id
+            shape_id = pool(r["shape_id"])
+        trips[raw_trip_id] = ScheduledTrip(
+            plain_trip_id,
             route_id,
             r["direction_id"],
             service_id,
@@ -698,28 +731,31 @@ def _trips(
             first_dep,
             last_arr,
             stop_count,
-            trip_id in frequency_ids,
+            raw_trip_id in frequency_ids,
             pool(r["block_id"]),
-            pool(r["shape_id"]),
+            shape_id,
             _declared_value(r["wheelchair_accessible"], present=wheelchair_accessible_present),
         )
+        trip_raw_service[raw_trip_id] = raw_service_id
     check_unstopped_trips(
         skipped=skipped_unstopped,
         total=len(rows["trips"]),
         logger=LOGGER,
         error_factory=lambda: InvalidScheduleEdition(edition, "missing_trip_endpoints"),
     )
-    return trips
+    return trips, trip_raw_service
 
 
 def _days(
     calendar: Collection[Mapping[str, Any]],
     calendar_dates: Collection[Mapping[str, Any]],
     trips: Mapping[str, ScheduledTrip],
+    trip_raw_service: Mapping[str, str],
     dates: frozenset[date],
     checksum: str,
-) -> dict[date, ScheduleDay]:
-    days = {}
+) -> tuple[dict[date, ScheduleDay], dict[date, Mapping[str, str]]]:
+    days: dict[date, ScheduleDay] = {}
+    day_raw_trips: dict[date, Mapping[str, str]] = {}
     for day in dates:
         active = {
             r["service_id"]
@@ -729,11 +765,17 @@ def _days(
         exceptions = [r for r in calendar_dates if r["service_date"] == day]
         active -= {r["service_id"] for r in exceptions if r["exception_type"] == 2}
         active |= {r["service_id"] for r in exceptions if r["exception_type"] == 1}
-        selected = [t for t in trips.values() if t.service_id in active]
-        trip_ids = frozenset(t.trip_id for t in selected)
-        route_ids = frozenset(t.route_id for t in selected)
+        selected = [
+            (raw_id, trip)
+            for raw_id, trip in trips.items()
+            if trip_raw_service[raw_id] in active
+        ]
+        raw_by_plain = {trip.trip_id: raw_id for raw_id, trip in selected}
+        trip_ids = frozenset(raw_by_plain)
+        route_ids = frozenset(trip.route_id for _, trip in selected)
         days[day] = ScheduleDay(day, checksum, trip_ids, route_ids)
-    return days
+        day_raw_trips[day] = MappingProxyType(raw_by_plain)
+    return days, day_raw_trips
 
 
 def _sort_and_validate_slice(
@@ -769,7 +811,8 @@ def _read_compact_stop_times(
     known_trips: Mapping[str, str],
     known_stops: Mapping[str, str],
     *,
-    id_normalizer: Callable[[str], str] | None = None,
+    trip_id_validator: Callable[[str], str] | None = None,
+    stop_id_normalizer: Callable[[str], str] | None = None,
 ) -> _CompactStopTimes:
     """Stream stop_times.txt directly into compact flat arrays without per-row objects."""
     sequences: array[int] = array("i")
@@ -823,8 +866,8 @@ def _read_compact_stop_times(
                 trip_id = raw_row[i_trip].strip() if i_trip < row_len else ""
                 if not trip_id:
                     raise ValueError("stop_times.txt requires non-empty column 'trip_id'.")
-                if id_normalizer is not None:
-                    trip_id = id_normalizer(trip_id)
+                if trip_id_validator is not None:
+                    trip_id_validator(trip_id)
                 seq_raw = raw_row[i_seq].strip() if i_seq < row_len else ""
                 if not seq_raw:
                     raise ValueError("stop_times.txt requires non-empty column 'stop_sequence'.")
@@ -832,8 +875,8 @@ def _read_compact_stop_times(
                 stop_id = raw_row[i_stop].strip() if i_stop < row_len else ""
                 if not stop_id:
                     raise ValueError("stop_times.txt requires non-empty column 'stop_id'.")
-                if id_normalizer is not None:
-                    stop_id = id_normalizer(stop_id)
+                if stop_id_normalizer is not None:
+                    stop_id = stop_id_normalizer(stop_id)
                 arr_raw = raw_row[i_arr].strip() if i_arr is not None and i_arr < row_len else ""
                 arr_s = _parse_service_seconds(arr_raw) if arr_raw else _NONE_TIME
                 dep_raw = raw_row[i_dep].strip() if i_dep is not None and i_dep < row_len else ""
@@ -1035,12 +1078,13 @@ def _read_members(
     provider: str,
     edition: int,
     *,
-    id_normalizer: Callable[[str], str] | None = None,
+    tracker: PrefixMatchTracker | None = None,
 ) -> tuple[
     dict[str, list[dict[str, Any]]],
     _CompactStopTimes,
     set[str],
     set[str],
+    dict[str, tuple[str, str, str | None]] | None,
 ]:
     # Refuse spellings that shared discovery could interpret differently by host.
     for info in archive.infolist():
@@ -1057,10 +1101,14 @@ def _read_members(
     }
     rows: dict[str, list[dict[str, Any]]] = {}
     times: _CompactStopTimes | None = None
+    trip_plain_ids: dict[str, tuple[str, str, str | None]] | None = None
     try:
         required_members(archive)
         for table, member in _SCHEDULE_MEMBERS.items():
             if table == "stop_times":
+                if tracker is not None:
+                    rows["routes"] = deduplicate_routes(rows["routes"], tracker)
+                    rows["stops"] = deduplicate_stops(rows["stops"], tracker)
                 known_trips = {str(r["trip_id"]): str(r["trip_id"]) for r in rows["trips"]}
                 known_stops = {str(r["stop_id"]): str(r["stop_id"]) for r in rows["stops"]}
                 times = _read_compact_stop_times(
@@ -1069,7 +1117,8 @@ def _read_members(
                     edition,
                     known_trips,
                     known_stops,
-                    id_normalizer=id_normalizer,
+                    trip_id_validator=tracker.strip if tracker is not None else None,
+                    stop_id_normalizer=tracker.strip if tracker is not None else None,
                 )
                 continue
             records = rows.setdefault(table, [])
@@ -1078,11 +1127,46 @@ def _read_members(
                 member,
                 provider_id=provider,
                 dataset_version_id=edition,
-                id_normalizer=id_normalizer,
             ):
                 if isinstance(row, RowRejection):
                     raise InvalidScheduleEdition(edition, "invalid_member_row")
                 records.append(row)
+        if tracker is not None:
+            service_plain: dict[str, str] = {}
+            regular_rules: list[CalendarRule] = []
+            for row in rows["calendar"]:
+                raw_sid = row["service_id"]
+                service_plain[raw_sid] = tracker.strip(raw_sid)
+                wds = tuple(bool(row[day]) for day in _WEEKDAYS)
+                assert len(wds) == 7
+                regular_rules.append(
+                    CalendarRule(raw_sid, row["start_date"], row["end_date"], wds)
+                )
+            exception_rules: list[CalendarException] = []
+            for row in rows["calendar_dates"]:
+                raw_sid = row["service_id"]
+                service_plain[raw_sid] = tracker.strip(raw_sid)
+                exc_type = row["exception_type"]
+                if exc_type in (1, 2):
+                    exception_rules.append(
+                        CalendarException(raw_sid, row["service_date"], exc_type == 1)
+                    )
+            trip_plain_ids = {}
+            trip_entries: list[tuple[str, str, str]] = []
+            for row in rows["trips"]:
+                raw_trip = row["trip_id"]
+                plain_trip = tracker.strip(raw_trip)
+                row["route_id"] = tracker.strip(row["route_id"])
+                raw_service = row["service_id"]
+                plain_service = tracker.strip(raw_service)
+                service_plain.setdefault(raw_service, plain_service)
+                raw_shape = row["shape_id"]
+                plain_shape = tracker.strip_optional(raw_shape)
+                trip_plain_ids[raw_trip] = (plain_trip, plain_service, plain_shape)
+                trip_entries.append((raw_trip, plain_trip, raw_service))
+            for row in rows["frequencies"]:
+                tracker.strip(row["trip_id"])
+            check_active_overlaps(regular_rules, exception_rules, trip_entries, service_plain)
     except InvalidScheduleEdition:
         raise
     except ScheduleIdPrefixError as error:
@@ -1100,7 +1184,7 @@ def _read_members(
     assert times is not None
     trips_columns = _member_columns(archive, member_names[_SCHEDULE_MEMBERS["trips"]])
     stops_columns = _member_columns(archive, member_names[_SCHEDULE_MEMBERS["stops"]])
-    return rows, times, trips_columns, stops_columns
+    return rows, times, trips_columns, stops_columns, trip_plain_ids
 
 
 def _read_shapes_and_verify_remaining(
