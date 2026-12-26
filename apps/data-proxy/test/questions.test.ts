@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { isRecord, parsePublicCityCatalog } from "../../../contracts/v2.ts";
 import { LAST_GOOD_TTL } from "../src/answer-cache.ts";
 import { createProxyContext, type ProxyContext } from "../src/context.ts";
-import { resetShedding, SHED_SECONDS } from "../src/engine-shed.ts";
+import { resetShedding, SHED_SECONDS, startShedding } from "../src/engine-shed.ts";
 import { KPI_CADENCE_SECONDS, KPI_VEHICLE_LIVE_AGE_LIMIT_SECONDS } from "../src/live-kpis.ts";
 import { parseQuestion, QUESTION_PARAMS } from "../src/question-params.ts";
 import { admit, admitOnce, probeEngine, resetKvWriteMemo, serveBoundQuestion } from "../src/questions.ts";
@@ -1397,7 +1397,7 @@ test("engine busy keeps Retry-After even with a last good answer", async (t) => 
   assert.deepEqual(await response.json(), { message: "busy, try again" });
 });
 
-test("after the Engine refuses a visitor, the location answers without asking it for a few seconds", async (t) => {
+test("after the Engine refuses a question, crawlers wait a few seconds and people keep asking", async (t) => {
   let now = Date.parse("2026-12-17T18:00:00Z");
   t.mock.method(Date, "now", () => now);
   let overloaded = false;
@@ -1415,27 +1415,75 @@ test("after the Engine refuses a visitor, the location answers without asking it
   assert.equal(refused.status, 503);
   assert.equal(f.requests.length, 2);
 
-  // While held back: a kept answer is served as last good, and a question without one gets a quick busy.
+  // While held back: a kept answer is served as last good, to anyone, without asking the Engine.
   const kept = await f.fetch(MEASURE);
   assert.equal(kept.status, 200);
   assert.equal(kept.headers.get("x-transit-answer"), "last-good");
-  const fresh = await f.fetch(RANKING);
-  assert.equal(fresh.status, 503);
-  assert.equal(fresh.headers.get("retry-after"), String(SHED_SECONDS));
-  assert.match(fresh.headers.get("server-timing") ?? "", /src;desc=shed/);
-  const bound = await f.fetch(RANKING, { "x-transit-record-deadline": String(now + 10_000) }, "GET", true);
-  assert.equal(bound.status, 503);
   assert.equal(f.requests.length, 2);
 
+  // Without a kept answer a crawler gets a quick busy.
+  const crawl = () => f.fetch(RANKING, {
+    "x-transit-crawler": "1", "x-transit-record-deadline": String(now + 10_000),
+  }, "GET", true);
+  const held = await crawl();
+  assert.equal(held.status, 503);
+  assert.equal(held.headers.get("retry-after"), String(SHED_SECONDS));
+  assert.match(held.headers.get("server-timing") ?? "", /src;desc=shed/);
   // Other isolates of the location see the pause through the edge cache.
   resetShedding();
-  assert.equal((await f.fetch(RANKING)).status, 503);
+  assert.equal((await crawl()).status, 503);
   assert.equal(f.requests.length, 2);
 
-  now += SHED_SECONDS * 1000;
+  // A person asks the Engine, which has room again.
   overloaded = false;
-  assert.equal((await f.fetch(RANKING)).status, 200);
+  const person = await f.fetch(RANKING, { "x-transit-record-deadline": String(now + 10_000) }, "GET", true);
+  assert.equal(person.status, 200);
   assert.equal(f.requests.length, 3);
+  assert.equal(at(f.requests, 2).headers.get("x-transit-crawler"), null);
+
+  now += SHED_SECONDS * 1000;
+  f.answers.clear();
+  assert.equal((await crawl()).status, 200);
+  assert.equal(f.requests.length, 4);
+  assert.equal(at(f.requests, 3).headers.get("x-transit-crawler"), "1");
+});
+
+test("a public caller is a crawler only when Cloudflare says so", async (t) => {
+  let full = true;
+  const f = fixture(t, () => full
+    ? Response.json({ message: "busy, try again" }, {
+      status: 503, headers: { "retry-after": "1", "x-transit-busy-reason": "full" },
+    })
+    : Response.json(ANSWER));
+  const verified = async () => {
+    const request = Object.assign(new Request(`https://data.yesid.dev${RANKING}`), {
+      cf: { verifiedBotCategory: "Search Engine Crawler" },
+    });
+    return worker.fetch(request, f.context());
+  };
+  assert.equal((await verified()).status, 503);
+  assert.equal(at(f.requests, 0).headers.get("x-transit-crawler"), "1");
+
+  // The verified crawler waits out the pause; a caller who only claims to be one asks as a person.
+  full = false;
+  const held = await verified();
+  assert.equal(held.headers.get("retry-after"), String(SHED_SECONDS));
+  assert.match(held.headers.get("server-timing") ?? "", /src;desc=shed/);
+  assert.equal(f.requests.length, 1);
+  assert.equal((await f.fetch(MEASURE, { "x-transit-crawler": "1" })).status, 200);
+  assert.equal(f.requests.length, 2);
+  assert.equal(at(f.requests, 1).headers.get("x-transit-crawler"), null);
+});
+
+test("during the pause a person asks the Engine when no kept answer can be read", async (t) => {
+  const f = fixture(t);
+  startShedding(f.cache, "https://data.yesid.dev", null);
+  assert.equal((await f.fetch(MEASURE)).status, 200);
+  assert.equal(f.requests.length, 1);
+
+  f.env.QUESTION_LAST_GOOD!.getWithMetadata = async () => { throw new Error("KV is down"); };
+  assert.equal((await f.fetch(RANKING)).status, 200);
+  assert.equal(f.requests.length, 2);
 });
 
 test("only the Engine's full line holds the location back", async (t) => {

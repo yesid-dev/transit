@@ -23,6 +23,20 @@ export function servedRequest() {
 }
 
 /**
+ * Whether the page being served goes to a crawler that Cloudflare itself verified. Its user agent
+ * alone proves nothing, so an unverified one counts as a person.
+ */
+export function servedToCrawler() {
+	const { cf } = (servedRequest() ?? {}) as {
+		cf?: { verifiedBotCategory?: unknown; botManagement?: { verifiedBot?: unknown } };
+	};
+	return (
+		cf?.botManagement?.verifiedBot === true ||
+		(typeof cf?.verifiedBotCategory === 'string' && cf.verifiedBotCategory.trim() !== '')
+	);
+}
+
+/**
  * What the proxy's Server-Timing says about one answer: where it came from, whether a cache held
  * it, and the engine's queue and query time. Unknown or malformed metrics are left out.
  */

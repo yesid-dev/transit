@@ -2,9 +2,10 @@ import { cacheMatch, scheduleCachePut } from "./answer-cache.ts";
 import type { EdgeCache, WaitUntil } from "./types.ts";
 
 /**
- * How long one Cloudflare location stops sending the Engine new questions after the
- * Engine says its line is full (`x-transit-busy-reason: full`): the waiting line was
- * full or a wait ran out. That is overload, and asking again at once only adds to it.
+ * How long one Cloudflare location stops sending the Engine the new questions of crawlers after
+ * the Engine says its line is full (`x-transit-busy-reason: full`): the waiting line was full or a
+ * wait ran out. That is overload, and a crawler can come back later. People keep asking: with
+ * everyone held back, one full answer turned away dozens of people whom the Engine had room for.
  */
 export const SHED_SECONDS = 5;
 

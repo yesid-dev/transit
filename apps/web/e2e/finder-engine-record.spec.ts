@@ -677,7 +677,9 @@ for (const locale of ['en', 'fr'] as const) {
 			await page.getByRole('combobox', { name: label, exact: true }).fill('24');
 			await page.getByRole('option', { name: /^24\b/ }).first().click();
 			await expect(page).toHaveURL(/route=24/);
-			await expect(page.locator('#stop-results a[href*="/stop/T6-HUB?"]')).toBeVisible();
+			// The table holds its phone and wide copies until it knows its width; one of them is hidden.
+			const hub = page.locator('#stop-results a[href*="/stop/T6-HUB?"]').filter({ visible: true });
+			await expect(hub).toHaveCount(1);
 			await expect(page.locator('#stop-results a[href*="/stop/pagination-stop-"]')).toHaveCount(0);
 			await page
 				.getByRole('button', { name: fr ? 'Effacer les filtres' : 'Clear filters' })
