@@ -9,12 +9,20 @@
     "ENGINE_ORIGIN": "",
     "ENGINE_CLEAN_ROOT": "s3://transit-clean",
     "ENGINE_CLEANING_VERSION": "14",
-    "ENGINE_CONCURRENCY": "2",
+    // The same places as the VM: three ordinary questions at a time and one heavy one.
+    "ENGINE_CONCURRENCY": "3",
     "ENGINE_QUERY_THREADS": "1",
-    "ENGINE_QUERY_MEMORY_MIB": "512",
+    "ENGINE_QUERY_MEMORY_MIB": "1536",
+    "ENGINE_HEAVY_CONCURRENCY": "1",
+    "ENGINE_HEAVY_QUERY_THREADS": "2",
+    "ENGINE_HEAVY_QUERY_MEMORY_MIB": "3072",
+    // A question that needs more than its memory continues on the container's disk, as on the VM.
+    "ENGINE_TEMP_DIR": "/tmp",
+    "ENGINE_MAX_TEMP_MIB": "2048",
     "ENGINE_PARTIALS_MAX_MIB": "32",
-    "ENGINE_QUEUE_SIZE": "16",
-    "ENGINE_QUEUE_WAIT_MS": "5000"
+    "ENGINE_QUEUE_SIZE": "48",
+    // Half the VM's wait, on purpose: reading from R2 needs more of the 45 s that a question has.
+    "ENGINE_QUEUE_WAIT_MS": "20000"
   },
   "secrets": {
     "required": [
@@ -29,7 +37,9 @@
       "class_name": "TransitEngine",
       "image": "./Dockerfile",
       "image_build_context": "../..",
-      "instance_type": "standard-1",
+      // Large for the crowd after the New Year video. Before: standard-1 with two places of 512 MiB,
+      // no heavy settings, and a line of 16 that waited 5 s. It costs money only while it runs.
+      "instance_type": "standard-4",
       "max_instances": 1
     }
   ],

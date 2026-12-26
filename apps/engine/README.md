@@ -92,7 +92,8 @@ bun run test
 Merging does not release the Engine. Both websites use it, so a release reaches
 visitors at once: check old and new code against the same requests in each storage
 mode first, and release the VM (`ops/linux/update-engine.sh`) and the backup
-Container (the `deploy-engine` workflow) from the same commit. The release script
+Container (the `deploy-engine` workflow) from the same commit. That workflow also
+starts the backup, asks it a question and prints how long both took. The release script
 also updates the Engine's systemd units that are already installed on the VM; a
 new unit has to be installed by hand once.
 
