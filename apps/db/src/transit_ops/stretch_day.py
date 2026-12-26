@@ -297,11 +297,11 @@ def day_paths(
         shape_of: dict[str, tuple[str, str]] = {}
         active_services: set[str] | None = None
         if tracker is not None:
-            service_plain: dict[str, str] = {}
+            assert normalizer is not None
             regular_rules: list[CalendarRule] = []
             for row in _member(zipped, "calendar.txt", provider):
                 raw_sid = str(row["service_id"])
-                service_plain[raw_sid] = tracker.strip(raw_sid)
+                tracker.strip(raw_sid)
                 start_d = row["start_date"]
                 end_d = row["end_date"]
                 assert isinstance(start_d, date) and isinstance(end_d, date)
@@ -311,14 +311,25 @@ def day_paths(
             exception_rules: list[CalendarException] = []
             for row in _member(zipped, "calendar_dates.txt", provider):
                 raw_sid = str(row["service_id"])
-                service_plain[raw_sid] = tracker.strip(raw_sid)
+                tracker.strip(raw_sid)
                 exc_d = row["service_date"]
                 exc_type = row["exception_type"]
                 assert isinstance(exc_d, date)
                 if exc_type in (1, 2):
                     exception_rules.append(CalendarException(raw_sid, exc_d, exc_type == 1))
+            active_prefixes: set[str] = set()
             if day is not None and (regular_rules or exception_rules):
                 active_services = active_services_on(day, regular_rules, exception_rules)
+                active_prefixes = {
+                    p for sid in active_services if (p := normalizer.prefix_of(sid)) is not None
+                }
+                if not active_prefixes:
+                    active_prefixes = {
+                        p
+                        for rule in regular_rules
+                        if rule.start_date <= day <= rule.end_date
+                        and (p := normalizer.prefix_of(rule.service_id)) is not None
+                    }
             for row in _member(zipped, "routes.txt", provider):
                 raw_rid = str(row["route_id"])
                 plain_rid = tracker.strip(raw_rid)
@@ -335,7 +346,7 @@ def day_paths(
                 plain_trip = tracker.strip(raw_trip)
                 tracker.strip(str(row["route_id"]))
                 raw_sid = str(row["service_id"])
-                service_plain.setdefault(raw_sid, tracker.strip(raw_sid))
+                tracker.strip(raw_sid)
                 raw_shape = row.get("shape_id")
                 plain_shape = tracker.strip(str(raw_shape)) if raw_shape else None
                 trip_entries.append((raw_trip, plain_trip, raw_sid))
@@ -347,29 +358,25 @@ def day_paths(
                     raw_s = shape_intern.setdefault(str(raw_shape), str(raw_shape))
                     plain_s = shape_intern.setdefault(plain_shape, plain_shape)
                     shape_of[plain_trip] = (plain_s, raw_s)
-            check_active_overlaps(regular_rules, exception_rules, trip_entries, service_plain)
+            check_active_overlaps(regular_rules, exception_rules, trip_entries)
             for row in _member(zipped, "stops.txt", provider):
                 raw_stop = str(row["stop_id"])
                 plain_stop = tracker.strip(raw_stop)
                 raw_parent = row.get("parent_station")
-                plain_parent = (
-                    tracker.strip(raw_parent) if isinstance(raw_parent, str) else None
-                )
+                if isinstance(raw_parent, str):
+                    tracker.strip(raw_parent)
                 loc = row.get("location_type")
                 lat, lon = row["stop_lat"], row["stop_lon"]
-                code = row.get("stop_code")
-                name = row.get("stop_name")
                 kept = tracker.keep_stop(
                     raw_stop,
                     plain_stop,
                     location_type=loc if isinstance(loc, int) else None,
-                    parent_station=plain_parent,
                     lat=lat if isinstance(lat, float) else None,
                     lon=lon if isinstance(lon, float) else None,
-                    stop_code=code if isinstance(code, str) else None,
-                    stop_name=name if isinstance(name, str) else None,
                 )
-                if kept and (sidx := stop_index.get(plain_stop)) is not None:
+                if (sidx := stop_index.get(plain_stop)) is not None and (
+                    normalizer.prefix_of(raw_stop) in active_prefixes or kept
+                ):
                     stop_lats[sidx] = lat if isinstance(lat, float) else math.nan
                     stop_lons[sidx] = lon if isinstance(lon, float) else math.nan
             selected_raw_shapes = {raw_s for _, raw_s in shape_of.values()}

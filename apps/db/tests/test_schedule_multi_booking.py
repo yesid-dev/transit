@@ -6,6 +6,9 @@ import csv
 import hashlib
 import io
 import logging
+import sqlite3
+from concurrent.futures import Future
+from contextlib import closing
 from datetime import UTC, date, datetime
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -19,10 +22,11 @@ from transit_ops.clean_day_output import write_clean_day
 from transit_ops.clean_day_realtime import DayCapture
 from transit_ops.edition_in_force import Edition
 from transit_ops.feed_validation import realtime_schedule
-from transit_ops.live.trip_schedule import SCHEDULE_ERRORS, build_days
+from transit_ops.ingestion.storage import LocalBronzeStorage
+from transit_ops.live.trip_schedule import SCHEDULE_ERRORS, LiveTripSchedule, build_days
 from transit_ops.providers.schedule import InvalidScheduleEdition
 from transit_ops.providers.schedule_archive import ArchiveScheduleContext
-from transit_ops.stretch_day import build_from_clean_dir
+from transit_ops.stretch_day import build_from_clean_dir, day_paths
 
 PATTERN = "^[A-Z]{3,6}[0-9]{2}"
 ZONE = ZoneInfo("America/Toronto")
@@ -201,7 +205,8 @@ def test_two_consecutive_periods_are_accepted_and_isolated_by_date(
         assert set(built[JANV_DAY].trips) == {"12E_T1"}  # type: ignore[union-attr]
         assert set(built[HOLIDAY_DAY].trips) == {"12E_D1"}  # type: ignore[union-attr]
         assert set(built[SUNDAY_DAY].trips) == {"12E_D1"}  # type: ignore[union-attr]
-        assert dict(built[OCTO_DAY].route_types) == {"12E": 3, "99N": 3}  # type: ignore[union-attr]
+        assert dict(built[OCTO_DAY].route_types) == {"12E": 3}  # type: ignore[union-attr]
+        assert dict(built[JANV_DAY].route_types) == {"12E": 3, "99N": 3}  # type: ignore[union-attr]
     finally:
         for ds in built.values():
             if ds is not None:
@@ -247,44 +252,164 @@ def test_shared_stop_within_tolerance_collapses_to_one_stop(tmp_path: Path) -> N
     assert set(stop_ids) == {"ST1", "41001", "41002", "41003"}
 
 
-# 3. A changed stop position (and other differing stop/route collisions) stays refused
+# 3. Period in force wins for renamed line, changed wheelchair, and moved stop (> 100 m)
 
 
-def test_changed_stop_position_refuses_edition_across_readers(
+def test_period_in_force_wins_for_renamed_line_wheelchair_and_moved_stop(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    # Stop 41001 moves ~550 m between bookings -> different stop, must refuse.
+    # Line 31S renames Henri-Bourassa -> Cartier, stop CP46753 flips wheelchair 2 -> 1 and
+    # renames, and stop 41001 moves ~556 m between OCTO26 and JANV27 (logged, not refused).
     raw_zip = _zip_from_tables(
+        _two_period_tables(
+            routes=(
+                "route_id,agency_id,route_short_name,route_long_name,route_type\n"
+                "OCTO2631S,EX,31,Metro Henri-Bourassa,3\n"
+                "JANV2731S,EX,31,Metro Cartier,3\n"
+                "JANV27331S,EX,331,Metro Henri-Bourassa,3\n"
+            ),
+            stops=(
+                "stop_id,stop_code,stop_name,stop_lat,stop_lon,location_type,parent_station,"
+                "wheelchair_boarding\n"
+                "OCTO2641001,41001,Arret A,45.551000,-73.701000,0,,1\n"
+                "OCTO26CP46753,46753,Station REM Ancien,45.560000,-73.710000,0,,2\n"
+                "JANV2741001,41001,Arret A,45.556000,-73.701000,0,,1\n"
+                "JANV27CP46753,46753,Station REM Quai 7,45.560140,-73.710200,0,,1\n"
+            ),
+            trips=(
+                "route_id,service_id,trip_id,trip_headsign,direction_id,shape_id\n"
+                "OCTO2631S,OCTO26SEM,OCTO2631S_T1,Henri-Bourassa,0,OCTO2612E1\n"
+                "JANV2731S,JANV27SEM,JANV2731S_T1,Cartier,0,JANV2712E1\n"
+                "JANV27331S,JANV27SEM,JANV27331S_T1,Henri-Bourassa,0,JANV2799N1\n"
+            ),
+            stop_times=(
+                "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n"
+                "OCTO2631S_T1,08:00:00,08:00:00,OCTO2641001,1\n"
+                "OCTO2631S_T1,08:10:00,08:10:00,OCTO26CP46753,2\n"
+                "JANV2731S_T1,08:05:00,08:05:00,JANV2741001,1\n"
+                "JANV2731S_T1,08:15:00,08:15:00,JANV27CP46753,2\n"
+                "JANV27331S_T1,08:20:00,08:20:00,JANV2741001,1\n"
+                "JANV27331S_T1,08:30:00,08:30:00,JANV27CP46753,2\n"
+            ),
+        )
+    )
+    with caplog.at_level(logging.INFO):
+        ctx = _context(raw_zip, [OCTO_DAY, JANV_DAY])
+    assert any("moved" in rec.message and "41001" in rec.message for rec in caplog.records)
+
+    # OCTO_DAY sees OCTO26 coordinates, name, wheelchair, and line long_name / headsign.
+    octo_moved = ctx.stop(OCTO_DAY, "41001")
+    janv_moved = ctx.stop(JANV_DAY, "41001")
+    assert octo_moved is not None and janv_moved is not None
+    assert (octo_moved.lat, octo_moved.lon) == (45.551, -73.701)
+    assert (janv_moved.lat, janv_moved.lon) == (45.556, -73.701)
+
+    octo_rem = ctx.stop(OCTO_DAY, "CP46753")
+    janv_rem = ctx.stop(JANV_DAY, "CP46753")
+    assert octo_rem is not None and janv_rem is not None
+    assert octo_rem.wheelchair_boarding == 2
+    assert janv_rem.wheelchair_boarding == 1
+
+    octo_idx = ctx.search_index(OCTO_DAY)
+    janv_idx = ctx.search_index(JANV_DAY)
+    assert {r["id"]: r["long"] for r in octo_idx["routes"]} == {"31S": "Metro Henri-Bourassa"}
+    assert {r["id"]: r["long"] for r in janv_idx["routes"]} == {
+        "31S": "Metro Cartier",
+        "331S": "Metro Henri-Bourassa",
+    }
+    assert [b["headsign"] for b in octo_idx["route_directions"]["31S"]] == ["Henri-Bourassa"]
+    assert [b["headsign"] for b in janv_idx["route_directions"]["31S"]] == ["Cartier"]
+    octo_stops = {s["id"]: s for s in octo_idx["stops"]}
+    janv_stops = {s["id"]: s for s in janv_idx["stops"]}
+    assert octo_stops["CP46753"]["name"] == "Station REM Ancien"
+    assert octo_stops["CP46753"]["wheelchair_boarding"] == "no"
+    assert janv_stops["CP46753"]["name"] == "Station REM Quai 7"
+    assert janv_stops["CP46753"]["wheelchair_boarding"] == "yes"
+    assert (octo_stops["41001"]["lat"], octo_stops["41001"]["lon"]) == (45.551, -73.701)
+    assert (janv_stops["41001"]["lat"], janv_stops["41001"]["lon"]) == (45.556, -73.701)
+
+    # Live side picks each day's period routes and accepts the > 100 m move.
+    manifest = _load_manifest(tmp_path, PATTERN)
+    zip_path = tmp_path / "moved_stop.zip"
+    zip_path.write_bytes(raw_zip)
+    built = build_days(zip_path, tmp_path / "moved.sqlite", manifest, [OCTO_DAY, JANV_DAY])
+    try:
+        assert built[OCTO_DAY] is not None and built[JANV_DAY] is not None
+        assert dict(built[OCTO_DAY].route_types) == {"31S": 3}
+        assert dict(built[JANV_DAY].route_types) == {"31S": 3, "331S": 3}
+        assert built[OCTO_DAY].trips["31S_T1"].headsign == "Henri-Bourassa"
+        assert built[JANV_DAY].trips["31S_T1"].headsign == "Cartier"
+    finally:
+        for ds in built.values():
+            if ds is not None:
+                ds.close()
+
+    # Stretch day_paths picks each day's own stop coordinates.
+    raw_sha = hashlib.sha256(raw_zip).hexdigest()
+    edition = Edition("schedule.zip", raw_sha)
+    for service_day, expected_lat in ((OCTO_DAY, 45.551), (JANV_DAY, 45.556)):
+        schedules, _ = load_contexts(
+            manifest, service_day, {date(2026, 12, 1): (edition,)}, lambda _: raw_zip
+        )
+        t1 = datetime(service_day.year, service_day.month, service_day.day, 13, 6, tzinfo=UTC)
+        vp = _vp_pb(int(t1.timestamp()), "31S_T1", "31S", "41001").replace(
+            b"20261207", service_day.strftime("%Y%m%d").encode()
+        )
+        cleaned = clean_from_inputs(
+            manifest,
+            service_day,
+            schedules,
+            [DayCapture("vehicle_positions", "vehicle_positions", t1, "vp.pb", vp)],
+        )
+        staged = write_clean_day(cleaned, tmp_path / f"clean_move_{service_day}")
+        stretch_tmp = tmp_path / f"stretch_move_{service_day}"
+        stretch_tmp.mkdir()
+        paths = day_paths(
+            staged,
+            raw_zip,
+            "fixture_prefix",
+            stretch_tmp,
+            schedule_id_prefix_pattern=PATTERN,
+            day=service_day,
+        )
+        assert paths["31S_T1"].stops[0].lat == expected_lat
+
+
+def test_clash_inside_one_period_stays_refused(tmp_path: Path) -> None:
+    # Duplicate raw stop_id inside OCTO26 must stay refused across all readers.
+    dup_stop_zip = _zip_from_tables(
         _two_period_tables(
             stops=(
                 "stop_id,stop_code,stop_name,stop_lat,stop_lon,location_type,parent_station\n"
                 "OCTO26ST1,1000,Station,45.550000,-73.700000,1,\n"
                 "OCTO2641001,41001,Arret A,45.551000,-73.701000,0,OCTO26ST1\n"
+                "OCTO2641001,41001,Arret A Bis,45.556000,-73.701000,0,OCTO26ST1\n"
                 "OCTO2641002,41002,Arret B,45.560000,-73.710000,0,\n"
                 "JANV27ST1,1000,Station,45.550009,-73.700002,1,\n"
-                "JANV2741001,41001,Arret A,45.556000,-73.701000,0,JANV27ST1\n"
+                "JANV2741001,41001,Arret A,45.551009,-73.701002,0,JANV27ST1\n"
                 "JANV2741002,41002,Arret B,45.560009,-73.710002,0,\n"
                 "JANV2741003,41003,Arret C,45.570000,-73.720000,0,\n"
             )
         )
     )
     with pytest.raises(InvalidScheduleEdition) as caught:
-        _context(raw_zip, [OCTO_DAY, JANV_DAY])
-    assert caught.value.reason == "stop_id_prefix_conflict"
+        _context(dup_stop_zip, [OCTO_DAY, JANV_DAY])
+    assert caught.value.reason == "duplicate_stop_ids"
 
     manifest = _load_manifest(tmp_path, PATTERN)
-    zip_path = tmp_path / "moved_stop.zip"
-    zip_path.write_bytes(raw_zip)
-    with pytest.raises(SCHEDULE_ERRORS, match="apart"):
-        build_days(zip_path, tmp_path / "moved.sqlite", manifest, [OCTO_DAY])
+    zip_path = tmp_path / "dup_stop.zip"
+    zip_path.write_bytes(dup_stop_zip)
+    with pytest.raises(SCHEDULE_ERRORS, match="Duplicate static stop ID"):
+        build_days(zip_path, tmp_path / "dup_stop.sqlite", manifest, [OCTO_DAY])
 
-    out_dir = tmp_path / "rt_out"
+    out_dir = tmp_path / "rt_dup_stop"
     out_dir.mkdir()
-    with caplog.at_level(logging.WARNING):
-        fallback = realtime_schedule(
+    assert (
+        realtime_schedule(
             zip_path, out_dir, schedule_id_prefix_pattern=PATTERN, provider_id="fixture_prefix"
         )
-    assert fallback == zip_path
+        == zip_path
+    )
 
 
 @pytest.mark.parametrize(
@@ -307,16 +432,12 @@ def test_changed_stop_position_refuses_edition_across_readers(
             "route_id_prefix_conflict",
         ),
         (
-            "stops",
-            "stop_id,stop_code,stop_name,stop_lat,stop_lon,location_type,parent_station\n"
-            "OCTO26ST1,1000,Station,45.550000,-73.700000,1,\n"
-            "OCTO2641001,41001,Arret A,45.551000,-73.701000,0,OCTO26ST1\n"
-            "OCTO2641002,41002,Arret B,45.560000,-73.710000,0,\n"
-            "JANV27ST1,1000,Station,45.550000,-73.700000,0,\n"
-            "JANV2741001,41001,Arret A,45.551000,-73.701000,0,JANV27ST1\n"
-            "JANV2741002,41002,Arret B,45.560000,-73.710000,0,\n"
-            "JANV2741003,41003,Arret C,45.570000,-73.720000,0,\n",
-            "stop_id_prefix_conflict",
+            "routes",
+            "route_id,agency_id,route_short_name,route_long_name,route_type\n"
+            "OCTO2612E,EX,12,Est,3\n"
+            "OCTO2612E,EX,12,Est,3\n"
+            "JANV2799N,EX,99,Nord,3\n",
+            "duplicate_route_ids",
         ),
         (
             "stops",
@@ -324,8 +445,8 @@ def test_changed_stop_position_refuses_edition_across_readers(
             "OCTO26ST1,1000,Station,45.550000,-73.700000,1,\n"
             "OCTO2641001,41001,Arret A,45.551000,-73.701000,0,OCTO26ST1\n"
             "OCTO2641002,41002,Arret B,45.560000,-73.710000,0,\n"
-            "JANV27ST1,1000,Station,45.550000,-73.700000,1,\n"
-            "JANV2741001,41001,Arret A,45.551000,-73.701000,0,\n"
+            "JANV27ST1,1000,Station,45.550000,-73.700000,0,\n"
+            "JANV2741001,41001,Arret A,45.551000,-73.701000,0,JANV27ST1\n"
             "JANV2741002,41002,Arret B,45.560000,-73.710000,0,\n"
             "JANV2741003,41003,Arret C,45.570000,-73.720000,0,\n",
             "stop_id_prefix_conflict",
@@ -442,8 +563,6 @@ def test_same_plain_trip_id_in_both_periods_keeps_each_periods_times_and_shape(
         assert stretch.facts.trips_without_shape == 0
         assert stretch.facts.placed > 0
         # Verify day_paths picked the active booking's own shape (3 pts in OCTO26, 2 in JANV27).
-        from transit_ops.stretch_day import day_paths
-
         paths = day_paths(
             staged,
             raw_zip,
@@ -454,6 +573,84 @@ def test_same_plain_trip_id_in_both_periods_keeps_each_periods_times_and_shape(
         )
         assert paths["12E_T1"].shape_id == "12E1"
         assert len(paths["12E_T1"].shape) == expected_points
+
+
+def test_after_midnight_stop_times_resolve_to_prior_period_on_changeover_night(
+    tmp_path: Path,
+) -> None:
+    # OCTO26 runs an overnight trip on 2027-01-08 (24:30..25:10 = 00:30..01:10 on Jan 9).
+    # JANV27 runs the same plain trip_id on 2027-01-09 at 06:00..06:15 with a moved stop.
+    raw_zip = _zip_from_tables(
+        _two_period_tables(
+            stops=(
+                "stop_id,stop_code,stop_name,stop_lat,stop_lon,location_type,parent_station\n"
+                "OCTO2641001,41001,Arret A,45.551000,-73.701000,0,\n"
+                "OCTO2641002,41002,Arret B,45.560000,-73.710000,0,\n"
+                "JANV2741001,41001,Arret A,45.556000,-73.701000,0,\n"
+                "JANV2741002,41002,Arret B,45.560000,-73.710000,0,\n"
+            ),
+            trips=(
+                "route_id,service_id,trip_id,trip_headsign,direction_id,shape_id\n"
+                "OCTO2612E,OCTO26SEM,OCTO2612E_NIGHT,Est,0,OCTO2612E1\n"
+                "JANV2712E,JANV27SAM,JANV2712E_NIGHT,Est,0,JANV2712E1\n"
+            ),
+            stop_times=(
+                "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n"
+                "OCTO2612E_NIGHT,24:30:00,24:30:00,OCTO2641001,1\n"
+                "OCTO2612E_NIGHT,25:10:00,25:10:00,OCTO2641002,2\n"
+                "JANV2712E_NIGHT,06:00:00,06:00:00,JANV2741001,1\n"
+                "JANV2712E_NIGHT,06:15:00,06:15:00,JANV2741002,2\n"
+            ),
+        )
+    )
+    ctx = _context(raw_zip, [OCTO_DAY, JANV_SAT])
+    octo_t = ctx.trip(OCTO_DAY, "12E_NIGHT")
+    janv_t = ctx.trip(JANV_SAT, "12E_NIGHT")
+    assert octo_t is not None and janv_t is not None
+    assert (octo_t.first_departure_s, octo_t.last_arrival_s) == (24 * 3600 + 1800, 25 * 3600 + 600)
+    assert (janv_t.first_departure_s, janv_t.last_arrival_s) == (6 * 3600, 6 * 3600 + 900)
+
+    # Clean day for 2027-01-08 attributes a 00:35 EST (05:35 UTC on Jan 9) reading to 2027-01-08.
+    manifest = _load_manifest(tmp_path, PATTERN)
+    raw_sha = hashlib.sha256(raw_zip).hexdigest()
+    edition = Edition("schedule.zip", raw_sha)
+    schedules, _ = load_contexts(
+        manifest, OCTO_DAY, {date(2026, 12, 1): (edition,)}, lambda _: raw_zip
+    )
+    after_midnight = datetime(2027, 1, 9, 5, 35, tzinfo=UTC)  # 00:35 EST on Jan 9
+    vp = _vp_pb(int(after_midnight.timestamp()), "12E_NIGHT", "12E", "41001").replace(
+        b"20261207", b"20270108"
+    )
+    cleaned = clean_from_inputs(
+        manifest,
+        OCTO_DAY,
+        schedules,
+        [DayCapture("vehicle_positions", "vehicle_positions", after_midnight, "vp.pb", vp)],
+    )
+    assert cleaned.trips["12E_NIGHT"].first_capture == after_midnight
+    expected_start = int(datetime(2027, 1, 9, 5, 30, tzinfo=UTC).timestamp())
+    assert cleaned.trips["12E_NIGHT"].start == expected_start
+
+    # Live schedule spanning the changeover night keeps each day's stop times separate.
+    zip_path = tmp_path / "changeover.zip"
+    zip_path.write_bytes(raw_zip)
+    built = build_days(
+        zip_path, tmp_path / "changeover.sqlite", manifest, [JANV_SAT, OCTO_DAY, date(2027, 1, 7)]
+    )
+    try:
+        assert built[OCTO_DAY] is not None and built[JANV_SAT] is not None
+        assert [s[3] for s in built[OCTO_DAY].stops(["12E_NIGHT"])["12E_NIGHT"]] == [
+            24 * 3600 + 1800,
+            25 * 3600 + 600,
+        ]
+        assert [s[3] for s in built[JANV_SAT].stops(["12E_NIGHT"])["12E_NIGHT"]] == [
+            6 * 3600,
+            6 * 3600 + 900,
+        ]
+    finally:
+        for ds in built.values():
+            if ds is not None:
+                ds.close()
 
 
 # 5. A date on which both periods run stays refused
@@ -482,8 +679,8 @@ def test_overlapping_date_with_same_plain_trip_id_refuses_edition(tmp_path: Path
     assert fallback == zip_path
 
 
-def test_overlapping_date_with_same_plain_service_id_refuses_edition() -> None:
-    # Even when trip IDs differ, OCTO26SEM and JANV27SEM both active on 2027-01-08 must refuse.
+def test_overlapping_date_with_distinct_trip_ids_is_accepted() -> None:
+    # No reader uses plain service_id; distinct trip_ids on the same date remain usable.
     raw_zip = _zip_from_tables(
         _two_period_tables(
             octo_end="20270108",
@@ -502,9 +699,84 @@ def test_overlapping_date_with_same_plain_service_id_refuses_edition() -> None:
             ),
         )
     )
-    with pytest.raises(InvalidScheduleEdition) as caught:
-        _context(raw_zip, [OCTO_DAY])
-    assert caught.value.reason == "service_id_prefix_conflict"
+    ctx = _context(raw_zip, [OCTO_DAY])
+    assert ctx.days[OCTO_DAY].trip_ids == frozenset({"12E_A", "12E_B"})
+
+
+class _ImmediateExecutor:
+    def submit(self, fn, *args, **kwargs):
+        fut: Future = Future()
+        try:
+            fut.set_result(fn(*args, **kwargs))
+        except BaseException as exc:
+            fut.set_exception(exc)
+        return fut
+
+
+def test_live_trip_schedule_returns_empty_when_newest_edition_is_refused(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    manifest = _load_manifest(tmp_path, PATTERN)
+    good_zip = _zip_from_tables(_two_period_tables())
+    bad_zip = _zip_from_tables(_two_period_tables(octo_end="20270108", janv_start="20270108"))
+    raw_root = tmp_path / "raw"
+    endpoint = next(
+        ep for ep, feed in manifest.endpoints.items() if feed.feed_kind.value == "static_schedule"
+    )
+    for stamp_day, stamp_ts, payload in (
+        ("2026-12-05", "20261205T061700000000Z", good_zip),
+        ("2026-12-26", "20261226T061700000000Z", bad_zip),
+    ):
+        digest = hashlib.sha256(payload).hexdigest()[:12]
+        dest = (
+            raw_root
+            / manifest.id
+            / endpoint
+            / f"ingested_at_utc={stamp_day}"
+            / f"{stamp_ts}__{digest}__gtfs.zip"
+        )
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(payload)
+
+    workspace = tmp_path / "work"
+    workspace.mkdir()
+    live = LiveTripSchedule(
+        manifest,
+        LocalBronzeStorage("local", raw_root),
+        "",
+        _ImmediateExecutor(),  # type: ignore[arg-type]
+        workspace,
+    )
+    try:
+        with caplog.at_level(logging.WARNING):
+            days = live.at(datetime(2026, 12, 26, 15, 0, tzinfo=UTC), wait=True)
+        assert days[date(2026, 12, 26)] is None
+        assert any(
+            "Live trip schedule edition unavailable" in rec.message for rec in caplog.records
+        )
+    finally:
+        live.close()
+
+
+def test_unprefixed_live_schedule_uses_five_column_stops_and_no_active_services(
+    tmp_path: Path,
+) -> None:
+    manifest = _load_manifest(tmp_path, None)
+    raw_zip = _zip_from_tables(_two_period_tables())
+    zip_path = tmp_path / "plain.zip"
+    zip_path.write_bytes(raw_zip)
+    db_path = tmp_path / "plain.sqlite"
+    built = build_days(zip_path, db_path, manifest, [OCTO_DAY, JANV_DAY])
+    try:
+        assert built[OCTO_DAY] is not None
+        assert built[OCTO_DAY].active_services is None
+        with closing(sqlite3.connect(db_path)) as conn:
+            cols = [row[1] for row in conn.execute("PRAGMA table_info(stops)").fetchall()]
+        assert cols == ["trip", "seq", "stop", "arrival", "departure"]
+    finally:
+        for ds in built.values():
+            if ds is not None:
+                ds.close()
 
 
 def test_overlapping_date_via_calendar_dates_addition_refuses_edition() -> None:

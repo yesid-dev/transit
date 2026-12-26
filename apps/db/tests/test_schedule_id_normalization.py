@@ -487,7 +487,7 @@ def test_partial_shapes_and_overlapping_calendar_dates_only_services_fail_closed
             schedule_id_prefix_pattern="^[A-Z]{3,6}[0-9]{2}",
         )
 
-    # Overlapping calendar_dates.txt-only service_id active on the same date must fail closed.
+    # Overlapping calendar_dates-only trips sharing a plain trip_id on one date fail closed.
     buf_cal = io.BytesIO()
     with (
         ZipFile(io.BytesIO(_gtfs_zip("OCTO26"))) as src,
@@ -497,9 +497,19 @@ def test_partial_shapes_and_overlapping_calendar_dates_only_services_fail_closed
             content = src.read(info).decode("utf-8")
             if info.filename == "calendar_dates.txt":
                 content += "OCTO26HOL,20261226,1\nJANV27HOL,20261226,1\n"
+            elif info.filename == "trips.txt":
+                content += (
+                    "OCTO2612E,OCTO26HOL,OCTO2612E_HOL,Est,0,OCTO2612E1\n"
+                    "OCTO2612E,JANV27HOL,JANV2712E_HOL,Est,0,OCTO2612E1\n"
+                )
+            elif info.filename == "stop_times.txt":
+                content += (
+                    "OCTO2612E_HOL,09:00:00,09:00:00,OCTO2641001,1\n"
+                    "JANV2712E_HOL,09:00:00,09:00:00,OCTO2641001,1\n"
+                )
             dst.writestr(info.filename, content)
     cal_zip = buf_cal.getvalue()
-    with pytest.raises(InvalidScheduleEdition, match="service_id_prefix_conflict"):
+    with pytest.raises(InvalidScheduleEdition, match="trip_id_prefix_conflict"):
         ArchiveScheduleContext(
             provider_id="fixture_prefix",
             dataset_version_id=1,

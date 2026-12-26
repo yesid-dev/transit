@@ -292,6 +292,37 @@ def test_transition_edition_keeps_the_first_row_of_a_repeated_route() -> None:
     ]
 
 
+def test_transition_edition_accepts_changed_route_short_name(tmp_path: Path) -> None:
+    # Real GO transition files can change route_short_name (e.g. BR -> Barrie) with same route_type.
+    archive = _go_zip(
+        routes=(
+            "route_id,agency_id,route_short_name,route_long_name,route_type\n"
+            f"{OLD}LW,GO,LW,Lakeshore West,2\n"
+            f"{OLD}BR,GO,BR,Barrie,2\n"
+            f"{NEW}LW,GO,LW,Lakeshore West,2\n"
+            f"{NEW}BR,GO,Barrie,Barrie,2\n"
+        )
+    )
+    context = _context(archive, [OLD_DAY, NEW_DAY])
+    assert dict(context.route_types) == {"BR": 2, "LW": 2}
+    assert [(row["id"], row["short"]) for row in context.search_routes] == [
+        ("BR", "BR"),
+        ("LW", "LW"),
+    ]
+
+    manifest = _manifest(tmp_path)
+    source = tmp_path / "go_short_change.zip"
+    source.write_bytes(archive)
+    built = build_days(source, tmp_path / "go.sqlite", manifest, [OLD_DAY, NEW_DAY])
+    try:
+        assert built[OLD_DAY] is not None and built[NEW_DAY] is not None
+        assert dict(built[NEW_DAY].route_types) == {"BR": 2, "LW": 2}
+    finally:
+        for ds in built.values():
+            if ds is not None:
+                ds.close()
+
+
 def test_routes_that_strip_alike_must_agree_on_route_type() -> None:
     archive = _go_zip(
         routes=(
