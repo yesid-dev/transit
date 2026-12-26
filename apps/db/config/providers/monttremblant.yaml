@@ -3,8 +3,7 @@
 # (dataset=tcmt6w8qbuxm). Zenbus static and realtime join on every audited trip, route and
 # stop (2/2 vehicle trips, 2/2 trip updates and 120/120 stop updates on the first poll).
 # The City wrote by email on 2026-12-21 that its GTFS data is public and that no permission is
-# needed to use it; the project owner accepted this on 2026-12-24. Keep stage: capturing
-# until scheduled public promotion.
+# needed to use it; the project owner accepted this on 2026-12-24.
 # Realtime polls every 60 s: the 30 s phase slots are almost all taken by other providers.
 
 declaration: 2
@@ -18,7 +17,7 @@ default_locale: fr
 feed_languages: [fr]
 website: https://www.villedemont-tremblant.qc.ca/citoyens/transport/bus-mont-tremblant
 currency: CAD
-stage: capturing
+stage: public
 capture_enabled: true
 clean_days_from: "2026-12-19"
 licence:

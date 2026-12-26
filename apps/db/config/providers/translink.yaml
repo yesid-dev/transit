@@ -21,7 +21,7 @@ default_locale: en
 feed_languages: [en]
 website: https://www.translink.ca/
 currency: CAD
-stage: capturing
+stage: public
 capture_enabled: true
 clean_days_from: "2026-12-19"
 rate_limit_groups:
@@ -33,31 +33,32 @@ quiet_hours: {start_local: "02:00", end_local: "04:00"}
 # missed trip-updates poll (600 s apart) is a real capture gap.
 max_gap_seconds: 360
 licence:
-  name: TransLink Open API Terms of Use
+  name: TransLink Open API and GTFS Static Data Terms of Use
   terms_url: https://www.translink.ca/about-us/doing-business-with-translink/app-developer-resources/terms-of-use
   review: accepted
 download_licence:
-  checked_on: "2026-12-18"
+  checked_on: "2026-12-26"
   name:
-    en: "TransLink Open API Terms of Use"
-    fr: "Conditions d'utilisation de l'API ouverte de TransLink"
+    en: "TransLink Open API and GTFS Static Data Terms of Use"
+    fr: "Conditions d’utilisation de l’API ouverte et des données GTFS statiques de TransLink"
   attribution:
-    en: "Some of the data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service."
-    fr: "Some of the data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service."
+    en: "Some of the data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service. Route and arrival data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service."
+    fr: "Some of the data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service. Route and arrival data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service."
   url:
     en: https://www.translink.ca/about-us/doing-business-with-translink/app-developer-resources/terms-of-use
     fr: https://www.translink.ca/about-us/doing-business-with-translink/app-developer-resources/terms-of-use
   limits:
-    en: "TransLink grants a limited, revocable and non-exclusive licence to use, reproduce and redistribute the data, keeps all rights in it, and may end the licence on ten days' written notice. The data is provided as is, without warranty. The terms require the disclaimer above to be displayed prominently and bar any use of TransLink's domain name, trade-marks or official marks."
-    fr: "TransLink accorde une licence limitée, révocable et non exclusive d'utilisation, de reproduction et de redistribution des données, conserve tous ses droits sur celles-ci et peut y mettre fin moyennant un préavis écrit de dix jours. Les données sont fournies telles quelles, sans garantie. Les conditions exigent que l'avis ci-dessus soit affiché bien en vue et interdisent tout usage du nom de domaine, des marques de commerce et des marques officielles de TransLink."
+    en: "TransLink grants a limited, revocable and non-exclusive licence to use, reproduce and redistribute its Open API and GTFS Static data, keeps all rights in it, and may end the API licence on ten days' written notice. Anyone reusing the data must contact TransLink and provide information identifying themselves, who will use the data, where it will be distributed and whether the use is commercial or non-commercial. TransLink may impose conditions or restrictions. The data is provided as is, without warranty, and users agree to indemnify, defend and hold harmless TransLink and its officers, directors, employees and agents against all claims and liabilities arising from its use or distribution. The terms require both notices above to be displayed prominently at all times and bar any use of TransLink's domain name, trade-marks or official marks."
+    fr: "TransLink accorde une licence limitée, révocable et non exclusive d’utilisation, de reproduction et de redistribution des données de son API ouverte et de ses horaires GTFS statiques, conserve tous ses droits sur celles-ci et peut mettre fin à la licence de l’API moyennant un préavis écrit de dix jours. Toute personne qui réutilise les données doit communiquer avec TransLink afin de s’identifier et d’indiquer qui utilisera les données, où elles seront distribuées et si l’usage est commercial ou non commercial. TransLink peut imposer des conditions ou des restrictions. Les données sont fournies telles quelles, sans garantie, et les utilisateurs s’engagent à indemniser, défendre et dégager de toute responsabilité TransLink ainsi que ses dirigeants, administrateurs, employés et mandataires contre toute réclamation ou responsabilité découlant de leur utilisation ou distribution. Les conditions exigent que les deux avis ci-dessus soient affichés bien en vue en tout temps et interdisent tout usage du nom de domaine, des marques de commerce et des marques officielles de TransLink."
   non_endorsement:
     en: "transitstats.ca is independent of TransLink. TransLink does not sponsor or endorse transitstats.ca."
     fr: "transitstats.ca est indépendant de TransLink. TransLink ne commandite ni n'approuve transitstats.ca."
   source: {en: "TransLink", fr: "de TransLink"}
-# The terms prescribe this exact English wording as the disclaimer, so it stays in English in both locales.
+# Both terms pages prescribe exact English wording (live Open API disclaimer and GTFS Static
+# Data legend), so both stay verbatim in English in both locales.
 attribution:
-  en: "Some of the data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service."
-  fr: "Some of the data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service."
+  en: "Some of the data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service. Route and arrival data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service."
+  fr: "Some of the data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service. Route and arrival data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service."
 reading_population: vehicle_evidence
 # Vehicle GPS lag measured 2026-12-23: p50 26 s, p90 74 s (header p50 1 s).
 live_source_lag_seconds: 60
