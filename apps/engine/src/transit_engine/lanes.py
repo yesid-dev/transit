@@ -34,7 +34,10 @@ class QueryTiming:
 
 @dataclass(eq=False)
 class Ticket:
-    """One question's place in line. A person who joins a crawler's question makes it a person's."""
+    """One question's place in line.
+
+    A person who joins a crawler's question makes it a person's, and so it stays if they leave.
+    """
 
     crawler: bool = False
     withdrawn: bool = False
@@ -75,12 +78,16 @@ class QueryLane:
     def waiting(self) -> int:
         return len(self._people) + len(self._crawlers)
 
+    @property
+    def people_waiting(self) -> int:
+        return len(self._people)
+
     def is_full(self) -> bool:
         return self.running >= self.concurrency
 
     def is_busy(self) -> bool:
         """Whether warm-up has to stay out: no place is free, or a person waits for one."""
-        return self.is_full() or len(self._people) > 0
+        return self.is_full() or self.people_waiting > 0
 
     def _has_place_for(self, ticket: Ticket) -> bool:
         kept_for_people = 1 if ticket.crawler and self.concurrency > 1 else 0

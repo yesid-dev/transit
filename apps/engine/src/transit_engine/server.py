@@ -324,7 +324,7 @@ class Engine:
     def _warm_refusal_reason(self, lane: QueryLane) -> str | None:
         if lane.is_busy():
             return "lane_busy"
-        # Do not start background warm work while public Record queries are active or waiting.
+        # Heavy warm-up also leaves the ordinary lane alone while it is full or a person waits.
         if lane is self.heavy and self.record.is_busy():
             return "record_busy"
         return None
@@ -562,12 +562,11 @@ class Engine:
             finally:
                 self._count_waiter(entry, -1, warm=warm, crawler=crawler)
                 # The last visitor has left a query that warm-up still waits for.
-                if (
-                    not warm
-                    and entry in self._warm_in_flight
-                    and self._visitors_active > int(contends_globally)
-                ):
-                    self._preempt_warm()
+                if not warm and entry in self._warm_in_flight:
+                    if self._visitors_active > int(contends_globally):
+                        self._preempt_warm()
+                    elif entry.lane.people_waiting > 0:
+                        self._preempt_warm(only_lane=entry.lane)
                 if entry.waiters == 0 and not entry.task.done():
                     self._warm_in_flight.discard(entry)
                     if self._in_flight.get(key) is entry:

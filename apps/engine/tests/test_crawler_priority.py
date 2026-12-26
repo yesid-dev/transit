@@ -423,3 +423,41 @@ def test_heavy_questions_are_asked_with_the_heavy_memory(
         assert memory["late"] == 77
 
     _run(exercise)
+
+
+@pytest.mark.parametrize("visitor", [(), CRAWLER], ids=["person", "crawler"])
+def test_warm_up_left_alone_on_a_side_lane_yields_to_the_person_behind_it(
+    synthetic_store: Store,
+    monkeypatch: pytest.MonkeyPatch,
+    visitor: tuple[tuple[bytes, bytes], ...],
+) -> None:
+    started, gate = Event(), Event()
+
+    def index(source: Store, city: str, today: Any, *, index: str) -> dict[str, Any]:
+        if city == "alpha":
+            started.set()
+            assert gate.wait(5)
+        return {"route_shapes": {}, "routes": [{"id": "1"}], "index": index}
+
+    monkeypatch.setattr("transit_engine.question_catalogue.schedule_index", index)
+
+    async def exercise() -> None:
+        app = Engine(
+            synthetic_store, concurrency=1, queue_size=4, queue_wait_ms=5000, preempt_warm=True
+        )
+        lane = app.catalogue
+        first = asyncio.create_task(http(app, "/schedule-index", "city=alpha", headers=visitor))
+        assert await asyncio.to_thread(started.wait, 5)
+        (entry,) = app._in_flight.values()
+        warm = asyncio.create_task(http(app, "/schedule-index", "city=alpha", headers=WARM))
+        await _until(lambda: entry.warm_waiting == 1)
+        behind = asyncio.create_task(http(app, "/schedule-index", "city=firstday"))
+        await _until(lambda: lane.people_waiting == 1)
+        assert app._visitors_active == 0
+        await _leave(first)
+        assert entry.preempted
+        gate.set()
+        assert (await behind)[0] == 200
+        assert (await warm)[0] == 503
+
+    _run(exercise)
