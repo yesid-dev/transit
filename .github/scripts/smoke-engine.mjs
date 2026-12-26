@@ -31,29 +31,34 @@ for (const [target, headers] of [
 
 const seconds = (since) => ((performance.now() - since) / 1000).toFixed(2);
 
-/** Ask until the server answers: it may return 5xx while Cloudflare provisions the Container. */
-async function answer(target, headers = {}) {
-  const deadline = performance.now() + 300_000;
+/** Ask until the server answers: a Container may refuse or fail while Cloudflare provisions it. */
+async function answer(target, deadline, headers = {}) {
   let response;
+  let problem;
   do {
-    response = await fetch(target, {
-      ...options,
-      headers: { Authorization: `Bearer ${token}`, ...headers },
-      signal: AbortSignal.timeout(60_000),
-    }).catch((error) => {
-      if (error.name !== "TimeoutError") throw error;
-    });
-    if (response && response.status < 500) break;
-    await response?.body?.cancel();
+    const left = Math.max(1_000, deadline - performance.now());
+    try {
+      response = await fetch(target, {
+        ...options,
+        headers: { Authorization: `Bearer ${token}`, ...headers },
+        signal: AbortSignal.timeout(Math.min(60_000, left)),
+      });
+      if (response.status < 500 && response.status !== 429) break;
+      problem = `status ${response.status}`;
+      await response.body?.cancel();
+    } catch (error) {
+      response = undefined;
+      problem = error.name;
+    }
     if (performance.now() >= deadline) break;
     await delay(2_000);
   } while (true);
-  assert.equal(response?.status, 200, `${new URL(target).pathname} must answer`);
-  return response;
+  assert.equal(response?.status, 200, `${new URL(target).pathname} must answer 200, last seen: ${problem ?? response?.status}`);
+  return response.json();
 }
 
-async function checkCleanDay(headers) {
-  const body = await (await answer(url, headers)).json();
+async function checkCleanDay(deadline, headers) {
+  const body = await answer(url, deadline, headers);
   assert.equal(body.city, city);
   assert.equal(body.days?.length, 1, "Expected exactly one day in data health");
   assert.equal(body.days[0].service_date, day);
@@ -61,15 +66,21 @@ async function checkCleanDay(headers) {
 }
 
 let started = performance.now();
-await checkCleanDay();
+await checkCleanDay(started + 300_000);
 console.log(`Private access verified. ${city} ${day} present in ${seconds(started)} s including any provisioning retries.`);
+const main = await answer(`${ENGINE_URL}/healthz`, performance.now() + 30_000);
 
 // The backup Container answers visitors only while the VM is down, so ask it by name.
 const backup = { "x-transit-ask-backup": "1" };
 started = performance.now();
-await (await answer(`${ENGINE_URL}/healthz`, backup)).body?.cancel();
+const deadline = started + 360_000;
+const { boot_id: bootId } = await answer(`${ENGINE_URL}/healthz`, deadline, backup);
+assert.ok(bootId && bootId !== main.boot_id, "The backup must be another server than the main one");
 console.log(`The backup answers after ${seconds(started)} s, its start included.`);
 started = performance.now();
-await checkCleanDay(backup);
-await (await answer(`${ENGINE_URL}/measure?${query}&measure=on_time`, backup)).body?.cancel();
+await checkCleanDay(deadline, backup);
+const record = await answer(`${ENGINE_URL}/measure?${query}&measure=on_time`, deadline, backup);
+assert.equal(record.measure, "on_time");
+assert.equal(record.evidence?.city, city);
+assert.equal(record.evidence?.start_date, day);
 console.log(`The backup read ${city} ${day} from storage and answered a question in ${seconds(started)} s.`);

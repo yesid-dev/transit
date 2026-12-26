@@ -16,9 +16,13 @@
     "ENGINE_HEAVY_CONCURRENCY": "1",
     "ENGINE_HEAVY_QUERY_THREADS": "2",
     "ENGINE_HEAVY_QUERY_MEMORY_MIB": "3072",
+    // A question that needs more than its memory continues on the container's disk, as on the VM.
+    "ENGINE_TEMP_DIR": "/tmp/duckdb",
+    "ENGINE_MAX_TEMP_MIB": "2048",
     "ENGINE_PARTIALS_MAX_MIB": "32",
     "ENGINE_QUEUE_SIZE": "48",
-    "ENGINE_QUEUE_WAIT_MS": "40000"
+    // As long as a page of the website waits. Half the VM's wait: reading from R2 needs more of the 45 s.
+    "ENGINE_QUEUE_WAIT_MS": "20000"
   },
   "secrets": {
     "required": [

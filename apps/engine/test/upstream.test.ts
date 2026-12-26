@@ -456,3 +456,23 @@ test("the deploy check reaches the backup by name while the VM is up", async () 
   assert.equal(await (await fetchEngine(request, ctx)).text(), "VM answer");
   assert.equal(container.calls.length, 1);
 });
+
+test("a question the backup cannot finish in time is a timeout, any other failure stays an error", async () => {
+  const fail = (work: (upstream: Request) => Promise<Response>): EngineContainerNamespace => ({
+    getByName: () => ({ fetch: work }),
+  });
+  const caller = new AbortController();
+  const slow = fetchEngine(new Request(request, { signal: caller.signal }), {
+    container: fail((upstream) => new Promise((_resolve, reject) => {
+      upstream.signal.addEventListener("abort", () => reject(upstream.signal.reason), { once: true });
+      caller.abort();
+    })),
+    fetch: async () => new Response("unused"),
+  });
+  assert.equal((await slow).status, 504);
+
+  await assert.rejects(fetchEngine(request, {
+    container: fail(async () => { throw new Error("no container"); }),
+    fetch: async () => new Response("unused"),
+  }), /no container/);
+});

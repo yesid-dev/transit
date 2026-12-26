@@ -237,5 +237,13 @@ async function fetchOnce(
   upstream.headers.delete("Authorization");
   upstream.headers.delete("x-transit-record-deadline");
   upstream.headers.delete(ASK_BACKUP_HEADER);
-  return ctx.container.getByName("network").fetch(upstream);
+  try {
+    return await ctx.container.getByName("network").fetch(upstream);
+  } catch (error) {
+    if (!requestSignal.aborted) throw error;
+    return Response.json({ message: "Engine container timed out" }, {
+      status: 504,
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
 }
