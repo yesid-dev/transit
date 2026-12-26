@@ -13,7 +13,7 @@ The raw archive alert reads the archive job's status from the same snapshot, so
 it fires when the job has never run, stops running, falls behind or finds R2 and
 the archive in disagreement.
 
-The busy alert reads the Engine's own count of visitor questions its Record lane
+The busy alert reads the Engine's own count of people's questions its Record lane
 took or turned away over its last 15 minutes. That lane turns a visitor away only
 when its line of 48 is full or the 40 s wait ran out, which a normal day never reaches.
 """
@@ -45,7 +45,7 @@ RAW_ARCHIVE_LAG = timedelta(days=3)
 RAW_ARCHIVE_WAITING_LIMIT = timedelta(days=60)
 RAW_ARCHIVE_STALE = timedelta(hours=36)
 RAW_ARCHIVE_COOLDOWN_SECONDS = 6 * 3600
-# Fire when at least 30 visitor questions and a tenth of them were turned away busy;
+# Fire when at least 30 questions from people and a tenth of them were turned away busy;
 # resolve below 10 or a fiftieth, and hold in between so a slow tail does not flap.
 ENGINE_BUSY_FIRE_REFUSED = 30
 ENGINE_BUSY_FIRE_SHARE = 0.10
@@ -286,7 +286,7 @@ def _count(value: object) -> int | None:
 
 
 def engine_busy_decision(health: dict[str, Any] | None) -> Decision:
-    """Fire when the Engine turns a share of visitor questions away as busy.
+    """Fire when the Engine turns a share of people's questions away as busy.
 
     It holds when the Engine does not report its counts: the VM is unreachable (the
     host-health alert covers that) or the Engine predates the count.
@@ -307,13 +307,13 @@ def engine_busy_decision(health: dict[str, Any] | None) -> Decision:
     asked = admitted + refused
     share = refused / asked if asked else 0.0
     span = f"{window // 60} min" if window >= 60 else f"{window} s"
-    summary = f"{refused} of {asked} visitor questions turned away as busy in the last {span}"
+    summary = f"{refused} of {asked} questions from people turned away as busy in the last {span}"
     if refused >= ENGINE_BUSY_FIRE_REFUSED and share >= ENGINE_BUSY_FIRE_SHARE:
         return decision(
             "fire",
             f"The Record Engine is overloaded: {summary} ({share:.0%}).\n\n"
-            "Look for a request surge on transit.yesid.dev and data.yesid.dev in the "
-            "Cloudflare dashboard, and at the Engine's CPU on the VM.",
+            "Recognised crawlers are not counted. Look for a request surge on transitstats.ca and "
+            "data.yesid.dev in the Cloudflare dashboard, and at the Engine's CPU on the VM.",
         )
     if refused < ENGINE_BUSY_RESOLVE_REFUSED or share < ENGINE_BUSY_RESOLVE_SHARE:
         return decision("resolve", f"recovered: {summary}")

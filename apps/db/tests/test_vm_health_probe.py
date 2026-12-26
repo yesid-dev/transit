@@ -183,7 +183,7 @@ def _busy(admitted: object, refused: object, window: object = 900) -> Any:
 @pytest.mark.parametrize(
     ("admitted", "refused", "action"),
     [
-        # The surge: most visitor questions turned away.
+        # The surge: most of people's questions turned away.
         (300, 9000, "fire"),
         (270, 30, "fire"),
         # Too few refusals to mean overload, however large their share.
@@ -203,7 +203,7 @@ def test_engine_busy_alert_fires_on_a_share_of_refusals_with_hysteresis(
 
 def test_engine_busy_alert_names_the_counts_and_holds_without_them() -> None:
     surge = _busy(300, 9000)
-    assert "9000 of 9300 visitor questions turned away as busy in the last 15 min (97%)" in (
+    assert "9000 of 9300 questions from people turned away as busy in the last 15 min (97%)" in (
         surge.body
     )
     assert surge.title == "[alert] Record Engine is turning visitors away (busy)"
