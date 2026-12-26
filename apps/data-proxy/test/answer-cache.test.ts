@@ -1249,3 +1249,84 @@ test("a KV entry written before hashes were kept is compared byte for byte, so t
   assert.equal(a.kvEntries.get("open-kv")?.value, '{"v":2}');
   assert.match(a.kvEntries.get("open-kv")?.metadata?.sha256 ?? "", /^[0-9a-f]{64}$/);
 });
+
+test("readSwr with revalidateOnStale awaits fresh origin on stale edge or KV copy and falls back on failure", async () => {
+  const a = createAdapters();
+  const edgeKey = new Request("https://data.yesid.dev/__cache/v2/cities-sync");
+  const kvKey = "cities-sync-kv";
+  let version = 1;
+  let fetchCalls = 0;
+  let failOrigin = false;
+
+  const read = () =>
+    a.cache.readSwr({
+      edgeKey,
+      kvKey,
+      freshness: { class: "catalogue" },
+      revalidateOnStale: true,
+      textBody: true,
+      fetch: async () => {
+        fetchCalls += 1;
+        if (failOrigin) return { ok: false, response: new Response("down", { status: 503 }), failed: true };
+        return { ok: true, body: `{"version":${version}}`, contentType: "application/json", cacheable: true };
+      },
+    });
+
+  const initial = await read();
+  assert.equal(initial.ok, true);
+  assert.equal(initial.body, '{"version":1}');
+  await a.flush();
+  assert.equal(fetchCalls, 1);
+
+  // Inside the 30 s freshness window, cached edge copy answers with zero origin calls.
+  version = 2;
+  a.tick(10_000);
+  const freshHit = await read();
+  assert.equal(freshHit.ok, true);
+  assert.equal(freshHit.source, "edge");
+  assert.equal(freshHit.stale, false);
+  assert.equal(freshHit.body, '{"version":1}');
+  assert.equal(fetchCalls, 1);
+
+  // Past 30 s, stale edge copy revalidates synchronously and returns version 2 on the first ask.
+  a.tick(21_000);
+  const edgeRefreshed = await read();
+  assert.equal(edgeRefreshed.ok, true);
+  assert.equal(edgeRefreshed.source, "engine");
+  assert.equal(edgeRefreshed.stale, false);
+  assert.equal(edgeRefreshed.body, '{"version":2}');
+  assert.equal(fetchCalls, 2);
+  await a.flush();
+
+  // Evict edge and age past 30 s: stale KV copy also revalidates synchronously.
+  a.edgeEntries.clear();
+  version = 3;
+  a.tick(31_000);
+  const kvRefreshed = await read();
+  assert.equal(kvRefreshed.ok, true);
+  assert.equal(kvRefreshed.source, "engine");
+  assert.equal(kvRefreshed.stale, false);
+  assert.equal(kvRefreshed.body, '{"version":3}');
+  assert.equal(fetchCalls, 3);
+  await a.flush();
+
+  // Origin failure on a stale copy falls back to the stored copy with lastGood: true.
+  failOrigin = true;
+  a.tick(31_000);
+  const fallback = await read();
+  assert.equal(fallback.ok, true);
+  assert.equal(fallback.source, "edge");
+  assert.equal(fallback.stale, true);
+  assert.equal(fallback.lastGood, true);
+  assert.equal(fallback.body, '{"version":3}');
+
+  // Admission refusal on a stale copy falls back without poisoning lastGood.
+  failOrigin = false;
+  a.setAdmitResult(new Response("busy", { status: 503 }));
+  const denied = await read();
+  assert.equal(denied.ok, true);
+  assert.equal(denied.source, "edge");
+  assert.equal(denied.stale, true);
+  assert.equal(denied.lastGood, false);
+  assert.equal(denied.body, '{"version":3}');
+});

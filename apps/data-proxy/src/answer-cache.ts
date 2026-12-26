@@ -193,6 +193,8 @@ export interface ReadSwrOptions {
   edgeKey?: Request | null;
   kvKey?: string | null;
   forceRefresh?: boolean;
+  /** Synchronously revalidate stale cached copies instead of serving stale and refreshing in the background. */
+  revalidateOnStale?: boolean;
   textBody?: boolean;
   fetch: () => Promise<SwrFetchResult>;
 }
@@ -702,6 +704,7 @@ export function createAnswerCache({
     edgeKey = null,
     kvKey = null,
     forceRefresh = false,
+    revalidateOnStale = false,
     textBody = false,
     fetch: fetchFresh,
   }: ReadSwrOptions): Promise<AnswerResult<BodyInit | null>> {
@@ -764,6 +767,24 @@ export function createAnswerCache({
       const freshUntil = Number(cached.headers.get(FRESH_UNTIL_HEADER));
       const storedTag = tag != null ? cached.headers.get(INDEX_REVISION_HEADER) : null;
       const stale = (tag != null && storedTag !== tag) || !(freshUntil > now());
+      if (stale && revalidateOnStale) {
+        const fresh = await refill();
+        if (fresh.ok) {
+          await cached.body?.cancel?.().catch(() => {});
+          return fresh;
+        }
+        await fresh.response?.body?.cancel?.().catch(() => {});
+        const body = textBody ? await cached.text() : cached.body;
+        return {
+          ok: true,
+          body,
+          contentType: cached.headers.get("content-type") ?? contentType,
+          cached: true,
+          stale: true,
+          lastGood: Boolean(fresh.failed),
+          source: "edge",
+        };
+      }
       const lastGood = stale && triggerBackground(storedTag, freshUntil);
       const body = textBody ? await cached.text() : cached.body;
       return {
@@ -782,6 +803,23 @@ export function createAnswerCache({
       const freshUntil = saved.metadata?.freshUntil ?? 0;
       const storedTag = tag != null ? saved.metadata?.tag : null;
       const stale = (tag != null && storedTag !== tag) || !(freshUntil > now());
+      if (stale && revalidateOnStale) {
+        const fresh = await refill();
+        if (fresh.ok) return fresh;
+        await fresh.response?.body?.cancel?.().catch(() => {});
+        if (policy.backfillEdgeOnStale) {
+          writeEdge(edgeKey, policy.edgeTtl, saved.value, contentType, edgeHeaders(freshUntil, storedTag), policy.edgeWriteLabel);
+        }
+        return {
+          ok: true,
+          body: saved.value,
+          contentType,
+          cached: true,
+          stale: true,
+          lastGood: Boolean(fresh.failed),
+          source: "kv",
+        };
+      }
       if (!stale || policy.backfillEdgeOnStale) {
         writeEdge(edgeKey, policy.edgeTtl, saved.value, contentType, edgeHeaders(freshUntil, storedTag), policy.edgeWriteLabel);
       }

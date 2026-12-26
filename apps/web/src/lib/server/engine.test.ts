@@ -15,8 +15,8 @@ import {
 	type MeasureAnswer,
 } from './engine.ts';
 import { getRequestEvent } from '$app/server';
-import { finderQuestions } from './engineQuestion.ts';
-import { LEAD_HEAD_START_MS, QUICK_HEAD_START_MS } from './engineTransport.ts';
+import { citiesQuestion, finderQuestions } from './engineQuestion.ts';
+import { engineFetch, LEAD_HEAD_START_MS, QUICK_HEAD_START_MS } from './engineTransport.ts';
 import { loadLineRecord } from './lineRecord.ts';
 import { loadStopRecord } from './stopRecord.ts';
 import { defined } from '../../tests/defined.ts';
@@ -539,4 +539,13 @@ it('preserves cell.evidence.timepoint across true, false, null and omitted value
 		null,
 		undefined,
 	]);
+});
+
+it('requests /cities with cache-control: max-stale=0 so stale proxy caches revalidate', async () => {
+	fetcher.mockResolvedValueOnce(Response.json({ default_provider: 'stm', providers: [] }));
+	const response = await engineFetch(citiesQuestion, AbortSignal.timeout(5_000));
+	expect(response?.status).toBe(200);
+	const asked = defined(fetcher.mock.calls[0]?.[0], 'the cities request');
+	expect(asked.url).toBe('https://data.yesid.dev/v2/cities');
+	expect(asked.headers.get('cache-control')).toBe('max-stale=0');
 });

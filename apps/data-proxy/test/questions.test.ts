@@ -3315,3 +3315,71 @@ test("every question keeps its cache keys, lifetimes, stored keys and warm admis
   assert.deepEqual(Object.keys(observed).sort(), Object.keys(recorded).sort());
   for (const key of Object.keys(recorded)) assert.deepEqual(observed[key], recorded[key], key);
 });
+
+test("/v2/cities with Cache-Control: max-stale=0 returns newly opened networks once stale and keeps fresh hits cached", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-26T09:08:30Z") });
+  let citiesOffline = false;
+  const f = fixture(t);
+  const originalEngineFetch = f.env.ENGINE!.fetch;
+  f.env.ENGINE!.fetch = async (request) => {
+    if (citiesOffline && new URL(request.url).pathname === "/cities") {
+      return new Response("down", { status: 503 });
+    }
+    return originalEngineFetch(request);
+  };
+
+  // Warm the proxy before the Engine release.
+  const before = await f.fetch("/v2/cities");
+  assert.equal(before.status, 200);
+  assert.equal(f.cityRequests.length, 1);
+
+  // Engine releases translink and monttremblant at 09:08:58.
+  const openedCatalog = parsePublicCityCatalog(JSON.stringify({
+    ...f.cities,
+    providers: [
+      ...f.cities.providers,
+      { id: "translink", timezone: "America/Vancouver" },
+      { id: "monttremblant", timezone: "America/Toronto" },
+    ],
+  }))!;
+  f.cities.providers = openedCatalog.providers;
+
+  // Inside the 30 s window, max-stale=0 still serves the fresh edge copy without asking the Engine.
+  t.mock.timers.tick(10_000);
+  const stillFresh = await f.fetch("/v2/cities", { "cache-control": "max-stale=0" });
+  assert.equal(stillFresh.status, 200);
+  assert.equal(stillFresh.headers.get("x-transit-cache"), null);
+  assert.equal(f.cityRequests.length, 1);
+
+  // Past 30 s (09:09:30+), max-stale=0 awaits the Engine so the first ask sees the new networks.
+  t.mock.timers.tick(21_000);
+  const opened = await f.fetch("/v2/cities", { "cache-control": "max-stale=0" });
+  assert.equal(opened.status, 200);
+  assert.equal(opened.headers.get("x-transit-cache"), null);
+  assert.equal(f.cityRequests.length, 2);
+  const openedBody = await opened.json() as { providers: { id: string }[] };
+  assert.ok(openedBody.providers.some(({ id }) => id === "translink"));
+  assert.ok(openedBody.providers.some(({ id }) => id === "monttremblant"));
+
+  // Evict edge and age past 30 s: stale KV copy also revalidates synchronously on max-stale=0.
+  f.answers.clear();
+  f.cities.providers = parsePublicCityCatalog(JSON.stringify({
+    ...f.cities,
+    providers: [...f.cities.providers, { id: "third-city", timezone: "America/Toronto" }],
+  }))!.providers;
+  t.mock.timers.tick(31_000);
+  const fromStaleKv = await f.fetch("/v2/cities", { "cache-control": "max-stale=0" });
+  assert.equal(fromStaleKv.status, 200);
+  assert.equal(fromStaleKv.headers.get("x-transit-cache"), null);
+  assert.equal(f.cityRequests.length, 3);
+  const kvBody = await fromStaleKv.json() as { providers: { id: string }[] };
+  assert.ok(kvBody.providers.some(({ id }) => id === "third-city"));
+
+  // If the Engine fails when revalidating a stale copy, max-stale=0 still falls back to last-good.
+  citiesOffline = true;
+  t.mock.timers.tick(31_000);
+  const lastGood = await f.fetch("/v2/cities", { "cache-control": "max-stale=0" });
+  assert.equal(lastGood.status, 200);
+  assert.equal(lastGood.headers.get("x-transit-cache"), "stale");
+  assert.equal(lastGood.headers.get("x-transit-answer"), "last-good");
+});
