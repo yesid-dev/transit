@@ -302,12 +302,15 @@
 				<a href={mapCredit.data.href}>{mapCredit.data.label}</a>
 				<span aria-hidden="true"> · </span>
 				<a href={mapCredit.tiles.href}>{mapCredit.tiles.label}</a>
-				{#if sourceCredit}<span class="poster-mobile-credit">{sourceCredit()}</span>{/if}
+				{#if phase === 'failed' && sourceCredit}<span class="poster-credit">{sourceCredit()}</span
+					>{/if}
 			</p>
 
 			<noscript
 				><p class="map-progressive-noscript">
-					{record ? t.recordPoster.noScript : t.staticNoScript}
+					{record ? t.recordPoster.noScript : t.staticNoScript}{#if sourceCredit}<span
+							class="poster-credit">{sourceCredit()}</span
+						>{/if}
 				</p></noscript
 			>
 		{/if}
@@ -443,8 +446,7 @@
 		position: absolute;
 		z-index: 1;
 		right: 0.65rem;
-		/* Live and Record posters both sit above the source line, so the map credit stays readable. */
-		bottom: calc(var(--map-source-clearance, 0px) + 0.55rem);
+		bottom: 0.55rem;
 		margin: 0;
 		padding: 0.28rem 0.42rem;
 		border-radius: var(--radius-sm);
@@ -453,13 +455,18 @@
 		line-height: 1.35;
 	}
 
+	.map-progressive-attribution {
+		max-width: min(var(--measure-lede), calc(100% - 1.3rem));
+	}
+
 	.map-progressive-attribution a {
 		color: var(--reflective);
 		text-decoration: underline;
 		text-underline-offset: 0.14em;
 	}
-	.poster-mobile-credit {
-		display: none;
+
+	.poster-credit {
+		display: block;
 	}
 
 	.map-progressive-noscript {
@@ -478,7 +485,7 @@
 
 	@media (--tablet-max) {
 		.map-progressive-copy {
-			bottom: calc(var(--map-source-clearance, 0px) + 5.5rem);
+			bottom: 5.5rem;
 		}
 
 		.map-progressive-attribution {
@@ -489,11 +496,6 @@
 
 		.map-progressive-noscript {
 			bottom: 2.25rem;
-		}
-	}
-	@media (width < 1024px) {
-		.poster-mobile-credit {
-			display: block;
 		}
 	}
 </style>

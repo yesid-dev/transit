@@ -248,7 +248,7 @@ for (const locale of PUBLISHED_LOCALES) {
 		await page.clock.fastForward('05:00');
 		await expect(banner).toBeVisible();
 
-		const attribution = page.getByLabel(t.attributionToggle, { exact: true }).locator('..');
+		const attribution = page.getByRole('button', { name: t.attributionToggle, exact: true });
 		const chip = page.locator('[data-slot="map-live-chip"]');
 		const compact = await chip.isVisible();
 		if (compact) {
@@ -260,9 +260,8 @@ for (const locale of PUBLISHED_LOCALES) {
 			page.getByRole('group', {
 				name: locale === 'fr' ? 'Navigation de la carte' : 'Map navigation',
 			}),
+			attribution,
 		];
-		if (await attribution.isVisible()) controls.push(attribution);
-		else await expect(attribution).toHaveClass(/maplibregl-attrib-empty/);
 		for (const control of controls) await expect(control).toBeVisible();
 		const boxes = await Promise.all(
 			controls.map(async (control) => (await control.boundingBox())!),

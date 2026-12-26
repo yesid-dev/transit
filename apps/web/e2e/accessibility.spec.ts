@@ -259,8 +259,8 @@ test.describe('accessibility', { tag: '@theme' }, () => {
 	}
 });
 
-// MapLibre's own controls; its 24 px attribution toggle meets WCAG 2.5.8's minimum.
-const TAP_EXEMPT = ['.maplibregl-ctrl'];
+// Map credit button: 36 px circle with a 44 px ::after touch target, meeting WCAG 2.5.8.
+const TAP_EXEMPT = ['[data-slot="map-credit-toggle"]'];
 
 for (const locale of PUBLISHED_LOCALES) {
 	for (const path of pages) {
@@ -294,15 +294,13 @@ for (const locale of PUBLISHED_LOCALES) {
 			await expect(page.getByRole('banner')).toHaveCount(1);
 			await expect(main).toHaveAttribute('id', 'main');
 			const footer = page.getByRole('contentinfo');
-			if (path === '/map' && page.viewportSize()!.width < 1024) {
-				await expect(page.locator('[data-slot="map-source-footer"]')).toBeHidden();
+			if (path === '/map') {
+				await expect(page.locator('[data-slot="map-source-footer"]')).toHaveCount(0);
+				await expect(footer).toHaveCount(0);
 				await waitForMapReady(page);
-				await expect(page.locator('.maplibregl-ctrl-attrib-button')).toBeVisible();
+				await expect(page.locator('[data-slot="map-credit-toggle"]')).toBeVisible();
 			} else {
 				await expect(footer).toHaveCount(1);
-			}
-			if (path === '/map' && page.viewportSize()!.width >= 1024) {
-				await expect(footer).toHaveAttribute('data-slot', 'map-source-footer');
 			}
 			await expectNoHorizontalOverflow(page, ['#main-flow']);
 			await expectTapTargets(page, { exclude: TAP_EXEMPT });

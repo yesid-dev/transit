@@ -80,7 +80,7 @@ for (const provider of ['stm', 'octranspo'])
 						const sheet = carrier.locator('aside[data-slot="surface-rail"]');
 						await expect(carrier).toHaveAttribute('data-open', 'true');
 						await expect(sheet).toBeVisible();
-						await expect(page.locator('[data-slot="map-source-footer"]')).toBeHidden();
+						await expect(page.locator('[data-slot="map-source-footer"]')).toHaveCount(0);
 						const box = (await sheet.boundingBox())!;
 						const viewport = page.viewportSize()!;
 						expect(box.x).toBeGreaterThanOrEqual(0);

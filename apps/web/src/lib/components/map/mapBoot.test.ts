@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { createMapCamera } from '#lib/features/map/mapCamera.ts';
 import type { BasemapFile, IsoUtc } from '#lib/schemas/index.ts';
 import {
-	collapsePopulatedAttribution,
 	createMapBoot,
 	createPmtilesProtocolRegistry,
 	retryClassFor,
@@ -16,14 +15,7 @@ import {
 import type { BasemapTheme } from './basemap';
 
 const STAGE_BOUNDS = [-74, 45, -73, 46] as const;
-const MAP_LISTENER_TYPES = [
-	'load',
-	'idle',
-	'styledata',
-	'sourcedata',
-	'movestart',
-	'boxzoomend',
-] as const;
+const MAP_LISTENER_TYPES = ['load', 'idle', 'movestart', 'boxzoomend'] as const;
 
 function deferred<T>() {
 	let resolve!: (value: T | PromiseLike<T>) => void;
@@ -41,19 +33,10 @@ async function flushMicrotasks(turns = 16): Promise<void> {
 	}
 }
 
-interface FakeAttributionControl {
-	readonly options: { compact?: boolean; customAttribution?: string | string[] };
-	container: HTMLDetailsElement | null;
-	onAdd(map: FakeMapInstance): HTMLElement;
-	onRemove(): void;
-}
-
 class FakeMapInstance {
 	readonly handlers = new Map<string, Set<(...args: unknown[]) => void>>();
 	readonly registrations: Array<[string, (...args: unknown[]) => void]> = [];
 	readonly offHistory: Array<[string, (...args: unknown[]) => void]> = [];
-	readonly controls: FakeAttributionControl[] = [];
-	readonly controlPositions: Array<{ control: FakeAttributionControl; position?: string }> = [];
 	readonly canvas = document.createElement('canvas');
 	readonly container: HTMLElement;
 	readonly paintProperties = new Map<string, Record<string, unknown>>();
@@ -134,21 +117,6 @@ class FakeMapInstance {
 		return { type: 'geojson' };
 	}
 
-	addControl(control: FakeAttributionControl, position?: string): this {
-		const element = control.onAdd(this);
-		this.controls.push(control);
-		this.controlPositions.push({ control, position });
-		this.container.append(element);
-		return this;
-	}
-
-	removeControl(control: FakeAttributionControl): this {
-		const index = this.controls.indexOf(control);
-		if (index !== -1) this.controls.splice(index, 1);
-		control.onRemove();
-		return this;
-	}
-
 	on(type: string, handler: (...args: unknown[]) => void) {
 		const set = this.handlers.get(type) ?? new Set();
 		set.add(handler);
@@ -227,8 +195,6 @@ class FakeMapInstance {
 	}
 
 	remove(): void {
-		for (const control of this.controls) control.onRemove();
-		this.controls.length = 0;
 		this.container.replaceChildren();
 		this.removed = true;
 		this.faults.events.push('map:remove');
@@ -282,8 +248,6 @@ interface FakeBootState {
 	offCleanupFailure: { type: string; error: Error; phase?: 'before' | 'after' } | null;
 	setStyleCleanupFailure: Error | null;
 	removeCleanupFailure: Error | null;
-	controlCleanupFailure: { error: Error; phase: 'before' | 'after' } | null;
-	controlListenerCount: number;
 	maps: FakeMapInstance[];
 	observers: FakeObserver[];
 	constructorAttempts: number;
@@ -317,8 +281,6 @@ function createBootHarness(initialProps: Partial<MapBootPropsSnapshot> = {}) {
 		offCleanupFailure: null,
 		setStyleCleanupFailure: null,
 		removeCleanupFailure: null,
-		controlCleanupFailure: null,
-		controlListenerCount: 0,
 		maps: [],
 		observers: [],
 		constructorAttempts: 0,
@@ -331,42 +293,6 @@ function createBootHarness(initialProps: Partial<MapBootPropsSnapshot> = {}) {
 		restoredFocuses: [],
 	};
 
-	class FakeAttribution implements FakeAttributionControl {
-		container: HTMLDetailsElement | null = null;
-		constructor(
-			readonly options: { compact?: boolean; customAttribution?: string | string[] } = {},
-		) {}
-		onAdd(): HTMLElement {
-			const details = document.createElement('details');
-			details.className =
-				'maplibregl-ctrl-attrib maplibregl-compact maplibregl-compact-show maplibregl-attrib-empty';
-			details.setAttribute('open', '');
-			const summary = document.createElement('summary');
-			summary.className = 'maplibregl-ctrl-attrib-button';
-			const link = document.createElement('a');
-			link.href = 'https://maplibre.org/';
-			details.append(summary, link);
-			this.container = details;
-			state.controlListenerCount += 5;
-			return details;
-		}
-		onRemove(): void {
-			if (state.controlCleanupFailure?.phase === 'before') {
-				const { error } = state.controlCleanupFailure;
-				state.controlCleanupFailure = null;
-				throw error;
-			}
-			this.container?.remove();
-			this.container = null;
-			state.controlListenerCount = Math.max(0, state.controlListenerCount - 5);
-			if (state.controlCleanupFailure?.phase === 'after') {
-				const { error } = state.controlCleanupFailure;
-				state.controlCleanupFailure = null;
-				throw error;
-			}
-		}
-	}
-
 	const importers: MapStageImporters = {
 		maplibre: async () => {
 			await state.runtime.promise;
@@ -378,8 +304,6 @@ function createBootHarness(initialProps: Partial<MapBootPropsSnapshot> = {}) {
 			}
 			return {
 				Map: BoundFakeMap as unknown as typeof import('maplibre-gl').Map,
-				AttributionControl:
-					FakeAttribution as unknown as typeof import('maplibre-gl').AttributionControl,
 				addProtocol: () => {
 					if (state.addProtocolFailures > 0) {
 						state.addProtocolFailures -= 1;
@@ -444,7 +368,6 @@ function createBootHarness(initialProps: Partial<MapBootPropsSnapshot> = {}) {
 	} & {
 		basemap: BasemapFile | null | undefined;
 		theme: BasemapTheme;
-		customAttribution: string | null;
 	} = {
 		camera,
 		basemap: undefined,
@@ -452,7 +375,6 @@ function createBootHarness(initialProps: Partial<MapBootPropsSnapshot> = {}) {
 		importers,
 		theme: 'dark',
 		interactive: true,
-		customAttribution: null,
 		locale: undefined,
 		cameraValues: () => ({ center, zoom, bounds, maxBounds, fitPadding }),
 		cameraInputs: () => ({ center, zoom, bounds, maxBounds, fitPadding }),
@@ -501,7 +423,7 @@ function createBootHarness(initialProps: Partial<MapBootPropsSnapshot> = {}) {
 		},
 		createResizeObserver: (callback) => new FakeObserver(callback, state),
 		captureRecoveryFocus: () => state.focus,
-		restoreRecoveryFocus: (_runtime, _instance, focus) => {
+		restoreRecoveryFocus: (_instance, focus) => {
 			state.restoredFocuses.push(focus);
 		},
 		isTrustedContextRestored: (instance, value) => {
@@ -636,7 +558,6 @@ describe('mapBoot barrier order and failure recovery', () => {
 			},
 			locale: {
 				'Map.Title': 'Interactive map',
-				'AttributionControl.ToggleAttribution': 'Toggle attribution',
 			},
 		});
 
@@ -662,7 +583,6 @@ describe('mapBoot barrier order and failure recovery', () => {
 		expect(h.boot.map).not.toBeNull();
 		expect(h.state.maps[0]?.options.locale).toEqual({
 			'Map.Title': 'Interactive map',
-			'AttributionControl.ToggleAttribution': 'Toggle attribution',
 		});
 		expect(h.state.preflightChecks).toBe(1);
 	});
@@ -841,8 +761,7 @@ describe('mapBoot teardown order, fault isolation, and style/theme updates', () 
 		const errors = {
 			observer: new Error('observer disconnect failed'),
 			owner: new Error('owner release failed'),
-			listener: new Error('styledata off failed'),
-			control: new Error('control remove failed'),
+			listener: new Error('movestart off failed'),
 			style: new Error('style reset failed'),
 			remove: new Error('map remove failed'),
 		};
@@ -855,8 +774,7 @@ describe('mapBoot teardown order, fault isolation, and style/theme updates', () 
 		});
 		const map = await h.bootToMap();
 		h.state.observerDisconnectFailure = errors.observer;
-		h.state.offCleanupFailure = { type: 'styledata', error: errors.listener };
-		h.state.controlCleanupFailure = { error: errors.control, phase: 'before' };
+		h.state.offCleanupFailure = { type: 'movestart', error: errors.listener };
 		h.state.setStyleCleanupFailure = errors.style;
 		h.state.removeCleanupFailure = errors.remove;
 
@@ -865,15 +783,12 @@ describe('mapBoot teardown order, fault isolation, and style/theme updates', () 
 		expect(order[0]).toBe('consumer');
 		expect(h.state.events).toContain('map:remove');
 		expect(h.state.observers[0]?.connected).toBe(false);
-		expect(map.controls).toHaveLength(0);
-		expect(h.state.controlListenerCount).toBe(0);
 		for (const type of MAP_LISTENER_TYPES) expect(map.listenerCount(type)).toBe(0);
 		expect(map.styleAttached).toBe(false);
 		expect(map.removed).toBe(true);
 		expect(h.cleanupErrors).toEqual([
 			errors.observer,
 			errors.owner,
-			errors.control,
 			errors.listener,
 			errors.style,
 			errors.remove,
@@ -907,28 +822,6 @@ describe('mapBoot teardown order, fault isolation, and style/theme updates', () 
 		expect(h.styleLoadMaps).toEqual([map]);
 		expect(map.listenerCount('style.load')).toBe(0);
 		releasePending?.();
-	});
-
-	it('updates custom attribution in place without rebuilding the map and collapses populated attribution once', async () => {
-		const h = createBootHarness({ customAttribution: 'Last update: unknown.' });
-		const map = await h.bootToMap();
-		expect(map.controlPositions[0]?.position).toBe('bottom-right');
-		expect(map.controls[0]?.options.customAttribution).toBe('Last update: unknown.');
-
-		h.boot.syncAttribution('Updates & notices: 2026-11-24.');
-		expect(h.state.maps).toEqual([map]);
-		expect(map.controls).toHaveLength(1);
-		expect(map.controls[0]?.options.customAttribution).toBe('Updates &amp; notices: 2026-11-24.');
-		expect(h.state.controlListenerCount).toBe(5);
-
-		const details = map.controls[0]!.container!;
-		expect(collapsePopulatedAttribution(h.hostContainer)).toBe(false);
-		details.classList.remove('maplibregl-attrib-empty');
-		map.emit('sourcedata');
-		expect(details.open).toBe(false);
-		expect(details.classList.contains('maplibregl-compact-show')).toBe(false);
-		expect(map.listenerCount('styledata')).toBe(0);
-		expect(map.listenerCount('sourcedata')).toBe(0);
 	});
 });
 
@@ -1059,23 +952,6 @@ describe('mapBoot trusted native recovery and camera ownership', () => {
 		map.emit('movestart', { originalEvent: { type: 'wheel' } });
 		h.setCameraProps({ fitPadding: 96 });
 		expect(map.cameraOps.filter((op) => op.kind === 'fitBounds')).toHaveLength(1);
-	});
-
-	it('carries provider licence attribution byte-for-byte and omits the attribution key without a licence', async () => {
-		const licence = 'Open Data Licence - City Transit, CC BY 4.0 (2026)';
-		const withLicence = createBootHarness({ customAttribution: licence });
-		const mapWithLicence = await withLicence.bootToMap();
-		expect(mapWithLicence.controlPositions).toHaveLength(1);
-		expect(mapWithLicence.controlPositions[0]!.position).toBe('bottom-right');
-		expect(mapWithLicence.controls[0]!.options).toEqual({
-			compact: true,
-			customAttribution: licence,
-		});
-
-		const withoutLicence = createBootHarness({ customAttribution: null });
-		const mapWithoutLicence = await withoutLicence.bootToMap();
-		expect(mapWithoutLicence.controlPositions[0]!.position).toBe('bottom-right');
-		expect('customAttribution' in mapWithoutLicence.controls[0]!.options).toBe(false);
 	});
 
 	it('keeps a copied ResizeObserver callback inert after teardown', async () => {

@@ -63,7 +63,15 @@ export async function layoutMetrics(page: Page, zoomed = false) {
 				);
 			});
 			const short = targets.flatMap((el) => {
-				const { width, height } = el.getBoundingClientRect();
+				let { width, height } = el.getBoundingClientRect();
+				for (const pseudo of ['::before', '::after'] as const) {
+					const style = getComputedStyle(el, pseudo);
+					if (style.content === 'none' || style.pointerEvents === 'none') continue;
+					const pseudoWidth = Number.parseFloat(style.width);
+					const pseudoHeight = Number.parseFloat(style.height);
+					if (Number.isFinite(pseudoWidth)) width = Math.max(width, pseudoWidth);
+					if (Number.isFinite(pseudoHeight)) height = Math.max(height, pseudoHeight);
+				}
 				return width < minimumTargetSize || height < minimumTargetSize
 					? [[Math.round(width), Math.round(height)] as const]
 					: [];

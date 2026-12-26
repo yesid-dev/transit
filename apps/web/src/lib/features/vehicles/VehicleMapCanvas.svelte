@@ -1,7 +1,9 @@
 <script lang="ts">
+	import { getContext } from 'svelte';
 	import { theme } from '@yesid/ui/state';
 	import type { Map as MapLibreMap, Marker as MapLibreMarker } from 'maplibre-gl';
 	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
+	import { mapSourceCreditContext } from '#lib/site/mapRecordSourceDate.ts';
 	import MapStage from '#lib/components/map/MapStage.svelte';
 	import { mapStageImports } from '#lib/components/map/mapStageImports.ts';
 	import { setRouteLines } from '#lib/components/map/routeLines.ts';
@@ -39,6 +41,7 @@
 	} = $props();
 
 	const fr = $derived(locale === 'fr');
+	const sourceCredit = getContext<(() => string) | undefined>(mapSourceCreditContext);
 	const filter = { ...emptyFilterState(), showOutOfService: true };
 	const stops = $derived(
 		[previous, next?.id === previous?.id ? undefined : next].filter(
@@ -155,12 +158,9 @@
 		basemapLoader={({ signal }) => getBasemap({ signal })}
 		theme={theme.current}
 		label={fr ? 'Position du véhicule et arrêts à proximité' : 'Vehicle position and nearby stops'}
-		customAttribution={providerAttribution(manifest.provider, manifest.attribution, locale)}
-		locale={{
-			'AttributionControl.ToggleAttribution': fr
-				? 'Afficher les sources de la carte'
-				: 'Show map sources',
-		}}
+		lang={locale}
+		networkCredit={sourceCredit?.() ??
+			providerAttribution(manifest.provider, manifest.attribution, locale)}
 		onready={attach}
 		onidle={onready}
 		{onrecovering}

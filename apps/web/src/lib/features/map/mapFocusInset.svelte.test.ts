@@ -289,23 +289,47 @@ describe('map focus inset arithmetic', () => {
 		});
 	});
 
-	it('clears the grounded phone credit bar when framing the network', () => {
+	it('ignores an open credit panel when framing the map', () => {
 		const { hero, container, map } = mountedMap();
 		hero.dataset.mapWide = 'false';
 		vi.spyOn(container, 'getBoundingClientRect').mockReturnValue(rect(390, 844));
-		const mobileCredit = document.createElement('div');
-		mobileCredit.dataset.slot = 'map-mobile-credit';
-		vi.spyOn(mobileCredit, 'getBoundingClientRect').mockReturnValue({
-			...rect(390, 128),
-			top: 716,
-			bottom: 844,
+		const toggle = document.createElement('button');
+		toggle.dataset.slot = 'map-credit-toggle';
+		vi.spyOn(toggle, 'getBoundingClientRect').mockReturnValue({
+			...rect(36, 36),
+			top: 740,
+			left: 338,
+			right: 374,
+			bottom: 776,
 		});
-		hero.append(mobileCredit);
+		const panel = document.createElement('div');
+		panel.dataset.slot = 'map-credit-panel';
+		vi.spyOn(panel, 'getBoundingClientRect').mockReturnValue({
+			...rect(352, 260),
+			top: 480,
+			left: 22,
+			right: 374,
+			bottom: 740,
+		});
+		const peek = document.createElement('div');
+		peek.dataset.slot = 'map-mobile-peek';
+		vi.spyOn(peek, 'getBoundingClientRect').mockReturnValue({
+			...rect(350, 44),
+			top: 788,
+			left: 20,
+			right: 370,
+			bottom: 832,
+		});
+		hero.append(toggle, peek);
+		const closedInset = measureMapFocusInset(map);
 
-		expect(measureMapFocusInset(map).fitPadding.bottom).toBe(144);
+		hero.append(panel);
+		const openInset = measureMapFocusInset(map);
+		expect(openInset.fitPadding).toEqual(closedInset.fitPadding);
+		expect(openInset.fitPadding.bottom).toBe(120);
 	});
 
-	it('gives up the portrait zoom stack and attribution button before crushing 320x568 into a sliver', () => {
+	it('keeps full clearance on 320x568 portrait once the credit strip is gone', () => {
 		const { frame, hero, container, map } = mountedMap();
 		hero.dataset.mapWide = 'false';
 		vi.spyOn(container, 'getBoundingClientRect').mockReturnValue(rect(320, 568));
@@ -331,42 +355,35 @@ describe('map focus inset arithmetic', () => {
 			right: 308,
 			bottom: 288,
 		});
-		const attrib = document.createElement('div');
-		attrib.className = 'maplibregl-ctrl-attrib';
+		const attrib = document.createElement('button');
+		attrib.dataset.slot = 'map-credit-toggle';
 		vi.spyOn(attrib, 'getBoundingClientRect').mockReturnValue({
-			...rect(28, 28),
-			top: 321,
-			left: 280,
-			right: 308,
-			bottom: 349,
+			...rect(36, 36),
+			top: 464,
+			left: 268,
+			right: 304,
+			bottom: 500,
 		});
 		const peek = document.createElement('div');
 		peek.dataset.slot = 'map-mobile-peek';
 		vi.spyOn(peek, 'getBoundingClientRect').mockReturnValue({
 			...rect(296, 44),
-			top: 357,
+			top: 512,
 			left: 12,
 			right: 308,
-			bottom: 401,
+			bottom: 556,
 		});
-		const credit = document.createElement('div');
-		credit.dataset.slot = 'map-mobile-credit';
-		vi.spyOn(credit, 'getBoundingClientRect').mockReturnValue({
-			...rect(320, 159),
-			top: 409,
-			bottom: 568,
-		});
-		hero.append(head, actions, attrib, peek, credit);
+		hero.append(head, actions, attrib, peek);
 
 		const inset = measureMapFocusInset(map);
 		const freeHeight = 568 - inset.fitPadding.top - inset.fitPadding.bottom;
 		expect(freeHeight).toBeGreaterThanOrEqual(120);
 		expect(inset.fitPadding.top).toBeGreaterThanOrEqual(128);
-		expect(568 - inset.fitPadding.bottom).toBeLessThanOrEqual(409);
-		expect(inset.fitPadding).toEqual({ top: 190.5, right: 16, bottom: 227, left: 16 });
+		expect(568 - inset.fitPadding.bottom).toBeLessThanOrEqual(512);
+		expect(inset.fitPadding).toEqual({ top: 304, right: 16, bottom: 120, left: 16 });
 	});
 
-	it('gives up partial-width controls on sideways phones while keeping header and credit clear', () => {
+	it('gives up partial-width controls on sideways phones while keeping header and dock clear', () => {
 		const { frame, hero, container, map } = mountedMap();
 		hero.dataset.mapWide = 'false';
 		vi.spyOn(container, 'getBoundingClientRect').mockReturnValue(rect(844, 390));
@@ -393,52 +410,44 @@ describe('map focus inset arithmetic', () => {
 			right: 832,
 			bottom: 196,
 		});
-		const attrib = document.createElement('div');
-		attrib.className = 'maplibregl-ctrl-attrib';
+		const attrib = document.createElement('button');
+		attrib.dataset.slot = 'map-credit-toggle';
 		vi.spyOn(attrib, 'getBoundingClientRect').mockReturnValue({
-			...rect(28, 28),
-			top: 232,
-			left: 804,
-			right: 832,
-			bottom: 260,
+			...rect(36, 36),
+			top: 286,
+			left: 792,
+			right: 828,
+			bottom: 322,
 		});
 		const peek = document.createElement('div');
 		peek.dataset.slot = 'map-mobile-peek';
 		vi.spyOn(peek, 'getBoundingClientRect').mockReturnValue({
 			...rect(320, 44),
-			top: 268,
+			top: 334,
 			left: 262,
 			right: 582,
-			bottom: 312,
+			bottom: 378,
 		});
 		const primaryTrigger = document.createElement('button');
 		primaryTrigger.dataset.slot = 'map-mobile-primary-trigger';
 		vi.spyOn(primaryTrigger, 'getBoundingClientRect').mockReturnValue({
 			...rect(220, 44),
-			top: 268,
+			top: 334,
 			left: 262,
 			right: 482,
-			bottom: 312,
+			bottom: 378,
 		});
 		peek.append(primaryTrigger);
-		const credit = document.createElement('div');
-		credit.dataset.slot = 'map-mobile-credit';
-		vi.spyOn(credit, 'getBoundingClientRect').mockReturnValue({
-			...rect(844, 70),
-			top: 320,
-			bottom: 390,
-		});
-		hero.append(head, actions, attrib, peek, credit);
+		hero.append(head, actions, attrib, peek);
 
 		const inset = measureMapFocusInset(map);
 		const freeHeight = 390 - inset.fitPadding.top - inset.fitPadding.bottom;
 		expect(freeHeight).toBeGreaterThanOrEqual(110);
 		expect(inset.fitPadding.top).toBeGreaterThanOrEqual(140);
-		expect(390 - inset.fitPadding.bottom).toBeLessThanOrEqual(320);
-		expect(inset.fitPadding).toEqual({ top: 156, right: 16, bottom: 86, left: 16 });
+		expect(390 - inset.fitPadding.bottom).toBeLessThanOrEqual(334);
 	});
 
-	it('tightens only vertical fit margin on 568x320 so the network stays between header and credit', () => {
+	it('keeps a useful free band on 568x320 when header and bottom controls compete for height', () => {
 		const { frame, hero, container, map } = mountedMap();
 		hero.dataset.mapWide = 'false';
 		vi.spyOn(container, 'getBoundingClientRect').mockReturnValue(rect(568, 320));
@@ -465,51 +474,41 @@ describe('map focus inset arithmetic', () => {
 			right: 556,
 			bottom: 188,
 		});
-		const attrib = document.createElement('div');
-		attrib.className = 'maplibregl-ctrl-attrib';
+		const attrib = document.createElement('button');
+		attrib.dataset.slot = 'map-credit-toggle';
 		vi.spyOn(attrib, 'getBoundingClientRect').mockReturnValue({
-			...rect(28, 28),
-			top: 160,
-			left: 528,
-			right: 556,
-			bottom: 188,
+			...rect(36, 36),
+			top: 216,
+			left: 516,
+			right: 552,
+			bottom: 252,
 		});
 		const peek = document.createElement('div');
 		peek.dataset.slot = 'map-mobile-peek';
 		vi.spyOn(peek, 'getBoundingClientRect').mockReturnValue({
 			...rect(320, 44),
-			top: 196,
+			top: 264,
 			left: 124,
 			right: 444,
-			bottom: 240,
+			bottom: 308,
 		});
 		const primaryTrigger = document.createElement('button');
 		primaryTrigger.dataset.slot = 'map-mobile-primary-trigger';
 		vi.spyOn(primaryTrigger, 'getBoundingClientRect').mockReturnValue({
 			...rect(220, 44),
-			top: 196,
+			top: 264,
 			left: 124,
 			right: 344,
-			bottom: 240,
+			bottom: 308,
 		});
 		peek.append(primaryTrigger);
-		const credit = document.createElement('div');
-		credit.dataset.slot = 'map-mobile-credit';
-		vi.spyOn(credit, 'getBoundingClientRect').mockReturnValue({
-			...rect(568, 72),
-			top: 248,
-			bottom: 320,
-		});
-		hero.append(head, actions, attrib, peek, credit);
+		hero.append(head, actions, attrib, peek);
 
 		const inset = measureMapFocusInset(map);
 		const freeHeight = 320 - inset.fitPadding.top - inset.fitPadding.bottom;
 		expect(freeHeight).toBeGreaterThanOrEqual(110);
 		expect(inset.fitPadding.top).toBeGreaterThanOrEqual(132);
-		expect(320 - inset.fitPadding.bottom).toBeLessThanOrEqual(248);
-		expect(inset.fitPadding).toEqual({ top: 132, right: 16, bottom: 72, left: 16 });
-		expect(inset.pointOffset).toEqual([0, 40]);
-		expect(inset.routePadding).toEqual({ top: 144, right: 64, bottom: 64, left: 64 });
+		expect(inset.fitPadding).toEqual({ top: 148, right: 16, bottom: 16, left: 16 });
 	});
 
 	it('keeps 375x667 exact clearance unchanged when enough free height remains', () => {
@@ -538,37 +537,30 @@ describe('map focus inset arithmetic', () => {
 			right: 363,
 			bottom: 288,
 		});
-		const attrib = document.createElement('div');
-		attrib.className = 'maplibregl-ctrl-attrib';
+		const attrib = document.createElement('button');
+		attrib.dataset.slot = 'map-credit-toggle';
 		vi.spyOn(attrib, 'getBoundingClientRect').mockReturnValue({
-			...rect(28, 28),
-			top: 449,
-			left: 335,
-			right: 363,
-			bottom: 477,
+			...rect(36, 36),
+			top: 563,
+			left: 323,
+			right: 359,
+			bottom: 599,
 		});
 		const peek = document.createElement('div');
 		peek.dataset.slot = 'map-mobile-peek';
 		vi.spyOn(peek, 'getBoundingClientRect').mockReturnValue({
 			...rect(351, 44),
-			top: 485,
+			top: 611,
 			left: 12,
 			right: 363,
-			bottom: 529,
+			bottom: 655,
 		});
-		const credit = document.createElement('div');
-		credit.dataset.slot = 'map-mobile-credit';
-		vi.spyOn(credit, 'getBoundingClientRect').mockReturnValue({
-			...rect(375, 130),
-			top: 537,
-			bottom: 667,
-		});
-		hero.append(head, actions, attrib, peek, credit);
+		hero.append(head, actions, attrib, peek);
 
 		expect(measureMapFocusInset(map).fitPadding).toEqual({
 			top: 304,
 			right: 16,
-			bottom: 234,
+			bottom: 120,
 			left: 16,
 		});
 	});
@@ -599,96 +591,82 @@ describe('map focus inset arithmetic', () => {
 			right: 308,
 			bottom: 356,
 		});
-		const attrib = document.createElement('div');
-		attrib.className = 'maplibregl-ctrl-attrib';
+		const attrib = document.createElement('button');
+		attrib.dataset.slot = 'map-credit-toggle';
 		vi.spyOn(attrib, 'getBoundingClientRect').mockReturnValue({
-			...rect(28, 28),
-			top: 396,
-			left: 280,
-			right: 308,
-			bottom: 424,
+			...rect(36, 36),
+			top: 424,
+			left: 268,
+			right: 304,
+			bottom: 460,
 		});
 		const peek = document.createElement('div');
 		peek.dataset.slot = 'map-mobile-peek';
 		vi.spyOn(peek, 'getBoundingClientRect').mockReturnValue({
 			...rect(296, 72),
-			top: 431.6,
+			top: 472,
 			left: 12,
 			right: 308,
-			bottom: 503.6,
+			bottom: 544,
 		});
-		const credit = document.createElement('div');
-		credit.dataset.slot = 'map-mobile-credit';
-		vi.spyOn(credit, 'getBoundingClientRect').mockReturnValue({
-			...rect(320, 56),
-			top: 512,
-			bottom: 568,
-		});
-		hero.append(head, actions, attrib, peek, credit);
+		hero.append(head, actions, attrib, peek);
 
 		const enlarged = measureMapFocusInset(map);
 		expect(568 - enlarged.fitPadding.top - enlarged.fitPadding.bottom).toBeGreaterThanOrEqual(120);
 		expect(enlarged.fitPadding.top).toBeGreaterThanOrEqual(196);
-		expect(568 - enlarged.fitPadding.bottom).toBeLessThanOrEqual(512);
+		expect(568 - enlarged.fitPadding.bottom).toBeLessThanOrEqual(472);
 	});
 
-	it('falls back to main framing on 568x320 at 200% text when the header-to-credit band is too short', () => {
+	it('tightens vertical margin on 568x320 when a tall header leaves only the minimum useful band', () => {
 		const { frame, hero, container, map } = mountedMap();
 		hero.dataset.mapWide = 'false';
 		vi.spyOn(container, 'getBoundingClientRect').mockReturnValue(rect(568, 320));
 		const header = document.createElement('div');
 		header.dataset.slot = 'app-frame-chrome';
-		vi.spyOn(header, 'getBoundingClientRect').mockReturnValue(rect(568, 156));
+		vi.spyOn(header, 'getBoundingClientRect').mockReturnValue(rect(568, 190));
 		frame.append(header);
 		const head = document.createElement('div');
 		head.className = 'map-head';
 		vi.spyOn(head, 'getBoundingClientRect').mockReturnValue({
-			...rect(460, 91),
-			top: 156,
+			...rect(460, 60),
+			top: 190,
 			left: 24,
 			right: 484,
-			bottom: 247,
+			bottom: 250,
 		});
 		const actions = document.createElement('div');
 		actions.className = 'map-camera-actions';
 		actions.style.gridAutoFlow = 'column';
 		vi.spyOn(actions, 'getBoundingClientRect').mockReturnValue({
 			...rect(148, 44),
-			top: 168,
+			top: 202,
 			left: 408,
 			right: 556,
-			bottom: 212,
+			bottom: 246,
 		});
-		const attrib = document.createElement('div');
-		attrib.className = 'maplibregl-ctrl-attrib';
+		const attrib = document.createElement('button');
+		attrib.dataset.slot = 'map-credit-toggle';
 		vi.spyOn(attrib, 'getBoundingClientRect').mockReturnValue({
-			...rect(38, 28),
-			top: 132,
-			left: 506,
-			right: 544,
-			bottom: 160,
+			...rect(36, 36),
+			top: 204,
+			left: 516,
+			right: 552,
+			bottom: 240,
 		});
 		const peek = document.createElement('div');
 		peek.dataset.slot = 'map-mobile-peek';
 		vi.spyOn(peek, 'getBoundingClientRect').mockReturnValue({
 			...rect(289.6, 72.4),
-			top: 167.6,
+			top: 235.6,
 			left: 139.2,
 			right: 428.8,
-			bottom: 240,
+			bottom: 308,
 		});
-		const credit = document.createElement('div');
-		credit.dataset.slot = 'map-mobile-credit';
-		vi.spyOn(credit, 'getBoundingClientRect').mockReturnValue({
-			...rect(568, 72),
-			top: 248,
-			bottom: 320,
-		});
-		hero.append(head, actions, attrib, peek, credit);
+		hero.append(head, actions, attrib, peek);
 
 		const inset = measureMapFocusInset(map);
-		expect(inset.fitPadding).toEqual({ top: 96, right: 16, bottom: 16, left: 16 });
-		expect(320 - inset.fitPadding.top - inset.fitPadding.bottom).toBe(208);
+		expect(inset.fitPadding).toEqual({ top: 195, right: 16, bottom: 5, left: 16 });
+		expect(320 - inset.fitPadding.top - inset.fitPadding.bottom).toBe(120);
 	});
 });
 

@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mapSourceCreditContext } from '#lib/site/mapRecordSourceDate.ts';
 import MapProgressive from './MapProgressive.svelte';
 
 const harness = vi.hoisted(() => {
@@ -375,6 +376,28 @@ describe('MapProgressive automatic live boot', () => {
 		} finally {
 			document.removeEventListener('transit:map-intent', intent);
 		}
+	});
+
+	it('keeps the network credit off the loading poster and shows it on failure', async () => {
+		const notice =
+			'Some of the data used in this product or service is provided by permission of TransLink.';
+		const fixture = await import('./__fixtures__/MapProgressiveHeroStub.svelte');
+		const view = render(MapProgressive, {
+			props: { importHero: async () => fixture },
+			context: new Map([[mapSourceCreditContext, () => notice]]),
+		});
+
+		await view.findByTestId('map-progressive-hero-stub');
+		const attribution = view.container.querySelector('.map-progressive-attribution')!;
+		expect(attribution).toHaveTextContent('© OpenStreetMap contributors');
+		expect(attribution).toHaveTextContent('© Protomaps');
+		expect(attribution.querySelector('.poster-credit')).toBeNull();
+		expect(attribution).not.toHaveTextContent(notice);
+
+		await fireEvent.click(view.getByTestId('progressive-stub-failure'));
+		const failedCredit = attribution.querySelector('.poster-credit');
+		expect(failedCredit).not.toBeNull();
+		expect(failedCredit).toHaveTextContent(notice);
 	});
 
 	it('disables the poster-to-live transition when reduced motion is requested', async () => {

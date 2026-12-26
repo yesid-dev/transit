@@ -42,7 +42,7 @@ for (const locale of ['en', 'fr']) {
 				const selectors = [
 					'[data-slot="map-live-chip"]',
 					'[data-slot="map-mobile-peek"]',
-					'[data-slot="map-mobile-credit"]',
+					'[data-slot="map-credit-toggle"]',
 					'.map-camera-actions',
 					'[data-slot="map-legend-fab"] button',
 				];
@@ -106,11 +106,11 @@ for (const locale of ['en', 'fr']) {
 		] as const) {
 			await page.setViewportSize({ width, height });
 			await expect(page.locator('[data-slot="map-mobile-primary-trigger"]')).toBeVisible();
-			await expect(page.locator('[data-slot="map-source-footer"]')).toBeHidden();
+			await expect(page.locator('[data-slot="map-source-footer"]')).toHaveCount(0);
 			const exposed = await page.evaluate(() => {
 				const chrome = [
 					...document.querySelectorAll(
-						'nav.nav-pill, [data-slot="network-picker"], [data-slot="map-live-chip"], .map-camera-actions button, [data-slot="map-mobile-peek"], .maplibregl-ctrl-attrib-button',
+						'nav.nav-pill, [data-slot="network-picker"], [data-slot="map-live-chip"], .map-camera-actions button, [data-slot="map-mobile-peek"], [data-slot="map-credit-toggle"]',
 					),
 				];
 				const covered = chrome.reduce((total, element) => {

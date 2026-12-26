@@ -590,7 +590,6 @@ describe('MapHero UI state and DOM bindings', () => {
 		expect(screen.getByTestId('map-stage-stub').getAttribute('data-locale')).toBe(
 			JSON.stringify({
 				'Map.Title': 'Interactive map',
-				'AttributionControl.ToggleAttribution': 'Toggle attribution',
 			}),
 		);
 		expect(screen.queryByRole('alert')).toBeNull();
@@ -615,7 +614,6 @@ describe('MapHero UI state and DOM bindings', () => {
 		expect(screen.getByTestId('map-stage-stub').getAttribute('data-locale')).toBe(
 			JSON.stringify({
 				'Map.Title': 'Carte interactive',
-				'AttributionControl.ToggleAttribution': 'Afficher ou masquer les attributions',
 			}),
 		);
 		await fireEvent.click(screen.getByTestId('map-stage-stub-error'));

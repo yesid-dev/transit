@@ -1,3 +1,4 @@
+export { default as MapCredit } from './MapCredit.svelte';
 export { default as MapStage } from './MapStage.svelte';
 
 export { bakeVehicleSprites } from './vehicleSprites';

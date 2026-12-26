@@ -931,7 +931,7 @@ test('report list holds 320px French, a short laptop and 200% text with reachabl
 
 		await openReports(page);
 		await expectNoHorizontalOverflow(page);
-		await expectTapTargets(page, { exclude: ['.maplibregl-ctrl'] });
+		await expectTapTargets(page, { exclude: ['[data-slot="map-credit-toggle"]'] });
 		await expectAccessible(page);
 	}
 
@@ -942,7 +942,7 @@ test('report list holds 320px French, a short laptop and 200% text with reachabl
 	});
 	await openReports(page);
 	await expectNoHorizontalOverflow(page);
-	await expectTapTargets(page, { exclude: ['.maplibregl-ctrl'] });
+	await expectTapTargets(page, { exclude: ['[data-slot="map-credit-toggle"]'] });
 	await expectAccessible(page);
 	await page.getByRole('button', { name: downloadAction }).focus();
 	await expectFocusedTargetUncovered(page);

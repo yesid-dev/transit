@@ -226,15 +226,22 @@ for (const locale of ['en', 'fr'] as const) {
 				locale === 'fr'
 					? `Site non officiel, sans affiliation avec ${frenchAgencyByCity[city]}.`
 					: `Unofficial website, not affiliated with ${agency}.`;
-			for (const href of ['/', '/?frameMode=live', '/map']) {
+			for (const href of ['/', '/?frameMode=live']) {
 				await open(page, localizeHref(href, locale, city));
 				const footer = page.getByRole('contentinfo');
-				if (href !== '/map') {
-					await expect(footer.locator('[data-slot="footer-hazard-edge"]')).toBeVisible();
-				}
+				await expect(footer.locator('[data-slot="footer-hazard-edge"]')).toBeVisible();
 				await expect(footer.locator('[data-slot="source-credit"]')).toHaveText(licences[locale]);
 				await expect(footer.locator('[data-slot="agency-disclaimer"]')).toHaveText(disclaimer);
 			}
+			await open(page, localizeHref('/map', locale, city));
+			await expect(page.getByRole('contentinfo')).toHaveCount(0);
+			const creditToggle = page.locator('[data-slot="map-credit-toggle"]');
+			await expect(creditToggle).toBeVisible();
+			await creditToggle.click();
+			const creditPanel = page.locator('[data-slot="map-credit-panel"]');
+			await expect(creditPanel).toBeVisible();
+			await expect(creditPanel).toContainText(licences[locale]);
+			await expect(creditPanel).toContainText(disclaimer);
 			await open(page, localizeHref('/privacy', locale, city));
 			const legal = page.getByTestId('footer');
 			await expect(legal.locator('[data-slot="footer-hazard-edge"]')).toBeVisible();
@@ -618,11 +625,7 @@ test('the map title and camera controls clear their neighbours at normal and enl
 						const box = (selector: string) =>
 							document.querySelector(selector)!.getBoundingClientRect();
 						return {
-							aboveFooter:
-								box('.map-camera-actions').bottom <=
-								(box('[data-slot="map-source-footer"]').height
-									? box('[data-slot="map-source-footer"]').top
-									: innerHeight),
+							aboveFooter: box('.map-camera-actions').bottom <= innerHeight,
 							belowChrome: box('.map-head').top >= box('[data-slot="app-frame-chrome"]').bottom - 1,
 						};
 					}),
@@ -640,7 +643,7 @@ test('the compact map keeps its tools in one sheet and credits available', async
 	const list = page.locator('[data-slot="map-mobile-primary-trigger"]');
 	const controls = page.locator('[data-slot="map-mobile-controls-trigger"]');
 	const footer = page.locator('[data-slot="map-source-footer"]');
-	await expect(footer).toBeHidden();
+	await expect(footer).toHaveCount(0);
 	await expect(peek).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 	await expect(peek).toHaveCSS('pointer-events', 'none');
 	for (const side of ['top', 'right', 'bottom', 'left'] as const) {
@@ -754,9 +757,16 @@ test('the compact map keeps its tools in one sheet and credits available', async
 	await expect(list).toHaveAttribute('aria-expanded', 'false');
 	await expect(list).toBeFocused();
 
-	const attribution = page.getByLabel('Toggle attribution');
+	const attribution = page.getByRole('button', { name: 'Toggle attribution', exact: true });
 	await attribution.click();
-	await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('CC BY 4.0');
+	const creditPanel = page.locator('[data-slot="map-credit-panel"]');
+	await expect(creditPanel).toBeVisible();
+	await expect(creditPanel).toContainText('CC BY 4.0');
+	await expect(creditPanel).toContainText('© OpenStreetMap contributors');
+	await expect(creditPanel).toContainText('© Protomaps');
+	await page.keyboard.press('Escape');
+	await expect(attribution).toHaveAttribute('aria-expanded', 'false');
+	await expect(attribution).toBeFocused();
 
 	// French compact peek uses "Options" from 340px upward and stays free of mid-word wraps.
 	await open(page, localizeHref('/map?provider=stm&frameMode=live', 'fr'));
@@ -777,7 +787,7 @@ test('the compact map keeps its tools in one sheet and credits available', async
 	}
 });
 
-test('the phone map shows the full network credit without a click at narrow and enlarged sizes', async ({
+test('the map credit button keeps the full network credit reachable at narrow and enlarged sizes', async ({
 	page,
 }) => {
 	const firstNotice =
@@ -785,14 +795,13 @@ test('the phone map shows the full network credit without a click at narrow and 
 	const secondNotice =
 		'Route and arrival data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service.';
 
-	const measureChrome = () =>
+	const measureClosedChrome = () =>
 		page.evaluate(() => {
 			const selectors = [
 				'[data-slot="map-live-chip"]',
 				'.map-camera-actions',
 				'[data-slot="map-mobile-peek"]',
-				'[data-slot="map-mobile-credit"]',
-				'.maplibregl-ctrl-attrib',
+				'[data-slot="map-credit-toggle"]',
 			];
 			const boxes = selectors.flatMap((selector) => {
 				const element = document.querySelector<HTMLElement>(selector);
@@ -815,10 +824,13 @@ test('the phone map shows the full network credit without a click at narrow and 
 					}
 				}
 			}
-			const body = document.querySelector<HTMLElement>('[data-slot="map-mobile-credit-body"]');
 			const dock = document.querySelector<HTMLElement>('[data-slot="map-mobile-dock"]');
 			const resetView = document.querySelector<HTMLElement>('[data-slot="map-reset-view"]');
 			const peek = document.querySelector<HTMLElement>('[data-slot="map-mobile-peek"]');
+			const toggle = document.querySelector<HTMLElement>('[data-slot="map-credit-toggle"]');
+			const icon = toggle?.querySelector<SVGElement>('.map-credit-icon-info svg') ?? null;
+			const toggleRect = toggle?.getBoundingClientRect() ?? null;
+			const iconRect = icon?.getBoundingClientRect() ?? null;
 			const resetRect = resetView?.getBoundingClientRect() ?? null;
 			const peekRect = peek?.getBoundingClientRect() ?? null;
 			const resetCoveredByPeek = Boolean(
@@ -835,10 +847,49 @@ test('the phone map shows the full network credit without a click at narrow and 
 				dockOverflowX: dock ? Math.ceil(dock.getBoundingClientRect().right - window.innerWidth) : 0,
 				horizontalOverflow:
 					document.documentElement.scrollWidth - document.documentElement.clientWidth,
-				creditScrollOverflow: body ? body.scrollHeight - body.clientHeight : -1,
-				creditClippedX: body ? body.scrollWidth - body.clientWidth : -1,
-				creditRole: body?.getAttribute('role') ?? null,
-				creditTabIndex: body?.getAttribute('tabindex') ?? null,
+				buttonWidth: toggleRect ? Math.round(toggleRect.width) : 0,
+				buttonHeight: toggleRect ? Math.round(toggleRect.height) : 0,
+				iconCenterDelta:
+					toggleRect && iconRect
+						? Math.max(
+								Math.abs(
+									iconRect.left + iconRect.width / 2 - (toggleRect.left + toggleRect.width / 2),
+								),
+								Math.abs(
+									iconRect.top + iconRect.height / 2 - (toggleRect.top + toggleRect.height / 2),
+								),
+							)
+						: 99,
+			};
+		});
+
+	const measureOpenPanel = () =>
+		page.evaluate(() => {
+			const shell = document.querySelector<HTMLElement>('[data-slot="map-credit-shell"]');
+			const panel = document.querySelector<HTMLElement>('[data-slot="map-credit-panel"]');
+			const chrome = document.querySelector<HTMLElement>('[data-slot="app-frame-chrome"]');
+			const lower =
+				document.querySelector<HTMLElement>('[data-slot="map-mobile-peek"]') ??
+				document.querySelector<HTMLElement>('.map-camera-actions');
+			if (!shell || !panel || !chrome) return null;
+			const shellRect = shell.getBoundingClientRect();
+			const chromeRect = chrome.getBoundingClientRect();
+			const lowerRect = lower?.getBoundingClientRect() ?? null;
+			const overflowing = panel.scrollHeight > panel.clientHeight + 1;
+			if (overflowing) panel.scrollTop = panel.scrollHeight;
+			const canReachBottom =
+				!overflowing || panel.scrollTop + panel.clientHeight >= panel.scrollHeight - 2;
+			panel.scrollTop = 0;
+			return {
+				withinWidth: shellRect.left >= 11 && shellRect.right <= window.innerWidth - 11,
+				belowHeader: shellRect.top >= chromeRect.bottom - 1,
+				aboveLower: lowerRect
+					? shellRect.bottom <= lowerRect.top + 1
+					: shellRect.bottom <= window.innerHeight,
+				clippedX: panel.scrollWidth - panel.clientWidth,
+				overflowing,
+				tabIndex: panel.getAttribute('tabindex'),
+				canReachBottom,
 			};
 		});
 
@@ -847,75 +898,102 @@ test('the phone map shows the full network credit without a click at narrow and 
 		await page.setViewportSize({ width: 390, height: 844 });
 		await open(page, localizeHref('/map?frameMode=live', locale, 'translink'));
 		await waitForMapReady(page);
-		const credit = page.locator('[data-slot="map-mobile-credit"]');
-		await expect(page.locator('[data-slot="map-source-footer"]')).toBeHidden();
-		await expect(credit).toBeVisible();
-		await expect(credit).toContainText(firstNotice);
-		await expect(credit).toContainText(secondNotice);
-		await expect(credit).toContainText(
-			locale === 'fr'
-				? 'Site non officiel, sans affiliation avec TransLink.'
-				: 'Unofficial website, not affiliated with TransLink.',
-		);
+		await expect(page.locator('[data-slot="map-mobile-credit"]')).toHaveCount(0);
+		await expect(page.locator('[data-slot="map-source-footer"]')).toHaveCount(0);
+
+		const toggle = page.locator('[data-slot="map-credit-toggle"]');
+		const panel = page.locator('[data-slot="map-credit-panel"]');
+		await expect(toggle).toBeVisible();
+		await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 
 		for (const [width, height] of [
 			[320, 568],
 			[320, 640],
 			[390, 844],
+			[844, 390],
 			[768, 1024],
+			[1440, 900],
 		] as const) {
 			await page.setViewportSize({ width, height });
 			await page.evaluate(() => (document.documentElement.style.fontSize = '100%'));
-			await expect.poll(measureChrome).toMatchObject({
+			await expect.poll(measureClosedChrome).toMatchObject({
 				overlaps: [],
 				resetCoveredByPeek: false,
 				dockOverflowX: 0,
 				horizontalOverflow: 0,
-				creditRole: null,
-				creditTabIndex: null,
+				buttonWidth: 36,
+				buttonHeight: 36,
 			});
-			const normal = await measureChrome();
-			expect(
-				normal.creditScrollOverflow,
-				`${locale} ${width}x${height} credit fits`,
-			).toBeLessThanOrEqual(1);
-			expect(
-				normal.creditClippedX,
-				`${locale} ${width}x${height} credit width`,
-			).toBeLessThanOrEqual(1);
+			expect((await measureClosedChrome()).iconCenterDelta).toBeLessThanOrEqual(0.5);
+
+			await toggle.click();
+			await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+			await expect(panel).toBeVisible();
+			await expect(panel).toContainText('© OpenStreetMap contributors');
+			await expect(panel).toContainText('© Protomaps');
+			await expect(panel).toContainText(firstNotice);
+			await expect(panel).toContainText(secondNotice);
+			await expect(panel).toContainText(
+				locale === 'fr'
+					? 'Site non officiel, sans affiliation avec TransLink.'
+					: 'Unofficial website, not affiliated with TransLink.',
+			);
+			await expect.poll(measureOpenPanel).toMatchObject({
+				withinWidth: true,
+				belowHeader: true,
+				aboveLower: true,
+				canReachBottom: true,
+			});
+			expect((await measureOpenPanel())!.clippedX).toBeLessThanOrEqual(1);
+			await page.keyboard.press('Escape');
+			await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+			await expect(toggle).toBeFocused();
 		}
 
 		for (const [width, height] of [
 			[390, 844],
-			[320, 640],
 			[320, 568],
 		] as const) {
 			await page.setViewportSize({ width, height });
 			await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
-			await expect.poll(measureChrome).toMatchObject({
+			await expect.poll(measureClosedChrome).toMatchObject({
 				overlaps: [],
 				resetCoveredByPeek: false,
 				dockOverflowX: 0,
 				horizontalOverflow: 0,
-				creditRole: 'region',
-				creditTabIndex: '0',
 			});
+			await toggle.click();
+			await expect(panel).toBeVisible();
+			await expect.poll(measureOpenPanel).toMatchObject({
+				withinWidth: true,
+				belowHeader: true,
+				aboveLower: true,
+				overflowing: true,
+				tabIndex: '0',
+				canReachBottom: true,
+			});
+			await toggle.click();
+			await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 		}
 		await page.evaluate(() => (document.documentElement.style.fontSize = '100%'));
 	}
 
-	// Short credits stay compact at 100% and clear of Whole network / Tout le réseau at 200%, including 320x568.
+	// Short credits stay compact and clear of controls at 100% and 200%, including 320x568.
 	await page.setExtraHTTPHeaders({});
 	for (const locale of ['en', 'fr'] as const) {
 		await page.setViewportSize({ width: 390, height: 844 });
 		await open(page, localizeHref('/map?frameMode=live', locale, 'stm'));
 		await waitForMapReady(page);
-		const stmCredit = page.locator('[data-slot="map-mobile-credit"]');
-		await expect(stmCredit).toBeVisible();
-		await expect(stmCredit).toContainText(cities.stm[locale]);
-		const stmBox = (await stmCredit.boundingBox())!;
-		expect(stmBox.height).toBeLessThanOrEqual(64);
-		expect((await measureChrome()).creditScrollOverflow).toBeLessThanOrEqual(1);
+		const toggle = page.locator('[data-slot="map-credit-toggle"]');
+		const panel = page.locator('[data-slot="map-credit-panel"]');
+		await expect(page.locator('[data-slot="map-mobile-credit"]')).toHaveCount(0);
+		await expect(toggle).toBeVisible();
+		await toggle.click();
+		await expect(panel).toBeVisible();
+		await expect(panel).toContainText(cities.stm[locale]);
+		await expect(panel).toContainText(locale === 'fr' ? 'Données de transport' : 'Transit data');
+		await page.keyboard.press('Escape');
+		await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 
 		for (const [width, height] of [
 			[390, 844],
@@ -923,7 +1001,7 @@ test('the phone map shows the full network credit without a click at narrow and 
 		] as const) {
 			await page.setViewportSize({ width, height });
 			await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
-			await expect.poll(measureChrome).toMatchObject({
+			await expect.poll(measureClosedChrome).toMatchObject({
 				overlaps: [],
 				resetCoveredByPeek: false,
 				dockOverflowX: 0,

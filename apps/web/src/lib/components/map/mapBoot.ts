@@ -14,9 +14,7 @@ import { applyBasemapTheme, resolveBasemapStyle, type BasemapTheme } from './bas
 import { constructRecoverableMap } from './maplibreConstructorCleanup';
 
 export interface MapStageImporters {
-	maplibre: () => Promise<
-		Pick<typeof import('maplibre-gl'), 'Map' | 'AttributionControl' | 'addProtocol'>
-	>;
+	maplibre: () => Promise<Pick<typeof import('maplibre-gl'), 'Map' | 'addProtocol'>>;
 	css: () => Promise<unknown>;
 	pmtiles: () => Promise<typeof import('pmtiles')>;
 }
@@ -42,10 +40,7 @@ export function retryClassFor(kind: MapStageFailureKind): MapBootRetryClass {
 	return kind === 'importer' || kind === 'bounds' ? 'reload' : 'in-place';
 }
 
-export type RecoveryFocus =
-	| { readonly kind: 'canvas' }
-	| { readonly kind: 'attribution'; readonly href: string | null; readonly expanded: boolean }
-	| null;
+export type RecoveryFocus = { readonly kind: 'canvas' } | null;
 
 export type RecoveryView = CameraRecoveryView & { readonly focus: RecoveryFocus };
 
@@ -113,37 +108,8 @@ export function registerPmtilesProtocol(
 	return defaultPmtilesRegistry.register(add, loadPmtiles, prepared);
 }
 
-export function collapsePopulatedAttribution(container: HTMLElement): boolean {
-	const attribution = container.querySelector<HTMLDetailsElement>(
-		'.maplibregl-ctrl-attrib.maplibregl-compact',
-	);
-	if (
-		!attribution?.classList.contains('maplibregl-compact-show') ||
-		attribution.classList.contains('maplibregl-attrib-empty')
-	) {
-		return false;
-	}
-	attribution.classList.remove('maplibregl-compact-show');
-	attribution.removeAttribute('open');
-	return true;
-}
-
 function styleKey(file: BasemapFile | null): string {
 	return file?.url ?? 'minimal';
-}
-
-function escapeAttributionHtml(text: string): string {
-	if (typeof document !== 'undefined') {
-		const span = document.createElement('span');
-		span.textContent = text;
-		return span.innerHTML;
-	}
-	return text
-		.replaceAll('&', '&amp;')
-		.replaceAll('<', '&lt;')
-		.replaceAll('>', '&gt;')
-		.replaceAll('"', '&quot;')
-		.replaceAll("'", '&#39;');
 }
 
 function defaultPreflightWebgl(): void {
@@ -160,44 +126,14 @@ function defaultLoseRuntimeContexts(runtimeContainer: HTMLElement): void {
 	}
 }
 
-function defaultCaptureRecoveryFocus(
-	runtimeContainer: HTMLElement | null,
-	instance: MapLibreMap,
-): RecoveryFocus {
+function defaultCaptureRecoveryFocus(instance: MapLibreMap): RecoveryFocus {
 	if (typeof document === 'undefined') return null;
-	const focused = document.activeElement;
-	if (focused === instance.getCanvas()) return { kind: 'canvas' };
-	if (!(focused instanceof HTMLElement) || !runtimeContainer?.contains(focused)) return null;
-	const attribution = focused.closest<HTMLDetailsElement>('.maplibregl-ctrl-attrib');
-	if (!attribution) return null;
-	return {
-		kind: 'attribution',
-		href: focused.closest('a[href]')?.getAttribute('href') ?? null,
-		expanded: attribution.open,
-	};
+	return document.activeElement === instance.getCanvas() ? { kind: 'canvas' } : null;
 }
 
-function defaultRestoreRecoveryFocus(
-	runtimeContainer: HTMLElement | null,
-	instance: MapLibreMap,
-	focus: RecoveryFocus,
-): void {
+function defaultRestoreRecoveryFocus(instance: MapLibreMap, focus: RecoveryFocus): void {
 	if (!focus || typeof document === 'undefined' || document.activeElement !== document.body) return;
-	let target: HTMLElement | null = instance.getCanvas();
-	if (focus.kind === 'attribution') {
-		const attribution =
-			runtimeContainer?.querySelector<HTMLDetailsElement>('.maplibregl-ctrl-attrib');
-		if (attribution) {
-			attribution.open = focus.expanded;
-			attribution.classList.toggle('maplibregl-compact-show', focus.expanded);
-			target =
-				(focus.href
-					? Array.from(attribution.querySelectorAll<HTMLAnchorElement>('a[href]')).find(
-							(link) => link.getAttribute('href') === focus.href,
-						)
-					: null) ?? attribution.querySelector<HTMLElement>('.maplibregl-ctrl-attrib-button');
-		}
-	}
+	const target: HTMLElement | null = instance.getCanvas();
 	if (target?.isConnected && !target.closest('[inert]')) target.focus({ preventScroll: true });
 }
 
@@ -228,16 +164,8 @@ export interface MapBootEnvironment {
 	readonly loseRuntimeContexts?: (runtimeContainer: HTMLElement) => void;
 	readonly createRuntimeContainer?: (host: HTMLElement) => HTMLDivElement;
 	readonly createResizeObserver?: (callback: () => void) => MapBootResizeObserver;
-	readonly collapseAttribution?: (container: HTMLElement) => boolean;
-	readonly captureRecoveryFocus?: (
-		runtimeContainer: HTMLElement | null,
-		instance: MapLibreMap,
-	) => RecoveryFocus;
-	readonly restoreRecoveryFocus?: (
-		runtimeContainer: HTMLElement | null,
-		instance: MapLibreMap,
-		focus: RecoveryFocus,
-	) => void;
+	readonly captureRecoveryFocus?: (instance: MapLibreMap) => RecoveryFocus;
+	readonly restoreRecoveryFocus?: (instance: MapLibreMap, focus: RecoveryFocus) => void;
 	readonly isTrustedContextRestored?: (instance: MapLibreMap, event: unknown) => boolean;
 	readonly reloadPage?: () => void;
 	readonly afterAttemptBump?: () => Promise<void>;
@@ -256,7 +184,6 @@ export interface MapBootPropsSnapshot {
 	readonly importers: MapStageImporters;
 	readonly theme: BasemapTheme;
 	readonly interactive: boolean;
-	readonly customAttribution: string | null;
 	readonly locale?: Record<string, string>;
 	readonly cameraValues: () => CameraInputs;
 	readonly cameraInputs: () => CameraInputs;
@@ -306,7 +233,6 @@ export interface MapBootController {
 	readonly activeTheme: BasemapTheme | null;
 	mount(): void;
 	unmount(): void;
-	syncAttribution(text: string | null): void;
 	syncCameraInputs(values: CameraInputs, readMeasuredInputs: () => CameraInputs): void;
 	syncStyle(basemap: BasemapFile | null | undefined, theme: BasemapTheme): (() => void) | undefined;
 	retry(generation: number, kind: MapStageFailureKind, reload?: boolean): Promise<void>;
@@ -314,7 +240,7 @@ export interface MapBootController {
 
 /**
  * Owns the map boot barrier order, failure classification, retry policy, teardown fault isolation,
- * trusted WebGL context recovery, and style/theme/camera/attribution lifecycle.
+ * trusted WebGL context recovery, and style/theme/camera lifecycle.
  */
 export function createMapBoot(options: MapBootOptions): MapBootController {
 	const env = options.environment ?? {};
@@ -336,7 +262,6 @@ export function createMapBoot(options: MapBootOptions): MapBootController {
 		});
 	const createResizeObserver =
 		env.createResizeObserver ?? ((callback: () => void) => new ResizeObserver(() => callback()));
-	const collapseAttribution = env.collapseAttribution ?? collapsePopulatedAttribution;
 	const captureRecoveryFocus = env.captureRecoveryFocus ?? defaultCaptureRecoveryFocus;
 	const restoreRecoveryFocus = env.restoreRecoveryFocus ?? defaultRestoreRecoveryFocus;
 	const isTrustedContextRestored = env.isTrustedContextRestored ?? defaultTrustedContextRestored;
@@ -347,7 +272,6 @@ export function createMapBoot(options: MapBootOptions): MapBootController {
 	let mounted = false;
 	let retryPending = false;
 	let map: MapLibreMap | null = null;
-	let updateAttribution: ((text: string | null) => void) | undefined;
 	let styleInited = false;
 	let activeStyleKey: string | null = null;
 	let activeTheme: BasemapTheme | null = null;
@@ -439,7 +363,6 @@ export function createMapBoot(options: MapBootOptions): MapBootController {
 		attempt.observer = null;
 		if (activeAttempt === attempt) activeAttempt = null;
 		if (map === ownedMap) {
-			updateAttribution = undefined;
 			setMap(null);
 		}
 
@@ -520,32 +443,6 @@ export function createMapBoot(options: MapBootOptions): MapBootController {
 		return dispose;
 	}
 
-	function ownMapControl(
-		attempt: BootAttempt,
-		instance: MapLibreMap,
-		control: Parameters<MapLibreMap['addControl']>[0],
-		position?: Parameters<MapLibreMap['addControl']>[1],
-	): () => void {
-		let active = true;
-		const dispose = () => {
-			if (!active) return;
-			instance.removeControl(control);
-			active = false;
-		};
-		attempt.disposers.push(dispose);
-		try {
-			instance.addControl(control, position);
-		} catch (error) {
-			try {
-				dispose();
-			} catch {
-				// The attempt ledger retains the exact partial-control receipt.
-			}
-			throw error;
-		}
-		return dispose;
-	}
-
 	function reportFailure(generation: number, kind: MapStageFailureKind): void {
 		activeFailure = { kind, generation };
 		options.readProps().onerror?.({ kind, retry: () => retry(generation, kind) });
@@ -563,7 +460,7 @@ export function createMapBoot(options: MapBootOptions): MapBootController {
 		const props = options.readProps();
 		const view: RecoveryView = {
 			...props.camera.capture(instance, props.cameraInputs()),
-			focus: captureRecoveryFocus(attempt.runtimeContainer, instance),
+			focus: captureRecoveryFocus(instance),
 		};
 		activeRecoveryView = view;
 		try {
@@ -754,39 +651,6 @@ export function createMapBoot(options: MapBootOptions): MapBootController {
 				ownMapListener(attempt, instance, 'pitch', reportOrientation);
 				reportOrientation();
 			}
-			let currentAttribution: string | null;
-			let releaseAttribution: (() => void) | undefined;
-			function setAttribution(text: string | null) {
-				if (releaseAttribution && text === currentAttribution) return;
-				const focus = releaseAttribution
-					? captureRecoveryFocus(attempt.runtimeContainer, instance)
-					: null;
-				if (releaseAttribution) {
-					releaseAttribution();
-					attempt.disposers.splice(attempt.disposers.indexOf(releaseAttribution), 1);
-				}
-				releaseAttribution = ownMapControl(
-					attempt,
-					instance,
-					new maplibregl.AttributionControl({
-						compact: true,
-						...(text ? { customAttribution: escapeAttributionHtml(text) } : {}),
-					}),
-					'bottom-right',
-				);
-				currentAttribution = text;
-				if (focus?.kind === 'attribution') {
-					restoreRecoveryFocus(attempt.runtimeContainer, instance, focus);
-				}
-			}
-			setAttribution(currentProps.customAttribution);
-			updateAttribution = (text) => {
-				try {
-					setAttribution(text);
-				} catch (error) {
-					reportCleanupFailure(error);
-				}
-			};
 			setMap(instance);
 
 			failureKind = 'setup';
@@ -818,27 +682,12 @@ export function createMapBoot(options: MapBootOptions): MapBootController {
 				if (recoveryView?.focus) {
 					void afterAttemptBump().then(() => {
 						if (isCurrentAttempt(attempt)) {
-							restoreRecoveryFocus(attempt.runtimeContainer, instance, recoveryView.focus);
+							restoreRecoveryFocus(instance, recoveryView.focus);
 						}
 					});
 				}
 			};
 			releaseIdle = ownMapListener(attempt, instance, 'idle', handleIdle);
-			let releaseStyleData = () => {};
-			let releaseSourceData = () => {};
-			const handleAttributionCollapse = () => {
-				if (recoveryView?.focus?.kind === 'attribution') return;
-				if (!isCurrentAttempt(attempt) || !collapseAttribution(attempt.container)) return;
-				releaseWithoutEscape(releaseStyleData);
-				releaseWithoutEscape(releaseSourceData);
-			};
-			releaseStyleData = ownMapListener(attempt, instance, 'styledata', handleAttributionCollapse);
-			releaseSourceData = ownMapListener(
-				attempt,
-				instance,
-				'sourcedata',
-				handleAttributionCollapse,
-			);
 			const claimCamera = (value: unknown) => {
 				options.readProps().camera.claim(value);
 			};
@@ -870,10 +719,6 @@ export function createMapBoot(options: MapBootOptions): MapBootController {
 		mounted = false;
 		if (activeAttempt) cleanupAttempt(activeAttempt);
 		activeRecoveryView = null;
-	}
-
-	function syncAttribution(text: string | null): void {
-		if (map) updateAttribution?.(text);
 	}
 
 	function syncCameraInputs(values: CameraInputs, readMeasuredInputs: () => CameraInputs): void {
@@ -964,7 +809,6 @@ export function createMapBoot(options: MapBootOptions): MapBootController {
 		},
 		mount,
 		unmount,
-		syncAttribution,
 		syncCameraInputs,
 		syncStyle,
 		retry,

@@ -101,40 +101,4 @@ describe('MapMobileDock', () => {
 		expect(onOpenPrimary).toHaveBeenCalledTimes(1);
 		expect(onOpenControls).toHaveBeenCalledTimes(1);
 	});
-
-	it('renders the full source credit beneath the peek bar without requiring a click', () => {
-		const notice =
-			'Some of the data used in this product or service is provided by permission of TransLink. ' +
-			'Route and arrival data used in this product or service is provided by permission of TransLink.';
-		const view = render(MapMobileDock, {
-			props: {
-				detents,
-				sheetVisible: false,
-				sheetTitle: 'Map drawer',
-				listTabLabel: 'List',
-				secondaryTabLabel: 'Legend',
-				controlsButtonLabel: 'Controls',
-				controlsAriaLabel: 'Open controls',
-				panelAriaLabel: 'Panels',
-				closeLabel: 'Close',
-				handleLabel: 'Height',
-				peekLabelFull: 'All items',
-				peekLabelCompact: 'All',
-				sourceCredit: notice,
-				sourceCreditLabel: 'Data source',
-				primaryPanel,
-				secondaryPanel,
-			},
-		});
-
-		const dock = view.container.querySelector('[data-slot="map-mobile-dock"]');
-		const credit = view.container.querySelector('[data-slot="map-mobile-credit"]');
-		const body = view.container.querySelector('[data-slot="map-mobile-credit-body"]');
-		expect(dock?.hasAttribute('data-has-credit')).toBe(true);
-		expect(credit).toBeInTheDocument();
-		expect(credit?.textContent?.trim()).toBe(notice);
-		// Non-overflowing credit does not add an extra tab stop or landmark.
-		expect(body?.getAttribute('tabindex')).toBeNull();
-		expect(body?.getAttribute('role')).toBeNull();
-	});
 });

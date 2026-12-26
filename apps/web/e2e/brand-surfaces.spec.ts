@@ -5,33 +5,54 @@ import { DEFAULT_LOCALE, PUBLISHED_LOCALES } from '../src/lib/i18n/config';
 import { waitForMapReady } from './map-frame-controls';
 
 for (const locale of PUBLISHED_LOCALES)
-	test(`${locale}: map credits clear the visible controls and source footer`, async ({ page }) => {
+	test(`${locale}: map credits clear the visible controls and stay inside the viewport`, async ({
+		page,
+	}) => {
 		await page.goto((locale === DEFAULT_LOCALE ? '' : `/${locale}`) + '/map');
 		await waitForMapReady(page);
-		const attribution = page.getByLabel(mapCopy[locale].attributionToggle, { exact: true });
-		const footer = page.locator('[data-slot="map-source-footer"]');
+		const attribution = page.getByRole('button', {
+			name: mapCopy[locale].attributionToggle,
+			exact: true,
+		});
+		const shell = page.locator('[data-slot="map-credit-shell"]');
 		const camera = page.locator('.map-camera-actions');
+		const chrome = page.locator('[data-slot="app-frame-chrome"]');
 		const compact = page.viewportSize()!.width < 1024;
-		const lowerChrome = compact ? page.locator('[data-slot="map-mobile-peek"]') : footer;
+		const lowerChrome = compact ? page.locator('[data-slot="map-mobile-peek"]') : camera;
+		await expect(page.locator('[data-slot="map-source-footer"]')).toHaveCount(0);
+		await expect(page.locator('[data-slot="map-mobile-credit"]')).toHaveCount(0);
 		await expect(attribution).toBeVisible();
 		await expect(lowerChrome).toBeVisible();
-		if (compact) await expect(footer).toBeHidden();
 		await expect(camera).toBeVisible();
 		for (const expanded of [false, true]) {
-			if (expanded) await attribution.click();
-			const credit = (await attribution.locator('..').boundingBox())!;
-			const navigation = (await camera.boundingBox())!;
-			expect(credit.y + credit.height).toBeLessThanOrEqual((await lowerChrome.boundingBox())!.y);
-			expect(
-				credit.x >= navigation.x + navigation.width ||
-					credit.x + credit.width <= navigation.x ||
-					credit.y >= navigation.y + navigation.height ||
-					credit.y + credit.height <= navigation.y,
-			).toBe(true);
-			expect(credit.x).toBeGreaterThanOrEqual(0);
+			if (expanded) {
+				await attribution.click();
+				await expect(attribution).toHaveAttribute('aria-expanded', 'true');
+				await expect(page.locator('[data-slot="map-credit-panel"]')).toBeVisible();
+			}
+			await expect
+				.poll(async () => {
+					const credit = (await shell.boundingBox())!;
+					const navigation = (await camera.boundingBox())!;
+					const lower = (await lowerChrome.boundingBox())!;
+					const header = (await chrome.boundingBox())!;
+					const clearsNav =
+						credit.x >= navigation.x + navigation.width - 1 ||
+						credit.x + credit.width <= navigation.x + 1 ||
+						credit.y >= navigation.y + navigation.height - 1 ||
+						credit.y + credit.height <= navigation.y + 1;
+					return (
+						credit.y + credit.height <= lower.y + 1 &&
+						credit.y >= header.y + header.height - 1 &&
+						credit.x >= 0 &&
+						clearsNav
+					);
+				})
+				.toBe(true);
 		}
 		await attribution.focus();
 		await attribution.press('Enter');
+		await expect(attribution).toHaveAttribute('aria-expanded', 'false');
 		await expect(attribution).toBeFocused();
 	});
 
