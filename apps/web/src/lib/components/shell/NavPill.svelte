@@ -45,6 +45,8 @@
 		NAV_GROUPS,
 		YESID_HOUSE_LINK,
 		isSurfaceActive,
+		menuItemLabel,
+		navItemLabel,
 	} from '#lib/content/nav.ts';
 	import { navPillCopy } from '#lib/i18n/messages.ts';
 	import HeaderBrand from '#lib/components/brand/HeaderBrand.svelte';
@@ -101,11 +103,16 @@
 		return frameHref(new URL(localized, url), { mode: 'record', period });
 	};
 	const home = $derived(hrefFor('/'));
-	const toItem = (item: NavItem) => ({
-		href: hrefFor(item.href),
-		label: item.label[locale],
-		current: isSurfaceActive(item, currentPath, url.searchParams),
-	});
+	const toItem = (item: NavItem) => {
+		const label = menuItemLabel(item, providerId)[locale];
+		const fullName = navItemLabel(item, providerId)[locale];
+		return {
+			href: hrefFor(item.href),
+			label,
+			...(fullName !== label && { ariaLabel: fullName }),
+			current: isSurfaceActive(item, currentPath, url.searchParams),
+		};
+	};
 	const MENU_ICONS: Record<NavItem['key'], Component<{ class?: string }>> = {
 		overview: HouseIcon,
 		map: MapIcon,

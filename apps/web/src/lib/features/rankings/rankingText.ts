@@ -198,9 +198,10 @@ export function rankingVerdict(
 	method: string,
 	measure: RankingMeasure,
 	locale: Locale,
+	neutral = false,
 ) {
 	if (measure === reporting) return null;
-	return rankingComparison(row.range, reference, method, worseIsHigher(measure), locale);
+	return rankingComparison(row.range, reference, method, worseIsHigher(measure), locale, neutral);
 }
 
 export function rankingRange({ range }: Row, measure: RankingMeasure, locale: Locale) {

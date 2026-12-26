@@ -1,4 +1,5 @@
 import { roadmapTitle } from '#lib/features/roadmap/roadmap.copy.ts';
+import { usesNeutralLabels } from '#lib/providers/neutralLabels.ts';
 
 export interface BilingualLabel {
 	readonly en: string;
@@ -184,9 +185,44 @@ export const NAV_ITEMS: readonly NavItem[] = [
 		activePrefixes: ['/download'],
 	},
 ];
+export const NEUTRAL_NAV_LABELS: Partial<Record<NavItem['key'], BilingualLabel>> = {
+	hotspots: { en: 'Line and stop rankings', fr: 'Classement des lignes et arrêts' },
+	repeatOffenders: { en: 'Trip and vehicle rankings', fr: 'Classement des trajets et véhicules' },
+};
+/** The menu's names: its « Classements et rapports » heading already says these are rankings. */
+const NEUTRAL_MENU_LABELS: Partial<Record<NavItem['key'], BilingualLabel>> = {
+	hotspots: { en: 'Line and stop rankings', fr: 'Lignes et arrêts' },
+	repeatOffenders: { en: 'Trip and vehicle rankings', fr: 'Trajets et véhicules' },
+};
+
+export function navItemLabel(
+	item: Pick<NavItem, 'key' | 'label'>,
+	providerId?: string | null,
+): BilingualLabel {
+	return usesNeutralLabels(providerId) ? (NEUTRAL_NAV_LABELS[item.key] ?? item.label) : item.label;
+}
+
+/** The name an item shows in the menu, which can be shorter than its full name. */
+export function menuItemLabel(
+	item: Pick<NavItem, 'key' | 'label'>,
+	providerId?: string | null,
+): BilingualLabel {
+	return usesNeutralLabels(providerId) ? (NEUTRAL_MENU_LABELS[item.key] ?? item.label) : item.label;
+}
+
 /** Hides an item only when its capability is known to be false. */
-export function visibleNav(capabilities: { readonly alerts: boolean | null }): readonly NavItem[] {
-	return NAV_ITEMS.filter((item) => item.requires !== 'alerts' || capabilities.alerts !== false);
+export function visibleNav(capabilities: {
+	readonly alerts: boolean | null;
+	readonly providerId?: string | null;
+}): readonly NavItem[] {
+	const items = NAV_ITEMS.filter(
+		(item) => item.requires !== 'alerts' || capabilities.alerts !== false,
+	);
+	if (!usesNeutralLabels(capabilities.providerId)) return items;
+	return items.map((item) => {
+		const label = NEUTRAL_NAV_LABELS[item.key];
+		return label ? { ...item, label } : item;
+	});
 }
 
 export const FRAME_MENU = NAV_ITEMS;
@@ -266,11 +302,12 @@ export function isSurfaceActive(
 }
 
 export const SEARCH_LABEL: BilingualLabel = { en: 'Search', fr: 'Recherche' };
-export function mainLandmarkLabel(currentPath: string): BilingualLabel | null {
+export function mainLandmarkLabel(
+	currentPath: string,
+	providerId?: string | null,
+): BilingualLabel | null {
 	if (currentPath === '/search') return SEARCH_LABEL;
-	return (
-		NAV_ITEMS.find((item) => isSurfaceActive(item, currentPath))?.label ??
-		FOOTER_INFO_NAV.find((item) => item.href === currentPath)?.label ??
-		null
-	);
+	const item = NAV_ITEMS.find((entry) => isSurfaceActive(entry, currentPath));
+	if (item) return navItemLabel(item, providerId);
+	return FOOTER_INFO_NAV.find((entry) => entry.href === currentPath)?.label ?? null;
 }

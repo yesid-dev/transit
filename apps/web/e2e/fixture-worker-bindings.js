@@ -5,6 +5,7 @@ export const fixtureWorkerBindings = {
 	'cold-city': 'FIXTURE_COLD_CITY',
 	'first-day': 'FIXTURE_FIRST_DAY',
 	'lines-named': 'FIXTURE_LINES_NAMED',
+	'neutral-labels': 'FIXTURE_NEUTRAL_LABELS',
 	'record-yesterday': 'FIXTURE_RECORD_YESTERDAY',
 	'schedule-isolation': 'FIXTURE_SCHEDULE_ISOLATION',
 	stops: 'FIXTURE_STOPS',

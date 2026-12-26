@@ -22,6 +22,7 @@ licence:
   name: Conditions d'utilisation des données GTFS du RTL
   terms_url: https://www.rtl-longueuil.qc.ca/donnees-ouvertes
   review: accepted
+  neutral_wording_required: true
 download_licence:
   checked_on: "2026-12-25"
   name:

@@ -25,7 +25,7 @@ globalThis.fetch = (input, init) => {
 		fixture.scope !== 'overview-stream' &&
 		fixture.scope !== 'overview-stop-ranking' &&
 		!(
-			['record-yesterday', 'first-day', 'cold-city'].includes(fixture.scope) &&
+			['record-yesterday', 'first-day', 'cold-city', 'neutral-labels'].includes(fixture.scope) &&
 			url.pathname === '/v2/cities'
 		) &&
 		!(fixture.scope === 'held-reading-stop' && url.searchParams.get('group') === 'weekday_hour') &&

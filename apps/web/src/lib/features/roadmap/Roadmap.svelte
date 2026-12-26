@@ -5,7 +5,7 @@
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
 	import { ReadingFrame, Surface } from '@yesid/ui/layout';
 	import { getLocale, localizeHref } from '#lib/i18n/index.ts';
-	import { NAV_ITEMS, SEARCH_LABEL } from '#lib/content/nav.ts';
+	import { NAV_ITEMS, SEARCH_LABEL, navItemLabel } from '#lib/content/nav.ts';
 	import { ROADMAP_NETWORKS } from 'virtual:roadmap-networks';
 	import {
 		ROADMAP_STATES,
@@ -26,7 +26,9 @@
 			key === 'search'
 				? { href: '/search', label: SEARCH_LABEL }
 				: NAV_ITEMS.find((entry) => entry.key === key)!;
-		return { href: localizeHref(item.href, locale, provider), label: item.label[locale] };
+		const label =
+			key === 'search' ? item.label : navItemLabel(item as (typeof NAV_ITEMS)[number], provider);
+		return { href: localizeHref(item.href, locale, provider), label: label[locale] };
 	}
 </script>
 

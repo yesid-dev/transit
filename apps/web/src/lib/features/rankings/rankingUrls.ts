@@ -2,6 +2,8 @@
 // Keep this module free of Svelte and @yesid/ui imports: plain-Bun scripts
 // (the OG drift gate) reach it through the SEO path.
 
+import { usesNeutralLabels } from '#lib/providers/neutralLabels.ts';
+
 export const rankingPath = '/rankings';
 export const rankingLists = {
 	line: { label: { en: 'Lines', fr: 'Lignes' }, title: { en: 'Worst lines', fr: 'Pires lignes' } },
@@ -57,6 +59,83 @@ export const rankingMeasures: Record<RankingKind, readonly [RankingMeasure, ...R
 		departure: delivery,
 		vehicle: [reporting],
 	};
+
+type BilingualRankingTitle = Readonly<{ en: string; fr: string }>;
+
+/**
+ * Neutral, factual titles per kind and measure for networks whose data terms forbid
+ * wording that could discredit them. Each title stays true to the selected measure and
+ * direction, matching the phrasing already used on Overview, Daily report and Line pages.
+ */
+export const neutralRankingTitles: Readonly<
+	Record<RankingKind, Partial<Record<RankingMeasure, BilingualRankingTitle>>>
+> = {
+	line: {
+		on_time: { en: 'Lowest on-time lines', fr: 'Lignes les moins ponctuelles' },
+		late: { en: 'Lines late most often', fr: 'Lignes le plus souvent en retard' },
+		early: { en: 'Lines early most often', fr: 'Lignes le plus souvent en avance' },
+		median_delay: {
+			en: 'Lines with the longest median delay',
+			fr: 'Lignes avec le plus long retard médian',
+		},
+		excess_wait_time: {
+			en: 'Lines with the longest excess wait',
+			fr: 'Lignes avec la plus longue attente excédentaire',
+		},
+		cancelled_trips: {
+			en: 'Lines with the highest cancelled trip share',
+			fr: 'Lignes avec la plus forte part de trajets annulés',
+		},
+		missing_trips: {
+			en: 'Lines with the highest missing trip share',
+			fr: 'Lignes avec la plus forte part de trajets manquants',
+		},
+	},
+	stop: {
+		on_time: { en: 'Lowest on-time stops', fr: 'Arrêts les moins ponctuels' },
+		late: { en: 'Stops late most often', fr: 'Arrêts le plus souvent en retard' },
+		median_delay: {
+			en: 'Stops with the longest median delay',
+			fr: 'Arrêts avec le plus long retard médian',
+		},
+	},
+	departure: {
+		on_time: { en: 'Lowest on-time departures', fr: 'Départs les moins ponctuels' },
+		late: { en: 'Departures late most often', fr: 'Départs le plus souvent en retard' },
+		median_delay: {
+			en: 'Departures with the longest median delay',
+			fr: 'Départs avec le plus long retard médian',
+		},
+		cancelled_trips: {
+			en: 'Departures cancelled most often',
+			fr: 'Départs le plus souvent annulés',
+		},
+		missing_trips: {
+			en: 'Departures missing most often',
+			fr: 'Départs avec la plus forte part de trajets manquants',
+		},
+	},
+	vehicle: {
+		[reporting]: rankingLists.vehicle.title,
+	},
+};
+
+export const neutralRankingCardTitle: BilingualRankingTitle = {
+	en: 'Service rankings',
+	fr: 'Classements du service',
+};
+
+export function rankingTitle(
+	kind: RankingKind,
+	measure: RankingMeasure,
+	locale: 'en' | 'fr',
+	providerId?: string | null,
+): string {
+	if (!usesNeutralLabels(providerId)) return rankingLists[kind].title[locale];
+	const neutral =
+		neutralRankingTitles[kind][measure] ?? neutralRankingTitles[kind][rankingMeasures[kind][0]];
+	return neutral?.[locale] ?? neutralRankingCardTitle[locale];
+}
 
 export function worseIsHigher(measure: RankingMeasure) {
 	return measure !== 'on_time';

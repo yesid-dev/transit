@@ -100,6 +100,7 @@ export function rankingComparison(
 	methodVersion: string,
 	worseIsHigher: boolean,
 	locale: Locale,
+	neutral = false,
 ): string | null {
 	if (
 		!reference ||
@@ -112,6 +113,10 @@ export function rankingComparison(
 	const lower = range.upper < reference.value;
 	if (!higher && !lower)
 		return locale === 'fr' ? 'Comme le réseau' : 'About the same as the network';
+	if (neutral) {
+		if (higher) return locale === 'fr' ? 'Plus élevé que le réseau' : 'Higher than the network';
+		return locale === 'fr' ? 'Plus bas que le réseau' : 'Lower than the network';
+	}
 	if (higher === worseIsHigher)
 		return locale === 'fr' ? 'Moins bien que le réseau' : 'Worse than the network';
 	return locale === 'fr' ? 'Mieux que le réseau' : 'Better than the network';

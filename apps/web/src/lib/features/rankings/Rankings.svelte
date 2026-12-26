@@ -30,6 +30,7 @@
 		scheduledClock,
 	} from '#lib/site/presenter.ts';
 	import { untrackedVehiclesText } from '#lib/site/providerCapabilities.ts';
+	import { usesNeutralLabels } from '#lib/providers/neutralLabels.ts';
 	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import AboutFigures from '../record/AboutFigures.svelte';
@@ -71,7 +72,9 @@
 		rankingKinds,
 		rankingLists,
 		rankingMeasures,
+		rankingTitle,
 		reporting,
+		worseIsHigher,
 		type RankingKind,
 		type RankingMeasure,
 		type RankingSelection,
@@ -111,7 +114,8 @@
 	const t = (en: string, fr: string) => choose(locale, en, fr);
 	const display = transitDisplay();
 	const { kind, measure, serviceClass } = $derived(record.selection);
-	const title = $derived(rankingLists[kind].title[locale]);
+	const neutral = $derived(usesNeutralLabels(record.city));
+	const title = $derived(rankingTitle(kind, measure, locale, record.city));
 	const measureLabel = $derived(measures[measure][locale]);
 	const by = $derived(`${t('by', 'par')} ${measureLabel.toLocaleLowerCase(locale)}`);
 	const listLabel = $derived(rankingLists[kind].label[locale]);
@@ -159,7 +163,7 @@
 		lead: kind === 'stop' ? 'code' : kind === 'vehicle' ? 'none' : 'plate',
 	});
 	const rowHeight = $derived(pendingBlockSize(rowShape));
-	const cardTitle = $derived(measure === reporting ? title : title + ', ' + by);
+	const cardTitle = $derived(neutral || measure === reporting ? title : title + ', ' + by);
 	const excludedTitle = $derived(t('Excluded, with the reason', 'Exclusions et motifs'));
 	const aboutTitle = $derived(t('About these figures', 'À propos de ces chiffres'));
 	type Result = Awaited<NonNullable<typeof record.answer>>;
@@ -569,13 +573,19 @@
 	)}
 	{@const ref = bounded.length ? rankingReference(reference ?? null, data, measure, locale) : null}
 	{@const against = kind === 'vehicle' ? t('Fleet', 'Parc de véhicules') : t('Network', 'Réseau')}
-	{@const worse = t('Worse than the network', 'Moins bien que le réseau')}
+	{@const higherSide = worseIsHigher(measure)}
+	{@const worse = neutral
+		? higherSide
+			? t('Higher than the network', 'Plus élevé que le réseau')
+			: t('Lower than the network', 'Plus bas que le réseau')
+		: t('Worse than the network', 'Moins bien que le réseau')}
 	{@const shown = rows.slice(0, 20)}
 	{@const firstPageWorse =
 		shown.length > 1 &&
 		shown.every(
 			({ entry }) =>
-				rankingVerdict(entry, ref, data.evidence.method_version, measure, locale) === worse,
+				rankingVerdict(entry, ref, data.evidence.method_version, measure, locale, neutral) ===
+				worse,
 		)}
 	{@const quietVerdict = new Set(firstPageWorse ? shown.map(({ id }) => id) : [])}
 	{@const wilson = bounded.some(({ entry }) => entry.range.method.endsWith('wilson_95'))}
@@ -611,6 +621,7 @@
 				data.evidence.method_version,
 				measure,
 				locale,
+				neutral,
 			)}
 			<div class="inline-grid min-w-0 max-w-full">
 				<ChartDetails
@@ -701,21 +712,46 @@
 		{#if rows.length}
 			{@const first = shown}
 			{#if firstPageWorse}<p class="text-small">
-					{rows.length > shown.length
-						? t(
-								`The first ${shown.length} did worse than the network as a whole.`,
-								`Les ${shown.length} premiers ont fait moins bien que le réseau dans son ensemble.`,
-							)
-						: t(
-								'Every entry in this list did worse than the network as a whole.',
-								'Chaque entrée de cette liste a fait moins bien que le réseau dans son ensemble.',
-							)}
+					{neutral
+						? higherSide
+							? rows.length > shown.length
+								? t(
+										`The first ${shown.length} have a higher figure than the network as a whole.`,
+										`Les ${shown.length} premiers rangs ont une valeur plus élevée que celle du réseau dans son ensemble.`,
+									)
+								: t(
+										'Every entry in this list has a higher figure than the network as a whole.',
+										'Chaque entrée de cette liste a une valeur plus élevée que celle du réseau dans son ensemble.',
+									)
+							: rows.length > shown.length
+								? t(
+										`The first ${shown.length} have a lower figure than the network as a whole.`,
+										`Les ${shown.length} premiers rangs ont une valeur plus basse que celle du réseau dans son ensemble.`,
+									)
+								: t(
+										'Every entry in this list has a lower figure than the network as a whole.',
+										'Chaque entrée de cette liste a une valeur plus basse que celle du réseau dans son ensemble.',
+									)
+						: rows.length > shown.length
+							? t(
+									`The first ${shown.length} did worse than the network as a whole.`,
+									`Les ${shown.length} premiers ont fait moins bien que le réseau dans son ensemble.`,
+								)
+							: t(
+									'Every entry in this list did worse than the network as a whole.',
+									'Chaque entrée de cette liste a fait moins bien que le réseau dans son ensemble.',
+								)}
 				</p>{/if}
 			{#if data.ranked_count > data.rows.length}<p class="text-small">
-					{t(
-						`Showing ${tally(shown.length, locale)} of the ${tally(data.rows.length, locale)} worst (out of ${tally(data.ranked_count, locale)} with enough to judge).`,
-						`${tally(shown.length, locale)} sur les ${tally(data.rows.length, locale)} pires (parmi ${tally(data.ranked_count, locale)} avec assez de données pour conclure).`,
-					)}
+					{neutral
+						? t(
+								`Showing ${tally(shown.length, locale)} of the ${tally(data.rows.length, locale)} in this list (out of ${tally(data.ranked_count, locale)} with enough to judge).`,
+								`${tally(shown.length, locale)} sur les ${tally(data.rows.length, locale)} de cette liste (parmi ${tally(data.ranked_count, locale)} avec assez de données pour conclure).`,
+							)
+						: t(
+								`Showing ${tally(shown.length, locale)} of the ${tally(data.rows.length, locale)} worst (out of ${tally(data.ranked_count, locale)} with enough to judge).`,
+								`${tally(shown.length, locale)} sur les ${tally(data.rows.length, locale)} pires (parmi ${tally(data.ranked_count, locale)} avec assez de données pour conclure).`,
+							)}
 				</p>{/if}
 			{#if data.rows.some((row) => row.ranking_bound != null)}<p class="text-small">
 					{cautiousOrder[locale]}
@@ -928,7 +964,7 @@
 							kind === 'line' && serviceClass && serviceClass !== 'all'
 								? classText(serviceClass, locale).toLocaleLowerCase(locale)
 								: null,
-							by,
+							neutral ? null : by,
 						]
 							.filter(Boolean)
 							.join(', ')}

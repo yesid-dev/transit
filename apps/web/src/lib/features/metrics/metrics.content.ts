@@ -113,7 +113,7 @@ export const METRICS: readonly MetricEntry[] = [
 				'La moyenne est sensible aux valeurs extrêmes qui restent dans la plage admissible.',
 				'Les résumés quotidiens suivent la date locale de réception et peuvent inclure une journée en cours. Les périodes plus longues utilisent les dates de leurs résumés conservés\u00a0; leurs horloges diffèrent encore près de minuit.',
 				'Une ancienne moyenne arrondie ne suffit pas à retrouver une somme exacte. Si une heure contributrice ne peut pas être reconstituée, la moyenne du jour reste indisponible.',
-				'Le classement de la pire ligne est indisponible si la comparaison quotidienne contient une ligne admissible dont la moyenne est inconnue.',
+				'Le classement des lignes par retard est indisponible si la comparaison quotidienne contient une ligne admissible dont la moyenne est inconnue.',
 				'Une valeur indisponible est distincte de zéro. L’absence de prévision ne prouve pas le respect de l’horaire.',
 				'La ponctualité utilise son propre dénominateur de retards connus, y compris ceux exclus de cette moyenne.',
 			],
@@ -121,7 +121,7 @@ export const METRICS: readonly MetricEntry[] = [
 				'The mean is sensitive to extreme values that remain within the accepted range.',
 				'Daily summaries use the local date the data was received and can include the current partial day. Longer periods use retained summary dates; their reporting clocks still differ near midnight.',
 				'An old rounded mean cannot recover an exact sum. If a contributing hour cannot be reconstructed, the daily mean remains unavailable.',
-				'The worst-route ranking is unavailable when the daily comparison includes an eligible route with an unknown mean.',
+				'The route-delay ranking is unavailable when the daily comparison includes an eligible route with an unknown mean.',
 				'Unavailable differs from zero. A missing prediction does not prove on-time service.',
 				'On-time percentage uses its own known-delay denominator, including delays excluded from this mean.',
 			],
@@ -170,8 +170,8 @@ export const METRICS: readonly MetricEntry[] = [
 		confidence: 'proxy',
 		sciName: 'severe_pct',
 		definition: {
-			fr: 'Un relevé en retard, pour ce taux, dépasse 300\u00a0s sans dépasser 3\u00a0600\u00a0s. Pour une ligne ou un rapport quotidien, le dénominateur comprend tous les relevés à retard connu, même ceux hors de la plage ±3\u00a0600\u00a0s. Pour les statistiques par arrêt, seuls les relevés dans cette plage comptent. Les classements des points chauds et des récidivistes utilisent aussi cette plage. Ces pourcentages décrivent des prévisions, pas des arrivées mesurées ni une part des usagers.',
-			en: 'For this rate, a late reading exceeds 300 s and is no more than 3,600 s. For a route or daily report, the denominator includes every known-delay reading, including those outside ±3,600 s. Stop statistics count only readings within that range. Hotspot and repeat-offender rankings also use that range. These percentages describe predictions, not measured arrivals or a share of riders.',
+			fr: 'Un relevé en retard, pour ce taux, dépasse 300\u00a0s sans dépasser 3\u00a0600\u00a0s. Pour une ligne ou un rapport quotidien, le dénominateur comprend tous les relevés à retard connu, même ceux hors de la plage ±3\u00a0600\u00a0s. Pour les statistiques par arrêt, seuls les relevés dans cette plage comptent. Les classements par arrêt et par trajet utilisent aussi cette plage. Ces pourcentages décrivent des prévisions, pas des arrivées mesurées ni une part des usagers.',
+			en: 'For this rate, a late reading exceeds 300 s and is no more than 3,600 s. For a route or daily report, the denominator includes every known-delay reading, including those outside ±3,600 s. Stop statistics count only readings within that range. Stop and trip rankings also use that range. These percentages describe predictions, not measured arrivals or a share of riders.',
 		},
 		math: {
 			fr: 'Taux de retard = 100 × nombre de relevés dans (300, 3\u00a0600] / nombre de relevés admissibles pour la vue. Les comptes sont additionnés avant la division\u00a0; le résultat est arrondi à une décimale avec les demis s’éloignant de zéro. Exemple\u00a0: avec des retards de 600 et 7\u00a0200\u00a0s, la part d’une ligne est 50\u00a0%, mais celle d’un arrêt est 100\u00a0%, car son dénominateur exclut le second relevé. Un dénominateur vide donne une valeur indisponible.',
@@ -216,8 +216,8 @@ export const METRICS: readonly MetricEntry[] = [
 		},
 		...METRIC_SQL_SOURCES.weakStops,
 		notReally: {
-			fr: 'Ce classement ne prédit pas votre prochain trajet et ne mesure pas les arrivées réelles. Une borne de Wilson basse peut aussi traduire un petit échantillon\u00a0; elle ne prouve pas qu’un arrêt est systématiquement le pire.',
-			en: 'This ranking does not predict your next trip or measure actual arrivals. A low Wilson bound can also reflect a small sample; it does not prove a stop is consistently the worst.',
+			fr: 'Ce classement ne prédit pas votre prochain trajet et ne mesure pas les arrivées réelles. Une borne de Wilson basse peut aussi traduire un petit échantillon\u00a0; elle ne prouve pas qu’un arrêt est systématiquement le plus en retard.',
+			en: 'This ranking does not predict your next trip or measure actual arrivals. A low Wilson bound can also reflect a small sample; it does not prove a stop is consistently the most delayed.',
 		},
 		caveats: {
 			fr: [
@@ -533,8 +533,8 @@ export const METRICS: readonly MetricEntry[] = [
 		},
 		...METRIC_SQL_SOURCES.habits,
 		notReally: {
-			fr: 'Un score de 1 ne prédit pas le retard d’un futur trajet et ne désigne pas le pire arrêt ou la pire ligne du réseau. Un score de 0 ne prouve pas que ce créneau est toujours calme\u00a0; il indique seulement que le score fourni est nul. Une case indisponible ne prouve pas l’absence de service.',
-			en: 'A score of 1 does not predict a future trip’s delay or identify the network’s worst stop or line. A score of 0 does not establish that a slot is consistently calm; it only means the supplied score is zero. An unavailable cell does not establish that no service ran.',
+			fr: 'Un score de 1 ne prédit pas le retard d’un futur trajet et ne désigne pas l’arrêt ou la ligne le plus en retard du réseau. Un score de 0 ne prouve pas que ce créneau est toujours calme\u00a0; il indique seulement que le score fourni est nul. Une case indisponible ne prouve pas l’absence de service.',
+			en: 'A score of 1 does not predict a future trip’s delay or identify the network’s most delayed stop or line. A score of 0 does not establish that a slot is consistently calm; it only means the supplied score is zero. An unavailable cell does not establish that no service ran.',
 		},
 		caveats: {
 			fr: [
@@ -565,8 +565,8 @@ export const METRICS: readonly MetricEntry[] = [
 		confidence: 'proxy',
 		sciName: 'day_of_week.severe_pct',
 		definition: {
-			fr: 'Pour une ligne, cet indicateur regroupe chaque relevé d’écart à l’horaire par le jour de la semaine où il s’est produit (lundi à dimanche, heure locale) et montre, pour chaque jour, le retard moyen en minutes et la part des relevés en retard (plus de 5 minutes). Cela répond à la question «\u00a0cette ligne est-elle régulièrement pire le vendredi que le mardi ?\u00a0» Le calcul porte sur tout l’historique conservé (jusqu’à 730 jours depuis le 2 juillet 2026), donc un véritable motif hebdomadaire de long terme plutôt que les seuls derniers jours.',
-			en: 'For one route, this groups every schedule-deviation reading the feed gave us by the local day of the week it happened on (Monday through Sunday) and shows, for each weekday, average lateness in minutes and the share of readings that were late (more than 5 minutes behind). It answers whether a route is consistently worse on Fridays than on Tuesdays, calculated over the full retained history (up to 730 days, aligned since 2 July 2026) so it reflects a genuine long-run pattern rather than just the last few days.',
+			fr: 'Pour une ligne, cet indicateur regroupe chaque relevé d’écart à l’horaire par le jour de la semaine où il s’est produit (lundi à dimanche, heure locale) et montre, pour chaque jour, le retard moyen en minutes et la part des relevés en retard (plus de 5 minutes). Cela répond à la question «\u00a0cette ligne est-elle régulièrement plus en retard le vendredi que le mardi ?\u00a0» Le calcul porte sur tout l’historique conservé (jusqu’à 730 jours depuis le 2 juillet 2026), donc un véritable motif hebdomadaire de long terme plutôt que les seuls derniers jours.',
+			en: 'For one route, this groups every schedule-deviation reading the feed gave us by the local day of the week it happened on (Monday through Sunday) and shows, for each weekday, average lateness in minutes and the share of readings that were late (more than 5 minutes behind). It answers whether a route is consistently more delayed on Fridays than on Tuesdays, calculated over the full retained history (up to 730 days, aligned since 2 July 2026) so it reflects a genuine long-run pattern rather than just the last few days.',
 		},
 		math: {
 			fr: 'Par ligne et par jour de la semaine (lundi à dimanche), sur tout l’historique conservé\u00a0: on cumule les relevés à retard connu, les relevés en retard (retard > 300\u00a0s et |retard| ≤ 3\u00a0600\u00a0s) et les relevés compris dans les 21 classes de l’histogramme (hors valeurs extrêmes). Le retard moyen en minutes divise la somme des retards par le nombre de relevés dans la plage admissible (moyenne groupée, non une moyenne de moyennes quotidiennes), arrondi à une décimale avec les demis s’éloignant de zéro. Le taux de retard divise les relevés en retard par tous les relevés à retard connu, arrondi à une décimale\u00a0; valeur absente lorsqu’il n’y a aucun relevé à retard connu.',
@@ -574,8 +574,8 @@ export const METRICS: readonly MetricEntry[] = [
 		},
 		...METRIC_SQL_SOURCES.seasonality,
 		notReally: {
-			fr: 'Ce n’est ni une preuve qu’une ligne est toujours pire le vendredi ni une note certifiée par jour. C’est un retard moyen groupé et un taux de retard par jour de semaine local sur tout l’historique conservé, tirés des prévisions, avec des échantillons inégaux d’un jour à l’autre. Une part élevée un jour donné peut reposer sur peu de relevés\u00a0; elle se lit avec le nombre d’observations et le retard moyen ne remplace pas une médiane.',
-			en: 'Not a statement that a route is always worse on Fridays or a certified day-of-week score. It is a pooled average delay and late rate per local weekday over the full retained history, from predicted deviations, with uneven samples across days. A high late rate on one weekday can rest on few readings; read it alongside the observation count, and do not treat the average as a median.',
+			fr: 'Ce n’est ni une preuve qu’une ligne est toujours plus en retard le vendredi ni une note certifiée par jour. C’est un retard moyen groupé et un taux de retard par jour de semaine local sur tout l’historique conservé, tirés des prévisions, avec des échantillons inégaux d’un jour à l’autre. Une part élevée un jour donné peut reposer sur peu de relevés\u00a0; elle se lit avec le nombre d’observations et le retard moyen ne remplace pas une médiane.',
+			en: 'Not a statement that a route is always more delayed on Fridays or a certified day-of-week score. It is a pooled average delay and late rate per local weekday over the full retained history, from predicted deviations, with uneven samples across days. A high late rate on one weekday can rest on few readings; read it alongside the observation count, and do not treat the average as a median.',
 		},
 		caveats: {
 			fr: [

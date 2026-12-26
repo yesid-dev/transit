@@ -155,7 +155,9 @@
 		isFullBleed && mapLayerFor(currentMirrorUrl().searchParams) !== 'live',
 	);
 	// The Record map is named as the record, never as the live map (WCAG 2.4.2).
-	const mainLabel = $derived(recordMap ? MAP_RECORD.title : mainLandmarkLabel(seoPath));
+	const mainLabel = $derived(
+		recordMap ? MAP_RECORD.title : mainLandmarkLabel(seoPath, data.providerId),
+	);
 	let mapRecordSourceDate = $state<string | null>(null);
 	let mapCreditHeight = $state(0);
 	let mapCreditOpen = $state(false);
@@ -207,6 +209,7 @@
 				key: group.key,
 				links: visibleNav({
 					alerts: data.provider ? providerHasAlerts(data.provider) : null,
+					providerId: data.providerId,
 				}).filter((item) => item.group === group.key),
 			})),
 			{ label: footerWords.infoLabel, links: FOOTER_INFO_NAV, testId: 'footer-info' },
@@ -338,6 +341,7 @@
 	const searchPages = $derived(
 		sitePages({
 			alerts: data.provider ? providerHasAlerts(data.provider) : null,
+			providerId: data.providerId,
 		}),
 	);
 	const searchList = $derived(

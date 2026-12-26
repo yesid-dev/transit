@@ -22,6 +22,7 @@ licence:
   name: Terms of Use for STO's Open Data and API Key
   terms_url: https://www.sto.ca/en/business/developer-space-open-data/terms-of-use-stos-open-data-and-api-key/
   review: accepted
+  neutral_wording_required: true
 download_licence:
   checked_on: "2026-12-25"
   name:

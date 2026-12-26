@@ -208,8 +208,8 @@ export const ROADMAP_ENTRIES: readonly RoadmapEntry[] = [
 			fr: 'Des classements et un rapport quotidien',
 		},
 		description: {
-			en: 'The lines, stops, trips and vehicles that do worst over the dates you choose, each with the count it rests on, and a report you can print or cite.',
-			fr: 'Les lignes, arrêts, trajets et véhicules les moins fiables aux dates choisies, chacun avec le décompte sur lequel il repose, et un rapport à imprimer ou à citer.',
+			en: 'Lines, stops, trips and vehicles ranked across the dates you choose, each with the count it rests on, and a report you can print or cite.',
+			fr: 'Les lignes, arrêts, trajets et véhicules classés aux dates choisies, chacun avec le décompte sur lequel il repose, et un rapport à imprimer ou à citer.',
 		},
 		screens: ['hotspots', 'repeatOffenders', 'receipt'],
 	},

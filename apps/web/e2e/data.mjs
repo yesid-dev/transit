@@ -384,6 +384,77 @@ const server = createServer((request, response) => {
 								},
 							]
 						: []),
+					...(scope === 'neutral-labels'
+						? [
+								{
+									id: 'sto',
+									labels: {
+										en: { city: 'Gatineau', operator: 'STO' },
+										fr: { city: 'Gatineau', operator: 'STO', city_of: 'de Gatineau' },
+									},
+									fit_bounds: [-75.890305, 45.381251, -75.390882, 45.592916],
+									max_bounds: [-76.25, 45.3, -75.23, 45.75],
+									bounds: [-75.95, 45.35, -75.35, 45.63],
+									geocode_context: 'Gatineau, Québec',
+									posters_url: null,
+									alert_links: {
+										en: 'https://www.sto.ca/en/schedules-and-routes/system-overview/',
+										fr: 'https://www.sto.ca/horaires-et-trajets/etat-du-reseau/',
+									},
+									timezone: 'America/Toronto',
+									attribution:
+										'This service incorporates the open data provided by the Société de transport de l’Outaouais (STO).',
+									download_licence: {
+										attribution: {
+											en: 'This service incorporates the open data provided by the Société de transport de l’Outaouais (STO).',
+											fr: 'Le présent service intègre les données ouvertes fournies par la Société de transport de l’Outaouais (STO).',
+										},
+										source: { en: 'the STO', fr: 'de la STO' },
+									},
+									inputs: {
+										static_schedule: true,
+										gis_static: false,
+										trip_updates: true,
+										vehicle_positions: true,
+										i3_alerts: false,
+										service_alerts: true,
+									},
+									lines_without_live_data: [],
+								},
+								{
+									id: 'rtl',
+									labels: {
+										en: { city: 'Longueuil', operator: 'RTL' },
+										fr: { city: 'Longueuil', operator: 'RTL', city_of: 'de Longueuil' },
+									},
+									fit_bounds: [-73.58, 45.38, -73.31, 45.64],
+									max_bounds: [-73.85, 45.22, -73.08, 45.8],
+									bounds: [-73.7, 45.3, -73.2, 45.72],
+									geocode_context: 'Longueuil, Québec',
+									posters_url: null,
+									alert_links: {},
+									timezone: 'America/Toronto',
+									attribution:
+										'Contains open data provided by the Réseau de transport de Longueuil (RTL).',
+									download_licence: {
+										attribution: {
+											en: 'Contains open data provided by the Réseau de transport de Longueuil (RTL).',
+											fr: 'Contient des données ouvertes fournies par le Réseau de transport de Longueuil (RTL).',
+										},
+										source: { en: 'the RTL', fr: 'du RTL' },
+									},
+									inputs: {
+										static_schedule: true,
+										gis_static: false,
+										trip_updates: true,
+										vehicle_positions: true,
+										i3_alerts: false,
+										service_alerts: true,
+									},
+									lines_without_live_data: [],
+								},
+							]
+						: []),
 				],
 			}),
 		);
@@ -392,7 +463,7 @@ const server = createServer((request, response) => {
 	const live = /^\/v2\/([a-z0-9_-]+)\/(live|live-trips)$/.exec(url.pathname);
 	if (live) {
 		const [, city] = live;
-		if (!['stm', 'octranspo', 'first_day'].includes(city) && !isColdCity(city)) {
+		if (!['stm', 'octranspo', 'first_day', 'sto', 'rtl'].includes(city) && !isColdCity(city)) {
 			response.writeHead(404).end();
 			return;
 		}
