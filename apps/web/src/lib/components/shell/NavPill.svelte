@@ -146,6 +146,7 @@
 								label: YESID_HOUSE_LINK.label[locale],
 								current: false,
 								external: true,
+								sendReferrer: true,
 								ariaLabel: `${YESID_HOUSE_LINK.label[locale]} ${navCopy.newTab}`,
 								icon: ArrowUpRightIcon,
 							},

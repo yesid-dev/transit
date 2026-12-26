@@ -1,15 +1,14 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from './layout-test';
 import { doubleText, focusRing, minimumTargetSize } from './layout-helpers';
+import { YESID_HOUSE_LINK } from '../src/lib/content/nav';
 import { localizeHref } from '../src/lib/i18n/routing';
 import { announcement } from '../src/lib/site/announcement';
-import { REPOSITORY_URL } from '../src/lib/site/deployment';
+import { PRODUCT_NAME, REPOSITORY_URL } from '../src/lib/site/deployment';
 
-// The footer's brand cell is narrower than the brand row at 200% text and on tablets, where the
-// cell is about 200px wide and the row needs 239px. The cluster therefore answers to its own
-// column, not the viewport: it stacks at narrow columns and keeps its row, fonts and gaps at
-// desktop width. At 200% text on a phone the product name alone is wider than the cell, so its
-// size stops where the word fits.
+// The footer's brand cell shows the product name alone with its orange dot, followed directly by
+// one "Made by yesid.dev" / "Fait par yesid.dev" credit line at normal body size. At 200% text on
+// a phone the product name scales down to fit its column so it never clips or leaves the page.
 
 type Provider = 'stm' | 'octranspo';
 type Locale = 'en' | 'fr';
@@ -27,7 +26,7 @@ const cases: BrandCase[] = [];
 for (const route of ['/privacy', '/'] as const)
 	for (const provider of ['stm', 'octranspo'] as const)
 		for (const locale of ['en', 'fr'] as const)
-			for (const width of [320, 360] as const)
+			for (const width of [320, 390] as const)
 				for (const scale of [100, 200] as const)
 					cases.push({ route, provider, locale, width, scale });
 // A tablet's narrow column, and the desktop row, at the ordinary text size.
@@ -35,12 +34,13 @@ for (const locale of ['en', 'fr'] as const)
 	cases.push({ route: '/privacy', provider: 'stm', locale, width: 768, scale: 100 });
 for (const provider of ['stm', 'octranspo'] as const)
 	for (const locale of ['en', 'fr'] as const)
-		cases.push({ route: '/', provider, locale, width: 1280, scale: 100 });
+		cases.push({ route: '/', provider, locale, width: 1440, scale: 100 });
 
 const brand = (page: Page) => page.getByTestId('footer-brand');
 const cluster = (page: Page) => brand(page).locator('[data-slot="product-brand"]');
-const house = (page: Page) => cluster(page).locator('a[data-slot="wordmark"]');
 const product = (page: Page) => cluster(page).locator('a[data-slot="product-brand-name"]');
+const madeBy = (page: Page) => brand(page).locator('[data-slot="made-by"]');
+const madeByLink = (page: Page) => madeBy(page).locator('a');
 
 type Box = {
 	left: number;
@@ -57,35 +57,75 @@ const metrics = (page: Page) =>
 			const { left, right, top, bottom, width, height } = element.getBoundingClientRect();
 			return { left, right, top, bottom, width, height };
 		};
+		const parseRgb = (value: string): [number, number, number] => {
+			const parts = (value.match(/\d+(?:\.\d+)?/g) ?? []).slice(0, 3).map(Number);
+			return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0];
+		};
+		const srgb = (channel: number) => {
+			const v = channel / 255;
+			return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+		};
+		const luminance = ([r, g, b]: [number, number, number]) =>
+			0.2126 * srgb(r) + 0.7152 * srgb(g) + 0.0722 * srgb(b);
+		const contrast = (fg: [number, number, number], bg: [number, number, number]) => {
+			const l1 = luminance(fg);
+			const l2 = luminance(bg);
+			return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+		};
+
+		const footerEl = document.querySelector<HTMLElement>('[data-testid="footer"]')!;
+		const footerBg = parseRgb(getComputedStyle(footerEl).backgroundColor);
 		// The cell the footer gives the brand: the wrapper's own parent.
 		const wrapper = document.querySelector<HTMLElement>('[data-testid="footer-brand"]')!;
-		const row = wrapper.querySelector<HTMLElement>('[data-slot="product-brand"]')!;
-		const divider = row.querySelector<HTMLElement>(':scope > [aria-hidden="true"]')!;
-		const links = [...row.querySelectorAll('a')].map((element) => {
-			const link = element as HTMLAnchorElement;
-			const style = getComputedStyle(link);
-			return {
-				text: (link.textContent ?? '').trim(),
-				href: link.getAttribute('href'),
-				target: link.getAttribute('target'),
-				rel: link.getAttribute('rel'),
-				box: box(link),
-				fontSize: style.fontSize,
-				// A nowrap label that does not fit its own box would clip or push past it here.
-				clipped:
-					link.scrollWidth > link.clientWidth + 1 || link.scrollHeight > link.clientHeight + 1,
-			};
-		});
+		const productEl = wrapper.querySelector<HTMLAnchorElement>(
+			'a[data-slot="product-brand-name"]',
+		)!;
+		const madeByEl = wrapper.querySelector<HTMLElement>('[data-slot="made-by"]')!;
+		const creditEl = madeByEl.querySelector<HTMLAnchorElement>('a')!;
+		const productStyle = getComputedStyle(productEl);
+		const madeByStyle = getComputedStyle(madeByEl);
+		const creditStyle = getComputedStyle(creditEl);
+		const dotEl = productEl.querySelector<HTMLElement>('[data-slot="product-mark-dot"]')!;
+		const dotColor = getComputedStyle(dotEl).color;
+
 		return {
 			wrapper: box(wrapper),
 			cell: box(wrapper.parentElement!),
-			divider: {
-				...box(divider),
-				visible: divider.getClientRects().length > 0,
+			product: {
+				text: (productEl.textContent ?? '').trim(),
+				href: productEl.getAttribute('href'),
+				box: box(productEl),
+				fontSize: productStyle.fontSize,
+				dotColor,
+				clipped:
+					productEl.scrollWidth > productEl.clientWidth + 1 ||
+					productEl.scrollHeight > productEl.clientHeight + 1,
 			},
-			links,
+			madeBy: {
+				text: (madeByEl.textContent ?? '').trim(),
+				box: box(madeByEl),
+				fontSize: madeByStyle.fontSize,
+				contrast: contrast(parseRgb(madeByStyle.color), footerBg),
+				clipped: madeByEl.scrollWidth > madeByEl.clientWidth + 1,
+			},
+			credit: {
+				text: (creditEl.textContent ?? '').trim(),
+				href: creditEl.getAttribute('href'),
+				target: creditEl.getAttribute('target'),
+				rel: creditEl.getAttribute('rel'),
+				box: box(creditEl),
+				fontSize: creditStyle.fontSize,
+				color: creditStyle.color,
+				underline: creditStyle.textDecorationLine.includes('underline'),
+				contrast: contrast(parseRgb(creditStyle.color), footerBg),
+				clipped:
+					creditEl.scrollWidth > creditEl.clientWidth + 1 ||
+					creditEl.scrollHeight > creditEl.clientHeight + 1,
+			},
+			wordmarkCount: wrapper.querySelectorAll('[data-slot="wordmark"]').length,
+			yesidLinkCount: footerEl.querySelectorAll('a[href*="yesid.dev"]').length,
 			rootFont: getComputedStyle(document.documentElement).fontSize,
-			footer: box(document.querySelector<HTMLElement>('[data-testid="footer"]')!),
+			footer: box(footerEl),
 			viewportWidth: window.innerWidth,
 			scrollX: window.scrollX,
 		};
@@ -135,10 +175,10 @@ async function expectKeyboardReachable(link: Locator, name: string) {
 async function expectBrandKeyboardOrder(page: Page) {
 	// A key press first: the page opens at the top, and focus then scrolls forward into the footer.
 	await page.keyboard.press('Home');
-	await expectKeyboardReachable(house(page), 'house');
-	await expect(house(page)).toHaveText('yesid.');
 	await expectKeyboardReachable(product(page), 'product');
-	await expect(product(page)).toHaveText('transitstats.ca');
+	await expect(product(page)).toHaveText(PRODUCT_NAME);
+	await expectKeyboardReachable(madeByLink(page), 'made-by');
+	await expect(madeByLink(page)).toHaveText('yesid.dev');
 }
 
 test('phone announcement state leaves footer links clear through hydration', async ({ page }) => {
@@ -167,8 +207,8 @@ test('phone announcement state leaves footer links clear through hydration', asy
 			)
 			.toBe(false);
 		await page.keyboard.press('Home');
-		const link = house(page);
-		await expectKeyboardReachable(link, 'house');
+		const link = product(page);
+		await expectKeyboardReachable(link, 'product');
 
 		release();
 		await expect(page.locator('html[data-hydrated]')).toHaveCount(1);
@@ -184,8 +224,8 @@ test('phone announcement state leaves footer links clear through hydration', asy
 			const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
 			return hit === element || element.contains(hit);
 		});
-		expect(unobscured, 'hydration keeps the already-focused house link clear').toBe(true);
-		await expectKeyboardReachable(product(page), 'product');
+		expect(unobscured, 'hydration keeps the already-focused brand link clear').toBe(true);
+		await expectKeyboardReachable(madeByLink(page), 'made-by');
 	} finally {
 		release();
 	}
@@ -227,26 +267,36 @@ for (const brandCase of cases)
 			await expect(page.getByRole('main').locator('[data-record-pending]')).toHaveCount(0);
 		}
 		const measured = await settled(page);
-		const [houseLink, productLink] = measured.links;
 
 		// Text size is an input, not a consequence: assert the emulated root it scales from.
 		expect(measured.rootFont, 'root font').toBe(scale === 200 ? '32px' : '16px');
-		expect(measured.links, 'brand links').toHaveLength(2);
-		expect(houseLink!.text).toBe('yesid.');
-		expect(productLink!.text).toBe('transitstats.ca');
-		await expect(product(page)).toHaveAccessibleName('transitstats.ca');
-		// Both marks end their name on the same orange dot, in either theme.
-		const dots = await cluster(page)
-			.locator('[data-slot="wordmark-dot"], [data-slot="product-mark-dot"]')
-			.evaluateAll((elements) => elements.map((element) => getComputedStyle(element).color));
-		expect(dots, 'orange dots').toHaveLength(2);
-		expect(dots[1], 'product dot').toBe(dots[0]);
-		expect(houseLink!.href).toBe('https://yesid.dev');
-		expect(houseLink!.target).toBe('_blank');
-		expect(houseLink!.rel).toBe('noopener noreferrer');
-		expect(productLink!.href).toBe(localizeHref('/', locale, provider));
-		expect(houseLink!.fontSize, 'house font').toBe(scale === 200 ? '36px' : '18px');
-		const productFont = Number.parseFloat(productLink!.fontSize);
+		expect(measured.wordmarkCount, 'no house wordmark in footer').toBe(0);
+		expect(measured.yesidLinkCount, 'one yesid.dev link in footer').toBe(1);
+
+		expect(measured.product.text).toBe(PRODUCT_NAME);
+		await expect(product(page)).toHaveAccessibleName(PRODUCT_NAME);
+		expect(measured.product.href).toBe(localizeHref('/', locale, provider));
+
+		expect(measured.madeBy.text).toBe(locale === 'fr' ? 'Fait par yesid.dev' : 'Made by yesid.dev');
+		expect(measured.madeBy.fontSize, 'made-by font size').toBe(scale === 200 ? '32px' : '16px');
+		expect(measured.madeBy.contrast, 'made-by text contrast').toBeGreaterThanOrEqual(4.5);
+		expect(measured.madeBy.clipped, 'made-by line clips').toBe(false);
+
+		expect(measured.credit.text).toBe('yesid.dev');
+		await expect(madeByLink(page)).toHaveAccessibleName(
+			locale === 'fr'
+				? 'yesid.dev (s’ouvre dans un nouvel onglet)'
+				: 'yesid.dev (opens in a new tab)',
+		);
+		expect(measured.credit.href).toBe(YESID_HOUSE_LINK.href);
+		expect(measured.credit.target).toBe('_blank');
+		expect(measured.credit.rel).toBe('noopener');
+		expect(measured.credit.fontSize, 'credit link font size').toBe(scale === 200 ? '32px' : '16px');
+		expect(measured.credit.color, 'credit link uses brand orange').toBe(measured.product.dotColor);
+		expect(measured.credit.underline, 'credit link is underlined').toBe(true);
+		expect(measured.credit.contrast, 'credit link contrast').toBeGreaterThanOrEqual(4.5);
+
+		const productFont = Number.parseFloat(measured.product.fontSize);
 		if (scale === 100) expect(productFont, 'product font').toBe(24);
 		else {
 			// As large as 200% text asks for, up to the width of the column.
@@ -256,10 +306,10 @@ for (const brandCase of cases)
 			);
 			expect(productFont, 'product font').toBeGreaterThan(24);
 		}
-		expect([houseLink!.box.height, productLink!.box.height], 'link heights').toEqual(
-			scale === 200 ? [56, 64] : [44, 44],
-		);
-		expect([houseLink!.clipped, productLink!.clipped], 'labels clip').toEqual([false, false]);
+		expect([measured.product.clipped, measured.credit.clipped], 'labels clip').toEqual([
+			false,
+			false,
+		]);
 
 		// The wrapper fills the column the footer gives it and never leaves the page's width.
 		expect(
@@ -269,8 +319,8 @@ for (const brandCase of cases)
 		expect(measured.wrapper.left).toBeGreaterThanOrEqual(measured.cell.left - 1);
 		expect(measured.wrapper.right).toBeLessThanOrEqual(measured.cell.right + 1);
 		for (const [name, link] of [
-			['house', houseLink!],
-			['product', productLink!],
+			['product', measured.product],
+			['made-by', measured.credit],
 		] as const) {
 			expect(link.box.left, `${name} inside column`).toBeGreaterThanOrEqual(
 				measured.wrapper.left - 1,
@@ -283,7 +333,17 @@ for (const brandCase of cases)
 			expect(link.box.height, `${name} target`).toBeGreaterThanOrEqual(minimumTargetSize);
 			expect(link.box.width, `${name} target`).toBeGreaterThanOrEqual(minimumTargetSize);
 		}
-		// The line under the brand wraps inside the same column.
+
+		// The made-by line sits directly below the product name without overlapping its tap target.
+		expect(measured.madeBy.box.top, 'made-by below product').toBeGreaterThanOrEqual(
+			measured.product.box.bottom - 0.5,
+		);
+		expect(
+			Math.abs(measured.madeBy.box.left - measured.product.box.left),
+			'start aligned',
+		).toBeLessThanOrEqual(1);
+
+		// The AI note under the brand wraps inside the same column.
 		const note = page.getByTestId('footer').locator('[data-slot="ai-note"]');
 		await expect(note.getByRole('link')).toHaveAttribute('href', REPOSITORY_URL);
 		const noteBox = (await note.boundingBox())!;
@@ -296,59 +356,12 @@ for (const brandCase of cases)
 		expect(measured.footer.left).toBeGreaterThanOrEqual(0);
 		expect(measured.footer.right).toBeLessThanOrEqual(measured.viewportWidth + 0.5);
 
-		const stacked = scale === 200 || width === 768;
-		if (stacked) {
-			// 200% text in a phone column: stacked in reading order, start aligned.
-			expect(productLink!.box.top, 'product below house').toBeGreaterThanOrEqual(
-				houseLink!.box.bottom - 0.5,
-			);
-			expect(
-				Math.abs(productLink!.box.left - houseLink!.box.left),
-				'start aligned',
-			).toBeLessThanOrEqual(1);
-			expect(measured.divider.visible, 'decorative divider steps out').toBe(false);
-		} else {
-			// 100% text keeps today's row: one line, centred, with the kit's default split space.
-			expect(
-				Math.abs(linkCentre(houseLink!.box) - linkCentre(productLink!.box)),
-				'row centred',
-			).toBeLessThanOrEqual(1);
-			expect(productLink!.box.left, 'product follows house').toBeGreaterThan(houseLink!.box.right);
-			expect(measured.divider.visible, 'divider splits the row').toBe(true);
-			expect(measured.divider.width, 'divider width').toBe(2);
-			expect(measured.divider.height, 'divider height').toBe(18);
-
-			const before = measured.divider.left - houseLink!.box.right;
-			const after = productLink!.box.left - measured.divider.right;
-			expect(Math.abs(before - 8), 'house split space').toBeLessThanOrEqual(0.5);
-			expect(Math.abs(after - 8), 'product split space').toBeLessThanOrEqual(0.5);
-			expect(Math.abs(before - after), 'equal split spaces').toBeLessThanOrEqual(0.01);
-		}
-
-		// One wide ordinary case also proves the public split-space token reaches both gaps.
-		if (width === 1280 && locale === 'en' && provider === 'stm') {
-			// The footer is server-rendered and the app writes its style attribute again while it
-			// hydrates; wait for that before supplying the contract input, or the write is replaced.
-			await expect(page.locator('.nav-pill.nav-hydrated')).toBeVisible();
-			await page
-				.getByTestId('footer')
-				.evaluate((footer) => footer.style.setProperty('--nav-split-space', '12px'));
-			const row = cluster(page);
-			await expect
-				.poll(() => row.evaluate((element) => getComputedStyle(element).gap))
-				.toBe('12px');
-			const tokenized = await settled(page);
-			const [tokenHouse, tokenProduct] = tokenized.links;
-			const before = tokenized.divider.left - tokenHouse!.box.right;
-			const after = tokenProduct!.box.left - tokenized.divider.right;
-			expect([before, after], 'token split spaces').toEqual([12, 12]);
-		}
-
 		// Both links are keyboard reachable, visible on focus and not covered by other chrome.
 		await expectBrandKeyboardOrder(page);
 
 		// A representative narrow Privacy case also proves the product link goes home.
 		if (route === '/privacy' && locale === 'en' && provider === 'stm' && scale === 200) {
+			await product(page).focus();
 			await expect(product(page)).toBeFocused();
 			await page.keyboard.press('Enter');
 			await expect
@@ -359,7 +372,3 @@ for (const brandCase of cases)
 				.toBe(localizeHref('/', locale, provider));
 		}
 	});
-
-function linkCentre(box: Box) {
-	return box.top + box.height / 2;
-}

@@ -25,7 +25,6 @@
 	import { createLineDirectory } from '#lib/site/lineDirectory.ts';
 	import { setLineDirectory } from '#lib/site/transitDisplayContext.ts';
 	import { routeNameFallback } from '#lib/site/nameFallback.ts';
-	import { navPillCopy } from '#lib/i18n/messages.ts';
 	import { providerHasAlerts } from '#lib/providers/providers.ts';
 	import '@yesid/tokens/fonts.css';
 	import '../app.css';
@@ -95,7 +94,6 @@
 		FOOTER_INFO_NAV,
 		NAV_GROUPS,
 		visibleNav,
-		YESID_HOUSE_LINK,
 		SEARCH_LABEL,
 		mainLandmarkLabel,
 	} from '#lib/content/nav.ts';
@@ -217,16 +215,12 @@
 				...('key' in group && group.key === 'explore'
 					? [{ href: '/search', label: SEARCH_LABEL }]
 					: []),
-				...('key' in group && group.key === 'about' ? [YESID_HOUSE_LINK] : []),
 			].map((link) => ({
 				href: localizeHref(link.href, locale, data.providerId),
 				label:
 					footerWords.shortLinks[link.href as keyof typeof footerWords.shortLinks] ??
 					link.label[locale],
 				...(link.href === '/rankings?kind=departure' ? { ariaLabel: link.label[locale] } : {}),
-				...(link === YESID_HOUSE_LINK
-					? { external: true, ariaLabel: `${link.label[locale]} ${navPillCopy[locale].newTab}` }
-					: {}),
 			})),
 		})),
 	);
@@ -592,7 +586,7 @@
 					statusStart={legalRoute ? legalStatus : undefined}
 				>
 					{#snippet brand()}
-						<BrandCluster productHref={localizeHref('/', locale, data.providerId)} />
+						<BrandCluster productHref={localizeHref('/', locale, data.providerId)} {locale} />
 						{#if !legalRoute}
 							<p class="mt-2 text-xs text-muted-foreground">
 								{#if footerAttribution}

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { footerCopy } from '../src/lib/components/layout/footer.copy';
 import { navPillCopy } from '../src/lib/i18n/messages';
-import { SURFACE_NAV, YESID_HOUSE_LINK } from '../src/lib/content/nav';
+import { SURFACE_NAV } from '../src/lib/content/nav';
 import { mapEntryCopy } from '../src/lib/features/mapEntry/mapEntry.copy';
 import { DEFAULT_SITE_ORIGIN } from '../src/lib/site/address';
 import { REPOSITORY_URL } from '../src/lib/site/deployment';
@@ -159,13 +159,13 @@ test('a portfolio link click is a custom event', async ({ page, context }) => {
 	await page.goto(`http://${host}:${port}/privacy?provider=stm`);
 	await expect.poll(() => payloads.filter(({ n }) => n === 'pageview').length).toBe(1);
 	const popup = context.waitForEvent('page');
-	await page
-		.getByTestId('footer')
-		.getByRole('link', {
-			name: `${YESID_HOUSE_LINK.label.en} ${navPillCopy.en.newTab}`,
-			exact: true,
-		})
-		.click();
+	const credit = page.getByTestId('footer').getByRole('link', {
+		name: 'yesid.dev (opens in a new tab)',
+		exact: true,
+	});
+	await expect(credit).toHaveAttribute('href', 'https://yesid.dev');
+	await expect(credit).toHaveAttribute('rel', 'noopener');
+	await credit.click();
 	await popup;
 	await expect
 		.poll(() => payloads.find(({ n }) => n === 'Portfolio Click')?.p)

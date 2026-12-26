@@ -288,19 +288,19 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
 		// The footer stays hidden while a card's reading is still on its way (AppShell's streaming
 		// footer), and a hidden link cannot take focus: wait for every card, as a reader does.
 		await expect(page.getByRole('main').locator('[data-record-pending]')).toHaveCount(0);
-		const house = page
+		const brandLink = page
 			.getByTestId('footer-brand')
-			.locator('[data-slot="product-brand"] a[data-slot="wordmark"]');
-		await expect(house).toBeVisible();
+			.locator('[data-slot="product-brand"] a[data-slot="product-brand-name"]');
+		await expect(brandLink).toBeVisible();
 		await page.keyboard.press('Home');
-		await house.focus();
-		await expect(house).toBeFocused();
+		await brandLink.focus();
+		await expect(brandLink).toBeFocused();
 		// Focus below the ground opens it at once, before the link is scrolled into view.
 		await expect.poll(() => progress(page)).toBe(1);
 		expect(await floorHeight(page)).toBe(240);
-		await expect(house).toBeInViewport({ ratio: 1 });
+		await expect(brandLink).toBeInViewport({ ratio: 1 });
 		expect(
-			await house.evaluate((link) => {
+			await brandLink.evaluate((link) => {
 				const { left, top, width, height } = link.getBoundingClientRect();
 				const hit = document.elementFromPoint(left + width / 2, top + height / 2);
 				return hit === link || link.contains(hit);
