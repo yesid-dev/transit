@@ -33,6 +33,7 @@ from transit_engine.clean_manifest import (
     TRIP_DAYS,
     file_identities,
 )
+from transit_engine.lanes import QueryLane, QueryTiming, Ticket
 from transit_engine.measures import (
     MIN_CLASSIFIED_STOP_EVENTS,
     MIN_SERVICE_DELIVERED_TRIPS,
@@ -1524,18 +1525,18 @@ def _wait_for_sql_interrupt(
     conn.complete()
 
 
-def _observe_waiting_slot(
-    slots: asyncio.BoundedSemaphore, monkeypatch: pytest.MonkeyPatch
-) -> asyncio.Event:
+def _observe_waiting_slot(lane: QueryLane, monkeypatch: pytest.MonkeyPatch) -> asyncio.Event:
     waiting = asyncio.Event()
-    acquire = slots.acquire
+    acquire = lane.acquire
 
-    async def observed_acquire() -> bool:
-        if slots.locked():
+    async def observed_acquire(
+        ticket: Ticket | None = None, *, wait: bool = True
+    ) -> tuple[bool, QueryTiming]:
+        if lane.is_full():
             waiting.set()
-        return await acquire()
+        return await acquire(ticket, wait=wait)
 
-    monkeypatch.setattr(slots, "acquire", observed_acquire)
+    monkeypatch.setattr(lane, "acquire", observed_acquire)
     return waiting
 
 
@@ -1550,7 +1551,7 @@ def test_short_queries_bypass_record_work_and_disconnects_reclaim_slots(
         app = Engine(store, concurrency=1, queue_size=1, queue_wait_ms=2000)
         loop = asyncio.get_running_loop()
         at_gate = asyncio.Event()
-        waiting = _observe_waiting_slot(app.record.slots, monkeypatch)
+        waiting = _observe_waiting_slot(app.record, monkeypatch)
         release = Event()
         outcome: asyncio.Future[type[Exception] | None] = loop.create_future()
 
@@ -1617,7 +1618,7 @@ def test_short_queries_bypass_record_work_and_disconnects_reclaim_slots(
             assert not first.done()
             first_gone.set()
             await asyncio.wait_for(first, 3)
-            assert app.record.slots.locked()
+            assert app.record.is_full()
         finally:
             first_gone.set()
             queued_gone.set()
@@ -1640,7 +1641,7 @@ def test_quick_lane_bounds_waiters_and_keeps_record_capacity(
         loop = asyncio.get_running_loop()
         started = asyncio.Event()
         stopped = asyncio.Event()
-        waiting = _observe_waiting_slot(app.quick.slots, monkeypatch)
+        waiting = _observe_waiting_slot(app.quick, monkeypatch)
         release = Event()
 
         def wait_at_gate() -> None:
@@ -1696,7 +1697,7 @@ def test_quick_lane_bounds_waiters_and_keeps_record_capacity(
                 assert app.quick.waiting == 0
                 active_gone.set()
                 await active
-                assert app.quick.slots.locked()
+                assert app.quick.is_full()
                 release.set()
                 await stopped.wait()
                 monkeypatch.setattr("transit_engine.question_catalogue.ask", ask)
@@ -1908,7 +1909,7 @@ def test_warm_query_yields_when_public_record_query_is_in_flight(
                     assert status == 503
                     assert headers[b"retry-after"] == b"2"
                     assert headers[b"x-engine-queued"] == b"false"
-                assert not app.heavy.slots.locked()
+                assert not app.heavy.is_full()
                 assert app.heavy.waiting == 0
             finally:
                 release.set()
@@ -2217,7 +2218,7 @@ def test_singleflight_keeps_running_when_one_waiter_disconnects_and_cancels_when
         release.set()
         assert await asyncio.to_thread(interrupted.wait, 5)
         async with asyncio.timeout(3):
-            while app.record.slots.locked():
+            while app.record.is_full():
                 await asyncio.sleep(0.005)
         assert not app._in_flight
         # Subsequent request succeeds on reclaimed slot.

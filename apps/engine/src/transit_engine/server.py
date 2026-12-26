@@ -28,6 +28,7 @@ from transit_engine.cancellation import (
 )
 from transit_engine.cities import ANSWER_REVISION, city_catalog
 from transit_engine.declarations import UnknownCity, public_declaration
+from transit_engine.lanes import QueryLane, QueryTiming, Ticket
 from transit_engine.measures import (
     Language,
     NetworkCorridorsUnavailable,
@@ -60,22 +61,6 @@ _CHEAP_VISITOR_ROUTES = frozenset(("data-health",))
 STRETCH_SOFT_DEADLINE_S = env_int("ENGINE_STRETCH_SOFT_DEADLINE_S", 20)
 STRETCH_RETRY_AFTER_S = 15
 LOGGER = logging.getLogger("uvicorn.error")
-
-
-@dataclass(frozen=True)
-class QueryTiming:
-    queued: bool
-    queue_ms: float
-    started: float | None = None
-    engine_ms: float | None = None
-
-    def header(self) -> bytes:
-        metrics = f"queue;dur={self.queue_ms:.2f}"
-        if self.engine_ms is not None:
-            metrics += f", engine;dur={self.engine_ms:.2f}"
-        elif self.started is not None:
-            metrics += f", engine;dur={(monotonic() - self.started) * 1000:.2f}"
-        return metrics.encode("ascii")
 
 
 JSON_CONTENT_TYPE = b"application/json"
@@ -162,11 +147,14 @@ class _CoalescedOutcome:
 @dataclass(eq=False)
 class _InFlightQuery:
     key: tuple[Any, ...]
-    lane: "QueryLane"
+    lane: QueryLane
     cancellation: QueryCancellation
     task: asyncio.Task[_CoalescedOutcome]
+    ticket: Ticket
     waiters: int = 0
+    # People only. Warm-up yields to people, so a query that crawlers wait for can still yield.
     visitor_waiters: int = 0
+    crawler_waiters: int = 0
     preempted: bool = False
 
 
@@ -217,83 +205,6 @@ async def respond(
     await send({"type": "http.response.body", "body": encoded.body})
 
 
-class QueryLane:
-    """One line of visitor questions with its own slots, waiting room and wait limit.
-
-    Only the Record lane takes a BusyWindow: a surge fills its long line, so its refusals
-    count for the busy alert and say `full`. The side lanes are short by design and refuse
-    in normal use; their busy is still worth one more ask.
-    """
-
-    def __init__(
-        self,
-        concurrency: int,
-        queue_size: int,
-        queue_timeout: float,
-        busy: BusyWindow | None = None,
-    ):
-        self.slots = asyncio.BoundedSemaphore(concurrency)
-        self.queue_size = queue_size
-        self.queue_timeout = queue_timeout
-        self.waiting = 0
-        self.busy = busy
-
-    def is_busy(self) -> bool:
-        return self.slots.locked() or self.waiting > 0
-
-    async def acquire(self, *, wait: bool = True) -> tuple[bool, QueryTiming]:
-        admitted, timing = await self._acquire(wait=wait)
-        # Only a visitor waits in line; warm-up asks without waiting and yields when refused.
-        if wait and self.busy is not None:
-            self.busy.note(admitted)
-        return admitted, timing
-
-    async def _acquire(self, *, wait: bool) -> tuple[bool, QueryTiming]:
-        arrived = monotonic()
-        if not self.slots.locked() and (wait or self.waiting == 0):
-            await self.slots.acquire()
-            return True, QueryTiming(False, 0, monotonic())
-        if not wait or self.waiting >= self.queue_size:
-            return False, QueryTiming(False, 0)
-        self.waiting += 1
-        try:
-            async with asyncio.timeout(self.queue_timeout):
-                await self.slots.acquire()
-        except TimeoutError:
-            return False, QueryTiming(True, (monotonic() - arrived) * 1000)
-        finally:
-            self.waiting -= 1
-        started = monotonic()
-        return True, QueryTiming(True, (started - arrived) * 1000, started)
-
-    async def admit(
-        self,
-        send: ASGISendCallable,
-        *,
-        wait: bool = True,
-        retry_after: int = 1,
-        warm_reason: str | None = None,
-    ) -> QueryTiming | None:
-        admitted, timing = await self.acquire(wait=wait)
-        if not admitted:
-            await respond(
-                send,
-                503,
-                _BUSY_PAYLOAD,
-                timing=timing,
-                retry_after=retry_after,
-                warm_reason=warm_reason,
-                lane_full=warm_reason is None and self.busy is not None,
-            )
-            return None
-        return timing
-
-    def release_when_done(self, task: asyncio.Task[Any]) -> None:
-        self.slots.release()
-        if not task.cancelled():
-            task.exception()
-
-
 async def disconnected(receive: ASGIReceiveCallable) -> None:
     while (await receive())["type"] != "http.disconnect":
         pass
@@ -307,6 +218,9 @@ class Engine:
         queue_size: int,
         queue_wait_ms: int,
         *,
+        heavy_concurrency: int | None = None,
+        heavy_threads: int | None = None,
+        heavy_memory_mib: int | None = None,
         access_token: bytes | None = None,
         preempt_warm: bool = False,
         host_health_file: Path | None = None,
@@ -317,7 +231,16 @@ class Engine:
         wait_s = queue_wait_ms / 1000
         self.record = QueryLane(concurrency, queue_size, wait_s, self.busy)
         # Period scans take their own lane, so a cheap question never waits behind one.
-        self.heavy = QueryLane(concurrency, queue_size, wait_s)
+        self.heavy = QueryLane(heavy_concurrency or concurrency, queue_size, wait_s)
+        self.heavy_store = (
+            store
+            if heavy_threads is None and heavy_memory_mib is None
+            else replace(
+                store,
+                threads=heavy_threads or store.threads,
+                memory_mib=heavy_memory_mib or store.memory_mib,
+            )
+        )
         self.catalogue = QueryLane(1, min(queue_size, 4), wait_s)
         self.quick = QueryLane(1, min(queue_size, 4), wait_s)
         self.small_store = replace(store, threads=1, memory_mib=min(store.memory_mib, 256))
@@ -395,7 +318,7 @@ class Engine:
         if lane.is_busy():
             return "lane_busy"
         # Do not start background warm work while public Record queries are active or waiting.
-        if lane is self.heavy and self.record.is_busy():
+        if lane is self.heavy and self.record.is_busy_for_people():
             return "record_busy"
         return None
 
@@ -440,23 +363,29 @@ class Engine:
         error_message: str,
         value_error_400: bool = False,
         warm: bool = False,
+        crawler: bool = False,
         contends_globally: bool = False,
         preempt_same_lane: bool = False,
     ) -> None:
-        if not warm and contends_globally:
+        person = not warm and not crawler
+        if contends_globally:
             self._visitors_active += 1
         try:
             entry = self._in_flight.get(key)
-            if entry is not None and (entry.task.done() or entry.preempted):
+            # A query that was just turned away has nothing to share: the next one asks anew.
+            if entry is not None and (
+                entry.task.done() or entry.preempted or entry.ticket.turned_away
+            ):
                 if self._in_flight.get(key) is entry:
                     self._in_flight.pop(key, None)
                 self._warm_in_flight.discard(entry)
                 entry = None
-            if not warm:
+            if person:
                 if entry is not None:
-                    # Promote an existing warm query to visitor priority instead of preempting it.
+                    # Promote an existing warm or crawler query to a person's priority.
                     entry.visitor_waiters += 1
                     self._warm_in_flight.discard(entry)
+                    entry.lane.promote(entry.ticket)
                 if contends_globally:
                     self._preempt_warm(exclude_key=key)
                 elif preempt_same_lane:
@@ -468,6 +397,7 @@ class Engine:
                     return
             if entry is None:
                 cancellation = QueryCancellation()
+                ticket = Ticket(crawler=crawler)
                 created: _InFlightQuery | None = None
 
                 async def runner() -> _CoalescedOutcome:
@@ -482,7 +412,7 @@ class Engine:
                             if reason is not None:
                                 self._note_warm_yield(reason)
                                 return self._warm_busy_outcome(reason)
-                        admitted, timing = await lane.acquire(wait=not warm_only)
+                        admitted, timing = await lane.acquire(ticket, wait=not warm_only)
                         if not admitted:
                             if warm_only:
                                 self._note_warm_yield("lane_busy")
@@ -497,7 +427,7 @@ class Engine:
                         try:
                             cancellation.check()
                         except QueryAbandoned:
-                            lane.slots.release()
+                            lane.release()
                             if created.preempted:
                                 return self._warm_busy_outcome("preempted")
                             raise
@@ -593,7 +523,8 @@ class Engine:
                     lane=lane,
                     cancellation=cancellation,
                     task=task,
-                    visitor_waiters=0 if warm else 1,
+                    ticket=ticket,
+                    visitor_waiters=1 if person else 0,
                 )
                 created = entry
                 self._in_flight[key] = entry
@@ -612,13 +543,20 @@ class Engine:
                 task.add_done_callback(cleanup)
 
             entry.waiters += 1
+            entry.crawler_waiters += int(crawler)
             try:
                 outcome = await asyncio.shield(entry.task)
             finally:
                 entry.waiters -= 1
-                if not warm:
+                entry.crawler_waiters -= int(crawler)
+                if person:
                     entry.visitor_waiters -= 1
-                    if entry.waiters > 0 and entry.visitor_waiters == 0 and not entry.task.done():
+                    # Only warm-up still waits for it: it may yield again.
+                    if (
+                        entry.waiters > 0
+                        and entry.visitor_waiters == entry.crawler_waiters == 0
+                        and not entry.task.done()
+                    ):
                         self._warm_in_flight.add(entry)
                         if self._visitors_active > int(contends_globally):
                             self._preempt_warm()
@@ -642,7 +580,7 @@ class Engine:
                 lane_full=outcome.lane_full,
             )
         finally:
-            if not warm and contends_globally:
+            if contends_globally:
                 self._visitors_active -= 1
 
     def _load_cities(self) -> _EncodedPayload:
@@ -790,6 +728,8 @@ class Engine:
             scope["query_string"],
             send,
             warm=(b"x-transit-warm", b"1") in scope["headers"],
+            # Only the data proxy holds the token, and it marks verified crawlers.
+            crawler=(b"x-transit-crawler", b"1") in scope["headers"],
             require_public_city=(b"x-transit-require-public-city", b"1") in scope["headers"],
         )
 
@@ -800,6 +740,7 @@ class Engine:
         send: ASGISendCallable,
         *,
         warm: bool,
+        crawler: bool,
         require_public_city: bool,
     ) -> None:
         """Run one catalogue question: parse, check the city, pick a lane and answer."""
@@ -820,7 +761,9 @@ class Engine:
 
         if row.detached is not None and row.detached(parsed):
             question, output, language, include_method = parsed
-            await self._stretch(question, output, language, include_method, send, warm=warm)
+            await self._stretch(
+                question, output, language, include_method, send, warm=warm, crawler=crawler
+            )
             return
         lane = {"record": self.record, "heavy": self.heavy, "catalogue": self.catalogue}[
             cast(str, row.lane)
@@ -831,7 +774,9 @@ class Engine:
                 lane = self.heavy
             elif row.quick is not None and row.quick(parsed):
                 lane = self.quick
-        store = self.small_store if row.small_store or lane is self.quick else self.store
+        store = self.heavy_store if lane is self.heavy else self.store
+        if row.small_store or lane is self.quick:
+            store = self.small_store
         answer = cast(Callable[[Store, Any], tuple[dict[str, Any] | str, int]], row.answer)
 
         def work() -> tuple[dict[str, Any] | str, int]:
@@ -840,10 +785,12 @@ class Engine:
 
         error_label, error_message = row.failure
         is_cheap = row.name in _CHEAP_VISITOR_ROUTES
+        # Warm-up prepares the answers people ask for, so it yields to people, not to crawlers.
+        person = not warm and not crawler
         contends_globally = (
-            not warm and not is_cheap and not row.small_store and lane is not self.quick
+            person and not is_cheap and not row.small_store and lane is not self.quick
         )
-        preempt_same_lane = not warm and not is_cheap and not contends_globally
+        preempt_same_lane = person and not is_cheap and not contends_globally
         await self._run_coalesced(
             self._singleflight_key("GET", row.path, fields),
             lane,
@@ -853,6 +800,7 @@ class Engine:
             error_message=error_message,
             value_error_400=row.value_errors_are_400,
             warm=warm,
+            crawler=crawler,
             contends_globally=contends_globally,
             preempt_same_lane=preempt_same_lane,
         )
@@ -866,6 +814,7 @@ class Engine:
         send: ASGISendCallable,
         *,
         warm: bool = False,
+        crawler: bool = False,
     ) -> None:
         """Answer within the soft deadline, or say busy and keep going for the retry.
 
@@ -884,10 +833,11 @@ class Engine:
                 )
             days_pending = cached.days_pending
         else:
-            if not warm:
+            person = not warm and not crawler
+            if person:
                 self._visitors_active += 1
             try:
-                if not warm:
+                if person:
                     if key in self.stretch_pending:
                         self._warm_stretches.pop(key, None)
                     self._preempt_warm(exclude_stretch_key=key)
@@ -899,17 +849,26 @@ class Engine:
                         if reason is not None:
                             await self._respond_warm_busy(send, reason, note=True)
                             return
-                    admitted = await self.heavy.admit(
-                        send,
-                        wait=not warm,
-                        retry_after=WARM_RETRY_AFTER_S if warm else 1,
-                        warm_reason="lane_busy" if warm else None,
+                    admitted, timing = await self.heavy.acquire(
+                        Ticket(crawler=crawler), wait=not warm
                     )
-                    if admitted is None:
+                    if not admitted:
                         if warm:
                             self._note_warm_yield("lane_busy")
+                        await respond(
+                            send, 503, _BUSY_PAYLOAD, timing=timing,
+                            retry_after=WARM_RETRY_AFTER_S if warm else 1,
+                            warm_reason="lane_busy" if warm else None,
+                        )  # fmt: skip
                         return
-                    timing = admitted
+                    if key in self.stretch_pending or self.stretch_answers.get(key) is not None:
+                        # Someone asked the same while this question waited in line.
+                        self.heavy.release()
+                        await self._stretch(
+                            question, output, language, include_method, send,
+                            warm=warm, crawler=crawler,
+                        )  # fmt: skip
+                        return
                     # A fresh context: a disconnected visitor does not interrupt this query,
                     # while a warm-only stretch can still yield if an unrelated visitor arrives.
                     ctx = contextvars.Context()
@@ -920,7 +879,7 @@ class Engine:
                         self._warm_stretches[key] = stretch_cancel
 
                     def run_stretch() -> _StretchBundle:
-                        bundle = _StretchBundle(ask(self.store, question))
+                        bundle = _StretchBundle(ask(self.heavy_store, question))
                         check_query()
                         bundle.encode(output, language, include_method)
                         return bundle
@@ -993,7 +952,7 @@ class Engine:
                     await respond(send, 500, {"message": "query failed"}, timing=timing)
                     return
             finally:
-                if not warm:
+                if person:
                     self._visitors_active -= 1
         await respond(
             send, 200, encoded, timing=timing, cleaning_version=self.store.cleaning_version,
@@ -1032,11 +991,15 @@ def main() -> None:
         if not re.fullmatch(rb"[!-~]+", access_token):
             raise ValueError("ENGINE_ACCESS_TOKEN_FILE must hold one nonempty bearer token")
     host_file = os.environ.get("ENGINE_HOST_HEALTH_FILE")
+    concurrency = env_int("ENGINE_CONCURRENCY", 2)
     app = Engine(
         store,
-        concurrency=env_int("ENGINE_CONCURRENCY", 2),
+        concurrency=concurrency,
         queue_size=env_int("ENGINE_QUEUE_SIZE", 16, minimum=0),
         queue_wait_ms=env_int("ENGINE_QUEUE_WAIT_MS", 5000),
+        heavy_concurrency=env_int("ENGINE_HEAVY_CONCURRENCY", concurrency),
+        heavy_threads=env_int("ENGINE_HEAVY_QUERY_THREADS", store.threads),
+        heavy_memory_mib=env_int("ENGINE_HEAVY_QUERY_MEMORY_MIB", store.memory_mib),
         access_token=access_token,
         preempt_warm=os.environ.get("ENGINE_WARM_PREEMPT") == "1",
         host_health_file=Path(host_file) if host_file else None,

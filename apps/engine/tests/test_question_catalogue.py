@@ -179,7 +179,7 @@ def test_a_feed_audit_stops_when_its_caller_leaves(
         assert await asyncio.to_thread(stopped.wait, 5)
         assert sent == []
         async with asyncio.timeout(3):
-            while app.catalogue.slots.locked():
+            while app.catalogue.is_full():
                 await asyncio.sleep(0.005)
         assert not app._in_flight
 

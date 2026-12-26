@@ -15,7 +15,10 @@ LoadCredential=engine-token:/etc/transit-engine/engine-token
 Environment=ENGINE_ACCESS_TOKEN_FILE=%d/engine-token
 Environment=ENGINE_PROVIDER_DECLARATIONS=/opt/transit-engine/current/apps/db/config/providers
 Environment=ENGINE_HOST=127.0.0.1 ENGINE_PORT=8081
-Environment=ENGINE_CONCURRENCY=1 ENGINE_QUERY_THREADS=2 ENGINE_QUERY_MEMORY_MIB=4096
+# Three ordinary questions at a time on one thread each fill the three cores allowed below. A heavy one
+# keeps two threads, so that a person who asks it alone waits no longer.
+Environment=ENGINE_CONCURRENCY=3 ENGINE_QUERY_THREADS=1 ENGINE_QUERY_MEMORY_MIB=1536 ENGINE_QUEUE_SIZE=32
+Environment=ENGINE_HEAVY_CONCURRENCY=1 ENGINE_HEAVY_QUERY_THREADS=2 ENGINE_HEAVY_QUERY_MEMORY_MIB=3072
 CacheDirectory=transit-engine-tmp
 CacheDirectoryMode=0700
 Environment=ENGINE_TEMP_DIR=%C/transit-engine-tmp
@@ -23,7 +26,8 @@ Environment=ENGINE_MAX_TEMP_MIB=2048
 ExecStart=/opt/transit-engine/current/apps/engine/.venv/bin/transit-engine
 Restart=on-failure
 RestartSec=3s
-# Record and heavy lanes at ENGINE_QUERY_MEMORY_MIB each (with bounded disk spill), catalogue and alert lanes at 256, plus Python.
+# Every lane at its query memory (with bounded disk spill), catalogue and alert lanes at 256, plus Python. The questions together
+# stay at 8 GiB, because the feed checks can leave the host that little.
 # No soft limit: the host has only a small zram swap, so one would throttle an overshoot into a hang. At the hard limit the unit is stopped and restarts.
 MemoryMax=10G
 CPUWeight=25
