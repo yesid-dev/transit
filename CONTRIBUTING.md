@@ -132,6 +132,20 @@ repository variable `BACKEND_RELEASE_SHA`, not `main`, and fails when it is not
 set. The [rollback workflow](.github/workflows/rollback.yml) returns the
 production website to an earlier version.
 
+### Open a network
+
+The website reads its city list from the Engine at run time, the data proxy has a
+fixed list from its build, and the Engine serves only the networks its release
+declares `stage: public`. A maintainer therefore releases the Engine last:
+
+1. Promote the website and the data proxy.
+2. Release the live publishers with `update-live.sh` and every city, then turn on
+   `transit-live@<city>` for each new one.
+3. Copy the new clean days to the VM's mirror.
+4. Release the Engine on the VM, then its fallback Container. It must report the
+   answer revision that was compared before the release.
+5. Run the feed checks and publish the open-data catalog.
+
 ## Questions and reports
 
 See [SUPPORT.md](SUPPORT.md) for questions and bug reports and

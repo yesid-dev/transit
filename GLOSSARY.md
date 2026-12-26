@@ -195,8 +195,12 @@ The lower and upper bounds sent with a ranked reading. They express uncertainty 
 _Avoid_: reconstructed count, guaranteed range
 
 **Not published** (FR _non publié_):
-A field or signal the agency's published feed omits altogether, such as GTFS `block_id` on a provider that does not publish blocks. Distinguished from Not measured (an incomplete transitstats.ca capture) and Not tracked (an older clean edition that predates the field).
+A field or signal the agency's published feed omits altogether, such as GTFS `block_id` on a provider that does not publish blocks. Distinguished from Not measured (an incomplete transitstats.ca capture) and Not tracked.
 _Avoid_: missing data, zero
+
+**Not tracked** (FR _non suivi_):
+A figure with nothing usable behind it: the feed gives its vehicles no stable number, the provider file lists the field under `unpublished_vehicle_fields`, or the clean edition has no such field. A field that a feed fills with one constant is listed there, so a placeholder never becomes a figure: a network that sends "empty" for every vehicle has no crowding figure.
+_Avoid_: not measured (that gap belongs to transitstats.ca)
 
 **Declared French form** (FR _forme française déclarée_):
 A city's or network's name with the French preposition and article it takes after a noun, written once in its provider declaration (`labels.fr.city_of`: "de la Région de Durham", "du Grand Montréal", "d’Ottawa"). Screens read it instead of guessing an article; where it is absent they use a construction that needs none.
@@ -215,11 +219,11 @@ A time-slot comparison between time-weighted mean concurrent vehicles in service
 _Avoid_: fleet utilization, bus shortage guess
 
 **Block** (FR _bloc de service_):
-The GTFS `block_id` sequence of consecutive scheduled trips assigned to one piece of rolling stock on a service day, stored in `v13` `trip_days.parquet`. Explored alongside linked vehicles via bounded `block_id` / `vehicle_id` traversal so mid-block swaps stay visible.
+The GTFS `block_id` sequence of consecutive scheduled trips assigned to one piece of rolling stock on a service day, stored in `trip_days.parquet`. Explored alongside linked vehicles via bounded `block_id` / `vehicle_id` traversal so mid-block swaps stay visible.
 _Avoid_: run, vehicle assignment (one vehicle can cover parts of several blocks, and one block can be split across vehicles)
 
 **Vehicle shift** (FR _quart de véhicule_):
-The sequence of scheduled trips observed for one `vehicle_id` on a service day, including layovers and mid-block swaps, available even on `v12` days or providers that do not publish `block_id`.
+The sequence of scheduled trips observed for one `vehicle_id` on a service day, including layovers and mid-block swaps, available also for providers that do not publish `block_id`.
 _Avoid_: block, driver shift
 
 **Partial day** (FR _journée partielle_):
@@ -235,7 +239,7 @@ Objective per-day diagnostic (`GET /gps-integrity`) over archived vehicle positi
 _Avoid_: spoofed GPS, fake bus
 
 **Frozen DuckLake catalog** (FR _catalogue DuckLake figé_):
-A read-only DuckDB 2.0 / DuckLake 1.1 metadata file (`open-data/v1/transit.ducklake` and immutable snapshots) pointing via relative HTTPS URLs to existing public `v13` clean Parquet files served over HTTP Range requests (`https://data.yesid.dev/v2/open-data/*`) without rewriting Parquet bytes or executing arbitrary SQL on the engine VM.
+A read-only DuckDB 2.0 / DuckLake 1.1 metadata file (`open-data/v1/transit.ducklake` and immutable snapshots) pointing via relative HTTPS URLs to existing public clean Parquet files served over HTTP Range requests (`https://data.yesid.dev/v2/open-data/*`) without rewriting Parquet bytes or executing arbitrary SQL on the engine VM.
 _Avoid_: public SQL server, database dump
 
 **Live arrivals API** (FR _API d'arrivées en direct_):
@@ -243,12 +247,15 @@ The public CORS-enabled multi-stop endpoint (`GET /v2/{city}/live-arrivals?stops
 _Avoid_: private feed, scrape endpoint
 
 **Live origin** (FR _origine en direct_):
-The publisher's local `live/v2` tree (`/var/lib/transit-live/public`), written every tick and served read-only by `transit-live-origin.service` through its own Cloudflare Tunnel ingress. The data proxy reads it first when `LIVE_ORIGIN` is set and falls back to the copy in R2, refreshed every five minutes, when the origin fails, has no copy or has not published for 90 seconds; the newer `published_at_utc` wins. Trip ranges come from immutable content-addressed bundles (`live/v2/bundles/{city}/trips.<sha12>.bin`) named by the index's `bundle` field, and the newest three generations stay on disk.
+The publisher's local `live/v2` tree (`/var/lib/transit-live/public`), written every tick and served read-only by `transit-live-origin.service` through its own Cloudflare Tunnel ingress. The data proxy reads it first when `LIVE_ORIGIN` is set and falls back to the copy in R2, refreshed at most once an hour, when the origin fails, has no copy or has not published for 90 seconds; the newer `published_at_utc` wins. Trip ranges come from immutable content-addressed bundles (`live/v2/bundles/{city}/trips.<sha12>.bin`) named by the index's `bundle` field, and the newest three generations stay on disk.
 _Avoid_: live database, engine origin
 
 **Publication target** (FR _cible de publication_):
 One destination where live publication writes a city's `live/v2` snapshot, trip bundles and trip index, with its own write, presence-check and bundle-pruning behaviour: the local origin tree, object storage, or an in-memory target in tests.
 _Avoid_: live destination, storage sink
+
+**Map entry card**:
+The one door from a page to the map: a link, the city's basemap picture and one sentence or figure. It sits on the Overview, Network, stop, line and departure pages and opens the map in the view the page shows.
 
 **Frame route table**:
 The one table in `apps/web` that declares each screen once: how its URL and SvelteKit route id are matched, its Live or Record mode, its controls rail, Record stamp, server-hook streaming and data-loading needs, and its SEO metadata, and builds mode-carrying links to it.

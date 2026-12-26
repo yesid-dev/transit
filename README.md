@@ -57,6 +57,8 @@ Design tokens, motion and shared UI come from the one
 | Staging | [transit1.yesid.dev](https://transit1.yesid.dev) | `data1.yesid.dev` | a change merges to `main` |
 | Production | [transitstats.ca](https://transitstats.ca) | `data.yesid.dev` | a maintainer promotes a commit staging has served |
 
+`transit.yesid.dev` forwards every page to the same page on transitstats.ca.
+
 Both sites share one Engine, live publisher and clean storage. Those are released
 separately, never by a merge.
 
@@ -64,9 +66,9 @@ separately, never by a merge.
 
 - **Providers are configuration.** Each agency has one YAML file in
   [apps/db/config/providers](apps/db/config/providers): its feeds and capture
-  cadence, map framing and basemap, lines without live data, source lag, French
-  place name, vehicle label and licence. A provider at `stage: capturing` is not
-  shown to visitors.
+  cadence, map framing and basemap, lines without live data, vehicle fields with
+  no usable value, source lag, French place name, vehicle label and licence. A
+  provider at `stage: capturing` is recorded but not shown to visitors.
 - **Live.** Capture workers poll each city's feeds into `transit-raw`. Live
   publishers join new captures with the dated schedule and write `live/v2`
   snapshots to a local origin and to `transit-clean`.
@@ -79,7 +81,10 @@ separately, never by a merge.
   [DuckLake](https://ducklake.select) catalog lets DuckDB query them over HTTPS.
   The website's `/download` page also runs SQL in the browser with DuckDB-WASM.
 - **Map.** MapLibre draws per-city [Protomaps](https://protomaps.com) basemaps,
-  live vehicles, and Record layers in 2D and 3D.
+  live vehicles, and Record layers in 2D and 3D. Cards on the Overview, Network,
+  stop, line and departure pages open it on what the page shows.
+- **Late data.** A line, stop, departure, vehicle or trip page answers at once when
+  its data is late, waits and fills in, instead of showing an error page.
 
 [GLOSSARY.md](GLOSSARY.md) defines the words used in code and on screen, such as
 Live age, Estimated position, Silent trip and Record.
@@ -112,9 +117,9 @@ Cloudflare account.
 
 The production site counts visits and named interactions with cookieless
 Plausible (event list in `apps/web/src/lib/site/analytics.ts`), and loads the
-Cloudflare Web Analytics beacon when `PUBLIC_CF_BEACON_TOKEN` is set. Local
-runs and forks send nothing unless `PUBLIC_PLAUSIBLE_DOMAIN` is configured for
-the served host.
+Cloudflare Web Analytics beacon when `PUBLIC_CF_BEACON_TOKEN` is set. Only the
+host in `PUBLIC_SITE_ORIGIN` is measured, and only when `PUBLIC_PLAUSIBLE_DOMAIN`
+names the site in Plausible, so local runs and staging send nothing.
 
 ## License
 
