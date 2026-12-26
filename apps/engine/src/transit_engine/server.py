@@ -157,8 +157,12 @@ class _InFlightQuery:
     preempted: bool = False
 
     @property
+    def visitors_waiting(self) -> int:
+        return self.people_waiting + self.crawlers_waiting
+
+    @property
     def waiters(self) -> int:
-        return self.people_waiting + self.crawlers_waiting + self.warm_waiting
+        return self.visitors_waiting + self.warm_waiting
 
 
 def peak_rss_bytes() -> int | None:
@@ -321,23 +325,15 @@ class Engine:
         if lane.is_busy():
             return "lane_busy"
         # Do not start background warm work while public Record queries are active or waiting.
-        if lane is self.heavy and self.record.is_busy_for_people():
+        if lane is self.heavy and self.record.is_busy():
             return "record_busy"
         return None
 
-    def _preempt_warm(
-        self,
-        *,
-        exclude_key: tuple[Any, ...] | None = None,
-        exclude_stretch_key: tuple[str, ...] | None = None,
-        only_lane: QueryLane | None = None,
-    ) -> None:
+    def _preempt_warm(self, *, only_lane: QueryLane | None = None) -> None:
         if not self._preempt_warm_enabled:
             return
         # Yield background warm-only queries so contending visitors get the lane and CPU.
         for active in list(self._warm_in_flight):
-            if active.key == exclude_key or active.people_waiting > 0 or active.preempted:
-                continue
             if only_lane is not None and active.lane is not only_lane:
                 continue
             active.preempted = True
@@ -348,8 +344,6 @@ class Engine:
             active.cancellation.stop()
         if only_lane is None or only_lane is self.heavy:
             for stretch_key, cancellation in list(self._warm_stretches.items()):
-                if stretch_key == exclude_stretch_key:
-                    continue
                 self._warm_stretches.pop(stretch_key, None)
                 self.stretch_pending.pop(stretch_key, None)
                 self._note_warm_yield("preempted")
@@ -358,15 +352,17 @@ class Engine:
     def _count_waiter(
         self, entry: _InFlightQuery, by: int, *, warm: bool, crawler: bool
     ) -> None:
-        """Note who waits for a query. It may yield while warm-up waits for it and no person."""
+        """Note who waits for a query. One that warm-up alone waits for yields, and never queues."""
         if warm:
             entry.warm_waiting += by
         elif crawler:
             entry.crawlers_waiting += by
         else:
             entry.people_waiting += by
-        if entry.warm_waiting > 0 and entry.people_waiting == 0 and not entry.task.done():
+        warm_only = entry.warm_waiting > 0 and entry.visitors_waiting == 0
+        if warm_only and not entry.preempted and not entry.task.done():
             self._warm_in_flight.add(entry)
+            entry.lane.withdraw(entry.ticket)
         else:
             self._warm_in_flight.discard(entry)
 
@@ -405,9 +401,9 @@ class Engine:
                     # An existing warm or crawler query takes on this person's priority.
                     entry.lane.promote(entry.ticket)
                 if contends_globally:
-                    self._preempt_warm(exclude_key=key)
+                    self._preempt_warm()
                 elif preempt_same_lane:
-                    self._preempt_warm(exclude_key=key, only_lane=lane)
+                    self._preempt_warm(only_lane=lane)
             if entry is None and warm:
                 reason = self._warm_refusal_reason(lane)
                 if reason is not None:
@@ -422,7 +418,7 @@ class Engine:
                     current_task = asyncio.current_task()
                     assert created is not None
                     try:
-                        warm_only = created.people_waiting == created.crawlers_waiting == 0
+                        warm_only = created.visitors_waiting == 0
                         ticket.crawler = not warm_only and created.people_waiting == 0
                         if warm_only:
                             if created.preempted:
@@ -433,7 +429,9 @@ class Engine:
                                 return self._warm_busy_outcome(reason)
                         admitted, timing = await lane.acquire(ticket, wait=not warm_only)
                         if not admitted:
-                            if warm_only:
+                            if created.visitors_waiting == 0:
+                                if created.preempted:
+                                    return self._warm_busy_outcome("preempted")
                                 self._note_warm_yield("lane_busy")
                                 return self._warm_busy_outcome("lane_busy", timing=timing)
                             return _CoalescedOutcome(
@@ -563,9 +561,9 @@ class Engine:
                 outcome = await asyncio.shield(entry.task)
             finally:
                 self._count_waiter(entry, -1, warm=warm, crawler=crawler)
-                # The last person has left a query that warm-up still waits for.
+                # The last visitor has left a query that warm-up still waits for.
                 if (
-                    person
+                    not warm
                     and entry in self._warm_in_flight
                     and self._visitors_active > int(contends_globally)
                 ):
@@ -838,21 +836,14 @@ class Engine:
         if cached is None:
             person = not warm and not crawler
 
-            async def yielded() -> None:
-                if warm:
-                    await self._respond_warm_busy(send, "preempted")
-                else:
-                    await respond(
-                        send, 503, _BUSY_PAYLOAD, timing=timing, retry_after=WARM_RETRY_AFTER_S
-                    )
-
             if person:
                 self._visitors_active += 1
             try:
-                if person:
-                    # A query that warm-up began now has a person's priority.
+                if not warm:
+                    # A query that warm-up began is now a visitor's, so it no longer yields.
                     self._warm_stretches.pop(key, None)
-                    self._preempt_warm(exclude_stretch_key=key)
+                if person:
+                    self._preempt_warm()
                 task = self.stretch_pending.get(key)
                 if task is None:
                     if warm:
@@ -878,7 +869,7 @@ class Engine:
                         cached = self.stretch_answers.get(key)
                     if task is not None or cached is not None:
                         self.heavy.release()
-                    if person:
+                    if not warm:
                         self._warm_stretches.pop(key, None)
                 stretch_cancel = self._warm_stretches.get(key)
                 if task is None and cached is None:
@@ -932,7 +923,7 @@ class Engine:
                         days_pending = bundle.days_pending
                     except TimeoutError:
                         if stretch_cancel is not None and stretch_cancel.stopped:
-                            await yielded()
+                            await self._respond_warm_busy(send, "preempted")
                             return
                         await respond(
                             send, 503, _BUSY_PAYLOAD, timing=timing,
@@ -940,17 +931,17 @@ class Engine:
                         )  # fmt: skip
                         return
                     except (QueryAbandoned, duckdb.InterruptException):
-                        await yielded()
+                        await self._respond_warm_busy(send, "preempted")
                         return
                     except UnknownCity as error:
                         if stretch_cancel is not None and stretch_cancel.stopped:
-                            await yielded()
+                            await self._respond_warm_busy(send, "preempted")
                             return
                         await respond(send, 400, {"message": str(error)}, timing=timing)
                         return
                     except (duckdb.OutOfMemoryException, MemoryError) as error:
                         if stretch_cancel is not None and stretch_cancel.stopped:
-                            await yielded()
+                            await self._respond_warm_busy(send, "preempted")
                             return
                         LOGGER.error("engine query out of memory (%s)", type(error).__name__)
                         await respond(
@@ -960,7 +951,7 @@ class Engine:
                         return
                     except Exception as error:
                         if stretch_cancel is not None and stretch_cancel.stopped:
-                            await yielded()
+                            await self._respond_warm_busy(send, "preempted")
                             return
                         LOGGER.error("engine query failed (%s)", type(error).__name__)
                         await respond(send, 500, {"message": "query failed"}, timing=timing)

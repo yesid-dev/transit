@@ -204,36 +204,8 @@ def test_a_person_never_gets_the_refusal_of_a_crawler(
     _run(exercise)
 
 
-def test_warm_up_that_a_crawler_joined_still_yields_to_people(
+def test_a_warm_up_query_that_a_crawler_joined_is_a_crawlers_query(
     synthetic_store: Store, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _, started, gate = _gated_answers(monkeypatch, "punctuality")
-
-    async def exercise() -> None:
-        app = Engine(
-            synthetic_store, concurrency=1, queue_size=4, queue_wait_ms=5000, preempt_warm=True
-        )
-        same = f"{DAY}&measure=punctuality"
-        warm = asyncio.create_task(http(app, "/measure", same, headers=WARM))
-        assert await asyncio.to_thread(started.wait, 5)
-        crawler = asyncio.create_task(http(app, "/measure", same, headers=CRAWLER))
-        await _until(lambda: any(entry.waiters == 2 for entry in app._in_flight.values()))
-        assert (await http(app, "/measure", f"{DAY}&measure=late"))[0] == 200
-        assert app.warm_yield_counts.get("preempted", 0) == 1
-        gate.set()
-        assert (await warm)[0] == (await crawler)[0] == 503
-
-    _run(exercise)
-
-
-async def _leave(caller: asyncio.Task[Any]) -> None:
-    caller.cancel()
-    await asyncio.gather(caller, return_exceptions=True)
-
-
-@pytest.mark.parametrize("person_was_there", [False, True])
-def test_who_still_waits_decides_whether_a_query_may_yield(
-    synthetic_store: Store, monkeypatch: pytest.MonkeyPatch, person_was_there: bool
 ) -> None:
     _, started, gate = _gated_answers(monkeypatch, "punctuality")
 
@@ -247,35 +219,99 @@ def test_who_still_waits_decides_whether_a_query_may_yield(
         (entry,) = app._in_flight.values()
         crawler = asyncio.create_task(http(app, "/measure", same, headers=CRAWLER))
         await _until(lambda: entry.crawlers_waiting == 1)
-        if person_was_there:
-            person = asyncio.create_task(http(app, "/measure", same))
-            await _until(lambda: entry.people_waiting == 1)
-            assert entry not in app._warm_in_flight
-            await _leave(person)
-            # Warm-up and a crawler are left: it yields to people again.
-            assert entry in app._warm_in_flight
-        await _leave(warm)
-        # Only the crawler is left: this is no longer warm-up.
-        assert entry not in app._warm_in_flight
         assert (await http(app, "/measure", f"{DAY}&measure=late"))[0] == 200
         assert app.warm_yield_counts.get("preempted", 0) == 0
         gate.set()
-        status, headers, _ = await crawler
-        assert status == 200
-        assert b"x-transit-warm-reason" not in headers
+        assert (await warm)[0] == (await crawler)[0] == 200
 
     _run(exercise)
 
 
-def test_a_crawler_on_a_yielded_network_question_hears_busy_not_an_error(
-    synthetic_store: Store, monkeypatch: pytest.MonkeyPatch
+async def _leave(caller: asyncio.Task[Any]) -> None:
+    caller.cancel()
+    await asyncio.gather(caller, return_exceptions=True)
+
+
+@pytest.mark.parametrize("visitor", [(), CRAWLER], ids=["person", "crawler"])
+@pytest.mark.parametrize("who_leaves", ["warm-up", "the visitor"])
+def test_a_query_yields_only_while_warm_up_alone_waits_for_it(
+    synthetic_store: Store,
+    monkeypatch: pytest.MonkeyPatch,
+    visitor: tuple[tuple[bytes, bytes], ...],
+    who_leaves: str,
+) -> None:
+    _, started, gate = _gated_answers(monkeypatch, "punctuality")
+
+    async def exercise() -> None:
+        app = Engine(
+            synthetic_store, concurrency=1, queue_size=4, queue_wait_ms=5000, preempt_warm=True
+        )
+        same = f"{DAY}&measure=punctuality"
+        warm = asyncio.create_task(http(app, "/measure", same, headers=WARM))
+        assert await asyncio.to_thread(started.wait, 5)
+        (entry,) = app._in_flight.values()
+        assert entry in app._warm_in_flight
+        joined = asyncio.create_task(http(app, "/measure", same, headers=visitor))
+        await _until(lambda: entry.visitors_waiting == 1)
+        assert entry not in app._warm_in_flight
+        stays = joined if who_leaves == "warm-up" else warm
+        await _leave(warm if who_leaves == "warm-up" else joined)
+        assert (entry in app._warm_in_flight) == (stays is warm)
+        assert (await http(app, "/measure", f"{DAY}&measure=late"))[0] == 200
+        assert app.warm_yield_counts.get("preempted", 0) == (1 if stays is warm else 0)
+        gate.set()
+        status, headers, _ = await stays
+        assert status == (503 if stays is warm else 200)
+        assert headers.get(b"x-transit-warm-reason") == (b"preempted" if stays is warm else None)
+        assert (app.heavy.running, app.heavy.waiting, app._visitors_active) == (0, 0, 0)
+
+    _run(exercise)
+
+
+@pytest.mark.parametrize("visitor", [(), CRAWLER], ids=["person", "crawler"])
+def test_warm_up_never_stays_in_line_for_a_visitor_who_left(
+    synthetic_store: Store,
+    monkeypatch: pytest.MonkeyPatch,
+    visitor: tuple[tuple[bytes, bytes], ...],
+) -> None:
+    asked, started, gate = _gated_answers(monkeypatch, "on_time")
+
+    async def exercise() -> None:
+        app = Engine(
+            synthetic_store, concurrency=1, queue_size=4, queue_wait_ms=60_000, preempt_warm=True
+        )
+        running = asyncio.create_task(http(app, "/measure", f"{DAY}&measure=on_time"))
+        assert await asyncio.to_thread(started.wait, 5)
+        same = f"{DAY}&measure=late"
+        queued = asyncio.create_task(http(app, "/measure", same, headers=visitor))
+        await _until(lambda: app.record.waiting == 1)
+        entry = next(entry for entry in app._in_flight.values() if entry.ticket._turn is not None)
+        warm = asyncio.create_task(http(app, "/measure", same, headers=WARM))
+        await _until(lambda: entry.warm_waiting == 1)
+        await _leave(queued)
+        # At once, and not when the wait of a minute ends.
+        status, headers, _ = await asyncio.wait_for(warm, 2)
+        assert status == 503
+        assert headers[b"x-transit-warm-reason"] in (b"lane_busy", b"preempted")
+        assert app.record.waiting == 0
+        assert app.busy.snapshot()["refused"] == 0
+        gate.set()
+        assert (await running)[0] == 200
+        assert asked == ["on_time"]
+
+    _run(exercise)
+
+
+@pytest.mark.parametrize("warm_leaves", [False, True])
+def test_a_network_question_that_a_crawler_joined_no_longer_yields(
+    synthetic_store: Store, monkeypatch: pytest.MonkeyPatch, warm_leaves: bool
 ) -> None:
     started, gate = Event(), Event()
 
     def stretch(source: Store, question: Question) -> dict[str, Any]:
         started.set()
         assert gate.wait(5)
-        raise RuntimeError("the read broke while it was stopped")
+        return {"measure": question.measure, "info": [], "evidence": {"days_pending": []}}
 
     monkeypatch.setattr("transit_engine.server.ask", stretch)
     _gated_answers(monkeypatch, "none")
@@ -286,20 +322,24 @@ def test_a_crawler_on_a_yielded_network_question_hears_busy_not_an_error(
         )
         warm = asyncio.create_task(http(app, "/measure", STRETCH, headers=WARM))
         assert await asyncio.to_thread(started.wait, 5)
+        assert app._warm_stretches
         crawler = asyncio.create_task(http(app, "/measure", STRETCH, headers=CRAWLER))
-        await asyncio.sleep(0.05)
+        await _until(lambda: not app._warm_stretches)
+        if warm_leaves:
+            await _leave(warm)
         assert (await http(app, "/measure", f"{DAY}&measure=late"))[0] == 200
+        assert app.warm_yield_counts.get("preempted", 0) == 0
         gate.set()
-        status, headers, _ = await crawler
-        assert status == 503
-        assert b"x-transit-warm-reason" not in headers
-        assert (await warm)[1][b"x-transit-warm-reason"] == b"preempted"
+        assert (await crawler)[0] == 200
+        if not warm_leaves:
+            assert (await warm)[0] == 200
 
     _run(exercise)
 
 
+@pytest.mark.parametrize("measure", ["punctuality", "early"], ids=["heavy", "ordinary"])
 def test_warm_up_runs_while_only_crawlers_wait(
-    synthetic_store: Store, monkeypatch: pytest.MonkeyPatch
+    synthetic_store: Store, monkeypatch: pytest.MonkeyPatch, measure: str
 ) -> None:
     _, started, gate = _gated_answers(monkeypatch, "on_time")
 
@@ -313,7 +353,7 @@ def test_warm_up_runs_while_only_crawlers_wait(
             http(app, "/measure", f"{DAY}&measure=late", headers=CRAWLER)
         )
         await _until(lambda: app.record.waiting == 1)
-        warm = await http(app, "/measure", f"{DAY}&measure=punctuality", headers=WARM)
+        warm = await http(app, "/measure", f"{DAY}&measure={measure}", headers=WARM)
         assert warm[0] == 200
         gate.set()
         assert (await running)[0] == (await waiting)[0] == 200

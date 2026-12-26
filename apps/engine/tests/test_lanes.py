@@ -241,13 +241,58 @@ def test_the_busy_alert_counts_people_only() -> None:
     _run(exercise)
 
 
-def test_warm_up_never_waits_and_never_passes_anyone() -> None:
+def test_warm_up_takes_only_a_free_place_and_never_passes_a_person() -> None:
     async def exercise() -> None:
         lane, order = QueryLane(2, 8, 5), list[str]()
         _ask(lane, "crawler 1", order, crawler=True)
         _ask(lane, "crawler 2", order, crawler=True)
         await _settle()
-        assert lane.waiting == 1
+        assert (lane.running, lane.waiting) == (1, 1)
+        # The place that crawlers leave free is there for warm-up while no person comes.
+        assert (await lane.acquire(wait=False))[0]
         assert not (await lane.acquire(wait=False))[0]
+        _ask(lane, "person", order)
+        await _settle()
+        assert lane.is_busy()
+        lane.release()
+        assert not (await lane.acquire(wait=False))[0]
+        await _settle()
+        assert order == ["crawler 1", "person"]
+
+    _run(exercise)
+
+
+@pytest.mark.parametrize("crawler", [False, True])
+def test_a_withdrawn_question_leaves_the_line_at_once_and_is_no_refusal(crawler: bool) -> None:
+    async def exercise() -> None:
+        window, order = BusyWindow(), list[str]()
+        lane = QueryLane(1, 8, 5, window)
+        assert (await lane.acquire())[0]
+        gone = _ask(lane, "gone", order, crawler=crawler)
+        _ask(lane, "next", order, crawler=crawler)
+        await _settle()
+        lane.withdraw(gone)
+        assert (lane.waiting, gone.turned_away) == (1, True)
+        await _settle()
+        assert order == ["gone refused"]
+        assert window.snapshot()["refused"] == 0
+        lane.release()
+        await _settle()
+        assert order == ["gone refused", "next"]
+
+    _run(exercise)
+
+
+def test_a_question_that_was_just_called_is_not_withdrawn() -> None:
+    async def exercise() -> None:
+        lane, order = QueryLane(1, 8, 5), list[str]()
+        assert (await lane.acquire())[0]
+        called = _ask(lane, "called", order)
+        await _settle()
+        lane.release()
+        lane.withdraw(called)
+        await _settle()
+        assert order == ["called"]
+        assert (lane.running, lane.waiting) == (1, 0)
 
     _run(exercise)

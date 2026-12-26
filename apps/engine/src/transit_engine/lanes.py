@@ -37,6 +37,7 @@ class Ticket:
     """One question's place in line. A person who joins a crawler's question makes it a person's."""
 
     crawler: bool = False
+    withdrawn: bool = False
     _turn: asyncio.Future[bool] | None = field(default=None, repr=False)
     _limit: asyncio.Timeout | None = field(default=None, repr=False)
 
@@ -78,9 +79,7 @@ class QueryLane:
         return self.running >= self.concurrency
 
     def is_busy(self) -> bool:
-        return self.is_full() or self.waiting > 0
-
-    def is_busy_for_people(self) -> bool:
+        """Whether warm-up has to stay out: no place is free, or a person waits for one."""
         return self.is_full() or len(self._people) > 0
 
     def _has_place_for(self, ticket: Ticket) -> bool:
@@ -106,14 +105,14 @@ class QueryLane:
         admitted, timing = await self._acquire(ticket, wait=wait)
         # Only a person counts for the alert: warm-up yields when refused, and a crawler that
         # is turned away during a crowd is the plan, not a fault.
-        if wait and self.busy is not None and not ticket.crawler:
+        if wait and self.busy is not None and not (ticket.crawler or ticket.withdrawn):
             self.busy.note(admitted)
         return admitted, timing
 
     async def _acquire(self, ticket: Ticket, *, wait: bool) -> tuple[bool, QueryTiming]:
         arrived = monotonic()
         ahead = len(self._people) if not ticket.crawler else self.waiting
-        if self._has_place_for(ticket) and (ahead == 0 if wait else self.waiting == 0):
+        if self._has_place_for(ticket) and ahead == 0:
             self.running += 1
             return True, QueryTiming(False, 0, monotonic())
         if not wait or not self._make_room(ticket):
@@ -167,6 +166,16 @@ class QueryLane:
                 loop = asyncio.get_running_loop()
                 ticket._limit.reschedule(loop.time() + self.queue_timeout)
             self._call_next()
+
+    def withdraw(self, ticket: Ticket) -> None:
+        """No visitor asks this question any more: it leaves the line at once, and is no refusal."""
+        line = self._line(ticket)
+        if ticket not in line:
+            return
+        line.remove(ticket)
+        ticket.withdrawn = True
+        if ticket._turn is not None and not ticket._turn.done():
+            ticket._turn.set_result(False)
 
     def release(self) -> None:
         self.running -= 1
