@@ -16,8 +16,9 @@ Environment=ENGINE_ACCESS_TOKEN_FILE=%d/engine-token
 Environment=ENGINE_PROVIDER_DECLARATIONS=/opt/transit-engine/current/apps/db/config/providers
 Environment=ENGINE_HOST=127.0.0.1 ENGINE_PORT=8081
 # Three ordinary questions at a time on one thread each fill the three cores allowed below. A heavy one
-# keeps two threads, so that a person who asks it alone waits no longer.
-Environment=ENGINE_CONCURRENCY=3 ENGINE_QUERY_THREADS=1 ENGINE_QUERY_MEMORY_MIB=1536 ENGINE_QUEUE_SIZE=32
+# keeps two threads, so that a person who asks it alone waits no longer. How many
+# may wait, and for how long, stands in engine.env, which wins over this file.
+Environment=ENGINE_CONCURRENCY=3 ENGINE_QUERY_THREADS=1 ENGINE_QUERY_MEMORY_MIB=1536
 Environment=ENGINE_HEAVY_CONCURRENCY=1 ENGINE_HEAVY_QUERY_THREADS=2 ENGINE_HEAVY_QUERY_MEMORY_MIB=3072
 CacheDirectory=transit-engine-tmp
 CacheDirectoryMode=0700

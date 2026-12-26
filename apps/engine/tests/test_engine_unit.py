@@ -56,7 +56,8 @@ def test_ordinary_questions_use_the_cores_the_unit_may_take() -> None:
     assert int(environment["ENGINE_CONCURRENCY"]) * threads == cores == 3
     assert int(environment["ENGINE_HEAVY_CONCURRENCY"]) == 1
     assert int(environment["ENGINE_HEAVY_QUERY_THREADS"]) == 2
-    assert int(environment["ENGINE_QUEUE_SIZE"]) == 32
+    # engine.env on the host owns these two and would win over the unit.
+    assert not {"ENGINE_QUEUE_SIZE", "ENGINE_QUEUE_WAIT_MS"} & environment.keys()
 
 
 def test_unit_enables_overridable_warm_preemption_and_cpu_ceiling() -> None:

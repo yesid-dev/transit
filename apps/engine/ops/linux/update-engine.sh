@@ -103,6 +103,16 @@ select_installed_engine_units() {
   done
 }
 
+# systemd lets engine.env win over the unit, so a setting in both would silently keep the old value.
+warn_overridden_settings() {
+  local name
+  while read -r name; do
+    if grep -qs "^$name=" "$2"; then
+      echo "Warning: $2 overrides $name of the unit" >&2
+    fi
+  done < <(grep '^Environment=' "$1" | grep -oE '[A-Z][A-Z0-9_]*=' | tr -d = | sort -u)
+}
+
 verify_engine_units() {
   local ops=$release/apps/engine/ops/linux
   (( ${#installed_engine_units[@]} )) || return 0
@@ -247,6 +257,7 @@ UV_PYTHON_INSTALL_DIR="$root/python" UV_LINK_MODE=copy "$root/bin/uv" sync \
 printf '%s\n' "$commit" >"$release/.revision"
 chmod 0755 "$release"
 
+warn_overridden_settings "$release/apps/engine/ops/linux/$service" /etc/transit-engine/engine.env
 select_installed_engine_units
 if [[ -n $previous ]]; then
   verify_engine_units
