@@ -305,7 +305,7 @@ describe('map focus inset arithmetic', () => {
 		expect(measureMapFocusInset(map).fitPadding.bottom).toBe(144);
 	});
 
-	it('gives up the portrait zoom stack before crushing 320x568 into a sliver', () => {
+	it('gives up the portrait zoom stack and attribution button before crushing 320x568 into a sliver', () => {
 		const { frame, hero, container, map } = mountedMap();
 		hero.dataset.mapWide = 'false';
 		vi.spyOn(container, 'getBoundingClientRect').mockReturnValue(rect(320, 568));
@@ -360,10 +360,10 @@ describe('map focus inset arithmetic', () => {
 
 		const inset = measureMapFocusInset(map);
 		const freeHeight = 568 - inset.fitPadding.top - inset.fitPadding.bottom;
-		expect(freeHeight).toBeGreaterThanOrEqual(110);
+		expect(freeHeight).toBeGreaterThanOrEqual(120);
 		expect(inset.fitPadding.top).toBeGreaterThanOrEqual(128);
 		expect(568 - inset.fitPadding.bottom).toBeLessThanOrEqual(409);
-		expect(inset.fitPadding).toEqual({ top: 190.5, right: 16, bottom: 263, left: 16 });
+		expect(inset.fitPadding).toEqual({ top: 190.5, right: 16, bottom: 227, left: 16 });
 	});
 
 	it('gives up partial-width controls on sideways phones while keeping header and credit clear', () => {
@@ -512,27 +512,16 @@ describe('map focus inset arithmetic', () => {
 		expect(inset.routePadding).toEqual({ top: 144, right: 64, bottom: 64, left: 64 });
 	});
 
-	it('keeps 360x640 framing identical to main while relaxing 320x568 at 200% text', () => {
+	it('keeps 375x667 exact clearance unchanged when enough free height remains', () => {
 		const { frame, hero, container, map } = mountedMap();
 		hero.dataset.mapWide = 'false';
+		vi.spyOn(container, 'getBoundingClientRect').mockReturnValue(rect(375, 667));
 		const header = document.createElement('div');
 		header.dataset.slot = 'app-frame-chrome';
+		vi.spyOn(header, 'getBoundingClientRect').mockReturnValue(rect(375, 128));
 		frame.append(header);
 		const head = document.createElement('div');
 		head.className = 'map-head';
-		const actions = document.createElement('div');
-		actions.className = 'map-camera-actions';
-		const attrib = document.createElement('div');
-		attrib.className = 'maplibregl-ctrl-attrib';
-		const peek = document.createElement('div');
-		peek.dataset.slot = 'map-mobile-peek';
-		const credit = document.createElement('div');
-		credit.dataset.slot = 'map-mobile-credit';
-		hero.append(head, actions, attrib, peek, credit);
-
-		// 360x640 TransLink live keeps exact clearance.
-		vi.spyOn(container, 'getBoundingClientRect').mockReturnValue(rect(360, 640));
-		vi.spyOn(header, 'getBoundingClientRect').mockReturnValue(rect(360, 128));
 		vi.spyOn(head, 'getBoundingClientRect').mockReturnValue({
 			...rect(248, 44),
 			top: 128,
@@ -540,42 +529,60 @@ describe('map focus inset arithmetic', () => {
 			right: 260,
 			bottom: 172,
 		});
+		const actions = document.createElement('div');
+		actions.className = 'map-camera-actions';
 		vi.spyOn(actions, 'getBoundingClientRect').mockReturnValue({
 			...rect(44, 148),
 			top: 140,
-			left: 304,
-			right: 348,
+			left: 319,
+			right: 363,
 			bottom: 288,
 		});
+		const attrib = document.createElement('div');
+		attrib.className = 'maplibregl-ctrl-attrib';
 		vi.spyOn(attrib, 'getBoundingClientRect').mockReturnValue({
 			...rect(28, 28),
-			top: 422,
-			left: 320,
-			right: 348,
-			bottom: 450,
+			top: 449,
+			left: 335,
+			right: 363,
+			bottom: 477,
 		});
+		const peek = document.createElement('div');
+		peek.dataset.slot = 'map-mobile-peek';
 		vi.spyOn(peek, 'getBoundingClientRect').mockReturnValue({
-			...rect(336, 44),
-			top: 458,
+			...rect(351, 44),
+			top: 485,
 			left: 12,
-			right: 348,
-			bottom: 502,
+			right: 363,
+			bottom: 529,
 		});
+		const credit = document.createElement('div');
+		credit.dataset.slot = 'map-mobile-credit';
 		vi.spyOn(credit, 'getBoundingClientRect').mockReturnValue({
-			...rect(360, 130),
-			top: 510,
-			bottom: 640,
+			...rect(375, 130),
+			top: 537,
+			bottom: 667,
 		});
+		hero.append(head, actions, attrib, peek, credit);
+
 		expect(measureMapFocusInset(map).fitPadding).toEqual({
 			top: 304,
 			right: 16,
 			bottom: 234,
 			left: 16,
 		});
+	});
 
-		// 320x568 at 200% text drops status line and corner controls instead of crushing to 8 px.
+	it('keeps 320x568 usable at 200% text by dropping status line and corner controls', () => {
+		const { frame, hero, container, map } = mountedMap();
+		hero.dataset.mapWide = 'false';
 		vi.spyOn(container, 'getBoundingClientRect').mockReturnValue(rect(320, 568));
+		const header = document.createElement('div');
+		header.dataset.slot = 'app-frame-chrome';
 		vi.spyOn(header, 'getBoundingClientRect').mockReturnValue(rect(320, 196));
+		frame.append(header);
+		const head = document.createElement('div');
+		head.className = 'map-head';
 		vi.spyOn(head, 'getBoundingClientRect').mockReturnValue({
 			...rect(224, 158.5),
 			top: 196,
@@ -583,6 +590,8 @@ describe('map focus inset arithmetic', () => {
 			right: 236,
 			bottom: 354.5,
 		});
+		const actions = document.createElement('div');
+		actions.className = 'map-camera-actions';
 		vi.spyOn(actions, 'getBoundingClientRect').mockReturnValue({
 			...rect(44, 148),
 			top: 208,
@@ -590,6 +599,8 @@ describe('map focus inset arithmetic', () => {
 			right: 308,
 			bottom: 356,
 		});
+		const attrib = document.createElement('div');
+		attrib.className = 'maplibregl-ctrl-attrib';
 		vi.spyOn(attrib, 'getBoundingClientRect').mockReturnValue({
 			...rect(28, 28),
 			top: 396,
@@ -597,6 +608,8 @@ describe('map focus inset arithmetic', () => {
 			right: 308,
 			bottom: 424,
 		});
+		const peek = document.createElement('div');
+		peek.dataset.slot = 'map-mobile-peek';
 		vi.spyOn(peek, 'getBoundingClientRect').mockReturnValue({
 			...rect(296, 72),
 			top: 431.6,
@@ -604,13 +617,17 @@ describe('map focus inset arithmetic', () => {
 			right: 308,
 			bottom: 503.6,
 		});
+		const credit = document.createElement('div');
+		credit.dataset.slot = 'map-mobile-credit';
 		vi.spyOn(credit, 'getBoundingClientRect').mockReturnValue({
 			...rect(320, 56),
 			top: 512,
 			bottom: 568,
 		});
+		hero.append(head, actions, attrib, peek, credit);
+
 		const enlarged = measureMapFocusInset(map);
-		expect(568 - enlarged.fitPadding.top - enlarged.fitPadding.bottom).toBeGreaterThanOrEqual(110);
+		expect(568 - enlarged.fitPadding.top - enlarged.fitPadding.bottom).toBeGreaterThanOrEqual(120);
 		expect(enlarged.fitPadding.top).toBeGreaterThanOrEqual(196);
 		expect(568 - enlarged.fitPadding.bottom).toBeLessThanOrEqual(512);
 	});

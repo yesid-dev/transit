@@ -5,9 +5,7 @@ import { coveredArea } from './mapCameraCoveredArea';
 export const MIN_VISIBLE_SPAN_PX = 240;
 const FIT_MARGIN_PX = 16;
 const MIN_FIT_WIDTH_PX = 160;
-const MIN_FIT_HEIGHT_FLOOR_PX = 96;
-const MIN_FIT_HEIGHT_CAP_PX = 120;
-const MIN_FLOOR_BAND_PX = 32;
+const MIN_FIT_HEIGHT_PX = 120;
 
 interface MapChromeInsets {
 	left: number;
@@ -108,7 +106,7 @@ const DOM_MEASUREMENT: MapFocusMeasurementAdapter = {
 			fitBesideHeading:
 				heading && header && (headingOnRight || landscapeDock)
 					? {
-							top: Math.max(0, header.bottom - box.top),
+							top: headerTop!,
 							right: Math.max(
 								headingOnRight ? box.right - heading.left : 0,
 								...(landscapeDock
@@ -119,12 +117,7 @@ const DOM_MEASUREMENT: MapFocusMeasurementAdapter = {
 										].map((r) => (r ? box.right - r.left : 0))
 									: []),
 							),
-							bottom: Math.max(
-								0,
-								...[framePill, credit, mobileCredit].map((r) =>
-									r?.height ? box.bottom - r.top : 0,
-								),
-							),
+							bottom: Math.max(creditBottom, framePill?.height ? box.bottom - framePill.top : 0),
 							left: Math.max(0, headingOnRight ? 0 : heading.right - box.left),
 						}
 					: undefined,
@@ -194,12 +187,8 @@ export function measureMapFocusInset(
 				: measuredSheetHeight;
 	const rightOcclusion = clampOcclusion(rawRight, containerWidth);
 	const bottomOcclusion = clampOcclusion(rawBottom, containerHeight - topOcclusion);
-	const minFitHeight = Math.max(
-		MIN_FIT_HEIGHT_FLOOR_PX,
-		Math.min(MIN_FIT_HEIGHT_CAP_PX, Math.round(containerWidth * 0.25)),
-	);
-	const fitsHeight = (top: number, bottom: number, vMargin = FIT_MARGIN_PX) =>
-		top + bottom + 2 * vMargin + minFitHeight <= containerHeight;
+	const fitsHeight = (top: number, bottom: number) =>
+		top + bottom + 2 * FIT_MARGIN_PX + MIN_FIT_HEIGHT_PX <= containerHeight;
 	const fitsWidth = (left: number, right: number) =>
 		left + right + 2 * FIT_MARGIN_PX + MIN_FIT_WIDTH_PX <= containerWidth;
 
@@ -234,49 +223,35 @@ export function measureMapFocusInset(
 			fitBottom = bottom;
 		}
 	}
-	let usedFloorBand = false;
-	const actionsPastMidpoint =
-		chrome.fitTop !== undefined && fitTop > rawTop && fitTop > containerHeight / 2;
-	if (measuredSheetHeight === null && (!fitsHeight(fitTop, fitBottom) || actionsPastMidpoint)) {
+	if (measuredSheetHeight === null && !fitsHeight(fitTop, fitBottom)) {
 		const topWithoutActions = Math.min(fitTop, rawTop);
-		const headerTop =
-			chrome.headerTop === undefined ? undefined : Math.min(topWithoutActions, chrome.headerTop);
-		const dockBottom =
-			chrome.dockBottom === undefined
-				? undefined
-				: Math.min(fitBottom, Math.max(0, rawBottom, chrome.dockBottom));
-		const creditBottom =
-			chrome.creditBottom === undefined
-				? undefined
-				: Math.min(dockBottom ?? fitBottom, Math.max(0, rawBottom, chrome.creditBottom));
-		const candidates: [number, number][] = [];
-		if (topWithoutActions < fitTop) candidates.push([topWithoutActions, fitBottom]);
-		if (dockBottom !== undefined && dockBottom < fitBottom) {
-			candidates.push([topWithoutActions, dockBottom]);
-		}
-		if (headerTop !== undefined && headerTop < topWithoutActions) {
-			candidates.push([headerTop, dockBottom ?? fitBottom]);
-		}
-		if (creditBottom !== undefined && creditBottom < (dockBottom ?? fitBottom)) {
-			candidates.push([headerTop ?? topWithoutActions, creditBottom]);
-		}
-		const chosen = candidates.find(([top, bottom]) => fitsHeight(top, bottom));
+		const headerTop = Math.min(topWithoutActions, chrome.headerTop ?? topWithoutActions);
+		const dockBottom = Math.min(fitBottom, Math.max(0, chrome.dockBottom ?? fitBottom));
+		const creditBottom = Math.min(dockBottom, Math.max(0, chrome.creditBottom ?? dockBottom));
+		const chosen = (
+			[
+				[topWithoutActions, fitBottom],
+				[topWithoutActions, dockBottom],
+				[headerTop, dockBottom],
+				[headerTop, creditBottom],
+			] as const
+		).find(([top, bottom]) => fitsHeight(top, bottom));
 		if (chosen) {
 			[fitTop, fitBottom] = chosen;
-		} else if (headerTop !== undefined && creditBottom !== undefined) {
-			const band = containerHeight - headerTop - creditBottom;
-			if (band >= MIN_FLOOR_BAND_PX) {
-				fitTop = headerTop;
-				fitBottom = creditBottom;
-				verticalMargin = Math.min(
-					FIT_MARGIN_PX,
-					Math.max(0, Math.floor((band - minFitHeight) / 2)),
-				);
-				usedFloorBand = true;
-			}
+		} else if (
+			chrome.headerTop !== undefined &&
+			chrome.creditBottom !== undefined &&
+			headerTop + creditBottom < containerHeight
+		) {
+			fitTop = headerTop;
+			fitBottom = creditBottom;
+			verticalMargin = Math.max(
+				0,
+				Math.floor((containerHeight - headerTop - creditBottom - MIN_FIT_HEIGHT_PX) / 2),
+			);
 		}
 	}
-	const verticalFit = usedFloorBand || fitsHeight(fitTop, fitBottom, verticalMargin);
+	const verticalFit = verticalMargin < FIT_MARGIN_PX || fitsHeight(fitTop, fitBottom);
 	const horizontalFit = fitsWidth(fitLeft, fitRight);
 
 	const { pointOffset, routePadding } = coveredArea(
@@ -290,11 +265,11 @@ export function measureMapFocusInset(
 	);
 	return {
 		fitPadding: {
-			top: (verticalFit ? fitTop : topOcclusion) + (verticalFit ? verticalMargin : FIT_MARGIN_PX),
+			top: (verticalFit ? fitTop : topOcclusion) + verticalMargin,
 			right: (horizontalFit ? fitRight : rightOcclusion) + FIT_MARGIN_PX,
 			bottom:
 				(verticalFit ? fitBottom : clampOcclusion(fitBottom, containerHeight - topOcclusion)) +
-				(verticalFit ? verticalMargin : FIT_MARGIN_PX),
+				verticalMargin,
 			left:
 				(horizontalFit ? fitLeft : clampOcclusion(fitLeft, containerWidth - rightOcclusion)) +
 				FIT_MARGIN_PX,
