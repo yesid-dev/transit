@@ -86,7 +86,7 @@ it.each([
 		expect(footer.querySelector('[data-slot="made-by"]')!.textContent!.trim()).toBe(
 			locale === 'fr' ? 'Fait par yesid.dev' : 'Made by yesid.dev',
 		);
-		expect(credit).toHaveAttribute('href', YESID_HOUSE_LINK.href);
+		expect(credit).toHaveAttribute('href', 'https://yesid.dev');
 		expect(credit).toHaveAttribute('target', '_blank');
 		expect(credit).toHaveAttribute('rel', 'noopener');
 		expect(credit).toHaveAccessibleName(/^yesid\.dev \(.+\)$/);
@@ -103,7 +103,7 @@ it.each([
 		const about = within(menu).getByRole('link', {
 			name: `${YESID_HOUSE_LINK.label[locale]} ${navPillCopy[locale].newTab}`,
 		});
-		expect(about).toHaveAttribute('href', YESID_HOUSE_LINK.href);
+		expect(about).toHaveAttribute('href', YESID_HOUSE_LINK.href[locale]);
 		// Our own site may see that the visit came from here, so no `noreferrer`.
 		expect(about).toHaveAttribute('rel', 'noopener');
 	},
