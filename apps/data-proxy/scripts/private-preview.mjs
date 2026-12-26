@@ -191,6 +191,7 @@ async function main() {
       TRANSIT1_R2_READ_ACCESS_KEY_ID: process.env.TRANSIT1_R2_READ_ACCESS_KEY_ID,
       TRANSIT1_R2_READ_SECRET_ACCESS_KEY: process.env.TRANSIT1_R2_READ_SECRET_ACCESS_KEY,
       QUESTION_LIMIT: { limit: async () => ({ success: true }) },
+      CRAWLER_QUESTION_LIMIT: { limit: async () => ({ success: true }) },
     },
     fetch: proxyFetch,
     publicCities: cities,

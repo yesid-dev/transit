@@ -267,10 +267,10 @@ interface Refusal {
  * each caller gets a Response of its own: a caller that cancels or reads its copy never leaves another holding a
  * used body. (A clone would share one tee, whose cancel waits for every branch.)
  */
-export function admitOnce(env: ProxyBindings, visitorIp: string | null | undefined): Authorize {
+export function admitOnce(env: ProxyBindings, visitorIp: string | null | undefined, crawler = false): Authorize {
   let decision: Promise<Refusal | null> | undefined;
   const decide = async (): Promise<Refusal | null> => {
-    const denied = await admit(env, visitorIp);
+    const denied = await admit(env, visitorIp, crawler);
     if (!denied) return null;
     return {
       status: denied.status,
@@ -287,11 +287,20 @@ export function admitOnce(env: ProxyBindings, visitorIp: string | null | undefin
   };
 }
 
-export async function admit(env: ProxyBindings, visitorIp: string | null | undefined): Promise<Response | null> {
+/**
+ * Verified crawlers have a limit of their own: a search engine reads many pages from one address, and the Engine
+ * already answers people first. Apart, neither uses up what the other may ask behind a shared address.
+ */
+export async function admit(
+  env: ProxyBindings,
+  visitorIp: string | null | undefined,
+  crawler = false,
+): Promise<Response | null> {
   try {
-    if (!env.QUESTION_LIMIT) throw new Error("question limiter unavailable");
+    const limiter = crawler ? env.CRAWLER_QUESTION_LIMIT : env.QUESTION_LIMIT;
+    if (!limiter) throw new Error("question limiter unavailable");
     const key = await visitorLimitKey(env.TRANSIT1_ENGINE_ACCESS_TOKEN, visitorIp);
-    const { success } = await env.QUESTION_LIMIT.limit({ key });
+    const { success } = await limiter.limit({ key });
     return success ? null : busy("60", "limit");
   } catch {
     return tagFailureReason(message(503, "question limiter unavailable", { "retry-after": "60" }), "limiter_error");
@@ -532,7 +541,7 @@ async function answerQuestion(
       (question.city !== null && !ctx.publicCities.has(question.city)))) return message(404, "not found");
 
   // The warmer uses the same cache key as public requests and marks upstream fetches so the engine keeps public record capacity free.
-  const authorize: Authorize = sharedAuthorize ?? (warm ? () => null : admitOnce(ctx.env, visitorIp));
+  const authorize: Authorize = sharedAuthorize ?? (warm ? () => null : admitOnce(ctx.env, visitorIp, crawler));
 
   const dated = Boolean(question.start || question.before);
   const deadline = warm && dated ? Date.now() + MAX_RECORD_BUDGET_MS : boundDeadline;

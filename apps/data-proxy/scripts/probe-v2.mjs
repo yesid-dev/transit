@@ -7,9 +7,8 @@ export const WEB_ORIGIN = "https://transitstats.ca";
 const REQUEST_TIMEOUT_MS = 15_000;
 const MIN_RETRY_RESPONSE_MARGIN_MS = 1_000;
 export const PACE_WINDOW_MS = 60_000;
-// Stay under QUESTION_LIMIT (100 admissions / 60 s per visitor IP): 10 burst + floor(60_000 / 850)
-// = at most 80 admitted requests in any 60 s window, leaving 20 admissions (17 s at 850 ms/req)
-// for SSR/sitemap latency compression and Cloudflare rate-limiter window alignment.
+// 10 burst + floor(60_000 / 850) = at most 80 admitted requests in any 60 s window. QUESTION_LIMIT
+// allows more; the checks stay slow on purpose, because real visitors share the Engine with them.
 export const PACE_BURST = 10;
 export const PACE_INTERVAL_MS = 850;
 export const PACE_WINDOW_LIMIT = PACE_BURST + Math.floor(PACE_WINDOW_MS / PACE_INTERVAL_MS);

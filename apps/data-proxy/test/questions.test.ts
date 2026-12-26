@@ -535,6 +535,7 @@ function fixture(_t: unknown, respond: (request: Request) => Response | Promise<
   };
   const env: ProxyBindings & {
     QUESTION_LIMIT: RateLimiter;
+    CRAWLER_QUESTION_LIMIT: RateLimiter;
     QUESTION_LAST_GOOD: KvStore;
   } = {
     ENGINE: {
@@ -559,6 +560,7 @@ function fixture(_t: unknown, respond: (request: Request) => Response | Promise<
         return { success: true };
       },
     },
+    CRAWLER_QUESTION_LIMIT: { limit: async () => ({ success: true }) },
     QUESTION_LAST_GOOD: {
       async put(key, value, options) {
         saved.set(key, {
@@ -1608,6 +1610,48 @@ test("rate limiting keys on hashed client IP and only runs for cache misses", as
   assert.equal(f.requests.length, limit);
   assert.equal((await f.fetch(next, { "cf-connecting-ip": "192.0.2.2" })).status, 200);
   assert.equal(counts.size, 2);
+});
+
+test("a verified crawler and the people behind the same address never use up each other's limit", async (t) => {
+  const f = fixture(t);
+  const config = readFileSync(resolve(import.meta.dirname, "../wrangler.toml"), "utf8");
+  const limitOf = (name: string) =>
+    Number(config.match(new RegExp(`name = "${name}"\\n[^[]*?limit = (\\d+)`))?.[1]);
+  // A crawler that reads 55 pages a minute asks about 450 new questions.
+  assert.ok(limitOf("CRAWLER_QUESTION_LIMIT") > 450);
+  assert.ok(limitOf("QUESTION_LIMIT") < limitOf("CRAWLER_QUESTION_LIMIT"));
+
+  const asked: string[] = [];
+  const full = new Set<string>();
+  const limiter = (name: string): RateLimiter => ({
+    async limit() {
+      asked.push(name);
+      return { success: !full.has(name) };
+    },
+  });
+  f.env.QUESTION_LIMIT = limiter("people");
+  f.env.CRAWLER_QUESTION_LIMIT = limiter("crawlers");
+  const ip = "192.0.2.1";
+  let line = 0;
+  const page = async (crawler: boolean) => (await f.fetch(`${MEASURE}&line=${++line}`, {
+    "x-transit-visitor-ip": ip, ...(crawler && { "x-transit-crawler": "1" }),
+  }, "GET", true)).status;
+
+  full.add("crawlers");
+  assert.equal(await page(true), 503);
+  assert.equal(await page(false), 200);
+  full.clear();
+  full.add("people");
+  assert.equal(await page(true), 200);
+  assert.equal(await page(false), 503);
+  assert.deepEqual(asked, ["crawlers", "people", "crawlers", "people"]);
+
+  // A direct caller who only claims to be a crawler is counted with people.
+  asked.length = 0;
+  assert.equal((await f.fetch(`${MEASURE}&line=claims`, {
+    "cf-connecting-ip": ip, "x-transit-crawler": "1", "user-agent": "Googlebot/2.1",
+  })).status, 503);
+  assert.deepEqual(asked, ["people"]);
 });
 
 test("question rate keys are secret-derived, rotate at UTC midnight and share an anonymous fallback", async (t) => {

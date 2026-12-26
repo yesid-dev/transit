@@ -71,6 +71,7 @@ export interface UsageDataset {
 interface BindingPorts {
   ENGINE?: EngineFetcher;
   QUESTION_LIMIT?: RateLimiter;
+  CRAWLER_QUESTION_LIMIT?: RateLimiter;
   QUESTION_ANSWERS?: R2Store;
   QUESTION_LAST_GOOD?: KvStore;
   PROXY_USAGE?: UsageDataset;
