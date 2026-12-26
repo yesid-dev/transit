@@ -91,11 +91,10 @@ describe('drift gate / _headers /* block matches kit.config.js and the document 
 
 	it('asset CSP is the document policy, with the script that gives the offline page its language', () => {
 		const page = readFileSync(resolve(process.cwd(), 'static/offline.html'), 'utf-8');
-		const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)];
-		expect(scripts).toHaveLength(1);
-		const hash = createHash('sha256')
-			.update(scripts[0]![1]!.replace(/\r\n/g, '\n'))
-			.digest('base64');
+		const [, script, ...others] = page.replaceAll('\r\n', '\n').split('<script>');
+		expect(others).toEqual([]);
+		const [source] = script!.split('</script>');
+		const hash = createHash('sha256').update(source!).digest('base64');
 		expect(fileHeaders['content-security-policy']).toBe(serialize(cspDirectives(`sha256-${hash}`)));
 	});
 
