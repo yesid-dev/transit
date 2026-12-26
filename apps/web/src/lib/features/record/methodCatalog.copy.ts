@@ -228,7 +228,7 @@ export const methodCopy = {
 			not_reporting:
 				'Le véhicule n’a transmis aucune position depuis deux minutes et demie, plus le délai habituel de son flux, ou de toute la journée. Il n’est pas forcément hors service\u00a0: il peut être au garage ou rouler sans émettre de signal.',
 			not_tracked:
-				'Le flux ne permet pas de suivre cette donnée, par exemple faute d’identifiant stable d’un jour à l’autre ou de taux d’occupation.',
+				'Le flux ne permet pas de suivre cette donnée, faute d’identifiant stable ou de taux d’occupation.',
 		},
 		livePositions: {
 			title: 'Positions des véhicules en direct',
