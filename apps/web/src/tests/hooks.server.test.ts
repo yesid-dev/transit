@@ -163,7 +163,7 @@ describe('retired site address', () => {
 		const resolve = vi.fn(async () => html('served'));
 		const request = { ...event(url, { cache, ...options }), isDataRequest: options.data ?? false };
 		const response = await handle({ event: request, resolve });
-		const redirected = response.status === 302;
+		const redirected = response.status === 301;
 		if (redirected) {
 			expect(resolve).not.toHaveBeenCalled();
 			expect(cache.open).not.toHaveBeenCalled();
