@@ -3,12 +3,20 @@ import { tick } from 'svelte';
 import { coveredArea } from './mapCameraCoveredArea';
 
 export const MIN_VISIBLE_SPAN_PX = 240;
+const FIT_MARGIN_PX = 16;
+const MIN_FIT_WIDTH_PX = 160;
+const MIN_FIT_HEIGHT_FLOOR_PX = 96;
+const MIN_FIT_HEIGHT_CAP_PX = 120;
+const MIN_FLOOR_BAND_PX = 32;
 
 interface MapChromeInsets {
 	left: number;
 	bottom: number;
 	fitTop?: number;
 	fitLeft?: number;
+	headerTop?: number;
+	dockBottom?: number;
+	creditBottom?: number;
 	fitBesideNorth?: { right: number; bottom: number };
 	fitBesideHeading?: { top: number; right: number; bottom: number; left: number };
 }
@@ -72,18 +80,29 @@ const DOM_MEASUREMENT: MapFocusMeasurementAdapter = {
 				: !landscapeDock && heading && actions
 					? Math.max(heading.bottom, actions.bottom)
 					: undefined;
+		const headerTop = header ? Math.max(0, header.bottom - box.top) : undefined;
+		const creditBottom = Math.max(
+			0,
+			...[credit, mobileCredit].map((r) => (r?.height ? box.bottom - r.top : 0)),
+		);
+		const dockBottom = wide
+			? creditBottom
+			: Math.max(0, ...[peekBar, mobileCredit].map((r) => (r ? box.bottom - r.top : 0)));
 		return {
 			left: panel ? panel.right - box.left : 0,
 			// The narrow controls rail leaves the provider framing viewport-centered.
 			// Point and route focus still clear its actual covered edge.
 			fitLeft: panel && panel.width > 56 ? panel.right - box.left : 0,
 			fitTop: fitTop === undefined ? undefined : Math.max(0, fitTop - box.top),
+			headerTop,
 			bottom: Math.max(
 				0,
 				...(wide ? [actions, attribution] : [north, attribution, peekBar, mobileCredit]).map((r) =>
 					r ? box.bottom - r.top : 0,
 				),
 			),
+			dockBottom,
+			creditBottom,
 			fitBesideNorth:
 				north && !landscapeDock ? { right: box.right - north.left, bottom: 0 } : undefined,
 			fitBesideHeading:
@@ -175,38 +194,90 @@ export function measureMapFocusInset(
 				: measuredSheetHeight;
 	const rightOcclusion = clampOcclusion(rawRight, containerWidth);
 	const bottomOcclusion = clampOcclusion(rawBottom, containerHeight - topOcclusion);
+	const minFitHeight = Math.max(
+		MIN_FIT_HEIGHT_FLOOR_PX,
+		Math.min(MIN_FIT_HEIGHT_CAP_PX, Math.round(containerWidth * 0.25)),
+	);
+	const fitsHeight = (top: number, bottom: number, vMargin = FIT_MARGIN_PX) =>
+		top + bottom + 2 * vMargin + minFitHeight <= containerHeight;
+	const fitsWidth = (left: number, right: number) =>
+		left + right + 2 * FIT_MARGIN_PX + MIN_FIT_WIDTH_PX <= containerWidth;
+
 	let fitBottom = Math.max(0, rawBottom, chrome.bottom);
 	let fitLeft = Math.max(0, chrome.fitLeft ?? chrome.left);
 	let fitRight = Math.max(0, rawRight);
 	// In landscape, the north control can exhaust the vertical fit budget from one
 	// corner. Fit beside it when that leaves enough height to clear the map heading.
 	const beside = chrome.fitBesideNorth;
-	if (beside && rawTop + fitBottom + 32 >= containerHeight) {
+	if (beside && !fitsHeight(rawTop, fitBottom)) {
 		const bottom = Math.max(0, rawBottom, beside.bottom);
 		const right = Math.max(fitRight, beside.right);
-		if (rawTop + bottom + 32 < containerHeight && fitLeft + right + 32 < containerWidth) {
+		if (fitsHeight(rawTop, bottom) && fitsWidth(fitLeft, right)) {
 			fitBottom = bottom;
 			fitRight = right;
 		}
 	}
-	// Keep actual chrome clearance whenever the fit has room for both 16px margins.
-	// Only overfull axes need the point-focus budget to keep geographic fitting valid.
+	// Keep actual chrome clearance whenever the fit leaves a useful free area.
+	// Only overfull axes drop partial-width controls, keeping header and credit clear.
 	let fitTop = chrome.fitTop ?? rawTop;
+	let verticalMargin = FIT_MARGIN_PX;
 	// Short landscape viewports can fit to the left of a right-aligned title card.
 	const besideHeading = chrome.fitBesideHeading;
-	if (measuredSheetHeight === null && besideHeading && fitTop + fitBottom + 32 >= containerHeight) {
+	if (measuredSheetHeight === null && besideHeading && !fitsHeight(fitTop, fitBottom)) {
 		const right = Math.max(fitRight, besideHeading.right);
 		const left = Math.max(fitLeft, besideHeading.left);
 		const bottom = Math.max(0, rawBottom, besideHeading.bottom);
-		if (besideHeading.top + bottom + 32 < containerHeight && left + right + 32 < containerWidth) {
+		if (fitsHeight(besideHeading.top, bottom) && fitsWidth(left, right)) {
 			fitTop = besideHeading.top;
 			fitRight = right;
 			fitLeft = left;
 			fitBottom = bottom;
 		}
 	}
-	const verticalFit = fitTop + fitBottom + 32 < containerHeight;
-	const horizontalFit = fitLeft + fitRight + 32 < containerWidth;
+	let usedFloorBand = false;
+	const actionsPastMidpoint =
+		chrome.fitTop !== undefined && fitTop > rawTop && fitTop > containerHeight / 2;
+	if (measuredSheetHeight === null && (!fitsHeight(fitTop, fitBottom) || actionsPastMidpoint)) {
+		const topWithoutActions = Math.min(fitTop, rawTop);
+		const headerTop =
+			chrome.headerTop === undefined ? undefined : Math.min(topWithoutActions, chrome.headerTop);
+		const dockBottom =
+			chrome.dockBottom === undefined
+				? undefined
+				: Math.min(fitBottom, Math.max(0, rawBottom, chrome.dockBottom));
+		const creditBottom =
+			chrome.creditBottom === undefined
+				? undefined
+				: Math.min(dockBottom ?? fitBottom, Math.max(0, rawBottom, chrome.creditBottom));
+		const candidates: [number, number][] = [];
+		if (topWithoutActions < fitTop) candidates.push([topWithoutActions, fitBottom]);
+		if (dockBottom !== undefined && dockBottom < fitBottom) {
+			candidates.push([topWithoutActions, dockBottom]);
+		}
+		if (headerTop !== undefined && headerTop < topWithoutActions) {
+			candidates.push([headerTop, dockBottom ?? fitBottom]);
+		}
+		if (creditBottom !== undefined && creditBottom < (dockBottom ?? fitBottom)) {
+			candidates.push([headerTop ?? topWithoutActions, creditBottom]);
+		}
+		const chosen = candidates.find(([top, bottom]) => fitsHeight(top, bottom));
+		if (chosen) {
+			[fitTop, fitBottom] = chosen;
+		} else if (headerTop !== undefined && creditBottom !== undefined) {
+			const band = containerHeight - headerTop - creditBottom;
+			if (band >= MIN_FLOOR_BAND_PX) {
+				fitTop = headerTop;
+				fitBottom = creditBottom;
+				verticalMargin = Math.min(
+					FIT_MARGIN_PX,
+					Math.max(0, Math.floor((band - minFitHeight) / 2)),
+				);
+				usedFloorBand = true;
+			}
+		}
+	}
+	const verticalFit = usedFloorBand || fitsHeight(fitTop, fitBottom, verticalMargin);
+	const horizontalFit = fitsWidth(fitLeft, fitRight);
 
 	const { pointOffset, routePadding } = coveredArea(
 		{
@@ -218,15 +289,16 @@ export function measureMapFocusInset(
 		64,
 	);
 	return {
-		fitPadding: coveredArea(
-			{
-				top: verticalFit ? fitTop : topOcclusion,
-				right: horizontalFit ? fitRight : rightOcclusion,
-				bottom: verticalFit ? fitBottom : clampOcclusion(fitBottom, containerHeight - topOcclusion),
-				left: horizontalFit ? fitLeft : clampOcclusion(fitLeft, containerWidth - rightOcclusion),
-			},
-			16,
-		).routePadding,
+		fitPadding: {
+			top: (verticalFit ? fitTop : topOcclusion) + (verticalFit ? verticalMargin : FIT_MARGIN_PX),
+			right: (horizontalFit ? fitRight : rightOcclusion) + FIT_MARGIN_PX,
+			bottom:
+				(verticalFit ? fitBottom : clampOcclusion(fitBottom, containerHeight - topOcclusion)) +
+				(verticalFit ? verticalMargin : FIT_MARGIN_PX),
+			left:
+				(horizontalFit ? fitLeft : clampOcclusion(fitLeft, containerWidth - rightOcclusion)) +
+				FIT_MARGIN_PX,
+		},
 		containerWidth,
 		containerHeight,
 		topOcclusion,
