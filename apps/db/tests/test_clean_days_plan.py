@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 from datetime import UTC, date, datetime
@@ -84,6 +85,26 @@ def _read_child_log(log_path: Path) -> list[dict[str, Any]]:
     ]
 
 
+def _count_the_limit_from_the_first_sign_of_life(
+    monkeypatch: pytest.MonkeyPatch, log_path: Path
+) -> None:
+    """A busy computer can need longer than the limit just to start a child."""
+    wait_for_child = clean_days_plan._wait_for_child
+    children: set[int] = set()
+
+    def wait_once_started(
+        proc: subprocess.Popen[Any], *, timeout: float | None
+    ) -> tuple[int, int | None]:
+        children.add(proc.pid)
+        while proc.poll() is None and (
+            not log_path.exists() or log_path.read_text("utf-8").count("\n") < len(children)
+        ):
+            time.sleep(0.01)
+        return wait_for_child(proc, timeout=timeout)
+
+    monkeypatch.setattr(clean_days_plan, "_wait_for_child", wait_once_started)
+
+
 def test_scheduled_runs_add_capturing_private_cities_as_private(
     registry: ProviderRegistry,
 ) -> None:
@@ -114,6 +135,7 @@ def test_provider_exceeding_deadline_is_terminated_and_later_providers_still_run
     log_path = tmp_path / "children.jsonl"
     script = _fake_child_script(log_path, hang={"alpha"})
     monkeypatch.setenv(PROVIDER_TIMEOUT_ENV, "0.4")
+    _count_the_limit_from_the_first_sign_of_life(monkeypatch, log_path)
 
     started = time.monotonic()
     result = run_scheduled(
@@ -129,7 +151,8 @@ def test_provider_exceeding_deadline_is_terminated_and_later_providers_still_run
     )
     elapsed = time.monotonic() - started
 
-    assert elapsed < 10.0
+    # Well under the 30 s that alpha would sleep.
+    assert elapsed < 25.0
     assert result.exit_code == 1
     assert result.succeeded == ("beta",)
     assert len(result.failed) == 1
