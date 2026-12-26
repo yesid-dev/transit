@@ -47,7 +47,7 @@ import {register,syncBuiltinESMExports} from 'node:module';
 register('data:text/javascript,'+encodeURIComponent("export async function resolve(s,c,next){if(/playwright|puppeteer|selenium/.test(s))throw new Error('Browser/send path reached');return next(s,c)}"));
 const calls={reads:0,lychee:0,alerts:0,blocked:0};
 const fixtures=new Map([
- ['https://transitstats.ca/',()=>new Response('<html>Transit</html>',{headers:{'content-type':'text/html'}})],
+ ['https://transitstats.ca/',()=>new Response('<html>transitstats.ca</html>',{headers:{'content-type':'text/html'}})],
  ['https://yesid.dev/',()=>new Response('<html>Yesid</html>',{headers:{'content-type':'text/html'}})],
  ['https://transitstats.ca/health',()=>Response.json({status:'ok',engine:'ok',proxy:'ok',service:'transit1-web',commit:'1'.repeat(40),branch:'main'})],
  ['https://data.yesid.dev/v2/cities',()=>Response.json({default_provider:'fixture',providers:[{id:'fixture',inputs:{static_schedule:true}}]})],

@@ -369,7 +369,7 @@ function deployMock({ target, nextCommit }) {
       const robots = indexable ? "max-image-preview:large" : "noindex,nofollow";
       const headers = { "content-type": "text/html; charset=utf-8" };
       if (!indexable) headers["x-robots-tag"] = "noindex, nofollow";
-      const html = `<!doctype html><html><head><title>Transit</title><link rel="canonical" href="https://transitstats.ca/${search}"><link rel="alternate" hreflang="fr" href="https://transitstats.ca/fr${search}"><meta name="robots" content="${robots}"></head><body></body></html>`;
+      const html = `<!doctype html><html><head><title>transitstats.ca</title><link rel="canonical" href="https://transitstats.ca/${search}"><link rel="alternate" hreflang="fr" href="https://transitstats.ca/fr${search}"><meta name="robots" content="${robots}"></head><body></body></html>`;
       return new Response(html, { headers });
     }
     assert.equal(origin, dataOrigin);
@@ -637,7 +637,7 @@ test("staging policy check followed by 39-city smoke covers all eligible cities 
       }
       const denied = admit(9);
       if (denied) return denied;
-      const html = `<!doctype html><html><head><title>Transit</title><link rel="canonical" href="https://transitstats.ca/${search}"><link rel="alternate" hreflang="fr" href="https://transitstats.ca/fr${search}"><meta name="robots" content="noindex,nofollow"></head><body></body></html>`;
+      const html = `<!doctype html><html><head><title>transitstats.ca</title><link rel="canonical" href="https://transitstats.ca/${search}"><link rel="alternate" hreflang="fr" href="https://transitstats.ca/fr${search}"><meta name="robots" content="noindex,nofollow"></head><body></body></html>`;
       return new Response(html, {
         headers: { "content-type": "text/html; charset=utf-8", "x-robots-tag": "noindex, nofollow" },
       });
@@ -836,7 +836,7 @@ test("production and staging policy-smoke checks share one pacer and keep worst-
         const robots = indexable ? "max-image-preview:large" : "noindex,nofollow";
         const headers = { "content-type": "text/html; charset=utf-8" };
         if (!indexable) headers["x-robots-tag"] = "noindex, nofollow";
-        const html = `<!doctype html><html><head><title>Transit</title><link rel="canonical" href="https://transitstats.ca/${search}"><link rel="alternate" hreflang="fr" href="https://transitstats.ca/fr${search}"><meta name="robots" content="${robots}"></head><body></body></html>`;
+        const html = `<!doctype html><html><head><title>transitstats.ca</title><link rel="canonical" href="https://transitstats.ca/${search}"><link rel="alternate" hreflang="fr" href="https://transitstats.ca/fr${search}"><meta name="robots" content="${robots}"></head><body></body></html>`;
         return new Response(html, { headers });
       }
       assert.equal(origin, dataOrigin);
@@ -987,7 +987,7 @@ test("production policy-smoke does not throw when public city count reaches 80 o
       return (
         denied ??
         new Response(
-          `<!doctype html><html><head><title>Transit</title><link rel="canonical" href="https://transitstats.ca/${search}"><link rel="alternate" hreflang="fr" href="https://transitstats.ca/fr${search}"><meta name="robots" content="max-image-preview:large"></head><body></body></html>`,
+          `<!doctype html><html><head><title>transitstats.ca</title><link rel="canonical" href="https://transitstats.ca/${search}"><link rel="alternate" hreflang="fr" href="https://transitstats.ca/fr${search}"><meta name="robots" content="max-image-preview:large"></head><body></body></html>`,
           { headers: { "content-type": "text/html; charset=utf-8" } },
         )
       );
