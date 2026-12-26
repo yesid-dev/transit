@@ -25,13 +25,14 @@ INSTANCE_MIB = {
     "standard-3": 8192,
     "standard-4": 12288,
 }
-# And its disk, which also holds the image.
-INSTANCE_DISK_MIB = {
+# And its disk in MB. It also holds the image, for which 2,000 MB are plenty.
+INSTANCE_DISK_MB = {
     "standard-1": 8000,
     "standard-2": 12000,
     "standard-3": 16000,
     "standard-4": 20000,
 }
+IMAGE_MB = 2000
 # Python, DuckDB allocations outside its buffer limit, and the 64 MiB stretch answer cache.
 OVERHEAD_MIB = 512
 
@@ -69,7 +70,9 @@ def test_container_query_memory_fits_its_instance(tmp_path: Path) -> None:
         + OVERHEAD_MIB
     )
     assert worst_case <= INSTANCE_MIB[container["instance_type"]]
-    # Each busy connection may also spill, on the disk of the instance.
-    spill_mib = (concurrency + heavy_concurrency + 1) * int(variables["ENGINE_MAX_TEMP_MIB"])
-    assert variables["ENGINE_TEMP_DIR"].startswith("/tmp/")
-    assert spill_mib <= INSTANCE_DISK_MIB[container["instance_type"]] * 0.6
+    # Each busy connection may also spill to the disk, those of the small lanes too.
+    connections = concurrency + heavy_concurrency + 2 + 1
+    spill_mb = connections * int(variables["ENGINE_MAX_TEMP_MIB"]) * 1.048576
+    assert spill_mb + IMAGE_MB <= INSTANCE_DISK_MB[container["instance_type"]]
+    # A folder that is there already: DuckDB deletes one that it had to create.
+    assert variables["ENGINE_TEMP_DIR"] == "/tmp"

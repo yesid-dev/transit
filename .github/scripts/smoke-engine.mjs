@@ -33,28 +33,26 @@ const seconds = (since) => ((performance.now() - since) / 1000).toFixed(2);
 
 /** Ask until the server answers: a Container may refuse or fail while Cloudflare provisions it. */
 async function answer(target, deadline, headers = {}) {
-  let response;
-  let problem;
-  do {
-    const left = Math.max(1_000, deadline - performance.now());
+  const { pathname } = new URL(target);
+  while (true) {
+    let problem;
     try {
-      response = await fetch(target, {
+      const response = await fetch(target, {
         ...options,
         headers: { Authorization: `Bearer ${token}`, ...headers },
-        signal: AbortSignal.timeout(Math.min(60_000, left)),
+        signal: AbortSignal.timeout(Math.min(60_000, Math.max(20_000, deadline - performance.now()))),
       });
-      if (response.status < 500 && response.status !== 429) break;
-      problem = `status ${response.status}`;
+      // The body may break off as well, so it is read inside the loop.
+      if (response.status === 200) return await response.json();
       await response.body?.cancel();
+      problem = `status ${response.status}`;
+      if (response.status < 500 && response.status !== 429) deadline = 0;
     } catch (error) {
-      response = undefined;
       problem = error.name;
     }
-    if (performance.now() >= deadline) break;
+    assert.ok(performance.now() < deadline, `${pathname} must answer 200 with JSON, last seen: ${problem}`);
     await delay(2_000);
-  } while (true);
-  assert.equal(response?.status, 200, `${new URL(target).pathname} must answer 200, last seen: ${problem ?? response?.status}`);
-  return response.json();
+  }
 }
 
 async function checkCleanDay(deadline, headers) {
@@ -83,4 +81,5 @@ const record = await answer(`${ENGINE_URL}/measure?${query}&measure=on_time`, de
 assert.equal(record.measure, "on_time");
 assert.equal(record.evidence?.city, city);
 assert.equal(record.evidence?.start_date, day);
+assert.equal(record.state, "measured", "The backup must read the day's data, not only its manifest");
 console.log(`The backup read ${city} ${day} from storage and answered a question in ${seconds(started)} s.`);
