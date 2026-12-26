@@ -86,8 +86,9 @@ regional bus sector manifests
 [`saskatoon.yaml`](apps/db/config/providers/saskatoon.yaml),
 [`cornwall.yaml`](apps/db/config/providers/cornwall.yaml),
 [`roam.yaml`](apps/db/config/providers/roam.yaml),
-[`translink.yaml`](apps/db/config/providers/translink.yaml), and
-[`monttremblant.yaml`](apps/db/config/providers/monttremblant.yaml), all of which are
+[`translink.yaml`](apps/db/config/providers/translink.yaml),
+[`monttremblant.yaml`](apps/db/config/providers/monttremblant.yaml), and
+[`stl.yaml`](apps/db/config/providers/stl.yaml), all of which are
 public, plus [`belleville.yaml`](apps/db/config/providers/belleville.yaml),
 [`linter.yaml`](apps/db/config/providers/linter.yaml),
 [`medicinehat.yaml`](apps/db/config/providers/medicinehat.yaml),
@@ -99,7 +100,6 @@ public, plus [`belleville.yaml`](apps/db/config/providers/belleville.yaml),
 [`rouynnoranda.yaml`](apps/db/config/providers/rouynnoranda.yaml),
 [`saguenay.yaml`](apps/db/config/providers/saguenay.yaml),
 [`sjsr.yaml`](apps/db/config/providers/sjsr.yaml),
-[`stl.yaml`](apps/db/config/providers/stl.yaml),
 [`sudbury.yaml`](apps/db/config/providers/sudbury.yaml), and
 [`woodbuffalo.yaml`](apps/db/config/providers/woodbuffalo.yaml),
 which remain in private capture (`stage: capturing`).
@@ -139,7 +139,8 @@ applicable terms and configured attribution:
 - [Open Government Licence - City of Cornwall](https://www.cornwall.ca/media/5i0aznnd/city-of-cornwall-open-government-licence.pdf) via [City of Cornwall Open Data](https://www.cornwall.ca/en/government-council/opendata/) for Cornwall Transit (City of Cornwall). Contains information licensed under the Open Government Licence - City of Cornwall. City of Cornwall symbols, marks and logos are not used;
 - [Open Government Licence - Bow Valley Regional Transit Commission (Version 2.0)](https://roamtransit.com/about-us/roam-transit-gtfs-feed/) for Roam Transit (Bow Valley Regional Transit Services Commission). Contains information licensed under the Open Government Licence - Bow Valley Regional Transit Commission. Roam and Commission logos and trademarks are not used;
 - [TransLink Open API Terms of Use](https://www.translink.ca/about-us/doing-business-with-translink/app-developer-resources/terms-of-use) and [TransLink GTFS Static Data Terms of Use](https://www.translink.ca/about-us/doing-business-with-translink/app-developer-resources/gtfs/gtfs-data) for TransLink (Metro Vancouver). Some of the data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service. Route and arrival data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service. TransLink's domain name, trade-marks and official marks are not used;
-- [City of Mont-Tremblant public GTFS data (Bus Mont-Tremblant)](https://www.villedemont-tremblant.qc.ca/citoyens/transport/bus-mont-tremblant) for Transport en commun de Mont-Tremblant, published via Zenbus. The City confirmed in writing that its GTFS data is public and needs no permission; no licence is specified. Its official marks and logos are not used.
+- [City of Mont-Tremblant public GTFS data (Bus Mont-Tremblant)](https://www.villedemont-tremblant.qc.ca/citoyens/transport/bus-mont-tremblant) for Transport en commun de Mont-Tremblant, published via Zenbus. The City confirmed in writing that its GTFS data is public and needs no permission; no licence is specified. Its official marks and logos are not used;
+- [Conditions d'utilisation des données ouvertes de la STL](https://stlaval.ca/affaires/donnees-ouvertes) for Société de transport de Laval (Laval). Contains open data from the Société de transport de Laval. Official marks and logos are not used.
 
 transitstats.ca is independent and is not affiliated with those agencies.
 
@@ -150,7 +151,6 @@ and configured attribution:
 - [`belleville.yaml`](apps/db/config/providers/belleville.yaml) (Belleville Transit): municipal feeds on Metrolinx's Consat TMix host, kept in private capture pending confirmation of reuse terms (`review: pending`; the [Metrolinx open data](https://www.metrolinx.com/en/about-us/open-data) licence covers GO Transit and UP Express only).
 - [`sudbury.yaml`](apps/db/config/providers/sudbury.yaml) (Greater Sudbury Transit, GOVA), [`northbay.yaml`](apps/db/config/providers/northbay.yaml) (North Bay Transit), [`saguenay.yaml`](apps/db/config/providers/saguenay.yaml) (Société de transport du Saguenay), [`medicinehat.yaml`](apps/db/config/providers/medicinehat.yaml) (Medicine Hat Transit), [`ontarionorthland.yaml`](apps/db/config/providers/ontarionorthland.yaml) (Ontario Northland) and [`woodbuffalo.yaml`](apps/db/config/providers/woodbuffalo.yaml) (Wood Buffalo Transit, Regional Municipality of Wood Buffalo): keyless feeds hosted by Consat TMix (Civilia for Wood Buffalo) kept in private capture pending confirmation of reuse terms (`review: pending`); no official open-data licence page was found that names these endpoints. Their owners' names, marks and logos are not used.
 - [`rouynnoranda.yaml`](apps/db/config/providers/rouynnoranda.yaml) (Autobus de la Ville de Rouyn-Noranda): Zenbus feeds kept in private capture pending confirmation of reuse terms (`review: pending`; distinct from the city's separate [Données Québec CC BY 4.0](https://www.donneesquebec.ca/recherche/dataset/transport-en-commun-gtfs) static GTFS).
-- [`stl.yaml`](apps/db/config/providers/stl.yaml) (Société de transport de Laval, STL): [Conditions d'utilisation des données ouvertes de la STL](https://stlaval.ca/affaires/donnees-ouvertes). Contains open data from the Société de transport de Laval (STL); STL official marks and logos are not used.
 - [`sjsr.yaml`](apps/db/config/providers/sjsr.yaml) (Ville de Saint-Jean-sur-Richelieu): Zenbus feeds kept in private capture pending confirmation of reuse terms (`review: pending`).
 - [`pierredesaurel.yaml`](apps/db/config/providers/pierredesaurel.yaml) (Société de transport collectif de Pierre-De Saurel): Zenbus feeds kept in private capture pending confirmation of reuse terms (`review: pending`).
 - [`linter.yaml`](apps/db/config/providers/linter.yaml) (L'inter des Laurentides, TACL): Zenbus feeds kept in private capture pending confirmation of reuse terms (`review: pending`).

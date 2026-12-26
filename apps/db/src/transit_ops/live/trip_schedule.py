@@ -38,6 +38,7 @@ from transit_ops.providers.schedule_ids import (
     PrefixMatchTracker,
     ScheduleIdNormalizer,
     check_active_overlaps,
+    nearest_period_prefixes,
 )
 from transit_ops.providers.schedule_merge import merge_schedule_archives
 
@@ -428,14 +429,21 @@ def _period_prefixes(
     found = sorted({p for sid in active_services if (p := normalizer.prefix_of(sid)) is not None})
     if found:
         return tuple(found)
-    in_span = sorted(
-        {
-            p
-            for sid, start, end, _ in calendar.regular
-            if start <= day <= end and (p := normalizer.prefix_of(sid)) is not None
-        }
-    )
-    return tuple(in_span)
+    spans: dict[str, tuple[date, date]] = {}
+    for sid, start, end, weekdays in calendar.regular:
+        if any(weekdays):
+            prev = spans.get(sid)
+            spans[sid] = (start, end) if prev is None else (min(prev[0], start), max(prev[1], end))
+    for exc_day, entries in calendar.exceptions.items():
+        for sid, added in entries.items():
+            if added:
+                prev = spans.get(sid)
+                spans[sid] = (
+                    (exc_day, exc_day)
+                    if prev is None
+                    else (min(prev[0], exc_day), max(prev[1], exc_day))
+                )
+    return nearest_period_prefixes(day, spans, normalizer)
 
 
 def build_days(
@@ -482,7 +490,9 @@ def build_days(
                 if manifest.realtime_scope == "static":
                     stop_ids_set.add(plain_stop)
         if tracker is not None:
-            check_active_overlaps(regular_rules, exception_rules, trip_entries)
+            check_active_overlaps(
+                regular_rules, exception_rules, trip_entries, tracker.normalizer
+            )
         stop_ids = frozenset(stop_ids_set)
         multi_period = tracker is not None and len(tracker.prefixes) > 1
         with closing(sqlite3.connect(target)) as conn, conn:

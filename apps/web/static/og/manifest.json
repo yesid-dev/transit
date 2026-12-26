@@ -648,6 +648,24 @@
       ]
     },
     {
+      "id": "stl",
+      "labels": {
+        "en": {
+          "city": "Laval",
+          "operator": "STL"
+        },
+        "fr": {
+          "city": "Laval",
+          "operator": "STL",
+          "city_of": "de Laval"
+        }
+      },
+      "feed_languages": [
+        "fr",
+        "en"
+      ]
+    },
+    {
       "id": "stm",
       "labels": {
         "en": {
@@ -866,6 +884,7 @@
     "/og/home/rtl.en.png": "567610bedc723b01c39f37c59ab6e55285a20f35f555faf0546b7e1dcd5fb545",
     "/og/home/saskatoon.en.png": "2f152ff6c9920e8f415eae89709cb11b09643be757f60be7fe6edf0f8d8290e8",
     "/og/home/squamish.en.png": "66627b2eb2f536eee13b4d5e353c8d3a506245c7c628aab2feee6339ea44d2ee",
+    "/og/home/stl.en.png": "0ab183f5b556fb917a479a2f5d868e850f76fc3eb0d500014bae534cc23fa17e",
     "/og/home/stm.en.png": "93f925ed625bc6f56f074a0e9c8478fbd1fef4954596c054501ab23ce27a738f",
     "/og/home/sto.en.png": "6ffa76604919a21dc9269126ad30ab6b8c4aa1e1e21b67a04667b5941f627306",
     "/og/home/sts.en.png": "c4a62ac0d72801d88bfdea5e13dbcda69ee14ff28d2fa36311fd0a104f6b4178",
@@ -937,6 +956,7 @@
     "/og/home/rtl.fr.png": "7a1e8d75fdc711450216133ad007e5046f62ac018c3ebc2d1946dc45e1a303b7",
     "/og/home/saskatoon.fr.png": "3e0a8ad402110dd1471c7efa876d6815bed4b664af981dff4df9f91755138a10",
     "/og/home/squamish.fr.png": "8c434a838cb30aa6482d662ce1f01d6e9d1b28d753caac87b466fec5c2fb3ba8",
+    "/og/home/stl.fr.png": "52683dcc93532e3c6c2e1ea073be49afd8489538dc21c57c3232b9c40f34ad3c",
     "/og/home/stm.fr.png": "6d0b3b4d08ec8a1cc1bc6c00dbfc686a12766b7cf921b513d2d57a0b17d87994",
     "/og/home/sto.fr.png": "3759614d7619da42da362752d5dbc8ed16a1286199ae590e2bf8b27b47de2e4a",
     "/og/home/sts.fr.png": "e6520dad72a8e537c52fb1af097ca512176bc0829413848185de708cc6cc7ea1",

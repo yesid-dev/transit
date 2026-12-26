@@ -51,6 +51,7 @@ PUBLIC = [
     "rtl",
     "saskatoon",
     "squamish",
+    "stl",
     "stm",
     "sto",
     "sts",
@@ -73,7 +74,6 @@ CAPTURING = [
     "rouynnoranda",
     "saguenay",
     "sjsr",
-    "stl",
     "sudbury",
     "woodbuffalo",
 ]

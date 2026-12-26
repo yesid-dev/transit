@@ -16,13 +16,13 @@ it.each(['en', 'fr'] as const)(
 		language.value = locale;
 		const { container } = render(Roadmap);
 
-		expect(ROADMAP_NETWORKS.capturingLicensed.length).toBe(2);
+		expect(ROADMAP_NETWORKS.capturingLicensed.length).toBe(1);
 		expect(ROADMAP_NETWORKS.capturingPending.length).toBe(12);
 
 		expect(
 			screen.getByRole('heading', {
 				level: 3,
-				name: locale === 'en' ? '2 more networks, coming next' : '2 autres réseaux, bientôt',
+				name: locale === 'en' ? 'One more network, coming next' : 'Un autre réseau, bientôt',
 			}),
 		).toBeVisible();
 		expect(
@@ -52,13 +52,13 @@ it.each(['en', 'fr'] as const)(
 
 it('uses singular English and French copy when either capturing group has one network', () => {
 	const entries = roadmapEntries({
-		publicCount: 47,
+		publicCount: 48,
 		capturingLicensed: [
 			{
-				id: 'stl',
+				id: 'montcalm',
 				labels: {
-					en: { city: 'Laval', operator: 'STL' },
-					fr: { city: 'Laval', operator: 'STL' },
+					en: { city: 'MRC de Montcalm', operator: 'MRC de Montcalm' },
+					fr: { city: 'MRC de Montcalm', operator: 'MRC de Montcalm' },
 				},
 			},
 		],
@@ -79,10 +79,10 @@ it('uses singular English and French copy when either capturing group has one ne
 	expect(nextEntry?.title.en).toBe('One more network, coming next');
 	expect(nextEntry?.title.fr).toBe('Un autre réseau, bientôt');
 	expect(nextEntry?.description.en).toBe(
-		'STL (Laval) is recording privately while we finish the last checks. It goes public with its live map, its record and its downloads.',
+		'MRC de Montcalm is recording privately while we finish the last checks. It goes public with its live map, its record and its downloads.',
 	);
 	expect(nextEntry?.description.fr).toBe(
-		'STL (Laval) enregistre déjà ses données en privé pendant les dernières vérifications. Il sera publié avec sa carte en direct, son bilan et ses téléchargements.',
+		'MRC de Montcalm enregistre déjà ses données en privé pendant les dernières vérifications. Il sera publié avec sa carte en direct, son bilan et ses téléchargements.',
 	);
 
 	expect(pendingEntry?.title.en).toBe('One more Canadian network');

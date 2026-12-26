@@ -1,0 +1,92 @@
+{
+  "schema_version": 2,
+  "provider_id": "stl",
+  "rendered_utc": "2026-12-26T09:31:51.072Z",
+  "source": {
+    "pmtiles_url": "/data/v1/stl/static/basemap/laval.pmtiles",
+    "sha256": "b5eca489a7b66a0dd38ce32fb861860978b12cf4ffe71e01ec9266ff5a003084",
+    "bytes": 117279800,
+    "bounds": [
+      -74.5,
+      45.1,
+      -73,
+      46.15
+    ],
+    "osm_updated_utc": "2026-12-24T04:00:00Z",
+    "attribution": "c OpenStreetMap contributors, c Protomaps",
+    "min_zoom": 0,
+    "max_zoom": 15
+  },
+  "reproduced_with": {
+    "playwright_core_version": "1.62.0",
+    "chromium_version": "151.0.7922.34"
+  },
+  "render_inputs": [
+    {
+      "path": "browser-toolchain.json",
+      "sha256": "e20c01b5a24b2f71e495edd72c931a5914ea7ec2c8d449a753744e6c18ea27b7"
+    },
+    {
+      "path": "scripts/build-map-posters.ts",
+      "sha256": "aa1c632a6ca8d6ab3d6e7aa24e62dc0a3b204f0fd5a7a127a422ad1cd41e1423"
+    },
+    {
+      "path": "src/lib/components/map/basemap.ts",
+      "sha256": "097cf480c31eaa7b355dc5bd47d786a09756c78d1b8048fe04af3673af4aca53"
+    },
+    {
+      "path": "src/lib/components/map/mapGlyphs.ts",
+      "sha256": "a6acb072be99be958e1ff79d19e41b073cdf6ad8eda904c293ebefaf1ab0b598"
+    },
+    {
+      "path": "src/lib/components/map/viewport.ts",
+      "sha256": "5ccee1e270403c8221629836e2c08002e1c69eb32d63ecf28358d3c66c1ffa7d"
+    },
+    {
+      "path": "src/lib/features/map/mapCameraFraming.ts",
+      "sha256": "103d882be5f71406a38510a99eed813947812bb56bb4f83fe66df77c54810da3"
+    },
+    {
+      "path": "../db/config/providers/stl.yaml#posters",
+      "sha256": "72b5370961b4445ad57a956c9a1e48264568bffe29ed8332dc16e31a4cec2aad"
+    }
+  ],
+  "posters": [
+    {
+      "filename": "basemap-laval-dark-mobile-b5eca489a7b6.avif",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 36313,
+      "sha256": "1f1dbfbacc0a35f4d4799d32bcd09ab68cb76e98383f6da57465e760e4ab81cc"
+    },
+    {
+      "filename": "basemap-laval-dark-desktop-b5eca489a7b6.avif",
+      "theme": "dark",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 80056,
+      "sha256": "bdad4320d3cf5354672bb76cf4da7f729d30f3a29b4f8f2d9168fb2bef57cc2a"
+    },
+    {
+      "filename": "basemap-laval-light-mobile-b5eca489a7b6.avif",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 41738,
+      "sha256": "32498624a964a80a9fdf520d207ef81c37bb0b9b9c9728e977aeee9afbc33364"
+    },
+    {
+      "filename": "basemap-laval-light-desktop-b5eca489a7b6.avif",
+      "theme": "light",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 90494,
+      "sha256": "ec65b515000865f56f4d6609df5f5bbe7a0f16c2dd2128d80a2d3bfdeb5bfb64"
+    }
+  ]
+}

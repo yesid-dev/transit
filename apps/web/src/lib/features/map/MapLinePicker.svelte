@@ -63,9 +63,17 @@
 		return options.filter((option) => tokens.every((token) => option.search.includes(token)));
 	});
 
-	const selectedLabel = $derived(
-		value ? (options.find((option) => option.value === value)?.label ?? '') : '',
-	);
+	const selectedLabel = $derived.by(() => {
+		if (!value) return '';
+		const option = options.find((candidate) => candidate.value === value);
+		if (!option) return '';
+		const shared =
+			Boolean(option.sublabel) &&
+			options.some(
+				(candidate) => candidate.value !== option.value && candidate.label === option.label,
+			);
+		return shared ? `${option.label} · ${option.sublabel}` : option.label;
+	});
 	const inputValue = $derived(query ?? (additive ? '' : selectedLabel));
 	const activeOptionId = $derived(
 		open && activeIndex >= 0 && activeIndex < filtered.length

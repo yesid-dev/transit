@@ -1,4 +1,4 @@
-"""STL (Laval, QC): declared at capturing stage with accepted open-data licence and 60 s cadence."""
+"""STL (Laval, QC): declared at public stage with accepted open-data licence and 60 s cadence."""
 
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -28,7 +28,7 @@ def test_stl_declaration_stage_licence_french_forms_and_bounds() -> None:
     assert declaration.default_locale == "fr"
     assert declaration.feed_languages == ["fr", "en"]
     assert declaration.currency == "CAD"
-    assert declaration.stage == "capturing"
+    assert declaration.stage == "public"
     assert declaration.capture_enabled is True
     assert declaration.clean_days_from == date(2026, 12, 8)
     assert declaration.reading_population == "vehicle_evidence"
@@ -49,11 +49,18 @@ def test_stl_declaration_stage_licence_french_forms_and_bounds() -> None:
     assert str(declaration.licence.terms_url) == "https://stlaval.ca/affaires/donnees-ouvertes"
     licence = declaration.download_licence
     assert licence is not None
-    assert licence.checked_on == date(2026, 12, 7)
-    assert licence.source.en == "the STL"
-    assert licence.source.fr == "de la STL"
-    assert "Société de transport de Laval" in licence.attribution.en
-    assert "Société de transport de Laval" in licence.attribution.fr
+    assert licence.checked_on == date(2026, 12, 26)
+    assert licence.source.en == "Société de transport de Laval"
+    assert licence.source.fr == "de la Société de transport de Laval"
+    assert licence.attribution.en == "Contains open data from the Société de transport de Laval."
+    assert (
+        licence.attribution.fr
+        == "Contient des données ouvertes provenant de la Société de transport de Laval."
+    )
+    assert declaration.attribution["en"] == licence.attribution.en
+    assert declaration.attribution["fr"] == licence.attribution.fr
+    assert "(STL)" not in licence.attribution.en
+    assert "(STL)" not in licence.attribution.fr
     assert str(licence.url.en) == "https://stlaval.ca/affaires/donnees-ouvertes"
     assert str(licence.url.fr) == "https://stlaval.ca/affaires/donnees-ouvertes"
 
@@ -70,7 +77,7 @@ def test_stl_declaration_stage_licence_french_forms_and_bounds() -> None:
         assert inner[2] <= outer[2] and inner[3] <= outer[3]
 
 
-def test_stl_is_active_private_keyless_and_respects_one_minute_cadence(
+def test_stl_is_active_public_keyless_and_respects_one_minute_cadence(
     registry: ProviderRegistry,
 ) -> None:
     declaration = load_declaration(PROVIDERS / "stl.yaml")
@@ -80,8 +87,8 @@ def test_stl_is_active_private_keyless_and_respects_one_minute_cadence(
     assert "stl" in registry.list_active_provider_ids()
     assert manifest.capture_enabled is True
     assert manifest.is_active is True
-    assert manifest.is_public is False
-    assert {"provider": "stl", "private": True} in plan_entries(registry)
+    assert manifest.is_public is True
+    assert {"provider": "stl", "private": False} in plan_entries(registry)
 
     assert all(feed.auth is None for feed in declaration.feeds)
     assert all(feed.allow_http is False for feed in declaration.feeds)
@@ -121,9 +128,9 @@ def test_stl_is_active_private_keyless_and_respects_one_minute_cadence(
     assert alerts.phase_seconds is not None and 0 <= alerts.phase_seconds < 300
 
 
-def test_stl_basemap_planning_is_private_by_default(registry: ProviderRegistry) -> None:
+def test_stl_basemap_planning_is_public(registry: ProviderRegistry) -> None:
     (job,) = basemap_plan(registry, "stl", plan_only=True)
     assert job["provider"] == "stl"
     assert job["key"] == "v1/stl/static/basemap/laval.pmtiles"
     planned_public = {entry["provider"] for entry in basemap_plan(registry)}
-    assert "stl" not in planned_public
+    assert "stl" in planned_public

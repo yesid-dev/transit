@@ -256,12 +256,12 @@ export const ROADMAP_ENTRIES: readonly RoadmapEntry[] = [
 		id: 'canada',
 		state: 'done',
 		title: {
-			en: '47 transit networks, from coast to coast',
-			fr: '47 réseaux de transport, d’un océan à l’autre',
+			en: '48 transit networks, from coast to coast',
+			fr: '48 réseaux de transport, d’un océan à l’autre',
 		},
 		description: {
-			en: 'Three networks came first. 44 more now have their live map, their diagnostics, their notices where published and a daily record that began on their first full day and grows every day.',
-			fr: 'Trois réseaux ont été les premiers. 44 autres ont maintenant leur carte en direct, leurs diagnostics, leurs avis lorsqu’ils sont publiés et un bilan quotidien qui a commencé à leur première journée complète et s’allonge chaque jour.',
+			en: 'Three networks came first. 45 more now have their live map, their diagnostics, their notices where published and a daily record that began on their first full day and grows every day.',
+			fr: 'Trois réseaux ont été les premiers. 45 autres ont maintenant leur carte en direct, leurs diagnostics, leurs avis lorsqu’ils sont publiés et un bilan quotidien qui a commencé à leur première journée complète et s’allonge chaque jour.',
 		},
 		screens: ['overview', 'map', 'download'],
 	},

@@ -38,6 +38,7 @@ from transit_ops.providers.schedule_ids import (
     ScheduleIdNormalizer,
     active_services_on,
     check_active_overlaps,
+    nearest_period_prefixes,
 )
 from transit_ops.stretch_passes import (
     STRETCH_PASSES,
@@ -324,12 +325,23 @@ def day_paths(
                     p for sid in active_services if (p := normalizer.prefix_of(sid)) is not None
                 }
                 if not active_prefixes:
-                    active_prefixes = {
-                        p
-                        for rule in regular_rules
-                        if rule.start_date <= day <= rule.end_date
-                        and (p := normalizer.prefix_of(rule.service_id)) is not None
-                    }
+                    spans: dict[str, tuple[date, date]] = {}
+                    for rule in regular_rules:
+                        if any(rule.weekdays):
+                            prev = spans.get(rule.service_id)
+                            spans[rule.service_id] = (
+                                (rule.start_date, rule.end_date)
+                                if prev is None
+                                else (min(prev[0], rule.start_date), max(prev[1], rule.end_date))
+                            )
+                    for exc in exception_rules:
+                        if exc.added:
+                            prev = spans.get(exc.service_id)
+                            d = exc.service_date
+                            spans[exc.service_id] = (
+                                (d, d) if prev is None else (min(prev[0], d), max(prev[1], d))
+                            )
+                    active_prefixes = set(nearest_period_prefixes(day, spans, normalizer))
             for row in _member(zipped, "routes.txt", provider):
                 raw_rid = str(row["route_id"])
                 plain_rid = tracker.strip(raw_rid)
@@ -358,7 +370,9 @@ def day_paths(
                     raw_s = shape_intern.setdefault(str(raw_shape), str(raw_shape))
                     plain_s = shape_intern.setdefault(plain_shape, plain_shape)
                     shape_of[plain_trip] = (plain_s, raw_s)
-            check_active_overlaps(regular_rules, exception_rules, trip_entries)
+            check_active_overlaps(
+                regular_rules, exception_rules, trip_entries, tracker.normalizer
+            )
             for row in _member(zipped, "stops.txt", provider):
                 raw_stop = str(row["stop_id"])
                 plain_stop = tracker.strip(raw_stop)

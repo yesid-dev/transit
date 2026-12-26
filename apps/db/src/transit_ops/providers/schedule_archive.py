@@ -48,6 +48,7 @@ from transit_ops.providers.schedule_ids import (
     ScheduleIdNormalizer,
     ScheduleIdPrefixError,
     check_active_overlaps,
+    nearest_period_prefixes,
     normalize_routes_by_prefix,
     normalize_stops_by_prefix,
     strip_route_ids,
@@ -215,7 +216,10 @@ class ArchiveScheduleContext:
     route_directions: Mapping[str, list[dict[str, Any]]]
     _route_directions_by_prefix: Mapping[str, Mapping[str, list[dict[str, Any]]]]
     route_shapes: Mapping[str, list[dict[str, Any]]]
+    _route_shapes_by_prefix: Mapping[str, Mapping[str, list[dict[str, Any]]]]
     _corridor_patterns: tuple[Pattern, ...]
+    _corridor_patterns_by_prefix: Mapping[str, tuple[Pattern, ...]]
+    _corridor_paths_cache: dict[str, tuple[CorridorPath, ...]]
     _shape_paths: Mapping[str, list[Coordinate]]
     schedule_id_prefix: PrefixSummary | None
     _schedule_id_normalizer: ScheduleIdNormalizer | None
@@ -316,6 +320,9 @@ class ArchiveScheduleContext:
             shapes_by_branch: dict[
                 tuple[str, int, str, tuple[str, ...]], Counter[str]
             ] = defaultdict(Counter)
+            shapes_by_branch_by_prefix: dict[
+                str, dict[tuple[str, int, str, tuple[str, ...]], Counter[str]]
+            ] = defaultdict(lambda: defaultdict(Counter))
             for row in rows["trips"]:
                 raw_trip_id = row["trip_id"]
                 if raw_trip_id in trips:
@@ -323,16 +330,23 @@ class ArchiveScheduleContext:
                     headsign = row["trip_headsign"] or ""
                     pattern = times.stop_ids_of(raw_trip_id)
                     branches[row["route_id"], direction, headsign][pattern] += 1
-                    if multi_prefix and normalizer is not None:
-                        period = normalizer.prefix_of(row["service_id"])
-                        if period is not None:
-                            branches_by_prefix[period][row["route_id"], direction, headsign][
-                                pattern
-                            ] += 1
+                    period = (
+                        normalizer.prefix_of(row["service_id"])
+                        if multi_prefix and normalizer is not None
+                        else None
+                    )
+                    if period is not None:
+                        branches_by_prefix[period][row["route_id"], direction, headsign][
+                            pattern
+                        ] += 1
                     if raw_shape_id := row["shape_id"]:
                         shapes_by_branch[row["route_id"], direction, headsign, pattern][
                             raw_shape_id
                         ] += 1
+                        if period is not None:
+                            shapes_by_branch_by_prefix[period][
+                                row["route_id"], direction, headsign, pattern
+                            ][raw_shape_id] += 1
             directions: dict[str, list[dict[str, Any]]] = defaultdict(list)
             branches_with_shape = []
             for (route, direction, headsign), patterns in sorted(branches.items()):
@@ -348,22 +362,36 @@ class ArchiveScheduleContext:
                     shape = min(candidates, key=lambda name: (-candidates[name], name))
                     branches_with_shape.append((route, branch, shape))
             route_directions_by_prefix: dict[str, Mapping[str, list[dict[str, Any]]]] = {}
+            branches_with_shape_by_prefix: dict[str, list[tuple[str, dict[str, Any], str]]] = {}
+            corridor_patterns_by_prefix: dict[str, tuple[Pattern, ...]] = {}
             if multi_prefix:
                 for period, period_branches in branches_by_prefix.items():
                     p_dirs: dict[str, list[dict[str, Any]]] = defaultdict(list)
+                    p_with_shape: list[tuple[str, dict[str, Any], str]] = []
+                    p_shapes = shapes_by_branch_by_prefix[period]
                     for (route, direction, headsign), patterns in sorted(period_branches.items()):
                         pattern, _ = min(patterns.items(), key=lambda item: (-item[1], item[0]))
-                        p_dirs[route].append(
-                            {
-                                "dir": direction,
-                                "headsign": headsign,
-                                "stops": [
-                                    {"id": stop, "seq": index}
-                                    for index, stop in enumerate(pattern, 1)
-                                ],
-                            }
-                        )
+                        branch = {
+                            "dir": direction,
+                            "headsign": headsign,
+                            "stops": [
+                                {"id": stop, "seq": index}
+                                for index, stop in enumerate(pattern, 1)
+                            ],
+                        }
+                        p_dirs[route].append(branch)
+                        candidates = p_shapes[route, direction, headsign, pattern]
+                        if candidates:
+                            shape = min(candidates, key=lambda name: (-candidates[name], name))
+                            p_with_shape.append((route, branch, shape))
                     route_directions_by_prefix[period] = MappingProxyType(p_dirs)
+                    branches_with_shape_by_prefix[period] = p_with_shape
+                    p_ranked = sorted(
+                        (-count, route, direction, pattern, shape)
+                        for (route, direction, _, pattern), candidates in p_shapes.items()
+                        for shape, count in candidates.items()
+                    )
+                    corridor_patterns_by_prefix[period] = tuple(entry[1:] for entry in p_ranked)
             ranked_patterns = sorted(
                 (-count, route, direction, pattern, shape)
                 for (route, direction, _, pattern), candidates in shapes_by_branch.items()
@@ -406,14 +434,33 @@ class ArchiveScheduleContext:
                         "shape": {"type": "LineString", "coordinates": coords},
                     }
                 )
+        route_shapes_by_prefix: dict[str, Mapping[str, list[dict[str, Any]]]] = {}
+        for period, p_with_shape in branches_with_shape_by_prefix.items():
+            p_route_shapes: dict[str, list[dict[str, Any]]] = defaultdict(list)
+            for route, branch, shape_id in p_with_shape:
+                if len(coords := shapes.get(shape_id, [])) > 1:
+                    p_route_shapes[route].append(
+                        {
+                            **branch,
+                            "shape": {"type": "LineString", "coordinates": coords},
+                        }
+                    )
+            route_shapes_by_prefix[period] = MappingProxyType(p_route_shapes)
         object.__setattr__(self, "route_directions", MappingProxyType(directions))
         object.__setattr__(
             self, "_route_directions_by_prefix", MappingProxyType(route_directions_by_prefix)
         )
         object.__setattr__(self, "route_shapes", MappingProxyType(route_shapes))
         object.__setattr__(
+            self, "_route_shapes_by_prefix", MappingProxyType(route_shapes_by_prefix)
+        )
+        object.__setattr__(
             self, "_corridor_patterns", tuple(entry[1:] for entry in ranked_patterns)
         )
+        object.__setattr__(
+            self, "_corridor_patterns_by_prefix", MappingProxyType(corridor_patterns_by_prefix)
+        )
+        object.__setattr__(self, "_corridor_paths_cache", {})
         object.__setattr__(self, "_shape_paths", MappingProxyType(shapes))
         object.__setattr__(self, "schedule_id_prefix", prefix_summary)
         object.__setattr__(
@@ -477,7 +524,10 @@ class ArchiveScheduleContext:
             "route_directions",
             "_route_directions_by_prefix",
             "route_shapes",
+            "_route_shapes_by_prefix",
             "_corridor_patterns",
+            "_corridor_patterns_by_prefix",
+            "_corridor_paths_cache",
             "_shape_paths",
             "schedule_id_prefix",
             "_schedule_id_normalizer",
@@ -551,6 +601,13 @@ class ArchiveScheduleContext:
     def corridor_paths(self) -> tuple[CorridorPath, ...]:
         return cut_corridor_paths(self._corridor_patterns, self._shape_paths, self._stops)
 
+    def _services_in_force(self, day: date) -> set[str]:
+        return {
+            sid
+            for sid, (start, end) in self._service_spans.items()
+            if start <= day <= end
+        }
+
     def _prefixes_for_day(self, day: date, services: Collection[str]) -> tuple[str, ...]:
         normalizer = self._schedule_id_normalizer
         if normalizer is None:
@@ -558,40 +615,51 @@ class ArchiveScheduleContext:
         found = sorted({p for sid in services if (p := normalizer.prefix_of(sid)) is not None})
         if found:
             return tuple(found)
-        # Fall back to the period whose span covers or most recently preceded ``day``.
-        in_span = sorted(
-            {
-                p
-                for sid, (start, end) in self._service_spans.items()
-                if start <= day <= end and (p := normalizer.prefix_of(sid)) is not None
-            }
-        )
-        if in_span:
-            return tuple(in_span)
-        by_prefix_end: dict[str, date] = {}
-        for sid, (start, end) in self._service_spans.items():
-            if (p := normalizer.prefix_of(sid)) is not None and start <= day:
-                if p not in by_prefix_end or end > by_prefix_end[p]:
-                    by_prefix_end[p] = end
-        if by_prefix_end:
-            latest = max(by_prefix_end, key=lambda p: (by_prefix_end[p], p))
-            return (latest,)
-        return ()
+        return nearest_period_prefixes(day, self._service_spans, normalizer)
+
+    def route_shapes_for(self, day: date) -> Mapping[str, list[dict[str, Any]]]:
+        """Published route geometries for the booking period in force on ``day``."""
+        if not self._route_shapes_by_prefix:
+            return self.route_shapes
+        prefixes = self._prefixes_for_day(day, self._services_in_force(day))
+        if len(prefixes) == 1 and prefixes[0] in self._route_shapes_by_prefix:
+            return self._route_shapes_by_prefix[prefixes[0]]
+        return self.route_shapes
+
+    def corridor_paths_for(self, day: date) -> tuple[CorridorPath, ...]:
+        """Cut stop-to-stop corridor paths for the booking period in force on ``day``."""
+        if not self._corridor_patterns_by_prefix:
+            return self.corridor_paths
+        prefixes = self._prefixes_for_day(day, self._services_in_force(day))
+        if len(prefixes) == 1 and prefixes[0] in self._corridor_patterns_by_prefix:
+            period = prefixes[0]
+            if period not in self._corridor_paths_cache:
+                period_stops = self._stops_by_prefix.get(period, self._stops)
+                self._corridor_paths_cache[period] = cut_corridor_paths(
+                    self._corridor_patterns_by_prefix[period],
+                    self._shape_paths,
+                    period_stops,
+                )
+            return self._corridor_paths_cache[period]
+        return self.corridor_paths
 
     def search_index(self, day: date) -> dict[str, Any]:
         # Include routes whose service calendar span covers ``day`` so a weekend
         # index still lists weekday-only service while excluding future or expired
         # bookings carried in the same edition.
-        services_in_force = {
-            sid
-            for sid, (start, end) in self._service_spans.items()
-            if start <= day <= end
-        }
+        services_in_force = self._services_in_force(day)
+        active_prefixes = self._prefixes_for_day(day, services_in_force)
         if not services_in_force:
             # A day between two bookings, or outside every calendar, has no service in
-            # force. Listing the whole edition is better than publishing an empty index.
-            services_in_force = set(self._trip_raw_service.values())
-        active_prefixes = self._prefixes_for_day(day, services_in_force)
+            # force. Pick the nearest period by date when multi-booking, else the edition.
+            if active_prefixes and self._schedule_id_normalizer is not None:
+                services_in_force = {
+                    sid
+                    for sid in self._trip_raw_service.values()
+                    if self._schedule_id_normalizer.prefix_of(sid) in active_prefixes
+                }
+            if not services_in_force:
+                services_in_force = set(self._trip_raw_service.values())
         routes_in_force: set[str] = set()
         routes_by_stop: dict[str, set[str]] = defaultdict(set)
         for raw_trip_id, trip in self._trips.items():
@@ -1350,7 +1418,9 @@ def _read_members(
                 trip_entries.append((raw_trip, plain_trip, raw_service))
             for row in rows["frequencies"]:
                 tracker.strip(row["trip_id"])
-            check_active_overlaps(regular_rules, exception_rules, trip_entries)
+            check_active_overlaps(
+                regular_rules, exception_rules, trip_entries, tracker.normalizer
+            )
     except InvalidScheduleEdition:
         raise
     except ScheduleIdPrefixError as error:
