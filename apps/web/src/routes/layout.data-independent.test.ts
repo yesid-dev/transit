@@ -7,7 +7,7 @@ import type { V1Context } from '#lib/live/boot.ts';
 import type { IsoUtc } from '#lib/schemas/index.ts';
 import type { SearchList } from '#lib/search/transitSearch.ts';
 import { navPillCopy } from '#lib/i18n/messages.ts';
-import { NAV_GROUPS } from '#lib/content/nav.ts';
+import { NAV_GROUPS, YESID_HOUSE_LINK } from '#lib/content/nav.ts';
 import { REPOSITORY_URL } from '#lib/site/deployment.ts';
 import { announcement } from '#lib/site/announcement.ts';
 import { footerCopy } from '#lib/components/layout/footer.copy.ts';
@@ -67,6 +67,45 @@ it.each([
 		expect([...links].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
 			[link, REPOSITORY_URL],
 		]);
+	},
+);
+
+it.each([
+	['/', 'en'],
+	['/fr', 'fr'],
+	['/privacy', 'en'],
+	['/fr/privacy', 'fr'],
+] as const)(
+	'places one made-by link to yesid.dev in the footer and keeps About Yesid in the menu on %s',
+	async (path, locale) => {
+		const view = renderWithoutV1(path, locale);
+		const footer = view.getByTestId('footer');
+		const yesidLinks = footer.querySelectorAll<HTMLAnchorElement>('a[href*="yesid.dev"]');
+		expect(yesidLinks).toHaveLength(1);
+		const credit = yesidLinks[0]!;
+		expect(footer.querySelector('[data-slot="made-by"]')!.textContent!.trim()).toBe(
+			locale === 'fr' ? 'Fait par yesid.dev' : 'Made by yesid.dev',
+		);
+		expect(credit).toHaveAttribute('href', YESID_HOUSE_LINK.href);
+		expect(credit).toHaveAttribute('target', '_blank');
+		expect(credit).toHaveAttribute('rel', 'noopener');
+		expect(credit).toHaveAccessibleName(/^yesid\.dev \(.+\)$/);
+
+		const dataNav = within(footer).getByRole('navigation', { name: footerCopy[locale].dataLabel });
+		expect(
+			within(dataNav).queryByRole('link', {
+				name: `${YESID_HOUSE_LINK.label[locale]} ${navPillCopy[locale].newTab}`,
+			}),
+		).toBeNull();
+
+		await fireEvent.click(view.getByRole('button', { name: /Open menu|Ouvrir le menu/ }));
+		const menu = view.getByRole('dialog', { name: navPillCopy[locale].menu });
+		const about = within(menu).getByRole('link', {
+			name: `${YESID_HOUSE_LINK.label[locale]} ${navPillCopy[locale].newTab}`,
+		});
+		expect(about).toHaveAttribute('href', YESID_HOUSE_LINK.href);
+		// Our own site may see that the visit came from here, so no `noreferrer`.
+		expect(about).toHaveAttribute('rel', 'noopener');
 	},
 );
 
