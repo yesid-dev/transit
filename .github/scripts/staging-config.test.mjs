@@ -22,18 +22,24 @@ function table(config, name) {
   return entries;
 }
 
-// The lines of one array-of-tables entry, without comments.
-function entry(config, header) {
-  const after = config.split(`\n${header}\n`)[1];
-  assert.ok(after, `Missing ${header}`);
-  return after
-    .split(/\n\[|\n\n/)[0]
-    .split("\n")
-    .filter((line) => !line.startsWith("#"))
-    .join("\n");
+// The lines of every entry of one array of tables, without comments.
+function entries(config, header) {
+  const found = config.split(`\n${header}\n`).slice(1);
+  assert.ok(found.length, `Missing ${header}`);
+  return found.map((after) =>
+    after
+      .split(/\n\[|\n\n/)[0]
+      .split("\n")
+      .filter((line) => line && !line.startsWith("#"))
+      .join("\n"),
+  );
 }
 
-const limiter = (config, header) => entry(config, header).match(/namespace_id = "(\d+)"/)?.[1];
+const entry = (config, header) => entries(config, header)[0];
+const limiters = (config, header) =>
+  entries(config, header).map((text) => text.match(/namespace_id = "(\d+)"/)?.[1]);
+const limits = (config, header) =>
+  entries(config, header).map((text) => text.replace(/namespace_id = "\d+"\n/, ""));
 
 test("staging web is the production Worker's settings with only its own differences", () => {
   const production = table(web, "vars");
@@ -66,7 +72,7 @@ test("each web Worker keeps its own name, address, rate limiter and proxy", () =
     web,
     /\[env\.staging\]\nname = "transit-web-staging"\nroutes = \[\{ pattern = "transit1\.yesid\.dev", custom_domain = true \}\]\n/,
   );
-  assert.notEqual(limiter(web, "[[ratelimits]]"), limiter(web, "[[env.staging.ratelimits]]"));
+  assert.notDeepEqual(limiters(web, "[[ratelimits]]"), limiters(web, "[[env.staging.ratelimits]]"));
   assert.equal(
     entry(web, "[[services]]"),
     'binding = "QUESTION_PROXY"\nservice = "transit-data-proxy"\nentrypoint = "Questions"',
@@ -111,15 +117,12 @@ test("the staging proxy shares the Engine and live origin but no cache, store or
   // No namespace id: Wrangler provisions a separate namespace for each Worker.
   assert.equal(entry(proxy, "[[env.staging.kv_namespaces]]"), 'binding = "QUESTION_LAST_GOOD"');
   const namespaces = [
-    limiter(proxy, "[[ratelimits]]"),
-    limiter(proxy, "[[env.staging.ratelimits]]"),
-    limiter(web, "[[ratelimits]]"),
-    limiter(web, "[[env.staging.ratelimits]]"),
+    ...limiters(proxy, "[[ratelimits]]"),
+    ...limiters(proxy, "[[env.staging.ratelimits]]"),
+    ...limiters(web, "[[ratelimits]]"),
+    ...limiters(web, "[[env.staging.ratelimits]]"),
   ];
   assert.ok(namespaces.every(Boolean));
   assert.equal(new Set(namespaces).size, namespaces.length);
-  assert.equal(
-    entry(proxy, "[[env.staging.ratelimits]]").match(/simple = .*/)[0],
-    entry(proxy, "[[ratelimits]]").match(/simple = .*/)[0],
-  );
+  assert.deepEqual(limits(proxy, "[[env.staging.ratelimits]]"), limits(proxy, "[[ratelimits]]"));
 });

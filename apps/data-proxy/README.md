@@ -23,8 +23,10 @@ promotion workflow (`.github/workflows/deploy-now.yml`).
 - `scripts/build-public-cities.mjs` writes the public city list at build time, from
   the provider files at `stage: public`. The list is fixed until the next deploy, so
   the proxy is deployed before the Engine opens a network.
-- `scripts/probe-v2.mjs` checks the public answers after a deploy. Its pacer stays
-  under the visitor limit of 100 uncached questions a minute.
+- `scripts/probe-v2.mjs` checks the public answers after a deploy. Its pacer asks at
+  most 80 uncached questions a minute, because real visitors share the Engine.
+- `wrangler.toml` holds two limits of uncached questions a minute for each address:
+  one for people, and a lower one for the crawlers that Cloudflare verified.
 - Answer shapes shared with the web app live in `../../contracts/v2.ts`.
 
 ```bash

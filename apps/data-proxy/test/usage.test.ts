@@ -442,6 +442,7 @@ function makeTrackedEnv(overrides: ProxyBindings = {}) {
         return { success: true };
       },
     },
+    CRAWLER_QUESTION_LIMIT: { limit: async () => ({ success: true }) },
     ...overrides,
   } as unknown as Env;
   return { env, ctx, written, flush: () => Promise.allSettled(pending) };
