@@ -24,12 +24,8 @@ export const FIRST_DAY_PAGE_ADMISSION_COST = 10;
 const MAX_ADMITTED_CONCURRENCY = 20;
 const MAX_PMTILES_CONCURRENCY = 14;
 
-/**
- * The names a page of the website may give itself; a served page holds one of them.
- * Drop "Transit" once production serves the build named transitstats.ca: until then this check also
- * runs against the build before it. The word is ordinary English too, so on its own it proves little.
- */
-export const SITE_NAMES = ["transitstats.ca", "Transit"];
+/** The name every page of the website carries. */
+export const SITE_NAME = "transitstats.ca";
 export const RECORD_ROTATION_COUNT = 5;
 export const ROTATION_WINDOW_MS = 15 * 60_000;
 
@@ -407,7 +403,7 @@ export async function probeWebPages({
       return "shape";
     }
     const body = await response.text();
-    return body.includes("<html") && SITE_NAMES.some((name) => body.includes(name)) ? null : "shape";
+    return body.includes("<html") && body.includes(SITE_NAME) ? null : "shape";
   })));
   return results.filter(Boolean);
 }

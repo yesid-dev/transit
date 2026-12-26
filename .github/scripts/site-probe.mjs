@@ -5,7 +5,7 @@ import {
   DATA_ORIGIN,
   RECORDED_PAGE_ADMISSION_COST,
   RECORD_ROTATION_COUNT,
-  SITE_NAMES,
+  SITE_NAME,
   WEB_ORIGIN,
   createPacer,
   probeV2,
@@ -22,7 +22,7 @@ export const SITE_CHECKS = [
     name: "transit-home",
     url: `${WEB_ORIGIN}/`,
     kind: "html",
-    markers: SITE_NAMES,
+    markers: [SITE_NAME],
   },
   {
     name: "yesid-home",

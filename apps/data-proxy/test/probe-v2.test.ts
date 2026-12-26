@@ -14,7 +14,7 @@ import {
   probeV2,
   probeWebHealth,
   probeWebPages,
-  SITE_NAMES,
+  SITE_NAME,
   SITEMAP_INDEX_ADMISSION_COST,
 } from "../scripts/probe-v2.mjs";
 
@@ -424,9 +424,7 @@ test("web health requires the new worker and the deployed SHA when supplied", as
 });
 
 test("web pages probe loads the default recorded-day city and first live first-day city while following redirects", async () => {
-  // Pages take turns between the accepted names, so each one is probed.
-  let served = 0;
-  const html = () => new Response(`<!doctype html><html><head><title>${SITE_NAMES[served++ % SITE_NAMES.length]}</title></head><body></body></html>`, {
+  const html = () => new Response(`<!doctype html><html><head><title>${SITE_NAME}</title></head><body></body></html>`, {
     status: 200,
     headers: { "content-type": "text/html; charset=utf-8" },
   });
@@ -814,7 +812,7 @@ test("39-city probe and web smoke check every eligible city and stay at or below
       // A recorded Overview SSR page forwards x-transit-visitor-ip across up to 9 proxy reads.
       const denied = admit(9);
       if (denied) return denied;
-      return new Response("<!doctype html><html><head><title>Transit</title></head><body></body></html>", {
+      return new Response("<!doctype html><html><head><title>transitstats.ca</title></head><body></body></html>", {
         status: 200,
         headers: { "content-type": "text/html; charset=utf-8" },
       });
@@ -1114,7 +1112,7 @@ test("cold promotion check with worst-case sitemap, recorded and first-day page 
         // - First-day city (redirect: follow, record_from <= yesterday): hop 1 (2) + hop 2 (2 + 6 Record) = 10.
         const denied = admit(provider === "first-day" ? 10 : 9);
         if (denied) return denied;
-        return new Response("<!doctype html><html><head><title>Transit</title></head><body></body></html>", {
+        return new Response("<!doctype html><html><head><title>transitstats.ca</title></head><body></body></html>", {
           status: 200,
           headers: { "content-type": "text/html; charset=utf-8" },
         });

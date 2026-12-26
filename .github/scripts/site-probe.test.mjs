@@ -21,7 +21,7 @@ test("a repeated site failure opens the existing alert channel and exits failing
   assert.match(alerts[0][3], /transit-health.*health failed/);
 });
 
-test("the home page must name the site, by its name today or the one before it", async () => {
+test("the home page must name the site, and the old name no longer counts", async () => {
   const home = SITE_CHECKS.find(({ name }) => name === "transit-home");
   const probe = (title) =>
     probeSites({
@@ -32,7 +32,7 @@ test("the home page must name the site, by its name today or the one before it",
       alert: () => {},
     });
   assert.equal(await probe("Overview · transitstats.ca"), 0);
-  assert.equal(await probe("Overview · Transit"), 0);
+  assert.equal(await probe("Overview · Transit"), 1);
   assert.equal(await probe("Parked domain"), 1);
 });
 
@@ -75,7 +75,7 @@ test("all public targets must pass before resolving the shared outage", async ()
       assert.equal(init.headers["cache-control"], "no-cache");
       return url.endsWith("/health")
         ? healthy()
-        : new Response("<html><title>Transit | Yesid</title></html>", {
+        : new Response("<html><title>transitstats.ca | Yesid</title></html>", {
               headers: { "content-type": "text/html" },
             });
     },
@@ -207,7 +207,7 @@ test("39-city scheduled probe rotates 5 historical cities and retry stays inside
         const denied = admit(9);
         return (
           denied ??
-          new Response("<html><title>Transit</title></html>", {
+          new Response("<html><title>transitstats.ca</title></html>", {
             headers: { "content-type": "text/html" },
           })
         );
