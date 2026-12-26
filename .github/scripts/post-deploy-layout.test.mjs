@@ -14,7 +14,7 @@ import {
 } from "./post-deploy-layout.mjs";
 
 // A fake of both sites. `broken` names the site that misbehaves; a deploy must read only its own.
-function sites({ broken = null, relay = {}, extraHtml = "", header = {}, sitemap = {}, retired = {} } = {}) {
+function sites({ broken = null, relay = {}, extraHtml = "", header = {}, sitemap = {}, citySitemap = {}, retired = {} } = {}) {
   const canonical = "https://transitstats.ca";
   const reads = [];
   const fetcher = async (url, options) => {
@@ -36,7 +36,9 @@ function sites({ broken = null, relay = {}, extraHtml = "", header = {}, sitemap
       });
     }
     assert.equal(options.redirect, "error");
-    if (pathname === "/v2/cities") return Response.json({ default_provider: "fixture" });
+    if (pathname === "/v2/cities") {
+      return Response.json({ default_provider: "fixture", providers: [{ id: "fixture" }] });
+    }
     const indexable = origin === canonical;
     const site = indexable ? "production" : "staging";
     if (broken === site) return new Response("down", { status: 503 });
@@ -54,7 +56,16 @@ function sites({ broken = null, relay = {}, extraHtml = "", header = {}, sitemap
       return new Response("Allow: /\n" + (indexable ? `Sitemap: ${canonical}/sitemap.xml\n` : ""));
     }
     if (pathname === "/sitemap.xml") {
-      return new Response(indexable || sitemap[site] ? `<urlset><loc>${canonical}/</loc></urlset>` : "<urlset/>");
+      const hasEntries = sitemap[site] ?? indexable;
+      return new Response(
+        hasEntries
+          ? `<sitemapindex><sitemap><loc>${canonical}/sitemaps/fixture.xml</loc></sitemap></sitemapindex>`
+          : "<sitemapindex/>",
+      );
+    }
+    if (pathname === "/sitemaps/fixture.xml") {
+      const hasEntries = citySitemap[site] ?? indexable;
+      return new Response(hasEntries ? `<urlset><loc>${canonical}/</loc></urlset>` : "<urlset/>");
     }
     assert.equal(pathname, "/relay/e");
     assert.equal(options.method, "POST");
@@ -83,6 +94,9 @@ test("each deploy checks only its own site's indexing and analytics policy", asy
   await assert.rejects(verifySitePolicy("staging", sites({ header: { staging: "index" } }).fetcher), /Unexpected Transit indexing header/);
   await assert.rejects(verifySitePolicy("production", sites({ header: { production: "noindex" } }).fetcher), /Unexpected Transit indexing header/);
   await assert.rejects(verifySitePolicy("staging", sites({ sitemap: { staging: true } }).fetcher), /Unexpected Transit robots or sitemap policy/);
+  await assert.rejects(verifySitePolicy("staging", sites({ citySitemap: { staging: true } }).fetcher), /Unexpected Transit robots or sitemap policy/);
+  await assert.rejects(verifySitePolicy("production", sites({ sitemap: { production: false } }).fetcher), /Unexpected Transit robots or sitemap policy/);
+  await assert.rejects(verifySitePolicy("production", sites({ citySitemap: { production: false } }).fetcher), /Unexpected Transit robots or sitemap policy/);
   await assert.rejects(verifySitePolicy("preview", sites().fetcher), /Invalid deployment target/);
 });
 
@@ -337,6 +351,13 @@ function deployMock({ target, nextCommit }) {
         );
       }
       if (pathname === "/sitemap.xml") {
+        return new Response(
+          indexable
+            ? "<sitemapindex><sitemap><loc>https://transitstats.ca/sitemaps/fixture.xml</loc></sitemap></sitemapindex>"
+            : "<sitemapindex/>",
+        );
+      }
+      if (pathname === "/sitemaps/fixture.xml") {
         return new Response(
           indexable ? "<urlset><loc>https://transitstats.ca/</loc></urlset>" : "<urlset/>",
         );
@@ -608,7 +629,8 @@ test("staging policy check followed by 39-city smoke covers all eligible cities 
         });
       }
       if (pathname === "/robots.txt") return new Response("Allow: /\n");
-      if (pathname === "/sitemap.xml") return new Response("<urlset/>");
+      if (pathname === "/sitemap.xml") return new Response("<sitemapindex/>");
+      if (pathname === "/sitemaps/city-01.xml") return new Response("<urlset/>");
       if (pathname === "/relay/e") {
         assert.equal(options.method, "POST");
         return new Response(null, { status: 404 });
@@ -693,11 +715,11 @@ test("staging policy check followed by 39-city smoke covers all eligible cities 
   assert.ok(clock - startClock < 140_000, `Expected full smoke < 140 s, got ${clock - startClock} ms`);
 });
 
-test("production and staging policy-smoke checks share one pacer and keep worst-case sitemap and pages <= 80/60s at 39 and 61 cities", async () => {
+test("production and staging policy-smoke checks share one pacer and keep worst-case sitemap and pages <= 80/60s at 45 and 61 cities", async () => {
   const sha = "a".repeat(40);
   for (const [target, recordedCount, withFirstDay] of [
-    ["production", 39, true],
-    ["staging", 39, true],
+    ["production", 45, true],
+    ["staging", 45, true],
     ["production", 61, false],
     ["production", 61, true],
   ]) {
@@ -788,7 +810,17 @@ test("production and staging policy-smoke checks share one pacer and keep worst-
         }
         if (pathname === "/sitemap.xml") {
           if (indexable) {
-            const denied = admit(1 + providers.length);
+            const denied = admit(1);
+            if (denied) return denied;
+          }
+          const entries = providers
+            .map(({ id }) => `<sitemap><loc>https://transitstats.ca/sitemaps/${id}.xml</loc></sitemap>`)
+            .join("");
+          return new Response(indexable ? `<sitemapindex>${entries}</sitemapindex>` : "<sitemapindex/>");
+        }
+        if (pathname === "/sitemaps/city-01.xml") {
+          if (indexable) {
+            const denied = admit(2);
             if (denied) return denied;
           }
           return new Response(
@@ -880,7 +912,7 @@ test("production and staging policy-smoke checks share one pacer and keep worst-
     assert.equal(recordSeen.size, recordedCount, label);
     assert.ok(maxWindow <= 80, `${label}: expected <= 80 admissions per 60 s, got ${maxWindow}`);
     assert.ok(
-      clock - startClock < (recordedCount === 61 ? 300_000 : indexable ? 200_000 : 165_000),
+      clock - startClock < (recordedCount === 61 ? 300_000 : 210_000),
       `${label}: unexpected duration ${clock - startClock} ms`,
     );
   }
@@ -937,7 +969,14 @@ test("production policy-smoke does not throw when public city count reaches 80 o
         return new Response("Allow: /\nSitemap: https://transitstats.ca/sitemap.xml\n");
       }
       if (pathname === "/sitemap.xml") {
-        const denied = admit(1 + providers.length);
+        const denied = admit(1);
+        const entries = providers
+          .map(({ id }) => `<sitemap><loc>https://transitstats.ca/sitemaps/${id}.xml</loc></sitemap>`)
+          .join("");
+        return denied ?? new Response(`<sitemapindex>${entries}</sitemapindex>`);
+      }
+      if (pathname === "/sitemaps/city-01.xml") {
+        const denied = admit(2);
         return denied ?? new Response("<urlset><loc>https://transitstats.ca/</loc></urlset>");
       }
       if (pathname === "/relay/e") {
@@ -974,6 +1013,6 @@ test("production policy-smoke does not throw when public city count reaches 80 o
       clock += ms;
     },
   });
-  // /v2/cities (1) + /sitemap.xml (86) = 87 in the first 60 s; policy page waits past 60 s.
-  assert.equal(maxWindow, 87);
+  // Index (1) + default city sitemap (2) keep 85-city policy-smoke within the 80/60s pacer ceiling.
+  assert.ok(maxWindow <= 80, `Expected <= 80 admissions per 60 s, got ${maxWindow}`);
 });

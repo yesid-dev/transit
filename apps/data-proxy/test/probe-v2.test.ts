@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  CITY_SITEMAP_ADMISSION_COST,
   FIRST_DAY_PAGE_ADMISSION_COST,
   PACE_BURST,
   PACE_INTERVAL_MS,
@@ -14,7 +15,7 @@ import {
   probeWebHealth,
   probeWebPages,
   SITE_NAMES,
-  sitemapAdmissionCost,
+  SITEMAP_INDEX_ADMISSION_COST,
 } from "../scripts/probe-v2.mjs";
 
 type ProbeFetch = typeof fetch;
@@ -936,10 +937,10 @@ test("scheduled probe rotation covers all 39 cities across 10 runs while keeping
   ]);
 });
 
-test("cold promotion check with worst-case sitemap, recorded and first-day page costs stays under 100/60s at 39 and 61 cities", async () => {
+test("cold promotion check with worst-case sitemap, recorded and first-day page costs stays under 100/60s at 45 and 61 cities", async () => {
   for (const [recordedCount, withFirstDay] of [
-    [39, false],
-    [39, true],
+    [45, false],
+    [45, true],
     [61, false],
     [61, true],
   ] as const) {
@@ -991,8 +992,20 @@ test("cold promotion check with worst-case sitemap, recorded and first-day page 
       const target = new URL(url instanceof Request ? url.url : url);
       if (target.origin === "https://web.example") {
         if (target.pathname === "/sitemap.xml") {
-          // Production /sitemap.xml reads /v2/cities (1) + /schedule-index for every city.
-          const denied = admit(1 + catalog.providers.length);
+          // Production /sitemap.xml reads /v2/cities (1) only.
+          const denied = admit(1);
+          if (denied) return denied;
+          return new Response(
+            "<sitemapindex><sitemap><loc>https://web.example/sitemaps/city-01.xml</loc></sitemap></sitemapindex>",
+            {
+              status: 200,
+              headers: { "content-type": "application/xml; charset=utf-8" },
+            },
+          );
+        }
+        if (target.pathname === "/sitemaps/city-01.xml") {
+          // Cold city sitemap reads /v2/cities (1) + /schedule-index (1) = 2.
+          const denied = admit(2);
           if (denied) return denied;
           return new Response("<urlset><loc>https://web.example/</loc></urlset>", {
             status: 200,
@@ -1056,14 +1069,14 @@ test("cold promotion check with worst-case sitemap, recorded and first-day page 
 
     const pacer = createPacer({ now: () => clock, wait });
     // Model the production indexing check ahead of smoke on the same IP:
-    // /v2/cities (1), then indexable /sitemap.xml (1 + N) ahead of the default Overview page (9).
+    // /v2/cities (1), indexable /sitemap.xml (1), default Overview page (9), and one city sitemap (2).
     const gateCities = pacer.acquire(1);
     if (gateCities) await gateCities;
     const catalogRes = await fetchFn("https://data.example/v2/cities");
     assert.equal(catalogRes.status, 200);
     const [policySitemap, policyPage] = await Promise.all([
       (async () => {
-        const gate = pacer.acquire(sitemapAdmissionCost(catalog.providers.length));
+        const gate = pacer.acquire(SITEMAP_INDEX_ADMISSION_COST);
         if (gate) await gate;
         return fetchFn("https://web.example/sitemap.xml");
       })(),
@@ -1075,6 +1088,10 @@ test("cold promotion check with worst-case sitemap, recorded and first-day page 
     ]);
     assert.equal(policySitemap.status, 200);
     assert.equal(policyPage.status, 200);
+    const gateCitySitemap = pacer.acquire(CITY_SITEMAP_ADMISSION_COST);
+    if (gateCitySitemap) await gateCitySitemap;
+    const policyCitySitemap = await fetchFn("https://web.example/sitemaps/city-01.xml");
+    assert.equal(policyCitySitemap.status, 200);
     // Retired host /api/v1/kpis is answered by transit-data-proxy and bills 1 admission on a cold miss.
     const gateKpis = pacer.acquire(1);
     if (gateKpis) await gateKpis;
@@ -1113,10 +1130,8 @@ test("createPacer waits until idle for costs above burst, charges full cost with
   assert.equal(PACE_WINDOW_LIMIT, PACE_BURST + Math.floor(PACE_WINDOW_MS / PACE_INTERVAL_MS));
   assert.equal(RECORDED_PAGE_ADMISSION_COST, 9);
   assert.equal(FIRST_DAY_PAGE_ADMISSION_COST, 10);
-  assert.equal(sitemapAdmissionCost(39), 40);
-  assert.equal(sitemapAdmissionCost(80), 81);
-  assert.equal(sitemapAdmissionCost(120), 121);
-  assert.throws(() => sitemapAdmissionCost(-1), RangeError);
+  assert.equal(CITY_SITEMAP_ADMISSION_COST, 2);
+  assert.equal(SITEMAP_INDEX_ADMISSION_COST, 1);
 
   let clock = 100_000;
   const wait = async (ms: number) => {
@@ -1126,15 +1141,15 @@ test("createPacer waits until idle for costs above burst, charges full cost with
 
   // A 1-unit catalog read leaves nextSlot 1 interval ahead; a cost > burst waits until idle.
   assert.equal(pacer.acquire(1), undefined);
-  await pacer.acquire(sitemapAdmissionCost(80));
+  await pacer.acquire(81);
   assert.equal(clock, 100_000 + PACE_INTERVAL_MS);
 
   // Full cost (81) was charged to nextSlot, so the next unit waits 81 - (burst - 1) intervals.
   await pacer.acquire(1);
   assert.equal(clock, 100_000 + PACE_INTERVAL_MS + (81 - (PACE_BURST - 1)) * PACE_INTERVAL_MS);
 
-  // Valid counts above 80 or 100 never throw a RangeError in the pacer.
-  await pacer.acquire(sitemapAdmissionCost(120));
+  // Valid costs above 80 or 100 never throw a RangeError in the pacer.
+  await pacer.acquire(121);
   assert.equal(
     clock,
     100_000 + PACE_INTERVAL_MS + (81 + 1) * PACE_INTERVAL_MS,

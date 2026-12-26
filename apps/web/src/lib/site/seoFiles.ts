@@ -14,6 +14,7 @@ import {
 	emitAlternateSitemapEntries,
 	emitSitemapDocument,
 	robotsTxt,
+	xmlEscape,
 } from '@yesid/seo-kit/sitemap';
 import { PRODUCT_NAME } from './deployment.ts';
 
@@ -49,6 +50,10 @@ const STOP_PREFIX = '/stop/';
 
 function entityPath(prefix: string, id: string): string {
 	return `${prefix}${encodeURIComponent(id)}`;
+}
+
+export function citySitemapPath(cityId: string): string {
+	return `/sitemaps/${encodeURIComponent(cityId)}.xml`;
 }
 
 export interface SitemapEntities {
@@ -183,6 +188,23 @@ export function _entitySitemapEntries(
 	return ids.flatMap((id) =>
 		localizedEntries(siteOrigin, entityPath(prefix, id), entityLastmod, providerId),
 	);
+}
+
+export function buildSitemapIndexXml(
+	config: PublicSiteConfig,
+	cities: readonly { readonly id: string }[] = [],
+): string {
+	const files = (config.indexing ? cities : []).map(
+		({ id }) =>
+			`  <sitemap>\n    <loc>${xmlEscape(`${config.siteOrigin}${citySitemapPath(id)}`)}</loc>\n  </sitemap>`,
+	);
+	return [
+		'<?xml version="1.0" encoding="UTF-8"?>',
+		'<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+		...files,
+		'</sitemapindex>',
+		'',
+	].join('\n');
 }
 
 export function buildSitemapXml(

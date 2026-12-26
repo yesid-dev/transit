@@ -22,76 +22,88 @@ function event(search = '', requestOrigin = origin) {
 
 beforeEach(() => {
 	engine.getCityCatalog.mockReset().mockResolvedValue(catalog);
-	engine.getScheduleEdition.mockReset().mockImplementation(async (id: string) => ({
-		routes: [{ id: id === 'stm' ? '11' : '5' }],
-		stops: [{ id: id === 'stm' ? '10001' : 'OC1' }],
-	}));
+	engine.getScheduleEdition.mockReset();
 });
 
 describe('sitemap.xml', () => {
-	it('publishes no URLs and performs no catalog reads on the review alias', async () => {
+	it('publishes an empty index and performs no catalog reads on the review alias', async () => {
 		const response = await GET(event('', 'https://transit1.yesid.dev'));
-		expect(response.status).toBe(200);
-		expect(await response.text()).not.toContain('<loc>');
-		expect(response.headers.get('cache-control')).toBe('no-store');
-		expect(engine.getCityCatalog).not.toHaveBeenCalled();
-	});
-
-	it('lists bilingual addresses from every city’s clean schedule edition', async () => {
-		const response = await GET(event());
 		expect(response.status).toBe(200);
 		expect(response.headers.get('content-type')).toContain('application/xml');
 		const xml = await response.text();
-		expect(xml).toContain('<loc>' + origin + '/fr/lines/11</loc>');
-		expect(xml).toContain('<loc>' + origin + '/stop/10001</loc>');
-		expect(xml).toContain('<loc>' + origin + '/lines/5?provider=octranspo</loc>');
-		expect(xml).toContain('hreflang="fr" href="' + origin + '/fr/stop/OC1?provider=octranspo"');
-		expect(xml).not.toContain('provider=sto');
-	});
-
-	it('keeps another city’s addresses and restores normal caching when the schedule recovers', async () => {
-		engine.getScheduleEdition.mockImplementation(async (id) =>
-			id === 'stm' ? null : { routes: [{ id: '5' }], stops: [] },
-		);
-		const degraded = await GET(event());
-		expect(degraded.headers.get('cache-control')).toBe('no-store');
-		const xml = await degraded.text();
-		expect(xml).toContain('/lines/5?provider=octranspo');
-		expect(xml).not.toContain('/lines/11');
-		engine.getScheduleEdition.mockResolvedValue({ routes: [{ id: '11' }], stops: [] });
-		const recovered = await GET(event());
-		expect(recovered.headers.get('cache-control')).toContain('s-maxage=14400');
-		expect(await recovered.text()).toContain('/lines/11');
-	});
-
-	it.each(['unknown', 'sto'])('normalizes %s before requesting a schedule', async (provider) => {
-		const response = await GET(event('?provider=' + provider));
-		expect(response.status).toBe(307);
-		expect(response.headers.get('location')).toBe('/sitemap.xml?provider=stm');
+		expect(xml).toContain('<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">');
+		expect(xml).not.toContain('<loc>');
+		expect(response.headers.get('cache-control')).toBe('no-store');
+		expect(engine.getCityCatalog).not.toHaveBeenCalled();
 		expect(engine.getScheduleEdition).not.toHaveBeenCalled();
 	});
 
-	it('falls back to static routes when city discovery is unavailable', async () => {
+	it('lists each public city once in a valid sitemapindex without asking for any timetable', async () => {
+		const response = await GET(event());
+		expect(response.status).toBe(200);
+		expect(response.headers.get('content-type')).toContain('application/xml');
+		expect(response.headers.get('cache-control')).toContain('s-maxage=14400');
+		const xml = await response.text();
+		expect(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex ')).toBe(true);
+		expect(xml.trimEnd().endsWith('</sitemapindex>')).toBe(true);
+		const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, loc]) => loc);
+		expect(locs).toEqual(catalog.providers.map(({ id }) => `${origin}/sitemaps/${id}.xml`));
+		expect(new Set(locs).size).toBe(catalog.providers.length);
+		expect(xml).not.toContain('<lastmod>');
+		expect(engine.getCityCatalog).toHaveBeenCalledTimes(1);
+		expect(engine.getScheduleEdition).not.toHaveBeenCalled();
+	});
+
+	it('returns 503 with Retry-After and no-store when city discovery is unavailable', async () => {
 		engine.getCityCatalog.mockRejectedValue(new Error('catalog unavailable'));
 		const response = await GET(event());
+		expect(response.status).toBe(503);
 		expect(response.headers.get('cache-control')).toBe('no-store');
-		const xml = await response.text();
-		expect(xml).toContain('<loc>' + origin + '/vehicles</loc>');
-		expect(xml).not.toContain('/lines/');
+		expect(response.headers.get('retry-after')).toBe('60');
 		expect(engine.getScheduleEdition).not.toHaveBeenCalled();
 	});
 
-	it('keeps full-catalog proxy calls within sitemapAdmissionCost', async () => {
+	it.each(['stm', 'octranspo'])(
+		'permanently redirects legacy ?provider=%s links to the city sitemap',
+		async (provider) => {
+			const response = await GET(event('?provider=' + provider));
+			expect(response.status).toBe(301);
+			expect(response.headers.get('location')).toBe(`/sitemaps/${provider}.xml`);
+			expect(response.headers.get('cache-control')).toContain('s-maxage=14400');
+			expect(engine.getCityCatalog).toHaveBeenCalledTimes(1);
+			expect(engine.getScheduleEdition).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each(['unknown', 'sto'])('returns 404 for unknown or non-public ?provider=%s', async (id) => {
+		const response = await GET(event('?provider=' + id));
+		expect(response.status).toBe(404);
+		expect(response.headers.get('cache-control')).toBe('no-store');
+		expect(engine.getScheduleEdition).not.toHaveBeenCalled();
+	});
+
+	it.each(['?provider=BAD!', '?provider=', '?provider=stm&provider=octranspo'])(
+		'returns 404 for invalid legacy query %s without calling the data service',
+		async (search) => {
+			const response = await GET(event(search));
+			expect(response.status).toBe(404);
+			expect(response.headers.get('cache-control')).toBe('no-store');
+			expect(engine.getCityCatalog).not.toHaveBeenCalled();
+			expect(engine.getScheduleEdition).not.toHaveBeenCalled();
+		},
+	);
+
+	it('reads no more than the release check pays for the index', async () => {
 		const probeUrl = pathToFileURL(
 			resolve(process.cwd(), '../data-proxy/scripts/probe-v2.mjs'),
 		).href;
-		const { sitemapAdmissionCost } = (await import(/* @vite-ignore */ probeUrl)) as {
-			sitemapAdmissionCost: (cityCount: number) => number;
+		const { SITEMAP_INDEX_ADMISSION_COST } = (await import(/* @vite-ignore */ probeUrl)) as {
+			SITEMAP_INDEX_ADMISSION_COST: number;
 		};
 		const response = await GET(event());
 		expect(response.status).toBe(200);
 		const proxyCalls =
 			engine.getCityCatalog.mock.calls.length + engine.getScheduleEdition.mock.calls.length;
-		expect(proxyCalls).toBeLessThanOrEqual(sitemapAdmissionCost(catalog.providers.length));
+		expect(proxyCalls).toBe(SITEMAP_INDEX_ADMISSION_COST);
 	});
 });

@@ -6,6 +6,7 @@ import {
 	_sitemapEntries,
 	buildLlmsTxt,
 	buildRobotsTxt,
+	buildSitemapIndexXml,
 	buildSitemapXml,
 	toW3CDate,
 } from './seoFiles';
@@ -320,6 +321,31 @@ describe('sitemap 50k guard', () => {
 		expect(sitemap).toContain(`<loc>${DEFAULT_SITE_ORIGIN}/lines/747</loc>`);
 		expect(sitemap).toContain(`<loc>${DEFAULT_SITE_ORIGIN}/stop/s0</loc>`);
 		expect(sitemap).not.toContain(`<loc>${DEFAULT_SITE_ORIGIN}/stop/s${overByStops - 1}</loc>`);
+	});
+});
+
+describe('sitemap index', () => {
+	const cities = [{ id: 'stm' }, { id: 'exo_citla' }, { id: 'a&b' }];
+
+	it('lists one escaped file address for each city', () => {
+		expect(buildSitemapIndexXml({ siteOrigin: DEFAULT_SITE_ORIGIN, indexing: true }, cities)).toBe(
+			[
+				'<?xml version="1.0" encoding="UTF-8"?>',
+				'<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+				...['stm', 'exo_citla', 'a%26b'].map(
+					(id) =>
+						`  <sitemap>\n    <loc>${DEFAULT_SITE_ORIGIN}/sitemaps/${id}.xml</loc>\n  </sitemap>`,
+				),
+				'</sitemapindex>',
+				'',
+			].join('\n'),
+		);
+	});
+
+	it('lists nothing on a site that must not be indexed', () => {
+		expect(
+			buildSitemapIndexXml({ siteOrigin: DEFAULT_SITE_ORIGIN, indexing: false }, cities),
+		).not.toContain('<loc>');
 	});
 });
 
