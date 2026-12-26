@@ -1,5 +1,8 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { fireEvent, render, waitFor, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
+import { parse } from 'yaml';
 import {
 	NAV_ITEMS,
 	NEUTRAL_NAV_LABELS,
@@ -134,8 +137,16 @@ function sampleReference(measure: string): RecordMeasure {
 }
 
 describe('neutral ranking label policy', () => {
-	it('declares STO and RTL in one set and leaves other networks standard', () => {
-		expect([...NEUTRAL_LABEL_PROVIDERS]).toEqual(['sto', 'rtl']);
+	it('follows the declarations, today STO and RTL, and leaves other networks standard', () => {
+		const directory = resolve(process.cwd(), '../db/config/providers');
+		const declared = readdirSync(directory)
+			.filter((name) => name.endsWith('.yaml'))
+			.map((name) => parse(readFileSync(resolve(directory, name), 'utf8')))
+			.filter(({ licence }) => licence?.neutral_wording_required === true)
+			.map(({ id }) => id)
+			.sort();
+		expect(declared).toEqual(['rtl', 'sto']);
+		expect([...NEUTRAL_LABEL_PROVIDERS]).toEqual(declared);
 		for (const id of NEUTRAL_PROVIDERS) expect(usesNeutralLabels(id)).toBe(true);
 		for (const id of [...STANDARD_PROVIDERS, 'rtc', '', null, undefined]) {
 			expect(usesNeutralLabels(id)).toBe(false);

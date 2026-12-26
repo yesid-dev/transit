@@ -139,6 +139,9 @@ class Licence(_Block):
     name: _Text
     terms_url: _Https
     review: Literal["pending", "accepted", "no_redistribution"]
+    # The terms forbid showing the data in a way that discredits the agency, so the website
+    # ranks this network in neutral words.
+    neutral_wording_required: Annotated[bool, Field(strict=True)] = False
 
 
 class FeedSignature(_Block):

@@ -114,6 +114,14 @@ def test_secret_value_in_auth_is_rejected(tmp_path, payload):
     assert "inline value, not a variable name 42" not in message
 
 
+def test_neutral_wording_is_off_unless_the_licence_block_declares_it(tmp_path, payload):
+    assert load(tmp_path, payload).licence.neutral_wording_required is False
+    payload["licence"]["neutral_wording_required"] = True
+    assert load(tmp_path, payload).licence.neutral_wording_required is True
+    payload["licence"]["neutral_wording_required"] = "yes"
+    refuses(tmp_path, payload, "licence.neutral_wording_required")
+
+
 def test_public_stage_requires_accepted_licence_basemap_and_reading_population(tmp_path, payload):
     payload.update(stage="public", overrides={"bounds": [-100, 49, -96, 51]})
     message = refuses(tmp_path, payload, "licence.review")
