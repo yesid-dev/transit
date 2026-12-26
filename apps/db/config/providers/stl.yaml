@@ -93,6 +93,7 @@ lines_without_live_data: []
 map:
   basemap_url: /data/v1/stl/static/basemap/laval.pmtiles
   basemap_bounds: [-74.50, 45.10, -73.00, 46.15]
+  # Posters rendered from laval.pmtiles (planet_build 20261224); verified full coverage at 1280x720 and 390x844.
   posters_url: /map/basemap-laval-posters.json
 overrides:
   # Reading filter padded beyond verified stops bbox [-73.913395, 45.513219, -73.534373, 45.699302].

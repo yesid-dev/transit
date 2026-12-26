@@ -55,6 +55,17 @@
 
 	const tr = (en: string, fr: string) => (locale === 'fr' ? fr : en);
 	const selectionCopy = $derived(MAP_SELECTION_DETAIL_COPY[locale]);
+	const routeTitle = $derived.by(() => {
+		if (!detail || detail.kind !== 'route') return '';
+		const entry = routesIndex.find((r) => r.id === detail.id);
+		const short = entry?.short?.trim() || '';
+		const long = detail.route.long?.trim() || entry?.long?.trim() || '';
+		const sharedShort =
+			Boolean(short) && routesIndex.filter((r) => r.short?.trim() === short).length > 1;
+		return sharedShort && long && long !== short
+			? `${short} · ${long}`
+			: lineLabel(detail.id, routesIndex);
+	});
 </script>
 
 <Card
@@ -78,7 +89,7 @@
 						>{detail.kind === 'vehicle'
 							? (detail.vehicle.label ?? detail.vehicle.id)
 							: detail.kind === 'route'
-								? lineLabel(detail.id, routesIndex)
+								? routeTitle
 								: detailStopName(detail.stop, locale)}</span
 					>
 				{:else}

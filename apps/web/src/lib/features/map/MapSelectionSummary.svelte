@@ -4,7 +4,9 @@
 	import { intl, type Locale } from '#lib/i18n/index.ts';
 	import { describeAbsence } from '#lib/site/absence.ts';
 	import { frameLink } from '#lib/site/frameRoutes.ts';
+	import { uniqueLineLabels } from '#lib/site/lineOrder.ts';
 	import { liveStatusWords } from '#lib/site/presenter.ts';
+	import { foldSearchText } from '#lib/search/normalize.ts';
 	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import { vehicleLiveHref } from '#lib/features/vehicles/vehicleLinks.ts';
@@ -60,6 +62,12 @@
 		{@const routeId = detail.vehicle.route ?? detail.route?.id ?? null}
 		{@const routeName = detail.route?.long ? readName(detail.route.long, locale) : ''}
 		{@const destination = detail.routeDirection?.headsign}
+		{@const resolvedDestination = destination
+			? (display.directory.headsign(routeId, destination) ?? destination)
+			: ''}
+		{@const sameAsRoute =
+			Boolean(routeName && resolvedDestination) &&
+			foldSearchText(routeName) === foldSearchText(resolvedDestination)}
 		<div class="selection-vehicle-line">
 			{#if routeId}<RoutePlate code={line(routeId)} />{/if}
 			<StatusMark
@@ -73,15 +81,15 @@
 				)}
 			/>
 		</div>
-		{#if routeName || destination}
+		{#if routeName || resolvedDestination}
 			<p data-slot="map-selection-destination">
-				{routeName}{routeName && destination ? ', ' : ''}{destination
-					? display.toward(
-							display.directory.headsign(routeId, destination) ?? destination,
-							locale,
-							false,
-						)
-					: ''}
+				{#if sameAsRoute}
+					{display.toward(resolvedDestination, locale, true)}
+				{:else}
+					{routeName}{routeName && resolvedDestination ? ', ' : ''}{resolvedDestination
+						? display.toward(resolvedDestination, locale, false)
+						: ''}
+				{/if}
 			</p>
 		{/if}
 		{#if notReporting}<p class="text-muted-foreground">
@@ -125,14 +133,20 @@
 			{#if routeId}{@render lineNow(routeId)}{/if}
 		</div>
 	{:else if detail.kind === 'stop'}
+		{@const stopRoutes = detail.stop.routes ?? []}
+		{@const stopCodes = stopRoutes.map(line)}
+		{@const uniquePlates = uniqueLineLabels(stopCodes, locale)}
+		{@const ambiguousStopCodes = new Set(
+			stopCodes.filter((code, idx) => stopCodes.indexOf(code) !== idx),
+		)}
 		{#if detail.stop.code}<span class="stop-code">{detail.stop.code}</span>{/if}
-		{#if detail.stop.routes?.length}
+		{#if uniquePlates.length}
 			<ul
 				class="flex list-none flex-wrap gap-2 p-0"
 				aria-label={tr('Lines serving this stop', 'Lignes à cet arrêt')}
 			>
-				{#each detail.stop.routes as id (id)}
-					<li><RoutePlate code={line(id)} /></li>
+				{#each uniquePlates as code (code)}
+					<li><RoutePlate {code} /></li>
 				{/each}
 			</ul>
 		{/if}
@@ -149,7 +163,9 @@
 						: undefined}
 					{@const clock = timeLabel(departure.eta_utc, locale, timeZone)}
 					<li>
-						{#if departure.route}{line(departure.route)}{/if}
+						{#if departure.route}{ambiguousStopCodes.has(line(departure.route))
+								? display.lineName(departure.route).label
+								: line(departure.route)}{/if}
 						<time datetime={departure.eta_utc}>{clock}</time>
 						{#if vehicle}
 							{@const vehicleDisplay = vehicle.label ?? vehicle.id}
@@ -173,10 +189,21 @@
 			>
 		</div>
 	{:else}
-		<RoutePlate code={line(detail.id)} />
-		{#each [...new Set(detail.directions.map((entry) => entry.terminalLabel ?? entry.label))] as terminal (terminal)}
+		{@const routePlate = line(detail.id)}
+		{@const terminals = [
+			...new Set(detail.directions.map((entry) => entry.terminalLabel ?? entry.label)),
+		]}
+		{@const fallbackRouteName =
+			!terminals.length && detail.route.long && detail.route.long !== routePlate
+				? readName(detail.route.long, locale)
+				: ''}
+		<RoutePlate code={routePlate} />
+		{#each terminals as terminal (terminal)}
 			<p>{terminal}</p>
 		{/each}
+		{#if fallbackRouteName}
+			<p>{fallbackRouteName}</p>
+		{/if}
 		{#if scheduleOnly || vehiclesInView === null}
 			<StateMark state="no_live_data" {locale} />
 		{:else}
