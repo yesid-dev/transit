@@ -90,9 +90,9 @@ export const methodCopy = {
 			delay_unknown:
 				'A vehicle or a trip is there, but its delay is not known, for example a scheduled trip with no vehicle reporting.',
 			not_reporting:
-				'A vehicle sent no position in the last 90 seconds, or on a given day. It is not the same as out of service: the vehicle may be in the garage, or on the road with a transmitter that sends nothing.',
+				'A vehicle sent no position for two and a half minutes, plus the usual delay of its feed, or on a given day. It is not the same as out of service: the vehicle may be in the garage, or on the road with a transmitter that sends nothing.',
 			not_tracked:
-				'The feed gives its vehicles no stable number, so a vehicle cannot be followed from one day to the next.',
+				'The feed gives nothing usable for this figure, for example no stable number to follow a vehicle from one day to the next, or no word on how full it is.',
 		},
 		livePositions: {
 			title: 'Live vehicle positions',
@@ -109,7 +109,7 @@ export const methodCopy = {
 				},
 				{
 					label: 'Vehicles that stop reporting',
-					text: 'If a vehicle has not reported for more than 90 seconds, it freezes at its last known location and shows a ! mark rather than pretending it is still moving.',
+					text: 'If a vehicle has not reported for two and a half minutes, plus the usual delay of its feed, it freezes at its last known location and shows a ! mark rather than pretending it is still moving.',
 				},
 				{
 					label: 'When estimation stops',
@@ -226,9 +226,9 @@ export const methodCopy = {
 			delay_unknown:
 				'Le véhicule ou le trajet est présent et son retard est inconnu, par exemple lorsqu’aucun véhicule ne signale sa position pour un trajet prévu.',
 			not_reporting:
-				'Le véhicule n’a transmis aucune position depuis 90 secondes, ou au cours d’une journée donnée. Cela ne veut pas dire qu’il est hors service\u00a0: il peut être au garage ou rouler sans que son émetteur envoie de signal.',
+				'Le véhicule n’a transmis aucune position depuis deux minutes et demie, plus le délai habituel de son flux, ou de toute la journée. Il n’est pas forcément hors service\u00a0: il peut être au garage ou rouler sans émettre de signal.',
 			not_tracked:
-				'Le flux ne fournit aucun identifiant stable pour suivre un véhicule d’un jour à l’autre.',
+				'Le flux ne permet pas de suivre cette donnée, faute d’identifiant stable ou de taux d’occupation.',
 		},
 		livePositions: {
 			title: 'Positions des véhicules en direct',
@@ -245,7 +245,7 @@ export const methodCopy = {
 				},
 				{
 					label: 'Véhicules qui ne répondent plus',
-					text: 'Si un véhicule n’a transmis aucune position depuis plus de 90 secondes, il fige à son dernier emplacement connu et affiche un «\u00a0!\u00a0» plutôt que de faire semblant qu’il avance encore.',
+					text: 'Si un véhicule n’a transmis aucune position depuis deux minutes et demie, plus le délai habituel de son flux, il se fige à son dernier emplacement connu et affiche un «\u00a0!\u00a0» plutôt que de faire semblant qu’il avance encore.',
 				},
 				{
 					label: 'Quand l’estimation s’arrête',

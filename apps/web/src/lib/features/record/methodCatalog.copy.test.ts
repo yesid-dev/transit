@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { STALE_CUTOFF_S } from '#lib/components/map/vehicleProjection.ts';
 import type { MethodEntry } from '#lib/server/engine.ts';
 import { methodCopy } from './methodCatalog.copy.ts';
 import { methodGroups } from './methodCatalogText.ts';
@@ -90,3 +91,16 @@ it.each(['en', 'fr'] as const)(
 		if (locale === 'fr') expect(text).not.toMatch(/\bagence\b/iu);
 	},
 );
+
+// The map, the vehicle pages and the trip pages all call a vehicle silent at this age.
+it('names the time after which a vehicle counts as not reporting', () => {
+	expect(STALE_CUTOFF_S).toBe(150);
+	for (const [locale, words] of [
+		['en', 'two and a half minutes'],
+		['fr', 'deux minutes et demie'],
+	] as const) {
+		const copy = JSON.stringify(methodCopy[locale]);
+		expect(copy.split(words)).toHaveLength(3);
+		expect(copy).not.toMatch(/90 sec/u);
+	}
+});

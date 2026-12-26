@@ -96,5 +96,10 @@ Container (the `deploy-engine` workflow) from the same commit. The release scrip
 also updates the Engine's systemd units that are already installed on the VM; a
 new unit has to be installed by hand once.
 
+The Engine serves only the networks its release declares `stage: public`, and the
+website reads its city list from it, so a network opens with the Engine release.
+Release the website, the data proxy, the live publishers and the clean days first.
+Then check that `GET /v2/cities` reports the `answer_revision` that was compared.
+
 `ENGINE_WARM_PREEMPT=1` lets a visitor question stop a running warm-up query. The VM
 service unit turns it on; outside the unit it is off unless set.
