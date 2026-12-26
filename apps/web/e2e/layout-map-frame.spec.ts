@@ -42,6 +42,7 @@ for (const locale of ['en', 'fr']) {
 				const selectors = [
 					'[data-slot="map-live-chip"]',
 					'[data-slot="map-mobile-peek"]',
+					'[data-slot="map-mobile-credit"]',
 					'.map-camera-actions',
 					'[data-slot="map-legend-fab"] button',
 				];

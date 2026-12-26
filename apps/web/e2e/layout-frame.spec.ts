@@ -777,6 +777,125 @@ test('the compact map keeps its tools in one sheet and credits available', async
 	}
 });
 
+test('the phone map shows the full network credit without a click at narrow and enlarged sizes', async ({
+	page,
+}) => {
+	const firstNotice =
+		'Some of the data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service.';
+	const secondNotice =
+		'Route and arrival data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service.';
+
+	const measureChrome = () =>
+		page.evaluate(() => {
+			const selectors = [
+				'[data-slot="map-live-chip"]',
+				'.map-camera-actions',
+				'[data-slot="map-mobile-peek"]',
+				'[data-slot="map-mobile-credit"]',
+				'.maplibregl-ctrl-attrib',
+			];
+			const boxes = selectors.flatMap((selector) => {
+				const element = document.querySelector<HTMLElement>(selector);
+				if (!element || !element.checkVisibility()) return [];
+				const { left, right, top, bottom, width, height } = element.getBoundingClientRect();
+				return width > 0 && height > 0 ? [{ selector, left, right, top, bottom }] : [];
+			});
+			const overlaps: string[] = [];
+			for (let i = 0; i < boxes.length; i += 1) {
+				for (let j = i + 1; j < boxes.length; j += 1) {
+					const a = boxes[i]!;
+					const b = boxes[j]!;
+					if (
+						a.left < b.right - 1 &&
+						a.right > b.left + 1 &&
+						a.top < b.bottom - 1 &&
+						a.bottom > b.top + 1
+					) {
+						overlaps.push(`${a.selector} <> ${b.selector}`);
+					}
+				}
+			}
+			const body = document.querySelector<HTMLElement>('[data-slot="map-mobile-credit-body"]');
+			return {
+				overlaps,
+				horizontalOverflow:
+					document.documentElement.scrollWidth - document.documentElement.clientWidth,
+				creditScrollOverflow: body ? body.scrollHeight - body.clientHeight : -1,
+				creditClippedX: body ? body.scrollWidth - body.clientWidth : -1,
+				creditRole: body?.getAttribute('role') ?? null,
+				creditTabIndex: body?.getAttribute('tabindex') ?? null,
+			};
+		});
+
+	await page.setExtraHTTPHeaders({ 'x-transit-fixture-scope': 'long-credit' });
+	for (const locale of ['en', 'fr'] as const) {
+		await page.setViewportSize({ width: 390, height: 844 });
+		await open(page, localizeHref('/map?frameMode=live', locale, 'translink'));
+		await waitForMapReady(page);
+		const credit = page.locator('[data-slot="map-mobile-credit"]');
+		await expect(page.locator('[data-slot="map-source-footer"]')).toBeHidden();
+		await expect(credit).toBeVisible();
+		await expect(credit).toContainText(firstNotice);
+		await expect(credit).toContainText(secondNotice);
+		await expect(credit).toContainText(
+			locale === 'fr'
+				? 'Site non officiel, sans affiliation avec TransLink.'
+				: 'Unofficial website, not affiliated with TransLink.',
+		);
+
+		for (const [width, height] of [
+			[320, 640],
+			[390, 844],
+			[768, 1024],
+		] as const) {
+			await page.setViewportSize({ width, height });
+			await page.evaluate(() => (document.documentElement.style.fontSize = '100%'));
+			await expect.poll(measureChrome).toMatchObject({
+				overlaps: [],
+				horizontalOverflow: 0,
+				creditRole: null,
+				creditTabIndex: null,
+			});
+			const normal = await measureChrome();
+			expect(
+				normal.creditScrollOverflow,
+				`${locale} ${width}x${height} credit fits`,
+			).toBeLessThanOrEqual(1);
+			expect(
+				normal.creditClippedX,
+				`${locale} ${width}x${height} credit width`,
+			).toBeLessThanOrEqual(1);
+		}
+
+		for (const [width, height] of [
+			[390, 844],
+			[320, 640],
+		] as const) {
+			await page.setViewportSize({ width, height });
+			await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+			await expect.poll(measureChrome).toMatchObject({
+				overlaps: [],
+				horizontalOverflow: 0,
+				creditRole: 'region',
+				creditTabIndex: '0',
+			});
+		}
+		await page.evaluate(() => (document.documentElement.style.fontSize = '100%'));
+	}
+
+	// Short credits stay compact and unclipped without scrolling.
+	await page.setExtraHTTPHeaders({});
+	await page.setViewportSize({ width: 390, height: 844 });
+	await open(page, '/map?provider=stm&frameMode=live');
+	await waitForMapReady(page);
+	const stmCredit = page.locator('[data-slot="map-mobile-credit"]');
+	await expect(stmCredit).toBeVisible();
+	await expect(stmCredit).toContainText(cities.stm.en);
+	const stmBox = (await stmCredit.boundingBox())!;
+	expect(stmBox.height).toBeLessThanOrEqual(64);
+	expect((await measureChrome()).creditScrollOverflow).toBeLessThanOrEqual(1);
+});
+
 test('the desktop map rail keeps one gap and one card edge from View to Legend', async ({
 	page,
 }) => {

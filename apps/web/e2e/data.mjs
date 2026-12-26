@@ -384,6 +384,49 @@ const server = createServer((request, response) => {
 								},
 							]
 						: []),
+					...(scope === 'long-credit'
+						? [
+								{
+									id: 'translink',
+									labels: {
+										en: { city: 'Metro Vancouver', operator: 'TransLink' },
+										fr: {
+											city: 'Grand Vancouver',
+											operator: 'TransLink',
+											city_of: 'du Grand Vancouver',
+										},
+									},
+									fit_bounds: [-123.28, 49.0, -122.45, 49.4],
+									max_bounds: [-123.8, 48.8, -121.95, 49.7],
+									bounds: [-123.55, 48.95, -122.2, 49.55],
+									geocode_context: 'Vancouver, British Columbia',
+									posters_url: null,
+									alert_links: {
+										en: 'https://www.translink.ca/alerts',
+										fr: 'https://www.translink.ca/alerts',
+									},
+									timezone: 'America/Vancouver',
+									attribution:
+										'Some of the data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service. Route and arrival data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service.',
+									download_licence: {
+										attribution: {
+											en: 'Some of the data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service. Route and arrival data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service.',
+											fr: 'Some of the data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service. Route and arrival data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service.',
+										},
+										source: { en: 'TransLink', fr: 'de TransLink' },
+									},
+									inputs: {
+										static_schedule: true,
+										gis_static: false,
+										trip_updates: true,
+										vehicle_positions: true,
+										i3_alerts: false,
+										service_alerts: true,
+									},
+									lines_without_live_data: [],
+								},
+							]
+						: []),
 					...(scope === 'neutral-labels'
 						? [
 								{
@@ -463,7 +506,10 @@ const server = createServer((request, response) => {
 	const live = /^\/v2\/([a-z0-9_-]+)\/(live|live-trips)$/.exec(url.pathname);
 	if (live) {
 		const [, city] = live;
-		if (!['stm', 'octranspo', 'first_day', 'sto', 'rtl'].includes(city) && !isColdCity(city)) {
+		if (
+			!['stm', 'octranspo', 'first_day', 'sto', 'rtl', 'translink'].includes(city) &&
+			!isColdCity(city)
+		) {
 			response.writeHead(404).end();
 			return;
 		}
@@ -563,6 +609,7 @@ const server = createServer((request, response) => {
 			delay: 240,
 		};
 		if (city === 'octranspo') Object.assign(vehicle, { latitude: 45.41, longitude: -75.69 });
+		if (city === 'translink') Object.assign(vehicle, { latitude: 49.26, longitude: -123.12 });
 		response.writeHead(200, { 'content-type': 'application/json' }).end(
 			JSON.stringify({
 				version: 2,

@@ -399,7 +399,7 @@
 			if (disposed) return;
 			if (heroEl) observer.observe(heroEl);
 			for (const el of document.querySelectorAll(
-				'.map-head, [data-slot="map-details"], [data-frame-controls], [data-slot="surface-rail-mobile"]',
+				'.map-head, [data-slot="map-details"], [data-frame-controls], [data-slot="surface-rail-mobile"], [data-slot="map-mobile-dock"]',
 			))
 				observer.observe(el);
 			update();
@@ -877,6 +877,8 @@
 				: hero.nearMeController.origin
 					? 'nearby'
 					: 'in-view'}
+			sourceCredit={sourceCredit?.() ?? null}
+			sourceCreditLabel={tr('Data source', 'Source des données')}
 			primaryPanel={phoneList}
 			secondaryPanel={phoneLegend}
 			onPeekHeight={(value) => (peekHeight = value)}
@@ -934,6 +936,7 @@
 	{@attach observedSize('clientWidth', (value) => (mapWidthPx = value))}
 	data-record-layer={hero.recordLayer}
 	data-has-near-target={hero.nearMeController.origin ? 'true' : undefined}
+	data-has-mobile-credit={!wide && sourceCredit?.() ? 'true' : undefined}
 	data-map-wide={wide}
 	style:--map-peek-height={`${peekHeight}px`}
 >
@@ -1012,6 +1015,10 @@
 	.map-hero[data-map-wide='false'] {
 		--map-peek-bottom: max(0.75rem, env(safe-area-inset-bottom));
 		--map-attribution-bottom: calc(var(--map-peek-bottom) + var(--map-peek-height) + 0.75rem);
+	}
+	.map-hero[data-map-wide='false'][data-has-mobile-credit='true'] {
+		--map-peek-bottom: 0px;
+		--map-attribution-bottom: calc(var(--map-peek-height) + min(0.5rem, 8px));
 	}
 	.map-surface {
 		position: absolute;

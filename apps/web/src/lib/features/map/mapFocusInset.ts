@@ -64,6 +64,7 @@ const DOM_MEASUREMENT: MapFocusMeasurementAdapter = {
 			?.querySelector('[data-slot="surface-rail-mobile"]')
 			?.getBoundingClientRect();
 		const credit = frame?.querySelector('[data-slot="map-source-footer"]')?.getBoundingClientRect();
+		const mobileCredit = rect('[data-slot="map-mobile-credit"]');
 		const peekBar = rect('[data-slot="map-mobile-peek"]');
 		const fitTop =
 			wide && header
@@ -79,7 +80,7 @@ const DOM_MEASUREMENT: MapFocusMeasurementAdapter = {
 			fitTop: fitTop === undefined ? undefined : Math.max(0, fitTop - box.top),
 			bottom: Math.max(
 				0,
-				...(wide ? [actions, attribution] : [north, attribution, peekBar]).map((r) =>
+				...(wide ? [actions, attribution] : [north, attribution, peekBar, mobileCredit]).map((r) =>
 					r ? box.bottom - r.top : 0,
 				),
 			),
@@ -101,7 +102,9 @@ const DOM_MEASUREMENT: MapFocusMeasurementAdapter = {
 							),
 							bottom: Math.max(
 								0,
-								...[framePill, credit].map((r) => (r?.height ? box.bottom - r.top : 0)),
+								...[framePill, credit, mobileCredit].map((r) =>
+									r?.height ? box.bottom - r.top : 0,
+								),
 							),
 							left: Math.max(0, headingOnRight ? 0 : heading.right - box.left),
 						}

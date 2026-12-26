@@ -283,8 +283,8 @@
 
 		.map-stage :global(.maplibregl-ctrl-attrib.maplibregl-compact) {
 			box-sizing: border-box;
-			min-height: 1.75rem;
-			padding: 0.25rem 1.85rem 0.25rem 0.55rem;
+			min-height: min(1.75rem, 28px);
+			padding: min(0.25rem, 4px) min(1.85rem, 30px) min(0.25rem, 4px) min(0.55rem, 8px);
 		}
 
 		.map-stage :global(.maplibregl-ctrl-attrib.maplibregl-compact-show) {

@@ -288,6 +288,22 @@ describe('map focus inset arithmetic', () => {
 			fitPadding: { bottom: 336 },
 		});
 	});
+
+	it('clears the grounded phone credit bar when framing the network', () => {
+		const { hero, container, map } = mountedMap();
+		hero.dataset.mapWide = 'false';
+		vi.spyOn(container, 'getBoundingClientRect').mockReturnValue(rect(390, 844));
+		const mobileCredit = document.createElement('div');
+		mobileCredit.dataset.slot = 'map-mobile-credit';
+		vi.spyOn(mobileCredit, 'getBoundingClientRect').mockReturnValue({
+			...rect(390, 128),
+			top: 716,
+			bottom: 844,
+		});
+		hero.append(mobileCredit);
+
+		expect(measureMapFocusInset(map).fitPadding.bottom).toBe(144);
+	});
 });
 
 describe('map focus inset deferral', () => {
