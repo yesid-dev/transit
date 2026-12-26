@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { parseCityId } from '#lib/engine/cityId.ts';
+import { bootProvider } from '#lib/live/boot.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 
 const { query } = vi.hoisted(() => ({ query: vi.fn() }));
@@ -383,4 +384,178 @@ it('asks for the catalogue again on the next request when the last read brought 
 		catalog,
 	);
 	expect(query).not.toHaveBeenCalled();
+});
+
+const ADDED = parseCityId('added');
+const catalogWithAdded = {
+	...catalog,
+	providers: [...catalog.providers, { id: ADDED, record_through: '2026-11-22' }],
+};
+
+it('waits within the boot budget for a stale catalog refresh when the asked city is not known yet', async () => {
+	const refresh = Promise.withResolvers<unknown>();
+	const addedEdition: ScheduleEdition = { date: '2026-11-23', routes: [], stops: [] };
+	let citiesCalls = 0;
+	query.mockImplementation(({ path }) => {
+		if (path === '/cities') {
+			citiesCalls += 1;
+			return citiesCalls === 1 ? Promise.resolve(answer(catalog)) : refresh.promise;
+		}
+		if (path === '/added/schedule-index')
+			return Promise.resolve(answer({ schedule: addedEdition }));
+		return Promise.resolve(answer({ schedule: edition }));
+	});
+
+	// Warm the instance with the old list that only knows demo.
+	const warm = readTimetable({ ...options, needsSchedule: false });
+	await expect(warm.loadCatalog()).resolves.toBe(catalog);
+
+	// After 30 s, a release adds `added` and a visitor asks for it.
+	await vi.advanceTimersByTimeAsync(30_000);
+	query.mockClear();
+	const addedUrl = new URL('https://transit.test/lines?provider=added');
+	const boot = readTimetable({ url: addedUrl, visitorIp: null, needsSchedule: true });
+	const pending = bootProvider(addedUrl, boot.loadCatalog, null, boot.lastCatalog);
+
+	let settled = false;
+	void pending.then(() => {
+		settled = true;
+	});
+	await vi.advanceTimersByTimeAsync(200);
+	expect(settled).toBe(false);
+	// No wasted speculative timetable fetch for the default city while confirming the new city.
+	expect(query.mock.calls.map(([question]) => question.path)).toEqual(['/cities']);
+
+	refresh.resolve(answer(catalogWithAdded));
+	await expect(pending).resolves.toMatchObject({
+		providerId: ADDED,
+		redirectHref: null,
+		discoveryError: false,
+	});
+	await expect(boot.loadEdition(ADDED)).resolves.toBe(addedEdition);
+	expect(query.mock.calls.map(([question]) => question.path)).toEqual([
+		'/cities',
+		'/added/schedule-index',
+	]);
+});
+
+it('reuses an in-flight stale refresh for an unknown city while known cities still answer at once', async () => {
+	const refresh = Promise.withResolvers<unknown>();
+	let citiesCalls = 0;
+	query.mockImplementation(({ path }) => {
+		if (path === '/cities') {
+			citiesCalls += 1;
+			return citiesCalls === 1 ? Promise.resolve(answer(catalog)) : refresh.promise;
+		}
+		return Promise.resolve(answer({ schedule: edition }));
+	});
+
+	await readTimetable({ ...options, needsSchedule: false }).loadCatalog();
+	await vi.advanceTimersByTimeAsync(30_000);
+	query.mockClear();
+
+	// Known city triggers the background refresh and answers immediately from the old list.
+	const known = readTimetable({ ...options, needsSchedule: false });
+	await expect(known.loadCatalog()).resolves.toBe(catalog);
+	expect(query.mock.calls.map(([question]) => question.path)).toEqual(['/cities']);
+
+	// A concurrent request for the newly added city joins that same shared read and waits for it.
+	const addedBoot = readTimetable({
+		url: new URL('https://transit.test/lines?provider=added'),
+		visitorIp: null,
+		needsSchedule: false,
+	});
+	const pending = addedBoot.loadCatalog();
+	let settled = false;
+	void pending.then(() => {
+		settled = true;
+	});
+	await vi.advanceTimersByTimeAsync(100);
+	expect(settled).toBe(false);
+	expect(query).toHaveBeenCalledTimes(1);
+
+	refresh.resolve(answer(catalogWithAdded));
+	await expect(pending).resolves.toBe(catalogWithAdded);
+	expect(query).toHaveBeenCalledTimes(1);
+});
+
+it('behaves as before when the list is fresh, or when the stale refresh fails or takes too long', async () => {
+	query.mockResolvedValueOnce(answer(catalog));
+	await readTimetable({ ...options, needsSchedule: false }).loadCatalog();
+
+	// Fresh list (< 30 s): unknown city decides immediately with zero catalog queries.
+	query.mockClear();
+	await vi.advanceTimersByTimeAsync(10_000);
+	const freshBoot = readTimetable({
+		url: new URL('https://transit.test/lines?provider=added'),
+		visitorIp: null,
+		needsSchedule: false,
+	});
+	await expect(freshBoot.loadCatalog()).resolves.toBe(catalog);
+	expect(query).not.toHaveBeenCalled();
+
+	// Stale refresh takes longer than BOOT_BUDGET_MS: falls back to the old list after 1500 ms.
+	await vi.advanceTimersByTimeAsync(20_000);
+	const slow = Promise.withResolvers<unknown>();
+	query.mockReturnValueOnce(slow.promise);
+	const slowBoot = readTimetable({
+		url: new URL('https://transit.test/lines?provider=added'),
+		visitorIp: null,
+		needsSchedule: false,
+	});
+	const slowCatalog = slowBoot.loadCatalog();
+	await vi.advanceTimersByTimeAsync(1500);
+	await expect(slowCatalog).resolves.toBe(catalog);
+	// Let the slow read settle with the old list so the next window starts cleanly.
+	slow.resolve(answer(catalog));
+	await vi.advanceTimersByTimeAsync(0);
+
+	// Stale refresh fails within BOOT_BUDGET_MS: surfaces discovery failure and preserves lastCatalog.
+	await vi.advanceTimersByTimeAsync(30_000);
+	query.mockResolvedValueOnce({ kind: 'unreachable' });
+	const failedUrl = new URL('https://transit.test/lines?provider=added');
+	const failedBoot = readTimetable({ url: failedUrl, visitorIp: null, needsSchedule: false });
+	await expect(
+		bootProvider(failedUrl, failedBoot.loadCatalog, null, failedBoot.lastCatalog),
+	).resolves.toMatchObject({
+		providerId: DEMO,
+		discoveryError: true,
+		redirectHref: null,
+	});
+});
+
+it('asks for the catalog at most once per 30 s window when given made-up city names', async () => {
+	query.mockResolvedValue(answer(catalog));
+	await readTimetable({ ...options, needsSchedule: false }).loadCatalog();
+	await vi.advanceTimersByTimeAsync(30_000);
+	query.mockClear();
+
+	const refresh = Promise.withResolvers<unknown>();
+	query.mockReturnValueOnce(refresh.promise);
+	const first = readTimetable({
+		url: new URL('https://transit.test/?provider=madeup_one'),
+		visitorIp: null,
+		needsSchedule: false,
+	}).loadCatalog();
+	const second = readTimetable({
+		url: new URL('https://transit.test/?provider=madeup_two'),
+		visitorIp: null,
+		needsSchedule: false,
+	}).loadCatalog();
+	refresh.resolve(answer(catalog));
+	await expect(Promise.all([first, second])).resolves.toEqual([catalog, catalog]);
+	expect(query).toHaveBeenCalledTimes(1);
+
+	// Further made-up city requests inside the 30 s window trigger no additional catalog questions.
+	for (const name of ['madeup_one', 'madeup_three', 'madeup_four']) {
+		await vi.advanceTimersByTimeAsync(9_000);
+		await expect(
+			readTimetable({
+				url: new URL(`https://transit.test/?provider=${name}`),
+				visitorIp: null,
+				needsSchedule: false,
+			}).loadCatalog(),
+		).resolves.toBe(catalog);
+	}
+	expect(query).toHaveBeenCalledTimes(1);
 });

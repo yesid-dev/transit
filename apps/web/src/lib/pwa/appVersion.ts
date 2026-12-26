@@ -1,5 +1,21 @@
+import { clearNearTargetSearchParams } from '#lib/search/mapNear.ts';
+
 export const VERSION_POLL_INTERVAL_MS = 60_000;
 const VERSION_RELOAD_KEY = 'transit:version-reload';
+
+/**
+ * Address written to and compared against the tab's reload notes, with chosen map place parameters
+ * removed so clearing a place leaves no copy behind in sessionStorage.
+ */
+export function reloadNoteUrl(href: string): string {
+	try {
+		const url = new URL(href);
+		clearNearTargetSearchParams(url.searchParams);
+		return url.href;
+	} catch {
+		return href;
+	}
+}
 
 export interface FreshnessReloadDecision {
 	readonly reload: boolean;
@@ -95,17 +111,18 @@ export function claimFreshnessReload(
 	const storage = options?.storage === undefined ? defaultStorage() : options.storage;
 	if (!storage) return false;
 	const now = options?.now ?? Date.now();
+	const url = reloadNoteUrl(href);
 	try {
 		const raw = storage.getItem(VERSION_RELOAD_KEY);
 		const last = raw ? (JSON.parse(raw) as { url?: unknown; at?: unknown }) : null;
 		if (
-			last?.url === href &&
+			last?.url === url &&
 			typeof last.at === 'number' &&
 			now - last.at < VERSION_POLL_INTERVAL_MS
 		) {
 			return false;
 		}
-		storage.setItem(VERSION_RELOAD_KEY, JSON.stringify({ url: href, at: now }));
+		storage.setItem(VERSION_RELOAD_KEY, JSON.stringify({ url, at: now }));
 		return true;
 	} catch {
 		return false;

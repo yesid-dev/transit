@@ -588,6 +588,72 @@ describe('root layout data-independent legal routes', () => {
 		}
 	});
 
+	it('drops chosen map place params from transit:version-reload on automatic goto and Back reloads', async () => {
+		renderWithoutV1('/lines', 'en');
+		harness.updated.current = true;
+		window.sessionStorage.removeItem('transit:version-reload');
+		const withPlace = new URL(
+			'/map?provider=stm&route=24&near=45.525686%2C-73.594764&nearLabel=123+Main+St&nearPrecision=address',
+			window.location.origin,
+		);
+		const cleared = new URL('/map?provider=stm&route=24', window.location.origin);
+		const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {});
+		const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+		const replaceState = vi.spyOn(window.history, 'replaceState');
+		try {
+			const firstGotoCancel = vi.fn();
+			harness.beforeNavigateCallbacks.at(-1)?.({
+				willUnload: false,
+				type: 'goto',
+				to: { url: withPlace },
+				cancel: firstGotoCancel,
+			});
+			expect(firstGotoCancel).toHaveBeenCalledOnce();
+			expect(assign).toHaveBeenCalledExactlyOnceWith(withPlace.href);
+			expect(
+				JSON.parse(window.sessionStorage.getItem('transit:version-reload') ?? 'null'),
+			).toMatchObject({
+				url: cleared.href,
+			});
+
+			// A repeated automatic goto after clearing the place still hits the once-a-minute guard.
+			const secondGotoCancel = vi.fn();
+			harness.beforeNavigateCallbacks.at(-1)?.({
+				willUnload: false,
+				type: 'goto',
+				to: { url: cleared },
+				cancel: secondGotoCancel,
+			});
+			expect(secondGotoCancel).not.toHaveBeenCalled();
+			expect(assign).toHaveBeenCalledOnce();
+
+			// Back (popstate) to a map URL with a chosen place reloads in place without storing the place.
+			window.sessionStorage.removeItem('transit:version-reload');
+			window.history.replaceState({ sveltekit: 'old' }, '', withPlace.pathname + withPlace.search);
+			const pending = harness.onNavigateCallbacks.at(-1)?.({
+				from: { url: new URL('/lines', window.location.origin) },
+				to: { url: withPlace },
+				willUnload: false,
+				type: 'popstate',
+				complete: Promise.resolve(),
+			});
+			expect(pending).toBeInstanceOf(Promise);
+			expect(replaceState).toHaveBeenCalledWith(null, '', withPlace.href);
+			expect(reload).toHaveBeenCalledOnce();
+			expect(
+				JSON.parse(window.sessionStorage.getItem('transit:version-reload') ?? 'null'),
+			).toMatchObject({
+				url: cleared.href,
+			});
+		} finally {
+			window.history.replaceState({}, '', '/');
+			assign.mockRestore();
+			reload.mockRestore();
+			replaceState.mockRestore();
+			window.sessionStorage.removeItem('transit:version-reload');
+		}
+	});
+
 	it('reloads via location.reload in onNavigate for a fragment destination and fails closed when storage is blocked', async () => {
 		renderWithoutV1('/lines', 'en');
 		harness.updated.current = true;

@@ -1,5 +1,8 @@
 // @vitest-environment happy-dom
+import { parse } from 'acorn';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { MAP_NEAR_PARAMS } from '#lib/search/mapNear.ts';
+import { reloadNoteUrl } from './appVersion.ts';
 import source from './reloadNotice.js?raw';
 
 const ORIGIN = 'https://transit.test';
@@ -172,4 +175,97 @@ it('records the reloading address and clears it when restored from back-forward 
 	expect(document.documentElement.dataset.reloading).toBeUndefined();
 	failedImport();
 	await vi.waitFor(() => expect(notice.hidden).toBe(false));
+});
+
+it('drops chosen map place params from transit:load-failed-reload and still guards after clearing the place', async () => {
+	const reduced = `${ORIGIN}/map?provider=stm&route=24#panel`;
+	const withPlace = `${ORIGIN}/map?provider=stm&route=24&near=45.525686%2C-73.594764&nearLabel=123+Main+St&nearPrecision=address#panel`;
+	Object.defineProperty(window, 'location', {
+		configurable: true,
+		value: { href: withPlace, origin: ORIGIN, reload },
+	});
+	boot();
+	failedImport();
+	await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+
+	const raw = sessionStorage.getItem('transit:load-failed-reload') ?? '';
+	expect(raw).not.toContain('45.525686');
+	expect(raw).not.toContain('123');
+	expect(raw).not.toContain('near');
+	expect(JSON.parse(raw)).toMatchObject({ url: reduced });
+	expect(document.documentElement.dataset.reloading).toBe(reduced);
+
+	// After clearing the place within a minute, a repeated load failure shows the notice instead of looping.
+	forget();
+	delete document.documentElement.dataset.reloading;
+	Object.defineProperty(window, 'location', {
+		configurable: true,
+		value: { href: reduced, origin: ORIGIN, reload },
+	});
+	const notice = boot();
+	failedImport();
+	await vi.waitFor(() => expect(notice.hidden).toBe(false));
+	expect(reload).toHaveBeenCalledOnce();
+	expect(notice.querySelector('[data-reload-message]')!.textContent).toBe(
+		'This page could not load.',
+	);
+});
+
+it('stays consistent with mapNear MAP_NEAR_PARAMS and appVersion reloadNoteUrl', async () => {
+	const ast = parse(source, { ecmaVersion: 'latest' });
+	let extracted: string[] | null = null;
+	const walk = (node: unknown): void => {
+		if (!node || typeof node !== 'object') return;
+		if (Array.isArray(node)) {
+			for (const item of node) walk(item);
+			return;
+		}
+		const record = node as Record<string, unknown>;
+		if (
+			record.type === 'VariableDeclarator' &&
+			(record.id as { type?: string; name?: string } | undefined)?.name === 'PLACE_PARAMS' &&
+			(record.init as { type?: string } | undefined)?.type === 'ArrayExpression'
+		) {
+			const elements = (record.init as { elements: Array<{ type?: string; value?: unknown }> })
+				.elements;
+			extracted = elements.map((element) => {
+				expect(element.type).toBe('Literal');
+				expect(typeof element.value).toBe('string');
+				return element.value as string;
+			});
+		}
+		for (const value of Object.values(record)) walk(value);
+	};
+	walk(ast);
+	expect(extracted).toEqual([...MAP_NEAR_PARAMS]);
+
+	const allPlaceParams = new URL(`${ORIGIN}/map?provider=stm&q=hello%20world&focus=stop:123#panel`);
+	for (const param of MAP_NEAR_PARAMS) allPlaceParams.searchParams.set(param, `value-${param}`);
+	const placeOnly = new URL(`${ORIGIN}/map`);
+	for (const param of MAP_NEAR_PARAMS) placeOnly.searchParams.set(param, `only-${param}`);
+
+	for (const href of [
+		allPlaceParams.href,
+		placeOnly.href,
+		`${ORIGIN}/map?provider=stm&q=hello%20world`,
+		`${ORIGIN}/lines/51?frameMode=live#schedule`,
+	]) {
+		forget();
+		sessionStorage.clear();
+		delete document.documentElement.dataset.reloading;
+		reload.mockClear();
+		Object.defineProperty(window, 'location', {
+			configurable: true,
+			value: { href, origin: ORIGIN, reload },
+		});
+		boot();
+		failedImport();
+		await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+
+		const expected = reloadNoteUrl(href);
+		expect(
+			JSON.parse(sessionStorage.getItem('transit:load-failed-reload') ?? 'null'),
+		).toMatchObject({ url: expected });
+		expect(document.documentElement.dataset.reloading).toBe(expected);
+	}
 });

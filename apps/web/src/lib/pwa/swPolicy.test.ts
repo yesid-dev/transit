@@ -272,7 +272,7 @@ function walkStaticFiles(dir: string, prefix = ''): { url: string; fullPath: str
 describe('precacheStaticFiles', () => {
 	const MAX_STATIC_PRECACHE_BYTES = 1_000_000;
 
-	it('leaves share cards, map posters, map glyphs and offline.html out while keeping icons, offline and fonts', () => {
+	it('leaves the kill flag, share cards, map posters, map glyphs and offline.html out while keeping icons, offline and fonts', () => {
 		const staticCandidates = [
 			'/favicon.svg',
 			'/favicon.ico',
@@ -280,6 +280,7 @@ describe('precacheStaticFiles', () => {
 			'/apple-touch-icon-180.png',
 			'/fonts/inter.woff2',
 			'/offline.html',
+			KILL_FLAG_PATH,
 			'/map/basemap-montreal-dark-mobile-20260812.avif',
 			'/map/basemap-ottawa-posters.json',
 			'/map/glyphs/028c18f/Noto Sans Regular/0-255.pbf',
@@ -304,6 +305,8 @@ describe('precacheStaticFiles', () => {
 		expect(precache.has('/_app/immutable/assets/inter-latin-wght-normal.abc123.woff2')).toBe(true);
 		expect(precache.has('/offline')).toBe(true);
 
+		expect(selected).not.toContain(KILL_FLAG_PATH);
+		expect(precache.has(KILL_FLAG_PATH)).toBe(false);
 		expect(precache.has('/offline.html')).toBe(false);
 		expect(precache.has('/map/basemap-montreal-dark-mobile-20260812.avif')).toBe(false);
 		expect(precache.has('/map/basemap-ottawa-posters.json')).toBe(false);
@@ -350,6 +353,7 @@ describe('precacheStaticFiles', () => {
 		expect(selected.filter((path) => path.startsWith('/map/basemap-'))).toEqual([]);
 		expect(selected.filter((path) => path.startsWith('/map/glyphs/'))).toEqual([]);
 		expect(selected).not.toContain('/offline.html');
+		expect(selected).not.toContain(KILL_FLAG_PATH);
 	});
 
 	it('keeps the real apps/web/static install payload under 1 MB', () => {

@@ -14,6 +14,7 @@ vi.mock('$app/manifest', () => ({
 	],
 	assets: [
 		{ path: 'offline.html' },
+		{ path: 'sw-kill.json' },
 		{ path: 'favicon.svg' },
 		{ path: 'map/basemap-montreal-dark-mobile-20260812.avif' },
 		{ path: 'map/basemap-montreal-light-mobile-20260812.avif' },
@@ -91,6 +92,7 @@ describe('service-worker install wiring', () => {
 		expect(requests.some((request) => request.url.includes('/map/basemap-montreal-'))).toBe(false);
 		expect(requests.some((request) => request.url.includes('/map/glyphs/'))).toBe(false);
 		expect(requests.some((request) => request.url.includes('/og/'))).toBe(false);
+		expect(requests.some((request) => request.url.endsWith('/sw-kill.json'))).toBe(false);
 	});
 });
 
@@ -151,6 +153,26 @@ describe('service-worker fetch wiring', () => {
 		);
 
 		expect(event.respondWith).not.toHaveBeenCalled();
+	});
+
+	it('leaves /sw-kill.json on the network and fetches it with cache no-store on kill checks', async () => {
+		const event = dispatchFetch(
+			new Request('https://transit.yesid.dev/sw-kill.json', {
+				headers: { accept: 'application/json' },
+			}),
+		);
+		expect(event.respondWith).not.toHaveBeenCalled();
+
+		const fetchSpy = vi
+			.spyOn(globalThis, 'fetch')
+			.mockResolvedValue(Response.json({ disabled: false }));
+		const waitUntil = vi.fn();
+		const messageListener = runtime.listeners.get('message');
+		if (!messageListener) throw new Error('service worker message listener was not registered');
+		messageListener({ data: { type: 'CHECK_KILL' }, waitUntil });
+		await (waitUntil.mock.calls[0]?.[0] as Promise<void>);
+
+		expect(fetchSpy).toHaveBeenCalledExactlyOnceWith('/sw-kill.json', { cache: 'no-store' });
 	});
 
 	it('still wires HTML navigations to the network-first strategy', async () => {

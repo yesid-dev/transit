@@ -360,3 +360,26 @@ it('treats its own version as nothing new', async () => {
 	await expect(reloadPage(href, wanted)).resolves.toBe(true);
 	expect(navigateDocument).not.toHaveBeenCalled();
 });
+
+it('drops chosen map place params from transit:version-reload while opening the full address', async () => {
+	vi.useFakeTimers();
+	const withPlace = `${site}/fr/map?provider=stm&route=24&near=45.525686%2C-73.594764&nearLabel=123+Main+St&nearPrecision=address`;
+	const withPlaceData = `${site}/fr/map/__data.json?provider=stm&route=24&near=45.525686%2C-73.594764&nearLabel=123+Main+St&nearPrecision=address&x-sveltekit-invalidated=11`;
+	const cleared = `${site}/fr/map?provider=stm&route=24`;
+	const clearedData = `${site}/fr/map/__data.json?provider=stm&route=24&x-sveltekit-invalidated=11`;
+	answers({
+		[withPlaceData]: () => new Response(loaded, version('newer')),
+		[clearedData]: () => new Response(loaded, version('newer')),
+	});
+	void reloadPage(withPlace, wanted);
+	await vi.advanceTimersByTimeAsync(1);
+	expect(navigateDocument).toHaveBeenCalledExactlyOnceWith(withPlace, 'replace');
+	expect(JSON.parse(stored.get('transit:version-reload') ?? 'null')).toMatchObject({
+		url: cleared,
+	});
+
+	// Within the minute after clearing the chosen place, an automatic reload still hits the guard.
+	navigateDocument.mockClear();
+	await expect(reloadPage(cleared, wanted)).resolves.toBe(false);
+	expect(navigateDocument).not.toHaveBeenCalled();
+});

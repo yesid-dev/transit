@@ -5,7 +5,7 @@ import { clock } from '@yesid/ui/state';
 import { reportClientError } from '#lib/site/clientReport.ts';
 import { errorName } from '#lib/site/errorName.ts';
 import { pageDataFetch } from '#lib/site/pageDataFetch.ts';
-import { navigateDocument } from '#lib/pwa/appVersion.ts';
+import { navigateDocument, reloadNoteUrl } from '#lib/pwa/appVersion.ts';
 import { configureTransitUi } from '#lib/ui/configure.ts';
 import { dataRefresh } from '#lib/stores/index.ts';
 import { preciseServerClock } from '#lib/live/preciseClock.ts';
@@ -31,19 +31,20 @@ function isModuleLoadError(error: unknown): boolean {
 }
 
 function claimChunkReload(href: string): boolean {
+	const url = reloadNoteUrl(href);
 	try {
 		if (typeof sessionStorage === 'undefined') return false;
 		const raw = sessionStorage.getItem(CHUNK_RELOAD_KEY);
 		const last = raw ? (JSON.parse(raw) as { url?: unknown; at?: unknown }) : null;
 		const now = Date.now();
 		if (
-			last?.url === href &&
+			last?.url === url &&
 			typeof last.at === 'number' &&
 			now - last.at < CHUNK_RELOAD_WINDOW_MS
 		) {
 			return false;
 		}
-		sessionStorage.setItem(CHUNK_RELOAD_KEY, JSON.stringify({ url: href, at: now }));
+		sessionStorage.setItem(CHUNK_RELOAD_KEY, JSON.stringify({ url, at: now }));
 		return true;
 	} catch {
 		return false;
@@ -171,6 +172,7 @@ export const handleError: HandleClientError = ({ kind, error, event }) => {
 	const route = errorRoute(event);
 	const where = errorWhere(error);
 	if (kind === 'unknown' && isModuleLoadError(error)) {
+		const noteUrl = reloadNoteUrl(event.url.href);
 		const rootDataset =
 			typeof document !== 'undefined' ? document.documentElement?.dataset : undefined;
 		const reportFailed = () =>
@@ -181,15 +183,15 @@ export const handleError: HandleClientError = ({ kind, error, event }) => {
 				route,
 				where,
 			});
-		if (rootDataset?.reloading === event.url.href) {
-			return waitForChunkReload(event.url.href, rootDataset, reportFailed, true);
+		if (rootDataset?.reloading === noteUrl) {
+			return waitForChunkReload(noteUrl, rootDataset, reportFailed, true);
 		}
 		if (
 			typeof window !== 'undefined' &&
 			typeof window.location?.assign === 'function' &&
 			typeof window.location?.reload === 'function' &&
 			event.url.origin === window.location.origin &&
-			claimChunkReload(event.url.href)
+			claimChunkReload(noteUrl)
 		) {
 			reportClientError({
 				kind: 'retry',
@@ -197,9 +199,9 @@ export const handleError: HandleClientError = ({ kind, error, event }) => {
 				route,
 				where,
 			});
-			if (rootDataset) rootDataset.reloading = event.url.href;
+			if (rootDataset) rootDataset.reloading = noteUrl;
 			navigateDocument(event.url.href, 'assign');
-			return waitForChunkReload(event.url.href, rootDataset, reportFailed, false);
+			return waitForChunkReload(noteUrl, rootDataset, reportFailed, false);
 		}
 		reportFailed();
 		return;
