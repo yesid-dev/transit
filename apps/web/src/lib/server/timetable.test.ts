@@ -711,3 +711,61 @@ it.each([
 		expect(revalidatedCalls.at(-1)).toBe(false);
 	},
 );
+
+it('caps list questions to at most once a second while a slow server refreshes, and opens a new network right after', async () => {
+	let serverAnswered = false;
+	let engineRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+	let proxyCalls = 0;
+
+	// Warm the isolate with the old list that only knows demo.
+	query.mockResolvedValueOnce(answer(catalog));
+	await readTimetable({ ...options, needsSchedule: false }).loadCatalog();
+	query.mockClear();
+
+	// Proxy holds a stale list while the Engine needs 8 s to answer with `added`.
+	query.mockImplementation(async (question) => {
+		if (question.path !== '/cities') return answer({ schedule: edition });
+		proxyCalls += 1;
+		if (serverAnswered) return answer(catalogWithAdded);
+		if (!engineRefreshTimer) {
+			engineRefreshTimer = setTimeout(() => {
+				serverAnswered = true;
+			}, 8_000);
+		}
+		if ((question as { revalidate?: boolean }).revalidate) {
+			await new Promise((resolve) => setTimeout(resolve, 700));
+		}
+		return serverAnswered
+			? answer(catalogWithAdded)
+			: { kind: 'answer', answer: catalog, cacheStale: true };
+	});
+
+	// Send 215 distinct unknown network names over ~14 s (one every 65 ms).
+	const pending: Array<Promise<unknown>> = [];
+	for (let i = 0; i < 215; i += 1) {
+		const url = new URL(`https://transit.test/?provider=madeup_${i}`);
+		const boot = readTimetable({ url, visitorIp: null, needsSchedule: false });
+		pending.push(boot.loadCatalog());
+		if (i === 138) {
+			// Advance from 8_970 ms to 9_000 ms (within 1 s of the 8 s Engine answer) and open `added`.
+			await vi.advanceTimersByTimeAsync(30);
+			const addedUrl = new URL('https://transit.test/?provider=added');
+			const addedBoot = readTimetable({ url: addedUrl, visitorIp: null, needsSchedule: false });
+			await expect(
+				bootProvider(addedUrl, addedBoot.loadCatalog, null, addedBoot.lastCatalog),
+			).resolves.toMatchObject({
+				providerId: ADDED,
+				redirectHref: null,
+				discoveryError: false,
+			});
+			await vi.advanceTimersByTimeAsync(35);
+			continue;
+		}
+		await vi.advanceTimersByTimeAsync(65);
+	}
+	await Promise.all(pending);
+
+	// 1 initial revalidate + at most 1 edge poll per second until the 8 s answer lands, then 0.
+	expect(proxyCalls).toBeGreaterThanOrEqual(8);
+	expect(proxyCalls).toBeLessThanOrEqual(10);
+});

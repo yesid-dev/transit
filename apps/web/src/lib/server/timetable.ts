@@ -19,6 +19,7 @@ const catalogSchema = CityCatalogSchema.safeExtend({
 const _exactVersionedCatalog: z.infer<typeof catalogSchema> = {} as VersionedCityCatalog;
 type Catalog = VersionedCityCatalog;
 const CATALOG_REFRESH_MS = 30_000;
+const UNKNOWN_REFRESH_POLL_MS = 1_000;
 const TIMETABLE_REFRESH_MS = 60 * 60 * 1000;
 const BOOT_BUDGET_MS = 1500;
 /**
@@ -43,6 +44,7 @@ let catalogRead: SharedRead | undefined;
 let catalogRetryAt = 0;
 let unknownCatalogRetryAt = 0;
 let unknownProxyRefreshPending = false;
+let unknownProxyRefreshRetryAt = 0;
 let discoveryFailed = false;
 const timetables = new Map<
 	CityId,
@@ -86,14 +88,22 @@ function ensureCatalogRead(
 					catalog = result.answer;
 					const proxyRefreshing = Boolean(result.cacheStale && !result.lastGood);
 					catalogRetryAt = Date.now() + CATALOG_REFRESH_MS;
-					if (!proxyRefreshing) unknownProxyRefreshPending = false;
+					if (!proxyRefreshing) {
+						unknownProxyRefreshPending = false;
+						unknownProxyRefreshRetryAt = 0;
+					} else if (unknownProxyRefreshPending) {
+						unknownProxyRefreshRetryAt = Date.now() + UNKNOWN_REFRESH_POLL_MS;
+					}
 					const stillUnknown = [...asked].some(
 						(city) => !catalog!.providers.some(({ id }) => id === city),
 					);
 					if (stillUnknown) {
 						if (revalidate) {
 							unknownCatalogRetryAt = Date.now() + CATALOG_REFRESH_MS;
-							if (proxyRefreshing) unknownProxyRefreshPending = true;
+							if (proxyRefreshing) {
+								unknownProxyRefreshPending = true;
+								unknownProxyRefreshRetryAt = Date.now() + UNKNOWN_REFRESH_POLL_MS;
+							}
 						} else if (!proxyRefreshing) {
 							unknownCatalogRetryAt = Date.now() + CATALOG_REFRESH_MS;
 						}
@@ -103,12 +113,14 @@ function ensureCatalogRead(
 					}
 				} else if (result.kind === 'busy') {
 					unknownProxyRefreshPending = false;
+					unknownProxyRefreshRetryAt = 0;
 					catalogRetryAt =
 						Date.now() + Math.min(result.retryAfterMs ?? CATALOG_REFRESH_MS, CATALOG_REFRESH_MS);
 					if (asked.size > 0)
 						unknownCatalogRetryAt = Math.max(unknownCatalogRetryAt, catalogRetryAt);
 				} else {
 					unknownProxyRefreshPending = false;
+					unknownProxyRefreshRetryAt = 0;
 					catalogRetryAt = catalog ? Date.now() + CATALOG_REFRESH_MS : 0;
 					if (catalog && asked.size > 0) {
 						unknownCatalogRetryAt = Math.max(unknownCatalogRetryAt, catalogRetryAt);
@@ -302,7 +314,8 @@ export function readTimetable({
 		Boolean(askedCity && known && !known.providers.some(({ id }) => id === askedCity));
 	const confirmUnknown = (known: Catalog | undefined) =>
 		missingFromCatalog(known) &&
-		(Date.now() >= unknownCatalogRetryAt || unknownProxyRefreshPending);
+		(Date.now() >= unknownCatalogRetryAt ||
+			(unknownProxyRefreshPending && Date.now() >= unknownProxyRefreshRetryAt));
 	const needsUnknownConfirm = confirmUnknown(lastCatalog);
 
 	ensureCatalogRead(visitorIp, waitUntil, {

@@ -1128,120 +1128,80 @@ def _translink_captures(captured: datetime) -> tuple[FeedMessage, FeedMessage, F
     return vp, tu, al
 
 
-def test_live_publisher_restart_during_pause_recovers_from_spool_or_storage(tmp_path):
-    """A restart >1 h into quiet hours recovers pre-pause readings from spool or storage."""
-    from transit_ops.raw_spool import RawSpool, feed_kinds
+def test_live_publisher_restart_during_pause_stays_paused_across_schedule_load(tmp_path):
+    """Starting inside quiet hours, reading captures then loading the schedule stays paused."""
+    from transit_ops.live.trip_schedule import DaySchedule
 
     manifest = declaration_for("translink")
     before_pause = datetime(2026, 12, 26, 8, 58, 0, tzinfo=UTC)  # 01:58 -07:00
-    restart_at = datetime(2026, 12, 26, 10, 33, 0, tzinfo=UTC)  # 03:33 -07:00
     expected_pause = {
         "from": "2026-12-26T02:00:00-07:00",
         "until": "2026-12-26T04:00:00-07:00",
     }
     vp, tu, al = _translink_captures(before_pause)
-
-    # 1. Pre-pause captures still in local spool: recover without touching raw storage.
-    spool_root = tmp_path / "spool"
-    raw_empty = tmp_path / "raw-empty"
-    spool = RawSpool(spool_root, "translink", max_bytes=10 * 1024 * 1024, max_packed_hours=6)
     for endpoint, msg in (
         ("vehicle_positions", vp),
         ("trip_updates", tu),
         ("service_alerts", al),
     ):
-        capture(spool_root, endpoint, msg, before_pause, city="translink")
-        spool.record_poll(endpoint, datetime(2026, 12, 26, 10, 0, 0, tzinfo=UTC), "not_scheduled")
+        capture(tmp_path, endpoint, msg, before_pause, city="translink")
 
-    list_calls: list[str] = []
-
-    class TrackingRaw(LocalBronzeStorage):
-        def list_keys(self, prefix: str):
-            list_calls.append(prefix)
-            return super().list_keys(prefix)
-
-    publisher_spool = LivePublisher(
-        manifest, TrackingRaw("local", raw_empty), raw_spool=spool_root
-    )
-    snap_spool = publisher_spool.poll(restart_at)
-    assert list_calls == []
-    assert snap_spool.vehicle_positions is not None and len(snap_spool.vehicle_positions) == 1
-    assert snap_spool.trip_updates is not None and len(snap_spool.trip_updates) == 1
-    assert snap_spool.alerts is not None and len(snap_spool.alerts) == 1
-    for feed_doc in snap_spool.to_public_wire()["feeds"].values():
-        assert feed_doc["captured_at"] == before_pause.isoformat()
-        assert feed_doc["paused"] == expected_pause
-
-    # 2. Spool has only quiet polls, raw storage holds loose pre-pause captures.
-    spool_polls_only = tmp_path / "spool-polls-only"
-    raw_loose = tmp_path / "raw-loose"
-    spool2 = RawSpool(
-        spool_polls_only, "translink", max_bytes=10 * 1024 * 1024, max_packed_hours=6
-    )
-    for endpoint, msg in (
-        ("vehicle_positions", vp),
-        ("trip_updates", tu),
-        ("service_alerts", al),
-    ):
-        capture(raw_loose, endpoint, msg, before_pause, city="translink")
-        spool2.record_poll(endpoint, datetime(2026, 12, 26, 10, 0, 0, tzinfo=UTC), "not_scheduled")
-
-    publisher_loose = LivePublisher(
-        manifest, LocalBronzeStorage("local", raw_loose), raw_spool=spool_polls_only
-    )
-    snap_loose = publisher_loose.poll(restart_at)
-    assert snap_loose.vehicle_positions is not None and len(snap_loose.vehicle_positions) == 1
-    assert snap_loose.trip_updates is not None and len(snap_loose.trip_updates) == 1
-    assert snap_loose.feeds["vehicle_positions"].captured_at == before_pause.isoformat()
-    assert snap_loose.feeds["vehicle_positions"].paused is not None
-
-    # 3. Spool was pruned after shipping the 08:xx hour pack to raw storage.
-    raw_packed_root = tmp_path / "raw-packed"
-    raw_packed_root.mkdir()
-    raw_packed = LocalBronzeStorage("local", raw_packed_root)
-    shipped, failed = spool.flush(
-        raw_packed,
-        feed_kinds(manifest),
-        before=datetime(2026, 12, 26, 9, 5, 0, tzinfo=UTC),
-    )
-    assert len(shipped) == 3 and not failed
-    publisher_packed = LivePublisher(manifest, raw_packed, raw_spool=spool_polls_only)
-    snap_packed = publisher_packed.poll(restart_at)
-    assert snap_packed.vehicle_positions is not None and len(snap_packed.vehicle_positions) == 1
-    assert snap_packed.trip_updates is not None and len(snap_packed.trip_updates) == 1
-    assert snap_packed.alerts is not None and len(snap_packed.alerts) == 1
-    for feed_doc in snap_packed.to_public_wire()["feeds"].values():
-        assert feed_doc["captured_at"] == before_pause.isoformat()
-        assert feed_doc["paused"] == expected_pause
-
-    # 4. Neither spool nor storage has any capture: publish paused snapshot with no readings
-    # and do not re-list raw storage on subsequent ticks during the same pause.
-    empty_list_calls: list[str] = []
-
-    class EmptyTrackingRaw(LocalBronzeStorage):
-        def list_keys(self, prefix: str):
-            empty_list_calls.append(prefix)
-            return super().list_keys(prefix)
-
-    publisher_none = LivePublisher(
-        manifest, EmptyTrackingRaw("local", tmp_path / "raw-none"), raw_spool=spool_polls_only
-    )
+    publisher = LivePublisher(manifest, LocalBronzeStorage("local", tmp_path))
     target = MemoryPublicationTarget()
-    publication = LivePublication([TargetSpec(target)])
-    snap_none = publisher_none.poll(restart_at)
-    assert publication.publish(snap_none, restart_at).ok
-    live_doc = json.loads(target.objects["live/v2/translink.json"].body)
-    trips_doc = json.loads(target.objects["live/v2/translink/trips.json"].body)
-    assert live_doc["vehicle_positions"] is None
-    assert live_doc["alerts"] is None
-    for feed_doc in live_doc["feeds"].values():
-        assert feed_doc["captured_at"] is None
-        assert feed_doc["paused"] == expected_pause
-    assert trips_doc["feed"]["captured_at"] is None
-    assert trips_doc["feed"]["paused"] == expected_pause
-    assert trips_doc["ranges"] == {}
+    publication = LivePublication([TargetSpec(target, heartbeat_seconds=60)])
 
-    first_lists = len(empty_list_calls)
-    assert first_lists > 0
-    publisher_none.poll(restart_at + timedelta(seconds=60))
-    assert len(empty_list_calls) == first_lists
+    # Tick 1 (02:59:30 -07:00): starts inside the pause and reads the 08:xx captures
+    # before the schedule has loaded.
+    tick1 = datetime(2026, 12, 26, 9, 59, 30, tzinfo=UTC)
+    snap1 = publisher.poll(tick1)
+    assert publication.publish(snap1, tick1).ok
+    assert snap1.vehicle_positions is not None and len(snap1.vehicle_positions) == 1
+    assert snap1.trip_updates is not None and len(snap1.trip_updates) == 1
+    assert snap1.alerts is not None and len(snap1.alerts) == 1
+    live1 = json.loads(target.objects["live/v2/translink.json"].body)
+    trips1 = json.loads(target.objects["live/v2/translink/trips.json"].body)
+    for feed_doc in live1["feeds"].values():
+        assert feed_doc["captured_at"] == before_pause.isoformat()
+        assert feed_doc["paused"] == expected_pause
+        assert feed_doc["read_failed"] is False
+    assert trips1["feed"]["paused"] == expected_pause
+    assert trips1["feed"]["read_failed"] is False
+
+    # Schedule finishes loading and clears cached captures.
+    today = date(2026, 12, 26)
+    publisher.use_schedule(
+        {
+            today: DaySchedule(
+                tmp_path / "unused.sqlite",
+                {"T1": TripSpan("T1", "99", 0, 600, 0, None)},
+                route_types={"99": 3},
+            )
+        },
+        today,
+    )
+    assert publisher.captures == {}
+
+    # Ticks 2, 3 and 4 (03:00:10, 03:00:30 and 03:33:00 -07:00): past the 08:xx window so no
+    # captures remain; every tick publishes a valid paused snapshot and never an empty late one.
+    for tick in (
+        datetime(2026, 12, 26, 10, 0, 10, tzinfo=UTC),
+        datetime(2026, 12, 26, 10, 0, 30, tzinfo=UTC),
+        datetime(2026, 12, 26, 10, 33, 0, tzinfo=UTC),
+    ):
+        snap = publisher.poll(tick)
+        assert publication.publish(snap, tick).ok
+        assert snap.vehicle_positions is None
+        assert snap.trip_updates is None
+        assert snap.alerts is None
+        live_doc = json.loads(target.objects["live/v2/translink.json"].body)
+        trips_doc = json.loads(target.objects["live/v2/translink/trips.json"].body)
+        assert live_doc["vehicle_positions"] is None
+        assert live_doc["alerts"] is None
+        for feed_doc in live_doc["feeds"].values():
+            assert feed_doc["captured_at"] is None
+            assert feed_doc["paused"] == expected_pause
+            assert feed_doc["read_failed"] is False
+        assert trips_doc["feed"]["captured_at"] is None
+        assert trips_doc["feed"]["paused"] == expected_pause
+        assert trips_doc["feed"]["read_failed"] is False
+        assert trips_doc["ranges"] == {}
