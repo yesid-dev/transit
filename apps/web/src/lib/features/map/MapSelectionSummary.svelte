@@ -195,7 +195,7 @@
 		]}
 		{@const fallbackRouteName =
 			!terminals.length && detail.route.long && detail.route.long !== routePlate
-				? readName(detail.route.long, locale)
+				? stopDisplayName(readName(detail.route.long, locale))
 				: ''}
 		<RoutePlate code={routePlate} />
 		{#each terminals as terminal (terminal)}
