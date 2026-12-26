@@ -45,8 +45,9 @@
 				? liveStamp({
 						...presentation,
 						subject,
-						notResponding: presentation.ageLabel != null,
-						lateLabel: presentation.ageLabel,
+						notResponding: !presentation.paused && presentation.ageLabel != null,
+						lateLabel: presentation.paused ? null : presentation.ageLabel,
+						pausedLabel: presentation.paused ? presentation.ageLabel : null,
 					})
 				: null,
 	);
@@ -74,7 +75,7 @@
 		data-age-seconds={live.ageSeconds ?? undefined}
 	>
 		<StatusDot
-			color={live.state === 'unknown'
+			color={live.state === 'unknown' || live.state === 'paused'
 				? 'unknown'
 				: live.state === 'current' && !presentation?.degraded
 					? 'green'

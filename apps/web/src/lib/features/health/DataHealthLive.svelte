@@ -7,6 +7,7 @@
 	import type { CityId } from '#lib/schemas/types.ts';
 	import type { CaptureSnapshot } from '#lib/live/captureSnapshot.ts';
 	import LiveCapture from '#lib/live/LiveCapture.svelte';
+	import { liveStamp, stampText } from '#lib/live/stamp.ts';
 	import {
 		alertsNotPublished,
 		officialAlertsLabel,
@@ -157,36 +158,56 @@
 				{@const {
 					rows: feedRows,
 					freshCount,
+					pausedCount,
+					paused,
 					lateNames,
 					lastCapture,
 				} = readDataHealthFeeds(snapshot, now, locale)}
 				{@const schedule = snapshot?.schedule}
+				{@const allPaused = Boolean(
+					paused && feedRows.length > 0 && pausedCount === feedRows.length,
+				)}
 				{@const late = lateNames.join(', ')}
-				{@const stamp = snapshot
-					? tickingLiveStamp(new Date(snapshot.published_at), locale, { now })
-					: undefined}
+				{@const stamp =
+					allPaused && paused
+						? {
+								kind: 'live' as const,
+								label: stampText(
+									liveStamp({ ageSeconds: null, pausedLabel: paused.short }),
+									locale,
+									undefined,
+								),
+								late: false,
+							}
+						: snapshot
+							? tickingLiveStamp(new Date(snapshot.published_at), locale, { now })
+							: undefined}
 				<RecordGroup>
 					<ScreenTitle title={t('Data health', 'Santé des données')} subtitle={subject} />
 					<div data-slot="screen-answer">
 						<RecordAnswer
 							{locale}
-							value={feedRows.length
-								? recordRatio(freshCount, String(feedRows.length), locale)
-								: null}
-							state={feedRows.length ? undefined : 'no_live_data'}
-							sentence={feedRows.length
-								? late
-									? t(
-											`live feeds are fresh. Late: ${late}.`,
-											`${singularCount(freshCount, locale) ? 'flux en direct est à jour' : 'flux en direct sont à jour'}. En retard\u00a0: ${late}.`,
-										)
-									: t(
-											'live feeds are fresh.',
-											singularCount(freshCount, locale)
-												? 'flux en direct est à jour.'
-												: 'flux en direct sont à jour.',
-										)
-								: labels.no_live_data}
+							value={allPaused
+								? null
+								: feedRows.length
+									? recordRatio(freshCount, String(feedRows.length), locale)
+									: null}
+							state={allPaused ? undefined : feedRows.length ? undefined : 'no_live_data'}
+							sentence={allPaused && paused
+								? paused.message
+								: feedRows.length
+									? late
+										? t(
+												`live feeds are fresh. Late: ${late}.`,
+												`${singularCount(freshCount, locale) ? 'flux en direct est à jour' : 'flux en direct sont à jour'}. En retard\u00a0: ${late}.`,
+											)
+										: t(
+												'live feeds are fresh.',
+												singularCount(freshCount, locale)
+													? 'flux en direct est à jour.'
+													: 'flux en direct sont à jour.',
+											)
+									: labels.no_live_data}
 							time={stamp}
 						/>
 					</div>

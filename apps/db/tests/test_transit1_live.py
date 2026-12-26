@@ -1013,3 +1013,57 @@ def test_vehicles_resolve_route_id_and_route_type_from_schedule_when_raw_route_i
     assert rows[0].trip_id == "trip-bus"
     assert rows[0].route_id == "301"
     assert rows[0].route_type == 3
+
+
+def test_live_publisher_writes_local_offset_pause_window_during_quiet_hours(tmp_path):
+    """During a declared quiet_hours pause, every feed carries the local-offset pause window."""
+    from transit_ops.providers.declaration import QuietHours
+
+    manifest = declaration_for("translink")
+    publisher = LivePublisher(manifest, LocalBronzeStorage("local", tmp_path))
+    target = MemoryPublicationTarget()
+    publication = LivePublication([TargetSpec(target)])
+
+    # 2026-12-26 02:14 Vancouver time (BC stays at UTC-7 all year -> 09:14 UTC).
+    during = datetime(2026, 12, 26, 9, 14, 0, tzinfo=UTC)
+    paused_snapshot = publisher.poll(during)
+    expected = {
+        "from": "2026-12-26T02:00:00-07:00",
+        "until": "2026-12-26T04:00:00-07:00",
+    }
+    assert publication.publish(paused_snapshot, during).ok
+    live_doc = json.loads(target.objects["live/v2/translink.json"].body)
+    trips_doc = json.loads(target.objects["live/v2/translink/trips.json"].body)
+    for feed_doc in live_doc["feeds"].values():
+        assert feed_doc["paused"] == expected
+    assert trips_doc["feed"]["paused"] == expected
+
+    # Right when the pause ends (04:00 Vancouver time -> 11:00 UTC), paused is omitted.
+    resumed = datetime(2026, 12, 26, 11, 0, 0, tzinfo=UTC)
+    resumed_snapshot = publisher.poll(resumed)
+    for feed_doc in resumed_snapshot.to_public_wire()["feeds"].values():
+        assert "paused" not in feed_doc
+
+    # Wrap-past-midnight quiet_hours (23:00 to 05:00) resolves start on the prior local day.
+    wrapping = manifest.model_copy(
+        update={"quiet_hours": QuietHours(start_local="23:00", end_local="05:00")}
+    )
+    wrap_publisher = LivePublisher(wrapping, LocalBronzeStorage("local", tmp_path))
+    after_midnight = datetime(2026, 12, 26, 8, 30, 0, tzinfo=UTC)  # 01:30 -07:00
+    wrap_doc = wrap_publisher.poll(after_midnight).to_public_wire()
+    assert wrap_doc["feeds"]["vehicle_positions"]["paused"] == {
+        "from": "2026-12-25T23:00:00-07:00",
+        "until": "2026-12-26T05:00:00-07:00",
+    }
+
+    # Slower quiet_hours (with interval_seconds set) is not a pause.
+    slower = manifest.model_copy(
+        update={
+            "quiet_hours": QuietHours(
+                start_local="02:00", end_local="04:00", interval_seconds=300
+            )
+        }
+    )
+    slower_publisher = LivePublisher(slower, LocalBronzeStorage("local", tmp_path))
+    slower_doc = slower_publisher.poll(during).to_public_wire()
+    assert "paused" not in slower_doc["feeds"]["vehicle_positions"]

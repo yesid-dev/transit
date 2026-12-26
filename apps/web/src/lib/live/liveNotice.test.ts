@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { healthFrom } from './__fixtures__/feedHealth.ts';
 import type { CaptureFeed, CaptureSnapshot } from './captureSnapshot.ts';
-import { CAPTURE_PAGE_FAMILIES, capturePageHealth, lateNotice } from './liveNotice.ts';
+import { CAPTURE_PAGE_FAMILIES, capturePageHealth, lateNotice, pauseNotice } from './liveNotice.ts';
 
 const NOW = Date.parse('2026-06-21T12:00:00Z');
 const ago = (seconds: number) => new Date(NOW - seconds * 1000).toISOString();
@@ -378,5 +378,36 @@ describe('the Live notice says whose gap late data is', () => {
 		const text = words.join(' ');
 		expect(text).not.toMatch(/[\u{2014}\u{2013}!]/u);
 		expect(text).not.toMatch(/\b(?:bus|feed family|capture|poll|endpoint)\b/iu);
+	});
+
+	it('formats planned pause notices from server-written local ISO timestamps in English and French', () => {
+		const overnight = healthFrom({
+			state: 'paused',
+			pause: { from: '2026-12-26T02:00:00-07:00', until: '2026-12-26T04:00:00-07:00' },
+		});
+		expect(pauseNotice([overnight], 'en')).toMatchObject({
+			message: 'Live data for this network pauses from 2 to 4 a.m. It resumes at 4 a.m.',
+			short: 'paused until 4 a.m.',
+		});
+		expect(pauseNotice([overnight], 'fr')).toMatchObject({
+			message:
+				'Les données en direct de ce réseau font une pause de 2\u00a0h à 4\u00a0h. Elles reprennent à 4\u00a0h.',
+			short: 'en pause jusqu’à 4\u00a0h',
+		});
+
+		const wrapping = healthFrom({
+			state: 'paused',
+			pause: { from: '2026-12-25T23:30:00-07:00', until: '2026-12-26T04:15:00-07:00' },
+		});
+		expect(pauseNotice([wrapping], 'en')).toMatchObject({
+			message:
+				'Live data for this network pauses from 11:30 p.m. to 4:15 a.m. It resumes at 4:15 a.m.',
+			short: 'paused until 4:15 a.m.',
+		});
+		expect(pauseNotice([wrapping], 'fr')).toMatchObject({
+			message:
+				'Les données en direct de ce réseau font une pause de 23\u00a0h\u00a030 à 4\u00a0h\u00a015. Elles reprennent à 4\u00a0h\u00a015.',
+			short: 'en pause jusqu’à 4\u00a0h\u00a015',
+		});
 	});
 });

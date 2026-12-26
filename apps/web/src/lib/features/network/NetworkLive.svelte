@@ -13,7 +13,8 @@
 	import LiveCapture from '#lib/live/LiveCapture.svelte';
 	import type { CaptureSnapshot } from '#lib/live/captureSnapshot.ts';
 	import { feedAge, type FeedHealth } from '#lib/live/feedHealth.ts';
-	import { capturePageHealth, lateNotice } from '#lib/live/liveNotice.ts';
+	import { capturePageHealth, lateNotice, pauseNotice } from '#lib/live/liveNotice.ts';
+	import { liveStamp, stampText } from '#lib/live/stamp.ts';
 	import { page } from '$app/state';
 	import { frameLink } from '#lib/site/frameRoutes.ts';
 	import {
@@ -142,7 +143,10 @@
 		const health = capturePageHealth('network', { snapshot }, now);
 		const healthAge = feedAge(health[0]);
 		const captureAge = healthAge?.seconds ?? null;
-		const late = lateNotice(health, { agency, locale, shown: false, countNoData: false });
+		const paused = pauseNotice(health, locale);
+		const late = paused
+			? null
+			: lateNotice(health, { agency, locale, shown: false, countNoData: false });
 		const live = reading(snapshot, health[0], now);
 		const silentTrips = selectSilentTripRows(
 			live,
@@ -169,13 +173,22 @@
 					};
 				})
 			: [];
-		const stamp =
-			live && healthAge?.timestamp
+		const stamp = paused
+			? {
+					kind: 'live' as const,
+					label: stampText(
+						liveStamp({ ageSeconds: null, pausedLabel: paused.short }),
+						locale,
+						undefined,
+					),
+					late: false,
+				}
+			: live && healthAge?.timestamp
 				? tickingLiveStamp(new Date(healthAge.timestamp), locale, { now })
 				: live
 					? { kind: 'live' as const, label: liveStampAge(null, locale) }
 					: undefined;
-		return { snapshot, live, late, captureAge, silentTrips, bands, stamp };
+		return { snapshot, live, paused, late, captureAge, silentTrips, bands, stamp };
 	}
 	type LiveView = ReturnType<typeof liveView>;
 </script>
@@ -232,10 +245,18 @@
 					<RecordAnswer
 						{locale}
 						value={live ? (trips ?? tally(live.vehicles_in_service, locale)) : null}
-						state={live ? undefined : view.late ? 'not_reporting' : 'no_live_data'}
+						state={live
+							? undefined
+							: view.paused
+								? undefined
+								: view.late
+									? 'not_reporting'
+									: 'no_live_data'}
 						sentence={live
 							? liveAnswer(live.vehicles_in_service, scheduled, confirmed)
-							: (view.late?.message ?? t('No live data', 'Aucune donnée en direct'))}
+							: (view.paused?.message ??
+								view.late?.message ??
+								t('No live data', 'Aucune donnée en direct'))}
 						time={stamp}
 					/>
 				{:else}
@@ -288,6 +309,8 @@
 							</dl>
 						{/if}
 					</div>
+				{:else if view?.paused}
+					<p>{view.paused.message}</p>
 				{:else if view}
 					<StateMark state="no_live_data" {locale} />
 				{:else}
@@ -326,6 +349,8 @@
 							line: (row) => rowSentence([departureAt(row.departure, locale), row.heading], locale),
 						}}
 					/>
+				{:else if view?.paused}
+					<p>{view.paused.message}</p>
 				{:else if view}
 					{#if silentCount != null}<p>{countedUnit(silentCount, 'trip', locale)}</p>{/if}
 					{#if view.silentTrips == null && silentCount !== 0}

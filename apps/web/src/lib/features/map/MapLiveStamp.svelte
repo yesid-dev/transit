@@ -20,7 +20,12 @@
 	let { stamp, locale, timeZone, wide, latestReportLabel }: Props = $props();
 
 	const liveTime = $derived(
-		liveStamp({ ...stamp, notResponding: stamp.ageLabel != null, lateLabel: stamp.ageLabel }),
+		liveStamp({
+			...stamp,
+			notResponding: !stamp.paused && stamp.ageLabel != null,
+			lateLabel: stamp.paused ? null : stamp.ageLabel,
+			pausedLabel: stamp.paused ? stamp.ageLabel : null,
+		}),
 	);
 	const liveStampLabel = $derived(stampText(liveTime, locale, timeZone));
 	const liveStampProps = $derived(
@@ -90,7 +95,10 @@
 			data-late={stamp.isStale}
 			datetime={liveTime.generatedUtc ?? undefined}
 		>
-			<StatusDot color={stamp.isStale ? 'caution' : 'green'} aria-hidden="true" />
+			<StatusDot
+				color={stamp.isStale ? 'caution' : stamp.paused ? 'unknown' : 'green'}
+				aria-hidden="true"
+			/>
 			<span class="map-stamp-label">{desktopStampText}</span>
 		</time>
 	{:else}

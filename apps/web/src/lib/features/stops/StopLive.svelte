@@ -13,7 +13,8 @@
 		StopId,
 	} from '#lib/live/captureSnapshot.ts';
 	import { feedAge } from '#lib/live/feedHealth.ts';
-	import { capturePageHealth, lateNotice } from '#lib/live/liveNotice.ts';
+	import { capturePageHealth, lateNotice, pauseNotice } from '#lib/live/liveNotice.ts';
+	import { liveStamp, stampText } from '#lib/live/stamp.ts';
 	import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 	import { frameLink } from '#lib/site/frameRoutes.ts';
 	import {
@@ -142,47 +143,63 @@
 	now: number,
 	waiting = false,
 )}
-	{@const health = capturePageHealth('stop', { tripFeed: report?.feed ?? null }, now)}
+	{@const health = capturePageHealth('stop', { snapshot, tripFeed: report?.feed ?? null }, now)}
 	{@const feed = health[0].state}
 	{@const healthAge = feedAge(health[0])}
 	{@const age = healthAge?.seconds ?? null}
-	{@const late = tripUpdatesPublished
-		? lateNotice(health, { agency, locale, shown: false, countNoData: false })
-		: null}
+	{@const paused = tripUpdatesPublished ? pauseNotice(health, locale) : null}
+	{@const late =
+		tripUpdatesPublished && !paused
+			? lateNotice(health, { agency, locale, shown: false, countNoData: false })
+			: null}
 	{@const readings =
 		report && feed === 'live' ? stopLiveReadings(report, id, now, directions) : null}
 	<!-- With no prediction to list, one sentence says why, on the answer and on the card below. A
 	     live feed with nothing predicted is not "no live data". -->
 	{@const emptyState = !tripUpdatesPublished
 		? 'not_tracked'
-		: late
-			? 'not_reporting'
-			: scheduleOnly || !readings
-				? 'no_live_data'
-				: undefined}
+		: paused
+			? undefined
+			: late
+				? 'not_reporting'
+				: scheduleOnly || !readings
+					? 'no_live_data'
+					: undefined}
 	{@const emptySentence = scheduleOnly
 		? onlyTimetableForStopLines(agency, locale)
 		: !tripUpdatesPublished
 			? livePredictionsNotPublished(agency, locale)
-			: late
-				? late.message
-				: readings
-					? t('No vehicle is predicted now.', 'Aucun véhicule n’est annoncé en ce moment.')
-					: t(
-							'Live predictions for this stop are temporarily unavailable.',
-							'Les prévisions en direct pour cet arrêt sont temporairement indisponibles.',
-						)}
+			: paused
+				? paused.message
+				: late
+					? late.message
+					: readings
+						? t('No vehicle is predicted now.', 'Aucun véhicule n’est annoncé en ce moment.')
+						: t(
+								'Live predictions for this stop are temporarily unavailable.',
+								'Les prévisions en direct pour cet arrêt sont temporairement indisponibles.',
+							)}
 	{@const stamp = !tripUpdatesPublished
 		? undefined
-		: healthAge?.timestamp != null
-			? tickingLiveStamp(new Date(healthAge.timestamp), locale, {
-					now,
-					late: feed !== 'live',
-					label: feed !== 'live' ? liveStampAge(age, locale, 'behind') : undefined,
-				})
-			: late
-				? { kind: 'live' as const, late: true, label: liveStampAge(null, locale, 'behind') }
-				: undefined}
+		: paused
+			? {
+					kind: 'live' as const,
+					label: stampText(
+						liveStamp({ ageSeconds: null, pausedLabel: paused.short }),
+						locale,
+						undefined,
+					),
+					late: false,
+				}
+			: healthAge?.timestamp != null
+				? tickingLiveStamp(new Date(healthAge.timestamp), locale, {
+						now,
+						late: feed !== 'live',
+						label: feed !== 'live' ? liveStampAge(age, locale, 'behind') : undefined,
+					})
+				: late
+					? { kind: 'live' as const, late: true, label: liveStampAge(null, locale, 'behind') }
+					: undefined}
 	<RecordGroup class="gap-[var(--space-card-gap)]">
 		<div data-screen-intro>{@render heading()}</div>
 		<div id="stop-detail-departures" class="stop-live-answer" data-slot="screen-answer">

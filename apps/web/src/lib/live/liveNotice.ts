@@ -1,17 +1,28 @@
 import type { Locale } from '#lib/i18n/index.ts';
 import type { AgencyName } from '#lib/site/format/agency.ts';
-import { liveDataLate, liveDataLateShort } from '#lib/site/format/gaps.ts';
+import {
+	liveDataLate,
+	liveDataLateShort,
+	liveDataPaused,
+	liveDataPausedShort,
+} from '#lib/site/format/gaps.ts';
 import { formatRelativeSeconds } from '#lib/utils/time.ts';
 import {
 	captureFeedHealth,
 	feedAge,
 	feedGap,
 	feedIsStale,
+	feedPause,
 	feedRetained,
 	type FeedGap,
 	type FeedHealth,
 } from './feedHealth.ts';
-import { captureFamily, type CaptureFamily, type CaptureSnapshot } from './captureSnapshot.ts';
+import {
+	captureFamily,
+	type CaptureFamily,
+	type CaptureFeedPause,
+	type CaptureSnapshot,
+} from './captureSnapshot.ts';
 
 /**
  * The Live notice a page speaks when its data is late: one message, chosen from the feed health
@@ -27,6 +38,32 @@ export interface LateNotice {
 	readonly message: string;
 	/** A few words for a stamp that replaces its age; names the agency when the gap is its own. */
 	readonly short: string;
+}
+
+/** The Live notice a page speaks during a declared quiet-hours pause. */
+export interface PauseNotice {
+	readonly pause: CaptureFeedPause;
+	readonly message: string;
+	readonly short: string;
+}
+
+/**
+ * The planned pause notice when the families a page shows are in a declared pause (and none is
+ * actively live), or null otherwise.
+ */
+export function pauseNotice(families: readonly FeedHealth[], locale: Locale): PauseNotice | null {
+	if (families.some((health) => health.state === 'live')) return null;
+	for (const health of families) {
+		const pause = feedPause(health);
+		if (pause) {
+			return {
+				pause,
+				message: liveDataPaused(pause, locale),
+				short: liveDataPausedShort(pause, locale),
+			};
+		}
+	}
+	return null;
 }
 
 export interface LateNoticeContext {
@@ -101,7 +138,10 @@ export function capturePageHealth(
 ): [FeedHealth, ...FeedHealth[]] {
 	const health = (family: CaptureFamily) =>
 		family === 'trip_updates' && sources.tripFeed !== undefined
-			? captureFeedHealth(sources.tripFeed ?? undefined, now)
+			? captureFeedHealth(
+					sources.tripFeed ?? captureFamily(sources.snapshot ?? null, 'trip_updates'),
+					now,
+				)
 			: captureFeedHealth(captureFamily(sources.snapshot ?? null, family), now, {
 					publishedAt: sources.snapshot?.published_at,
 				});

@@ -7,7 +7,14 @@ import {
 	feedRetained,
 	type FeedHealth,
 } from '#lib/live/feedHealth.ts';
-import { captureAge, captureCadence, captureFacts, healthFeedName } from '#lib/site/presenter.ts';
+import { pauseNotice, type PauseNotice } from '#lib/live/liveNotice.ts';
+import {
+	captureAge,
+	captureCadence,
+	captureFacts,
+	healthFeedName,
+	liveDataPausedStatus,
+} from '#lib/site/presenter.ts';
 import { formatRelativeSeconds } from '#lib/utils/time.ts';
 import { choose } from '../record/recordText.ts';
 import { PRODUCT_NAME } from '#lib/site/deployment.ts';
@@ -24,6 +31,8 @@ export interface DataHealthFeedRow {
 export interface DataHealthReading {
 	readonly rows: DataHealthFeedRow[];
 	readonly freshCount: number;
+	readonly pausedCount: number;
+	readonly paused: PauseNotice | null;
 	readonly lateNames: string[];
 	readonly lastCapture: string | null;
 }
@@ -33,6 +42,8 @@ function feedStateLabel(health: FeedHealth, locale: Locale): string {
 	switch (health.state) {
 		case 'live':
 			return t('Fresh', 'À jour');
+		case 'paused':
+			return liveDataPausedStatus(health.pause, locale);
 		case 'stale': {
 			const age = feedAge(health);
 			if (!age) return t('Update time unknown', 'Heure de mise à jour inconnue');
@@ -85,6 +96,7 @@ export function readDataHealthFeeds(
 			.flatMap((entry) => entry.capturedAt ?? [])
 			.sort((left, right) => Date.parse(left) - Date.parse(right))
 			.at(-1) ?? null;
+	const healthList = entries.map(({ health }) => health);
 	return {
 		rows: entries.map(({ id, name, age, cadence, health }) => ({
 			id: 'feed:' + id,
@@ -100,6 +112,8 @@ export function readDataHealthFeeds(
 			),
 		})),
 		freshCount: entries.filter(({ health }) => health.state === 'live').length,
+		pausedCount: entries.filter(({ health }) => health.state === 'paused').length,
+		paused: pauseNotice(healthList, locale),
 		lateNames: entries
 			.filter(
 				({ health }) => feedRetained(health) && feedIsStale(health) && feedAge(health) != null,

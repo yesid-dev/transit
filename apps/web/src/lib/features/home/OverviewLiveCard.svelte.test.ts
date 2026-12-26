@@ -189,7 +189,7 @@ it.each([
 				link: (path) => path,
 			},
 		});
-		expect(document.querySelector('[data-slot="stamp"]')).toHaveTextContent(expectedStamp);
+		expect(document.querySelector('[data-slot="stamp"]')?.textContent?.trim()).toBe(expectedStamp);
 		expect(screen.getByText(expectedNotice, { collapseWhitespace: false })).toBeVisible();
 	},
 );
@@ -257,7 +257,8 @@ it.each(['source-unreadable', 'unknown', 'transit'] as const)(
 				onNetwork,
 			},
 		});
-		expect(screen.getByText(overviewCopy.en.reporting)).toBeVisible();
+		expect(screen.queryByText(overviewCopy.en.reporting)).toBeNull();
+		expect(screen.getByText(overviewCopy.en.reportingLast)).toBeVisible();
 		expect(onNetwork.mock.calls).toEqual([[null]]);
 	},
 );
@@ -287,3 +288,64 @@ it('shares its reading with the page and keeps only the notices link in its foot
 	const { container } = render(OverviewLiveCard, { props: { ...props, alertsAvailable: false } });
 	expect(container.querySelector('footer')).toBeNull();
 });
+
+it.each([
+	[
+		'en',
+		'Live · paused until 4 a.m.',
+		'Live data for this network pauses from 2 to 4 a.m. It resumes at 4 a.m.',
+		'Paused until 4 a.m.',
+	],
+	[
+		'fr',
+		'En direct · en pause jusqu’à 4\u00a0h',
+		'Les données en direct de ce réseau font une pause de 2\u00a0h à 4\u00a0h. Elles reprennent à 4\u00a0h.',
+		'En pause jusqu’à 4\u00a0h',
+	],
+] as const)(
+	'shows the planned night pause without counting stale vehicles on Overview (%s)',
+	(locale, expectedStamp, expectedMessage, expectedAlertStatus) => {
+		const pause = {
+			from: '2026-12-26T02:00:00-07:00',
+			until: '2026-12-26T04:00:00-07:00',
+		};
+		const pausedHealth = healthFrom({ state: 'paused', ageSeconds: 840, pause });
+		createLiveStore.mockReturnValue({
+			start: vi.fn(),
+			stop: vi.fn(),
+			familyStates: {
+				network: { phase: 'ready', health: pausedHealth },
+				alerts: { phase: 'ready', health: pausedHealth },
+			},
+			alerts: { alerts: [{ id: 'a1' }] },
+			network: {
+				generated_utc: generated,
+				vehicles_in_service: 81,
+				status_dist: { early: 10, on_time: 50, late: 21, unknown: 0 },
+				non_responding: 5,
+				scheduled_now: 90,
+				late_lines: [{ id: '99', late: 4, total: 10 }],
+			},
+		});
+		const onNetwork = vi.fn();
+		render(OverviewLiveCard, {
+			props: {
+				locale,
+				manifest,
+				alertsAvailable: true,
+				operator: 'TransLink',
+				link: (path) => path,
+				onNetwork,
+			},
+		});
+		expect(document.querySelector('[data-slot="stamp"]')?.textContent?.trim()).toBe(expectedStamp);
+		expect(screen.getByText(expectedMessage, { collapseWhitespace: false })).toBeVisible();
+		expect(screen.getByText(expectedAlertStatus, { collapseWhitespace: false })).toBeVisible();
+		expect(document.body.textContent).not.toContain('81');
+		expect(document.body.textContent).not.toMatch(/reporting now|transmettent leur position/iu);
+		expect(document.body.textContent).not.toMatch(
+			/Live data is late|Les données en direct sont en retard/iu,
+		);
+		expect(onNetwork).toHaveBeenLastCalledWith(null);
+	},
+);

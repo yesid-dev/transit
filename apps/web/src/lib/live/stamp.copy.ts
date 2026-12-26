@@ -1,4 +1,4 @@
-export type LiveState = 'current' | 'behind' | 'not-responding' | 'unknown';
+export type LiveState = 'current' | 'behind' | 'not-responding' | 'paused' | 'unknown';
 
 export const stampCopy = {
 	en: {
@@ -9,13 +9,23 @@ export const stampCopy = {
 			paused = false,
 			late?: string | null,
 		) =>
-			(paused ? 'Paused' : subject === 'alerts' ? 'Live notices' : 'Live') +
+			(state === 'paused'
+				? subject === 'alerts'
+					? 'Live notices'
+					: 'Live'
+				: paused
+					? 'Paused'
+					: subject === 'alerts'
+						? 'Live notices'
+						: 'Live') +
 			' · ' +
-			(state === 'not-responding'
-				? (late ?? 'not responding')
-				: state === 'unknown'
-					? 'update time unknown'
-					: 'updated ' + age + (state === 'behind' ? ' · not current' : '')),
+			(state === 'paused'
+				? (late ?? 'paused')
+				: state === 'not-responding'
+					? (late ?? 'not responding')
+					: state === 'unknown'
+						? 'update time unknown'
+						: 'updated ' + age + (state === 'behind' ? ' · not current' : '')),
 		record: (date: string | null, published: string | null, scope: 'window' | 'day') =>
 			[
 				'Record',
@@ -39,13 +49,23 @@ export const stampCopy = {
 			paused = false,
 			late?: string | null,
 		) =>
-			(paused ? 'En pause' : subject === 'alerts' ? 'Avis en direct' : 'En direct') +
+			(state === 'paused'
+				? subject === 'alerts'
+					? 'Avis en direct'
+					: 'En direct'
+				: paused
+					? 'En pause'
+					: subject === 'alerts'
+						? 'Avis en direct'
+						: 'En direct') +
 			' · ' +
-			(state === 'not-responding'
-				? (late ?? 'ne répond pas')
-				: state === 'unknown'
-					? 'heure de mise à jour inconnue'
-					: 'mis à jour ' + age + (state === 'behind' ? ' · pas à jour' : '')),
+			(state === 'paused'
+				? (late ?? 'en pause')
+				: state === 'not-responding'
+					? (late ?? 'ne répond pas')
+					: state === 'unknown'
+						? 'heure de mise à jour inconnue'
+						: 'mis à jour ' + age + (state === 'behind' ? ' · pas à jour' : '')),
 		record: (date: string | null, published: string | null, scope: 'window' | 'day') =>
 			[
 				'Bilan',

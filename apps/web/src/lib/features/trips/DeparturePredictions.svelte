@@ -2,6 +2,7 @@
 	import { untrack } from 'svelte';
 	import type { Locale } from '#lib/i18n/index.ts';
 	import { liveAbsenceReason } from '#lib/site/absence.ts';
+	import { pauseNotice } from '#lib/live/liveNotice.ts';
 	import { getV1Context } from '#lib/live/boot.ts';
 	import { createLiveResource } from '#lib/live/resource.ts';
 	import LiveTripPredictions from './LiveTripPredictions.svelte';
@@ -18,9 +19,14 @@
 		'trips',
 		untrack(() => ({ kind: 'trip', id })),
 	);
+	const paused = $derived(pauseNotice([live.familyStates.trips.health], locale));
 </script>
 
-{#if resource.data}
+{#if paused}
+	<RecordCard title={tripCopy[locale].reportedPredictions}>
+		<p>{paused.message}</p>
+	</RecordCard>
+{:else if resource.data}
 	<LiveTripPredictions
 		{id}
 		report={resource.data}

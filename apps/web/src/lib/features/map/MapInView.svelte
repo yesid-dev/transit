@@ -31,6 +31,7 @@
 		liveViewHref,
 		detail,
 		modeNotice,
+		pauseNotice,
 		limit = $bindable(12),
 	}: {
 		view: MapReportView;
@@ -45,6 +46,8 @@
 		detail?: Snippet;
 		/** The agency publishes no real-time data for the chosen vehicle type: no count, no list. */
 		modeNotice?: { short: string; long: string };
+		/** Live data for this network is inside a planned nightly pause. */
+		pauseNotice?: { readonly message: string } | null;
 		limit?: number;
 	} = $props();
 	const PAGE_SIZE = 12;
@@ -82,6 +85,12 @@
 
 {#if modeNotice}
 	<LiveModeNotice notice={modeNotice} presentation="frameless" />
+	{@render detail?.()}
+{:else if pauseNotice}
+	<p role="status" class="text-sm text-muted-foreground" data-slot="map-live-paused">
+		{pauseNotice.message}
+	</p>
+	{@render stamp?.()}
 	{@render detail?.()}
 {:else}
 	{@render liveList()}

@@ -54,7 +54,8 @@
 	import { liveReader } from '#lib/live/adapter/index.ts';
 	import { createLiveStore } from '#lib/live/store.svelte.ts';
 	import { feedAge, feedIsStale } from '#lib/live/feedHealth.ts';
-	import { lateNotice } from '#lib/live/liveNotice.ts';
+	import { lateNotice, pauseNotice } from '#lib/live/liveNotice.ts';
+	import { liveStamp, stampText } from '#lib/live/stamp.ts';
 	import { getRoute } from '#lib/providers/repositories/static.ts';
 	import { getV1Runtime } from '#lib/live/runtime.ts';
 	import type { RouteFile, Vehicle } from '#lib/schemas/index.ts';
@@ -164,8 +165,9 @@
 	const { clock } = getV1Runtime();
 	const health = $derived(live?.familyStates.vehicles.health);
 	const healthStale = $derived(!!health && feedIsStale(health));
+	const paused = $derived(health ? pauseNotice([health], locale) : null);
 	const late = $derived(
-		health ? lateNotice([health], { agency, locale, countNoData: false }) : null,
+		health && !paused ? lateNotice([health], { agency, locale, countNoData: false }) : null,
 	);
 	const cutoff = manifest ? liveTimingFor(manifest).staleCutoffS : undefined;
 	// Hold the reporting fleet as it was at capture time while the feed is late.
@@ -173,7 +175,7 @@
 		healthStale && live?.vehicles ? Date.parse(live.vehicles.generated_utc) : clock.serverNow,
 	);
 	const reporting = $derived(
-		cutoff === undefined
+		cutoff === undefined || paused
 			? []
 			: (live?.vehicles?.vehicles ?? []).filter(
 					(vehicle) =>
@@ -182,9 +184,19 @@
 				),
 	);
 	const reportStamp = $derived(
-		live?.vehicles?.generated_utc
-			? tickingLiveStamp(new Date(live.vehicles.generated_utc), locale, { late: healthStale })
-			: undefined,
+		paused
+			? {
+					kind: 'live' as const,
+					label: stampText(
+						liveStamp({ ageSeconds: null, pausedLabel: paused.short }),
+						locale,
+						undefined,
+					),
+					late: false,
+				}
+			: live?.vehicles?.generated_utc
+				? tickingLiveStamp(new Date(live.vehicles.generated_utc), locale, { late: healthStale })
+				: undefined,
 	);
 	const stamp = $derived(liveMode ? reportStamp : recordStampProps);
 	onMount(() => {
@@ -619,18 +631,20 @@
 				listing
 				{locale}
 				time={stamp}
-				value={live?.vehicles ? tally(reporting.length, locale) : null}
+				value={paused ? null : live?.vehicles ? tally(reporting.length, locale) : null}
 				size="md"
-				sentence={live?.vehicles
-					? late
-						? fleetLateSentence(reporting.length, late, locale)
-						: singularCount(reporting.length, locale)
-							? about.reportingOne
-							: about.reporting
-					: t(
-							'Current vehicle activity is unavailable.',
-							'L’activité actuelle des véhicules est indisponible.',
-						)}
+				sentence={paused
+					? paused.message
+					: live?.vehicles
+						? late
+							? fleetLateSentence(reporting.length, late, locale)
+							: singularCount(reporting.length, locale)
+								? about.reportingOne
+								: about.reporting
+						: t(
+								'Current vehicle activity is unavailable.',
+								'L’activité actuelle des véhicules est indisponible.',
+							)}
 				{actions}
 			/>
 		</FleetLiveAnswer>
@@ -676,7 +690,7 @@
 {/snippet}
 
 {#snippet summary()}
-	{#if !(liveMode && modeNotice) && (waitingForRows || hasListing)}
+	{#if !(liveMode && (modeNotice || paused)) && (waitingForRows || hasListing)}
 		<div class="fleet-summary" data-slot="fleet-summary">
 			{#if waitingForRows}
 				<Skeleton class="h-3 w-64 max-w-full" />
@@ -758,6 +772,8 @@
 						shape={rowShape}
 						busy={!liveMode && outcome.kind === 'busy'}
 					/>{/key}
+			{:else if liveMode && paused}
+				<p role="status">{paused.message}</p>
 			{:else if liveMode && !live?.vehicles}
 				<p role="status">
 					{t(

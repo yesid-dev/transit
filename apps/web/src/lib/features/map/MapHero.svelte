@@ -739,6 +739,7 @@
 				bind:limit={liveListLimit}
 				liveViewHref={hero.reportState.liveViewHref}
 				modeNotice={hero.liveModeNotice}
+				pauseNotice={hero.reportState.vehiclesPaused}
 			/>
 		{/if}
 	</div>

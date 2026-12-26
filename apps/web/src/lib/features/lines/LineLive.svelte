@@ -18,7 +18,8 @@
 		type LineId,
 	} from '#lib/live/captureSnapshot.ts';
 	import { feedAge } from '#lib/live/feedHealth.ts';
-	import { capturePageHealth, lateNotice } from '#lib/live/liveNotice.ts';
+	import { capturePageHealth, lateNotice, pauseNotice } from '#lib/live/liveNotice.ts';
+	import { liveStamp, stampText } from '#lib/live/stamp.ts';
 	import { frameLink } from '#lib/site/frameRoutes.ts';
 	import { page } from '$app/state';
 	import {
@@ -212,7 +213,10 @@
 	{@const health = capturePageHealth('line', { snapshot }, now)}
 	{@const healthAge = feedAge(health[0])}
 	{@const age = healthAge?.seconds ?? null}
-	{@const late = lateNotice(health, { agency, locale, shown: false, countNoData: false })}
+	{@const paused = pauseNotice(health, locale)}
+	{@const late = paused
+		? null
+		: lateNotice(health, { agency, locale, shown: false, countNoData: false })}
 	{@const rows = describeRows(snapshot, now)}
 	{@const live = rows !== null}
 	{@const counts = vehicleCounts(rows ?? [])}
@@ -223,8 +227,17 @@
 		share: counts[status],
 		valueLabel: countedUnit(counts[status], 'vehicle', locale),
 	}))}
-	{@const stamp =
-		healthAge?.timestamp != null
+	{@const stamp = paused
+		? {
+				kind: 'live' as const,
+				label: stampText(
+					liveStamp({ ageSeconds: null, pausedLabel: paused.short }),
+					locale,
+					undefined,
+				),
+				late: false,
+			}
+		: healthAge?.timestamp != null
 			? tickingLiveStamp(new Date(healthAge.timestamp), locale, {
 					now,
 					late: !!late,
@@ -325,14 +338,16 @@
 				<RecordAnswer
 					{locale}
 					value={null}
-					state={late ? 'not_reporting' : 'no_live_data'}
+					state={paused ? undefined : late ? 'not_reporting' : 'no_live_data'}
 					time={stamp}
-					sentence={late
-						? late.message
-						: t(
-								'Live vehicle positions are temporarily unavailable.',
-								'Les positions des véhicules en direct sont temporairement indisponibles.',
-							)}
+					sentence={paused
+						? paused.message
+						: late
+							? late.message
+							: t(
+									'Live vehicle positions are temporarily unavailable.',
+									'Les positions des véhicules en direct sont temporairement indisponibles.',
+								)}
 				/>
 			{/if}
 		</div>
@@ -383,6 +398,8 @@
 									'Aucun véhicule ne transmet sa position sur cette ligne.',
 								)}
 							</p>
+						{:else if paused}
+							<p>{paused.message}</p>
 						{:else}
 							<p>
 								{t(

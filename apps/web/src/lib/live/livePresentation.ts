@@ -3,7 +3,7 @@ import { formatRelativeSeconds, formatUtc } from '#lib/utils/time.ts';
 import { liveMapStatusCopy as mapCopy } from './livePresentation.copy.ts';
 import type { AgencyName } from '#lib/site/format/agency.ts';
 import { feedAge, feedIsStale, feedRetained, feedWarning } from './feedHealth.ts';
-import { lateNotice, type LateNotice } from './liveNotice.ts';
+import { lateNotice, pauseNotice, type LateNotice, type PauseNotice } from './liveNotice.ts';
 import type { LiveFamily, LiveFamilyState } from './store.svelte';
 
 const SNAPSHOT_REFRESH_FAILED: Record<Locale, string> = {
@@ -14,6 +14,7 @@ const SNAPSHOT_REFRESH_FAILED: Record<Locale, string> = {
 export type LiveAgeSource = 'publication' | 'serving-capture';
 export type LiveNoticeKind =
 	| 'none'
+	| 'paused'
 	| 'refresh-unavailable'
 	| 'partial-stall'
 	| 'whole-feed-stall'
@@ -21,6 +22,7 @@ export type LiveNoticeKind =
 	| 'no-vehicles';
 export type MapNoticeState =
 	| 'idle'
+	| 'paused'
 	| 'selected-family-failure'
 	| 'partial-stall'
 	| 'global-stall'
@@ -34,6 +36,7 @@ export interface StampPresentation {
 	readonly ageText: string;
 	readonly isStale: boolean;
 	readonly degraded: boolean;
+	readonly paused?: boolean;
 	readonly label?: string;
 	readonly ageLabel?: string | null;
 	readonly visible: boolean;
@@ -156,7 +159,7 @@ function noticeResult(
 			kind,
 			message,
 			body,
-			tone: kind === 'none' || kind === 'no-vehicles' ? 'neutral' : 'warning',
+			tone: kind === 'none' || kind === 'no-vehicles' || kind === 'paused' ? 'neutral' : 'warning',
 		},
 	};
 }
@@ -166,8 +169,10 @@ function mapNotice(
 	stamp: StampPresentation,
 	partial: boolean,
 	late: LateNotice | null,
+	paused: PauseNotice | null,
 ): NoticeResult {
 	const t = mapCopy[input.locale];
+	if (paused) return noticeResult('paused', paused.message, 'paused');
 	const failure = selectedFailure(input);
 	if (failure) return noticeResult('refresh-unavailable', failure, 'selected-family-failure');
 	const state = input.familyStates.vehicles;
@@ -192,9 +197,24 @@ function mapStamp(
 	stamp: StampPresentation,
 	result: NoticeResult,
 	late: LateNotice | null,
+	paused: PauseNotice | null,
 	locale: Locale,
 	degraded: boolean,
 ): StampPresentation {
+	if (paused) {
+		return {
+			...stamp,
+			ageSeconds: null,
+			ageSource: null,
+			isStale: false,
+			degraded: false,
+			paused: true,
+			ageLabel: paused.short,
+			label: undefined,
+			ageText: paused.short,
+			visible: true,
+		};
+	}
 	const ageLabel =
 		result.bannerState === 'global-stall' && stamp.isStale && stamp.ageSeconds != null
 			? (late?.short ?? null)
@@ -256,12 +276,16 @@ export function livePresentation(input: LivePresentationInput): LivePresentation
 		networkFeedAgeText: networkFeedAgeText(input),
 	};
 	if (input.page === 'map') {
-		const late = lateNotice(
-			headline.map(({ health }) => health),
-			context(input),
-		);
-		const result = mapNotice(input, shownHealth, isPartialStale, late);
-		return { ...base, stamp: mapStamp(stamp, result, late, input.locale, degraded), ...result };
+		const headlineHealth = headline.map(({ health }) => health);
+		const paused = pauseNotice(headlineHealth, input.locale);
+		const late = paused ? null : lateNotice(headlineHealth, context(input));
+		const result = mapNotice(input, shownHealth, isPartialStale, late, paused);
+		return {
+			...base,
+			isPartialStale: paused ? false : isPartialStale,
+			stamp: mapStamp(stamp, result, late, paused, input.locale, degraded),
+			...result,
+		};
 	}
 	if (input.page === 'network')
 		return {

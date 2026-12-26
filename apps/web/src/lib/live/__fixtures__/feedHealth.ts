@@ -9,6 +9,7 @@ import {
 	type FeedHealth,
 	type FeedHealthState,
 } from '../feedHealth.ts';
+import type { CaptureFeedPause } from '../captureSnapshot.ts';
 
 /** The flat reading of a Feed health that tests assert against, read through its accessors. */
 export function healthView(health: FeedHealth) {
@@ -35,6 +36,7 @@ export interface HealthShape {
 	/** For retrying: whether data from before is held. */
 	readonly retained?: boolean;
 	readonly gap?: FeedGap;
+	readonly pause?: CaptureFeedPause;
 }
 
 /** A Feed health for a test, built from the few facts that test cares about. */
@@ -51,6 +53,15 @@ export function healthFrom(shape: HealthShape): FeedHealth {
 	switch (shape.state) {
 		case 'live':
 			return { state: 'live', age: age ?? { seconds: 0, timestamp: null, source: 'publication' } };
+		case 'paused':
+			return {
+				state: 'paused',
+				pause: shape.pause ?? {
+					from: '2026-12-26T02:00:00-07:00',
+					until: '2026-12-26T04:00:00-07:00',
+				},
+				age,
+			};
 		case 'stale':
 			return { state: 'stale', age, gap };
 		case 'refresh-unavailable':

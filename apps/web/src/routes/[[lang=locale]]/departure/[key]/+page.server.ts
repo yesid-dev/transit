@@ -29,6 +29,7 @@ import {
 } from '#lib/server/lateIdentity.ts';
 import { lateScheduleEdition } from '#lib/server/timetable.ts';
 import { linesHaveRealTime } from '#lib/site/providerCapabilities.ts';
+import { fetchCaptureSnapshot } from '#lib/live/captureSnapshot.ts';
 import { READY_WAIT_MS, readyAnswers, streamed } from '#lib/server/readyAnswers.ts';
 
 export const load: PageServerLoad = async (event) => {
@@ -186,6 +187,12 @@ export const load: PageServerLoad = async (event) => {
 				(schedule?.stops ?? []).flatMap((stop) => (stop.code ? [[stop.id, stop.code]] : [])),
 			),
 			sections,
+			capture:
+				!confirming && mode === 'live' && provider && event.fetch
+					? streamed(
+							fetchCaptureSnapshot(providerId, event.request.signal, event.fetch).catch(() => null),
+						)
+					: null,
 			liveTrips: confirming
 				? null
 				: mode === 'live' && v1 && onlyTrip

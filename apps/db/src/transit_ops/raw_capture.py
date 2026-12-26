@@ -216,6 +216,20 @@ def in_quiet_hours(quiet: QuietHours, zone: ZoneInfo, at: datetime) -> bool:
     return local >= start or local < end
 
 
+def quiet_hours_start(quiet: QuietHours, zone: ZoneInfo, at: datetime) -> datetime:
+    """The latest UTC instant at or before ``at`` at which local time reached the window start."""
+    local = at.astimezone(zone)
+    moment = at.astimezone(UTC)
+    candidates = [
+        datetime.combine(local.date() + timedelta(days=offset), quiet.start_time, tzinfo=zone)
+        .replace(fold=fold)
+        .astimezone(UTC)
+        for offset in (-2, -1, 0, 1)
+        for fold in (0, 1)
+    ]
+    return max(candidate for candidate in candidates if candidate <= moment)
+
+
 def quiet_hours_end(quiet: QuietHours, zone: ZoneInfo, at: datetime) -> datetime:
     """The next UTC instant after ``at`` at which local time reaches the window end."""
     local = at.astimezone(zone)

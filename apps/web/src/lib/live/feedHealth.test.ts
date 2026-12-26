@@ -442,4 +442,57 @@ describe('Feed health from the live store', () => {
 			retryingEmptyWithGap,
 		]).toHaveLength(5);
 	});
+
+	it('treats a declared pause window as paused only while now lies in [from, until)', () => {
+		const pause = {
+			from: '2026-12-26T02:00:00-07:00',
+			until: '2026-12-26T04:00:00-07:00',
+		};
+		const during = Date.parse('2026-12-26T09:14:00Z'); // 02:14 -07:00
+		const rightAfter = Date.parse('2026-12-26T11:00:00Z'); // 04:00 -07:00
+		const entry = feed('vehicle_positions', {
+			captured_at: '2026-12-26T08:58:00Z',
+			source_at: '2026-12-26T08:58:00Z',
+			paused: pause,
+		});
+		expect(healthView(captureFeedHealth(entry, during))).toMatchObject({
+			state: 'paused',
+			isStale: false,
+			retained: false,
+			notice: null,
+		});
+		expect(
+			healthView(
+				storeFeedHealth(
+					evidence({
+						now: during,
+						payload: { generated_utc: entry.captured_at, captureFeed: entry },
+					}),
+				),
+			),
+		).toMatchObject({ state: 'paused', isStale: false, retained: false, notice: null });
+
+		// At 04:00 -07:00 the pause ends immediately; a still-old capture reads as stale.
+		expect(healthView(captureFeedHealth(entry, rightAfter))).toMatchObject({
+			state: 'stale',
+			isStale: true,
+		});
+		expect(
+			healthView(
+				storeFeedHealth(
+					evidence({
+						now: rightAfter,
+						payload: { generated_utc: entry.captured_at, captureFeed: entry },
+					}),
+				),
+			),
+		).toMatchObject({ state: 'stale', isStale: true });
+
+		// Feeds without a paused field behave identically to before.
+		const withoutPause = feed('vehicle_positions', {
+			captured_at: '2026-12-26T08:58:00Z',
+			source_at: '2026-12-26T08:58:00Z',
+		});
+		expect(captureFeedHealth(withoutPause, during).state).toBe('stale');
+	});
 });

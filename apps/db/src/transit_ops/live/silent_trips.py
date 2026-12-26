@@ -129,7 +129,7 @@ def count_silent_trips(
 
 def feed_is_fresh(feed: FeedStatus, now: datetime) -> bool:
     captured = feed.captured_at
-    if not captured or feed.read_failed:
+    if not captured or feed.read_failed or feed.paused is not None:
         return False
     age = (now - datetime.fromisoformat(captured)).total_seconds()
     observed = datetime.fromisoformat(feed.source_at or captured)

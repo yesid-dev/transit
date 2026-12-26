@@ -44,6 +44,7 @@ from transit_ops.ingestion.storage import (
 )
 from transit_ops.live.models import (
     UNMEASURED,
+    FeedPause,
     FeedStatus,
     LiveSnapshot,
     LiveStopUpdate,
@@ -86,6 +87,9 @@ from transit_ops.raw_capture import (
     LIVE_BACKOFF_SECONDS,
     SOURCE_UNREACHABLE,
     SOURCE_UNREADABLE,
+    in_quiet_hours,
+    quiet_hours_end,
+    quiet_hours_start,
 )
 from transit_ops.realtime_decode import (
     DecodedVehicle,
@@ -500,6 +504,7 @@ class LivePublisher:
         raw_spool: Path | None = None,
     ):
         self.manifest = manifest
+        self._zone = ZoneInfo(manifest.timezone)
         self.raw = raw
         self.prefix = prefix
         self.capture_state = capture_state
@@ -705,8 +710,19 @@ class LivePublisher:
             return spool, []
         return None
 
+    def _active_pause(self, now: datetime) -> FeedPause | None:
+        quiet = self.manifest.quiet_hours
+        if quiet is None or quiet.interval_seconds is not None:
+            return None
+        if not in_quiet_hours(quiet, self._zone, now):
+            return None
+        start = quiet_hours_start(quiet, self._zone, now).astimezone(self._zone)
+        end = quiet_hours_end(quiet, self._zone, now).astimezone(self._zone)
+        return FeedPause(from_at=start.isoformat(), until=end.isoformat())
+
     def poll(self, now: datetime) -> LiveSnapshot:
         city = self.manifest.id
+        pause = self._active_pause(now)
         vehicles: list[LiveVehiclePosition] | None = None
         updates: list[LiveTripUpdate] | None = None
         alerts: list[dict[str, object]] | None = None
@@ -815,6 +831,7 @@ class LivePublisher:
                 bytes=observed.payload_bytes if observed else None,
                 attempted_at=attempted_at,
                 attempt_failure=attempt_failure,
+                paused=pause,
             )
             if observed:
                 if is_alert:

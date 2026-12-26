@@ -43,6 +43,8 @@
 	import LiveCapture from '#lib/live/LiveCapture.svelte';
 	import { captureFamily, type CaptureSnapshot } from '#lib/live/captureSnapshot.ts';
 	import { captureFeedHealth } from '#lib/live/feedHealth.ts';
+	import { pauseNotice } from '#lib/live/liveNotice.ts';
+	import { liveStamp, stampText } from '#lib/live/stamp.ts';
 	import type { DateWindow } from '#lib/record/window.ts';
 	import AboutFigures from '../record/AboutFigures.svelte';
 	import { aboutMethodField, aboutTransitHref } from '../record/aboutMethodRow.ts';
@@ -632,11 +634,13 @@
 					{/snippet}
 					{#snippet children(snapshot, now)}
 						{@const alertFeed = captureFamily(snapshot, 'alerts')}
+						{@const alertHealth = captureFeedHealth(alertFeed, now)}
+						{@const alertPaused = pauseNotice([alertHealth], locale)}
 						{@const age = captureAge(alertFeed?.captured_at ?? null, now, locale, { short: false })}
 						{@const alertReady = !!(
 							snapshot?.alerts &&
 							alertFeed?.captured_at &&
-							captureFeedHealth(alertFeed, now).state === 'live'
+							alertHealth.state === 'live'
 						)}
 						{@const liveCards = alertReady ? liveAlertCards(snapshot?.alerts ?? [], now) : []}
 						{@const liveNotices = groupAlertCards(liveCards)}
@@ -704,6 +708,31 @@
 										<RecordEvidenceLine sample={noticeCount(lineCount, locale)} />
 									{/snippet}
 								</RecordCard>
+							</RecordGroup>
+						{:else if alertPaused}
+							{@const pausedStamp = {
+								kind: 'live' as const,
+								label: stampText(
+									liveStamp({
+										subject: 'alerts',
+										ageSeconds: null,
+										pausedLabel: alertPaused.short,
+									}),
+									locale,
+									undefined,
+								),
+								late: false,
+							}}
+							<RecordGroup>
+								<ScreenTitle {title} {subtitle} />
+								<div id="alerts-window" data-slot="screen-answer">
+									<RecordAnswer
+										value={null}
+										{locale}
+										time={pausedStamp}
+										sentence={alertPaused.message}
+									/>
+								</div>
 							</RecordGroup>
 						{:else}
 							<RecordGroup>

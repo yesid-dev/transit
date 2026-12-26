@@ -13,6 +13,7 @@ import type { AlertsFile, RouteIndexEntry, Vehicle, VehiclesFile } from '#lib/sc
 import type { SlimStopEntry } from '#lib/providers/repositories/stopsSlim.ts';
 import type { LiveFamilyState } from '#lib/live/store.svelte.ts';
 import { feedIsStale, feedRetained, feedWarning } from '#lib/live/feedHealth.ts';
+import { pauseNotice, type PauseNotice } from '#lib/live/liveNotice.ts';
 import type { PublicCity } from '#lib/schemas/providers.ts';
 import type { MapRecordLayerChoice } from './mapFilterController.svelte';
 import { nearbyStopDescriptions } from './mapNearMe';
@@ -100,6 +101,7 @@ export interface MapReportState {
 	readonly sortedRows: readonly MapReportRow[];
 	readonly statusCounts: Readonly<Record<Vehicle['status'], number>>;
 	readonly inViewCount: number | null;
+	readonly vehiclesPaused: PauseNotice | null;
 	get recordCount(): number | null;
 	set recordCount(value: number | null);
 	get recordApproximate(): boolean;
@@ -213,9 +215,12 @@ export function createMapReportState(dependencies: MapReportStateDependencies): 
 		return null;
 	});
 
+	const vehiclesPaused = $derived(pauseNotice([live.familyStates.vehicles.health], locale));
+
 	const mapVehicles = $derived.by<VehiclesFile | null>(() => {
 		const file = live.vehicles;
 		if (!file) return null;
+		if (vehiclesPaused) return { ...file, vehicles: [] };
 		const scheduled = selection.scheduledRouteIds;
 		return {
 			...file,
@@ -274,9 +279,11 @@ export function createMapReportState(dependencies: MapReportStateDependencies): 
 	const inViewCount = $derived(
 		filters.isRecordLayer
 			? recordCount
-			: reportView.kind === 'ready'
-				? reportView.model.inViewCount
-				: null,
+			: vehiclesPaused
+				? null
+				: reportView.kind === 'ready'
+					? reportView.model.inViewCount
+					: null,
 	);
 
 	const listTabLabel = $derived.by(() => {
@@ -382,6 +389,9 @@ export function createMapReportState(dependencies: MapReportStateDependencies): 
 			const label = filters.recordOptions.find(({ key }) => key === layer)?.label ?? listTabLabel;
 			return mode + ' · ' + label;
 		}
+		if (!isRecord && vehiclesPaused) {
+			return mode + ' · ' + vehiclesPaused.short;
+		}
 		let reading: string;
 		if (inViewCount === null) {
 			reading = listTabLabel;
@@ -423,6 +433,9 @@ export function createMapReportState(dependencies: MapReportStateDependencies): 
 		},
 		get inViewCount() {
 			return inViewCount;
+		},
+		get vehiclesPaused() {
+			return vehiclesPaused;
 		},
 		get recordCount() {
 			return recordCount;

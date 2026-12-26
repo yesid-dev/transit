@@ -6,6 +6,8 @@
 	import type { Locale } from '#lib/i18n/index.ts';
 	import type { CaptureTripReport, CityId, LineId } from '#lib/live/captureSnapshot.ts';
 	import { captureFeedHealth } from '#lib/live/feedHealth.ts';
+	import { pauseNotice } from '#lib/live/liveNotice.ts';
+	import { liveStamp, stampText } from '#lib/live/stamp.ts';
 	import LiveTripReport from '#lib/live/LiveTripReport.svelte';
 	import {
 		clockTime,
@@ -53,14 +55,28 @@
 	const t = (en: string, fr: string) => choose(locale, en, fr);
 	const agency = $derived(cityAgency(page.data.provider));
 	function stamp(report: CaptureTripReport | null): StampProps | undefined {
+		const health = captureFeedHealth(report?.feed, now);
+		const paused = pauseNotice([health], locale);
+		if (paused) {
+			return {
+				kind: 'live',
+				label: stampText(
+					liveStamp({ ageSeconds: null, pausedLabel: paused.short }),
+					locale,
+					undefined,
+				),
+				late: false,
+			};
+		}
 		const at = report?.feed.captured_at;
-		return at && captureFeedHealth(report?.feed, now).state === 'live'
+		return at && health.state === 'live'
 			? tickingLiveStamp(new Date(at), locale, { now })
 			: undefined;
 	}
 </script>
 
 {#snippet readings(report: CaptureTripReport | null, waiting = false)}
+	{@const paused = pauseNotice([captureFeedHealth(report?.feed, now)], locale)}
 	{@const predictions = nextStopPredictions(report, now, headsigns)}
 	<RecordCard
 		interactive
@@ -71,7 +87,9 @@
 				{locale}
 				live
 				shape={{ shape: 'rows', count: stops.length, lines: 2, lead: 'code', header: false }}
-			/>{:else}
+			/>{:else if paused}
+			<p>{paused.message}</p>
+		{:else}
 			<ul class="grid gap-x-(--space-card-gap) md:grid-cols-2">
 				{#each stops as stop (stop.id)}
 					{@const estimate = predictions.get(stop.id)}

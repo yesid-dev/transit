@@ -8,6 +8,7 @@ import {
 	type CaptureAttemptFailure,
 	type CaptureFamily,
 	type CaptureFeed,
+	type CaptureFeedPause,
 	type CaptureScope,
 	type CaptureScopeKind,
 	type CaptureTripReport,
@@ -114,6 +115,11 @@ const alert = z.object({
 });
 
 const family = z.enum(CAPTURE_FAMILIES);
+const captureFeedPauseSchema = z.object({
+	from: stamp,
+	until: stamp,
+}) satisfies z.ZodType<CaptureFeedPause>;
+
 export const captureFeedSchema = z.object({
 	family,
 	captured_at: sourceStamp,
@@ -127,6 +133,8 @@ export const captureFeedSchema = z.object({
 	// Older answers omit both; an unrecognised failure reads as unknown, never as a parse error.
 	attempted_at: stamp.nullish().catch(undefined),
 	attempt_failure: z.enum(CAPTURE_ATTEMPT_FAILURES).nullish().catch(undefined),
+	// Planned quiet-hours pause window; older answers omit it and malformed values read as absent.
+	paused: captureFeedPauseSchema.nullish().catch(undefined),
 }) satisfies z.ZodType<CaptureFeed>;
 
 export const captureSnapshotSchema = z.object({
@@ -166,6 +174,7 @@ export type {
 	CaptureAttemptFailure,
 	CaptureFamily,
 	CaptureFeed,
+	CaptureFeedPause,
 	CaptureScope,
 	CaptureScopeKind,
 	CaptureTripReport,
@@ -195,6 +204,22 @@ export class CaptureScopeRefreshing extends Error {
 	constructor(readonly retryAfterMs: number) {
 		super('Live trip publication is refreshing');
 	}
+}
+
+/**
+ * The declared pause window when `now` lies inside [from, until), else null.
+ * Uses only the absolute instants written by the server, never client timezone rules.
+ */
+export function activeFeedPause(
+	feed: CaptureFeed | undefined,
+	now: number,
+): CaptureFeedPause | null {
+	const pause = feed?.paused;
+	if (!pause || !Number.isFinite(now)) return null;
+	const from = Date.parse(pause.from);
+	const until = Date.parse(pause.until);
+	if (!Number.isFinite(from) || !Number.isFinite(until) || from >= until) return null;
+	return from <= now && now < until ? pause : null;
 }
 
 export function feedState(

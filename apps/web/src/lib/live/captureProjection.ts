@@ -7,6 +7,7 @@ import type { VehiclesFile } from '#lib/schemas/vehicles.ts';
 import { classifyDelay } from '#lib/live/statusBands.ts';
 import { translationForLocale, untaggedTranslation } from '#lib/site/agencyMessages.ts';
 import {
+	activeFeedPause,
 	captureFamily,
 	type CaptureEvidence,
 	type CaptureFamily,
@@ -47,11 +48,12 @@ function minute(delay: number | null): number | null {
 
 function captureFeed(snapshot: CaptureSnapshot, family: CaptureFamily, now: number) {
 	const feed = captureFamily(snapshot, family);
-	if (!feed?.captured_at)
+	const paused = activeFeedPause(feed, now) != null;
+	if (!feed || (!feed.captured_at && !paused))
 		throw new Error(
 			`Live feed ${family}: ${captureFeedHealth(feed, now, { publishedAt: snapshot.published_at }).state}`,
 		);
-	return { ...feed, captured_at: feed.captured_at };
+	return { feed, capturedAt: feed.captured_at ?? snapshot.published_at, paused };
 }
 
 function publication(city: string, feed: { family: CaptureFamily; captured_at: string }) {
@@ -68,14 +70,16 @@ export function captureVehicles(
 	snapshot: CaptureSnapshot,
 	now: number,
 ): VehiclesFile & CaptureEvidence {
-	const feed = captureFeed(snapshot, 'vehicle_positions', now);
-	const captured = asIsoUtc(feed.captured_at);
-	if (snapshot.vehicle_positions == null) throw new Error('Vehicle positions unavailable');
+	const { feed, capturedAt, paused } = captureFeed(snapshot, 'vehicle_positions', now);
+	const captured = asIsoUtc(capturedAt);
+	if (snapshot.vehicle_positions == null && !paused)
+		throw new Error('Vehicle positions unavailable');
 	const tripFeed = captureFamily(snapshot, 'trip_updates');
 	const usableDelay = captureFeedHealth(tripFeed, now).state === 'live';
+	const positions = paused ? [] : (snapshot.vehicle_positions ?? []);
 	return {
-		...publication(snapshot.city, feed),
-		vehicles: snapshot.vehicle_positions.map((vehicle) => {
+		...publication(snapshot.city, { family: feed.family, captured_at: capturedAt }),
+		vehicles: positions.map((vehicle) => {
 			const delay = usableDelay ? vehicle.delay : null;
 			return {
 				id: vehicle.vehicle_id ?? vehicle.id,
@@ -100,7 +104,7 @@ export function captureVehicles(
 		}),
 		captureFeed: feed,
 		capturePublishedAt: snapshot.published_at,
-		captureRevision: JSON.stringify([snapshot.published_at, feed, usableDelay]),
+		captureRevision: JSON.stringify([snapshot.published_at, feed, usableDelay, paused]),
 	};
 }
 
@@ -127,11 +131,12 @@ function stopEta(
 
 export function captureTrips(report: CaptureTripReport, now: number): TripsFile & CaptureEvidence {
 	const feed = report.feed;
+	const paused = activeFeedPause(feed, now);
 	const usableDelay = captureFeedHealth(feed, now).state === 'live';
-	const captured = feed.captured_at;
+	const captured = feed.captured_at ?? paused?.from ?? null;
 	if (!captured) throw new Error('Trip updates unavailable');
 	const trips: Record<string, Trip> = {};
-	for (const update of report.trip_updates) {
+	for (const update of paused ? [] : report.trip_updates) {
 		const scheduledStops = update.stops.length
 			? update.stops.flatMap((stop) =>
 					stop.stop_id
@@ -229,13 +234,13 @@ function delayHistogram(delays: readonly number[]) {
 }
 
 export function captureAlertsMeta(snapshot: CaptureSnapshot, now: number) {
-	const feed = captureFeed(snapshot, 'alerts', now);
-	if (snapshot.alerts == null) throw new Error('Alerts unavailable');
+	const { feed, capturedAt, paused } = captureFeed(snapshot, 'alerts', now);
+	if (snapshot.alerts == null && !paused) throw new Error('Alerts unavailable');
 	return {
-		...publication(snapshot.city, feed),
-		feed_captured_utc: asIsoUtc(feed.captured_at),
+		...publication(snapshot.city, { family: feed.family, captured_at: capturedAt }),
+		feed_captured_utc: asIsoUtc(capturedAt),
 		captureFeed: feed,
-		captureRevision: JSON.stringify([snapshot.published_at, feed]),
+		captureRevision: JSON.stringify([snapshot.published_at, feed, paused]),
 	};
 }
 
@@ -245,9 +250,10 @@ export function captureAlerts(
 ): AlertsFile & CaptureEvidence {
 	const meta = captureAlertsMeta(snapshot, now);
 	const captured = meta.feed_captured_utc;
+	const rows = activeFeedPause(meta.captureFeed, now) ? [] : (snapshot.alerts ?? []);
 	return {
 		...meta,
-		alerts: snapshot.alerts!.map((alert, index) => {
+		alerts: rows.map((alert, index) => {
 			const headerFr = translationForLocale(alert.header, 'fr');
 			const headerEn = translationForLocale(alert.header, 'en');
 			const headerPrimary = headerFr ?? untaggedTranslation(alert.header);
