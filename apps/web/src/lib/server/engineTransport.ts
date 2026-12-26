@@ -11,7 +11,7 @@ import {
 	type EngineQuestion,
 } from './engineQuestion.ts';
 import { corridorReasons, type CorridorReason } from './engineSchemas.ts';
-import { servedRequest, timeQuestion } from './questionTiming.ts';
+import { servedRequest, servedToCrawler, timeQuestion } from './questionTiming.ts';
 
 export const ENGINE_TIMEOUT_MS = 20_000;
 const RECORD_TIMEOUT_MS = 45_000;
@@ -45,6 +45,8 @@ export function engineFetch(
 	const headers = new Headers();
 	if (proxy && visitorIp) headers.set('x-transit-visitor-ip', visitorIp);
 	if (proxy && recordDeadline) headers.set('x-transit-record-deadline', String(recordDeadline));
+	// When the Engine is full, a crawler's questions wait so that people's are answered.
+	if (proxy && servedToCrawler()) headers.set('x-transit-crawler', '1');
 	const request = new Request(url, { headers, signal, redirect: 'manual' });
 	return proxy ? proxy.fetch(request) : fetch(request);
 }

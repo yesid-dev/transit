@@ -427,6 +427,28 @@ it('preserves the proxy request and leaves the loopback transport unadorned', as
 	expect(proxied.redirect).toBe('manual');
 });
 
+it.each([
+	['a verified crawler', { verifiedBotCategory: 'Search Engine Crawler' }, '1'],
+	['a person', { country: 'CA' }, null],
+	['a visitor without a category', { verifiedBotCategory: '' }, null],
+])('tells the proxy that the page goes to %s', async (_, cf, mark) => {
+	const request = Object.assign(new Request('https://transit.test/lines/51'), { cf });
+	vi.mocked(getRequestEvent).mockReturnValue({ request } as unknown as ReturnType<
+		typeof getRequestEvent
+	>);
+	try {
+		fetcher.mockResolvedValue(Response.json(measure()));
+		await getRecordAnswer({ path: '/measure', parameters: { measure: 'punctuality' } }, dates);
+		const asked = defined(fetcher.mock.calls[0]?.[0], 'the proxied request');
+		expect(asked.headers.get('x-transit-crawler')).toBe(mark);
+	} finally {
+		vi.mocked(getRequestEvent).mockReset();
+		vi.mocked(getRequestEvent).mockImplementation(() => {
+			throw new Error('No page is being served');
+		});
+	}
+});
+
 it('records each answer for the page that asked, for its Server-Timing', async () => {
 	const { documentServerTiming } = await import('./questionTiming.ts');
 	const page = { request: new Request('https://transit.test/lines/51') };

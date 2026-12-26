@@ -243,6 +243,14 @@ test("classifyProxyUsage maps routes, cities, callers, statuses, cache tiers and
   });
 });
 
+test("counts a crawler that the website marked, and ignores the mark from anyone else", () => {
+  const marked = new Request("https://data.yesid.dev/v2/city_a/measure", { headers: { "x-transit-crawler": "1" } });
+  const bot = (caller?: "website") =>
+    classifyProxyUsage(marked, new Response("{}"), PUBLIC_CITIES, undefined, caller).bot;
+  assert.equal(bot("website"), "verified-bot");
+  assert.equal(bot(), "unmarked");
+});
+
 test("recordProxyUsage never leaks visitor identifiers and fails open when Analytics Engine throws", async () => {
   const points: UsageDataPoint[] = [];
   const sensitiveRequest = new Request(

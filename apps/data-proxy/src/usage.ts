@@ -1,4 +1,5 @@
 import type { ProxyContext } from "./context.ts";
+import { CRAWLER_HEADER, isVerifiedCrawler } from "./crawler.ts";
 import { jsonMessage, noStoreJson, type HeaderRecord } from "./cors.ts";
 import { isDownloadPath } from "./downloads.ts";
 import { hasEngineBearer } from "./engine-auth.ts";
@@ -279,18 +280,10 @@ function classifyCacheTier(response: Response): UsageCacheTier {
   return "none";
 }
 
-function classifyBot(request: Request): UsageBotFlag {
-  const cf = (request as Request & {
-    cf?: {
-      verifiedBotCategory?: unknown;
-      botManagement?: { verifiedBot?: unknown };
-    };
-  }).cf;
-  if (cf?.botManagement?.verifiedBot === true) return "verified-bot";
-  if (typeof cf?.verifiedBotCategory === "string" && cf.verifiedBotCategory.trim().length > 0) {
-    return "verified-bot";
-  }
-  return "unmarked";
+// The website's own questions carry its mark; anyone else's header proves nothing.
+function classifyBot(request: Request, caller: UsageCaller | undefined): UsageBotFlag {
+  const marked = caller === "website" && request.headers.get(CRAWLER_HEADER) === "1";
+  return marked || isVerifiedCrawler(request) ? "verified-bot" : "unmarked";
 }
 
 export function classifyProxyUsage(
@@ -309,7 +302,7 @@ export function classifyProxyUsage(
     city,
     status: classifyStatus(response.status),
     cache: classifyCacheTier(response),
-    bot: classifyBot(request),
+    bot: classifyBot(request, caller),
   };
 }
 

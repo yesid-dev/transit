@@ -260,6 +260,8 @@ export interface AnswerCache {
   readSwr(options: ReadSwrOptions): Promise<AnswerResult<BodyInit | null>>;
   readVersioned(options: ReadVersionedOptions): Promise<AnswerResult<BodyInit | null>>;
   readCachedSwr(options: { edgeKey?: Request | null; kvKey?: string | null }): Promise<CachedSwrResult | null>;
+  /** Whether a last good answer is kept, without reading it into an answer. */
+  hasLastGood(kvKey: string | null): Promise<boolean>;
 }
 
 export function createRefreshState(): RefreshState {
@@ -649,6 +651,15 @@ export function createAnswerCache({
     }
   }
 
+  async function hasLastGood(kvKey: string | null): Promise<boolean> {
+    try {
+      const saved = await safeKvGet(kvKey);
+      return saved?.value != null && Boolean(saved.metadata?.contentType);
+    } catch {
+      return false;
+    }
+  }
+
   async function readLastGood(
     kvKey: string | null | undefined,
     fallbackResponse: () => Response,
@@ -976,5 +987,6 @@ export function createAnswerCache({
     readSwr,
     readVersioned,
     readCachedSwr,
+    hasLastGood,
   };
 }

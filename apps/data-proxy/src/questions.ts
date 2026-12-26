@@ -10,6 +10,7 @@ import {
 import { answerRevision, cleaningVersion, readCatalogueView } from "./catalogue-view.ts";
 import { CleanObjectChanged } from "./clean-download-store.ts";
 import type { ProxyContext } from "./context.ts";
+import { CRAWLER_HEADER, isVerifiedCrawler } from "./crawler.ts";
 import { exposedCorsHeaders, jsonMessage, noStoreHeaders, noStoreJson, preflightResponse, type HeaderRecord } from "./cors.ts";
 import { hasEngineBearer } from "./engine-auth.ts";
 import { shedSeconds, startShedding } from "./engine-shed.ts";
@@ -331,6 +332,7 @@ export function serveQuestion(
 ): Promise<Response> {
   return answerQuestion(request, ctx, {
     visitorIp: request.headers.get("cf-connecting-ip"),
+    crawler: isVerifiedCrawler(request),
     authorize,
   });
 }
@@ -354,6 +356,7 @@ export function serveBoundQuestion(
   const deadline = Number(request.headers.get("x-transit-record-deadline"));
   return answerQuestion(request, ctx, {
     visitorIp: request.headers.get("x-transit-visitor-ip"),
+    crawler: request.headers.get(CRAWLER_HEADER) === "1",
     deadline: deadline > Date.now() ? Math.min(deadline, Date.now() + MAX_RECORD_BUDGET_MS) : undefined,
   });
 }
@@ -457,8 +460,9 @@ async function serveLive(
 async function answerQuestion(
   request: Request,
   ctx: ProxyContext,
-  { visitorIp, deadline: boundDeadline, warm = false, authorize: sharedAuthorize }: {
+  { visitorIp, crawler = false, deadline: boundDeadline, warm = false, authorize: sharedAuthorize }: {
     visitorIp?: string | null;
+    crawler?: boolean;
     deadline?: number;
     warm?: boolean;
     authorize?: Authorize;
@@ -585,14 +589,18 @@ async function answerQuestion(
       }
       if (!warm) {
         const wait = await shedSeconds(ctx.cache, url.origin);
-        // The Engine said it was full moments ago: the last good answer or a quick busy, without asking it.
-        if (wait > 0) return { ok: false, fallback: true, response: busy(String(wait), answerTiming("shed", "miss")) };
+        // The Engine said it was full moments ago. A kept answer spares it a question; without one a
+        // person still asks, and a crawler gets a quick busy.
+        if (wait > 0 && (crawler || await answerCache.hasLastGood(storageKey))) {
+          return { ok: false, fallback: true, response: busy(String(wait), answerTiming("shed", "miss")) };
+        }
       }
       const headers: HeaderRecord = {};
       if (deadline) headers["x-transit-record-deadline"] = String(deadline);
       const requirePublicCity = dated && !view;
       if (requirePublicCity) headers["x-transit-require-public-city"] = "1";
       if (warm) headers["x-transit-warm"] = "1";
+      if (crawler) headers[CRAWLER_HEADER] = "1";
       try {
         const signal = keepsAnswer
           ? (deadline ? AbortSignal.timeout(Math.max(0, deadline - Date.now())) : undefined)
