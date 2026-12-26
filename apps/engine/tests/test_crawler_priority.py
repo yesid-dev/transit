@@ -21,6 +21,7 @@ __all__ = ["synthetic_store"]
 DAY = f"city=alpha&from={THURSDAY}&to={THURSDAY}"
 CRAWLER = ((b"x-transit-crawler", b"1"),)
 WARM = ((b"x-transit-warm", b"1"),)
+STRETCH = f"{DAY}&measure=stretch_timing&group=stretch&view=map"
 
 
 def _gated_answers(
@@ -225,6 +226,78 @@ def test_warm_up_that_a_crawler_joined_still_yields_to_people(
     _run(exercise)
 
 
+async def _leave(caller: asyncio.Task[Any]) -> None:
+    caller.cancel()
+    await asyncio.gather(caller, return_exceptions=True)
+
+
+@pytest.mark.parametrize("person_was_there", [False, True])
+def test_who_still_waits_decides_whether_a_query_may_yield(
+    synthetic_store: Store, monkeypatch: pytest.MonkeyPatch, person_was_there: bool
+) -> None:
+    _, started, gate = _gated_answers(monkeypatch, "punctuality")
+
+    async def exercise() -> None:
+        app = Engine(
+            synthetic_store, concurrency=1, queue_size=4, queue_wait_ms=5000, preempt_warm=True
+        )
+        same = f"{DAY}&measure=punctuality"
+        warm = asyncio.create_task(http(app, "/measure", same, headers=WARM))
+        assert await asyncio.to_thread(started.wait, 5)
+        (entry,) = app._in_flight.values()
+        crawler = asyncio.create_task(http(app, "/measure", same, headers=CRAWLER))
+        await _until(lambda: entry.crawlers_waiting == 1)
+        if person_was_there:
+            person = asyncio.create_task(http(app, "/measure", same))
+            await _until(lambda: entry.people_waiting == 1)
+            assert entry not in app._warm_in_flight
+            await _leave(person)
+            # Warm-up and a crawler are left: it yields to people again.
+            assert entry in app._warm_in_flight
+        await _leave(warm)
+        # Only the crawler is left: this is no longer warm-up.
+        assert entry not in app._warm_in_flight
+        assert (await http(app, "/measure", f"{DAY}&measure=late"))[0] == 200
+        assert app.warm_yield_counts.get("preempted", 0) == 0
+        gate.set()
+        status, headers, _ = await crawler
+        assert status == 200
+        assert b"x-transit-warm-reason" not in headers
+
+    _run(exercise)
+
+
+def test_a_crawler_on_a_yielded_network_question_hears_busy_not_an_error(
+    synthetic_store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started, gate = Event(), Event()
+
+    def stretch(source: Store, question: Question) -> dict[str, Any]:
+        started.set()
+        assert gate.wait(5)
+        raise RuntimeError("the read broke while it was stopped")
+
+    monkeypatch.setattr("transit_engine.server.ask", stretch)
+    _gated_answers(monkeypatch, "none")
+
+    async def exercise() -> None:
+        app = Engine(
+            synthetic_store, concurrency=1, queue_size=4, queue_wait_ms=5000, preempt_warm=True
+        )
+        warm = asyncio.create_task(http(app, "/measure", STRETCH, headers=WARM))
+        assert await asyncio.to_thread(started.wait, 5)
+        crawler = asyncio.create_task(http(app, "/measure", STRETCH, headers=CRAWLER))
+        await asyncio.sleep(0.05)
+        assert (await http(app, "/measure", f"{DAY}&measure=late"))[0] == 200
+        gate.set()
+        status, headers, _ = await crawler
+        assert status == 503
+        assert b"x-transit-warm-reason" not in headers
+        assert (await warm)[1][b"x-transit-warm-reason"] == b"preempted"
+
+    _run(exercise)
+
+
 def test_warm_up_runs_while_only_crawlers_wait(
     synthetic_store: Store, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -248,11 +321,9 @@ def test_warm_up_runs_while_only_crawlers_wait(
     _run(exercise)
 
 
-STRETCH = f"{DAY}&measure=stretch_timing&group=stretch&view=map"
-
-
+@pytest.mark.parametrize("places", [1, 2])
 def test_a_network_question_asked_twice_in_line_runs_once(
-    synthetic_store: Store, monkeypatch: pytest.MonkeyPatch
+    synthetic_store: Store, monkeypatch: pytest.MonkeyPatch, places: int
 ) -> None:
     ran: list[int] = []
 
@@ -264,19 +335,28 @@ def test_a_network_question_asked_twice_in_line_runs_once(
 
     async def exercise() -> None:
         app = Engine(
-            synthetic_store, concurrency=1, queue_size=4, queue_wait_ms=5000, heavy_memory_mib=77
+            synthetic_store,
+            concurrency=places,
+            queue_size=4,
+            queue_wait_ms=5000,
+            heavy_memory_mib=77,
         )
-        assert (await app.heavy.acquire())[0]
+        for _ in range(places):
+            assert (await app.heavy.acquire())[0]
         asks = [
             asyncio.create_task(http(app, "/measure", STRETCH, headers=headers))
             for headers in (CRAWLER, (), ())
         ]
         await _until(lambda: app.heavy.waiting == 3)
-        app.heavy.release()
+        for _ in range(places):
+            app.heavy.release()
         answers = await asyncio.gather(*asks)
         assert {status for status, _, _ in answers} == {200}
         assert ran == [77]
         assert (app.heavy.running, app.heavy.waiting) == (0, 0)
+        assert app._visitors_active == 0
+        # They waited in line, and their timing says so.
+        assert all(headers[b"x-engine-queued"] == b"true" for _, headers, _ in answers)
 
     _run(exercise)
 

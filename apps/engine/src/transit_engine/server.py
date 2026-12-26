@@ -151,11 +151,14 @@ class _InFlightQuery:
     cancellation: QueryCancellation
     task: asyncio.Task[_CoalescedOutcome]
     ticket: Ticket
-    waiters: int = 0
-    # People only. Warm-up yields to people, so a query that crawlers wait for can still yield.
-    visitor_waiters: int = 0
-    crawler_waiters: int = 0
+    people_waiting: int = 0
+    crawlers_waiting: int = 0
+    warm_waiting: int = 0
     preempted: bool = False
+
+    @property
+    def waiters(self) -> int:
+        return self.people_waiting + self.crawlers_waiting + self.warm_waiting
 
 
 def peak_rss_bytes() -> int | None:
@@ -333,7 +336,7 @@ class Engine:
             return
         # Yield background warm-only queries so contending visitors get the lane and CPU.
         for active in list(self._warm_in_flight):
-            if active.key == exclude_key or active.visitor_waiters > 0 or active.preempted:
+            if active.key == exclude_key or active.people_waiting > 0 or active.preempted:
                 continue
             if only_lane is not None and active.lane is not only_lane:
                 continue
@@ -351,6 +354,21 @@ class Engine:
                 self.stretch_pending.pop(stretch_key, None)
                 self._note_warm_yield("preempted")
                 cancellation.stop()
+
+    def _count_waiter(
+        self, entry: _InFlightQuery, by: int, *, warm: bool, crawler: bool
+    ) -> None:
+        """Note who waits for a query. It may yield while warm-up waits for it and no person."""
+        if warm:
+            entry.warm_waiting += by
+        elif crawler:
+            entry.crawlers_waiting += by
+        else:
+            entry.people_waiting += by
+        if entry.warm_waiting > 0 and entry.people_waiting == 0 and not entry.task.done():
+            self._warm_in_flight.add(entry)
+        else:
+            self._warm_in_flight.discard(entry)
 
     async def _run_coalesced(
         self,
@@ -380,11 +398,11 @@ class Engine:
                     self._in_flight.pop(key, None)
                 self._warm_in_flight.discard(entry)
                 entry = None
+            if entry is not None:
+                self._count_waiter(entry, 1, warm=warm, crawler=crawler)
             if person:
                 if entry is not None:
-                    # Promote an existing warm or crawler query to a person's priority.
-                    entry.visitor_waiters += 1
-                    self._warm_in_flight.discard(entry)
+                    # An existing warm or crawler query takes on this person's priority.
                     entry.lane.promote(entry.ticket)
                 if contends_globally:
                     self._preempt_warm(exclude_key=key)
@@ -404,7 +422,8 @@ class Engine:
                     current_task = asyncio.current_task()
                     assert created is not None
                     try:
-                        warm_only = warm and created.visitor_waiters == 0
+                        warm_only = created.people_waiting == created.crawlers_waiting == 0
+                        ticket.crawler = not warm_only and created.people_waiting == 0
                         if warm_only:
                             if created.preempted:
                                 return self._warm_busy_outcome("preempted")
@@ -524,12 +543,10 @@ class Engine:
                     cancellation=cancellation,
                     task=task,
                     ticket=ticket,
-                    visitor_waiters=1 if person else 0,
                 )
                 created = entry
                 self._in_flight[key] = entry
-                if warm:
-                    self._warm_in_flight.add(entry)
+                self._count_waiter(entry, 1, warm=warm, crawler=crawler)
 
                 def cleanup(
                     done: asyncio.Task[_CoalescedOutcome], target: _InFlightQuery = entry
@@ -542,24 +559,17 @@ class Engine:
 
                 task.add_done_callback(cleanup)
 
-            entry.waiters += 1
-            entry.crawler_waiters += int(crawler)
             try:
                 outcome = await asyncio.shield(entry.task)
             finally:
-                entry.waiters -= 1
-                entry.crawler_waiters -= int(crawler)
-                if person:
-                    entry.visitor_waiters -= 1
-                    # Only warm-up still waits for it: it may yield again.
-                    if (
-                        entry.waiters > 0
-                        and entry.visitor_waiters == entry.crawler_waiters == 0
-                        and not entry.task.done()
-                    ):
-                        self._warm_in_flight.add(entry)
-                        if self._visitors_active > int(contends_globally):
-                            self._preempt_warm()
+                self._count_waiter(entry, -1, warm=warm, crawler=crawler)
+                # The last person has left a query that warm-up still waits for.
+                if (
+                    person
+                    and entry in self._warm_in_flight
+                    and self._visitors_active > int(contends_globally)
+                ):
+                    self._preempt_warm()
                 if entry.waiters == 0 and not entry.task.done():
                     self._warm_in_flight.discard(entry)
                     if self._in_flight.get(key) is entry:
@@ -576,7 +586,7 @@ class Engine:
                 cleaning_version=outcome.cleaning_version,
                 days_pending=outcome.days_pending,
                 retry_after=outcome.retry_after,
-                warm_reason=outcome.warm_reason,
+                warm_reason=outcome.warm_reason if warm else None,
                 lane_full=outcome.lane_full,
             )
         finally:
@@ -825,24 +835,25 @@ class Engine:
         key = (repr(question), *stretch_stamp(self.store, question.city))
         timing = QueryTiming(False, 0, monotonic())
         cached: _CachedStretch | None = self.stretch_answers.get(key)
-        if cached is not None:
-            encoded = cached.encoded.get((output, language, include_method))
-            if encoded is None:
-                encoded = await asyncio.to_thread(
-                    _encode_stretch_variant, cached.answer, output, language, include_method
-                )
-            days_pending = cached.days_pending
-        else:
+        if cached is None:
             person = not warm and not crawler
+
+            async def yielded() -> None:
+                if warm:
+                    await self._respond_warm_busy(send, "preempted")
+                else:
+                    await respond(
+                        send, 503, _BUSY_PAYLOAD, timing=timing, retry_after=WARM_RETRY_AFTER_S
+                    )
+
             if person:
                 self._visitors_active += 1
             try:
                 if person:
-                    if key in self.stretch_pending:
-                        self._warm_stretches.pop(key, None)
+                    # A query that warm-up began now has a person's priority.
+                    self._warm_stretches.pop(key, None)
                     self._preempt_warm(exclude_stretch_key=key)
                 task = self.stretch_pending.get(key)
-                stretch_cancel = self._warm_stretches.get(key) if warm else None
                 if task is None:
                     if warm:
                         reason = self._warm_refusal_reason(self.heavy)
@@ -861,14 +872,16 @@ class Engine:
                             warm_reason="lane_busy" if warm else None,
                         )  # fmt: skip
                         return
-                    if key in self.stretch_pending or self.stretch_answers.get(key) is not None:
-                        # Someone asked the same while this question waited in line.
+                    # Someone may have asked the same while this question waited in line.
+                    task = self.stretch_pending.get(key)
+                    if task is None:
+                        cached = self.stretch_answers.get(key)
+                    if task is not None or cached is not None:
                         self.heavy.release()
-                        await self._stretch(
-                            question, output, language, include_method, send,
-                            warm=warm, crawler=crawler,
-                        )  # fmt: skip
-                        return
+                    if person:
+                        self._warm_stretches.pop(key, None)
+                stretch_cancel = self._warm_stretches.get(key)
+                if task is None and cached is None:
                     # A fresh context: a disconnected visitor does not interrupt this query,
                     # while a warm-only stretch can still yield if an unrelated visitor arrives.
                     ctx = contextvars.Context()
@@ -906,54 +919,63 @@ class Engine:
                             self.stretch_answers.put(key, done.result().to_cached())
 
                     task.add_done_callback(settle)
-                try:
-                    bundle = await asyncio.wait_for(
-                        asyncio.shield(task), STRETCH_SOFT_DEADLINE_S
-                    )
-                    encoded = bundle.cached_variant(output, language, include_method)
-                    if encoded is None:
-                        encoded = await asyncio.to_thread(
-                            bundle.encode, output, language, include_method
+                if task is not None:
+                    try:
+                        bundle = await asyncio.wait_for(
+                            asyncio.shield(task), STRETCH_SOFT_DEADLINE_S
                         )
-                    days_pending = bundle.days_pending
-                except TimeoutError:
-                    if stretch_cancel is not None and stretch_cancel.stopped:
-                        await self._respond_warm_busy(send, "preempted")
+                        encoded = bundle.cached_variant(output, language, include_method)
+                        if encoded is None:
+                            encoded = await asyncio.to_thread(
+                                bundle.encode, output, language, include_method
+                            )
+                        days_pending = bundle.days_pending
+                    except TimeoutError:
+                        if stretch_cancel is not None and stretch_cancel.stopped:
+                            await yielded()
+                            return
+                        await respond(
+                            send, 503, _BUSY_PAYLOAD, timing=timing,
+                            retry_after=STRETCH_RETRY_AFTER_S,
+                        )  # fmt: skip
                         return
-                    await respond(
-                        send, 503, _BUSY_PAYLOAD, timing=timing,
-                        retry_after=STRETCH_RETRY_AFTER_S,
-                    )  # fmt: skip
-                    return
-                except (QueryAbandoned, duckdb.InterruptException):
-                    await self._respond_warm_busy(send, "preempted")
-                    return
-                except UnknownCity as error:
-                    if stretch_cancel is not None and stretch_cancel.stopped:
-                        await self._respond_warm_busy(send, "preempted")
+                    except (QueryAbandoned, duckdb.InterruptException):
+                        await yielded()
                         return
-                    await respond(send, 400, {"message": str(error)}, timing=timing)
-                    return
-                except (duckdb.OutOfMemoryException, MemoryError) as error:
-                    if stretch_cancel is not None and stretch_cancel.stopped:
-                        await self._respond_warm_busy(send, "preempted")
+                    except UnknownCity as error:
+                        if stretch_cancel is not None and stretch_cancel.stopped:
+                            await yielded()
+                            return
+                        await respond(send, 400, {"message": str(error)}, timing=timing)
                         return
-                    LOGGER.error("engine query out of memory (%s)", type(error).__name__)
-                    await respond(
-                        send, 503, _BUSY_PAYLOAD, timing=timing,
-                        retry_after=OOM_RETRY_AFTER_S,
-                    )  # fmt: skip
-                    return
-                except Exception as error:
-                    if stretch_cancel is not None and stretch_cancel.stopped:
-                        await self._respond_warm_busy(send, "preempted")
+                    except (duckdb.OutOfMemoryException, MemoryError) as error:
+                        if stretch_cancel is not None and stretch_cancel.stopped:
+                            await yielded()
+                            return
+                        LOGGER.error("engine query out of memory (%s)", type(error).__name__)
+                        await respond(
+                            send, 503, _BUSY_PAYLOAD, timing=timing,
+                            retry_after=OOM_RETRY_AFTER_S,
+                        )  # fmt: skip
                         return
-                    LOGGER.error("engine query failed (%s)", type(error).__name__)
-                    await respond(send, 500, {"message": "query failed"}, timing=timing)
-                    return
+                    except Exception as error:
+                        if stretch_cancel is not None and stretch_cancel.stopped:
+                            await yielded()
+                            return
+                        LOGGER.error("engine query failed (%s)", type(error).__name__)
+                        await respond(send, 500, {"message": "query failed"}, timing=timing)
+                        return
             finally:
                 if person:
                     self._visitors_active -= 1
+        if cached is not None:
+            encoded = cached.encoded.get((output, language, include_method))
+            if encoded is None:
+                encoded = await asyncio.to_thread(
+                    _encode_stretch_variant, cached.answer, output, language, include_method
+                )
+            days_pending = cached.days_pending
+        assert encoded is not None
         await respond(
             send, 200, encoded, timing=timing, cleaning_version=self.store.cleaning_version,
             days_pending=days_pending,
