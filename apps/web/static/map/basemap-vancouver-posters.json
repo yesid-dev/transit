@@ -1,0 +1,92 @@
+{
+  "schema_version": 2,
+  "provider_id": "translink",
+  "rendered_utc": "2026-12-26T07:50:02.597Z",
+  "source": {
+    "pmtiles_url": "/data/v1/translink/static/basemap/vancouver.pmtiles",
+    "sha256": "237b77b93e78141a166c8de6a889c0de095a75a5acc40aab6464fced8b0c8f32",
+    "bytes": 154971055,
+    "bounds": [
+      -124.3,
+      48.55,
+      -121.5,
+      49.95
+    ],
+    "osm_updated_utc": "2026-12-24T04:00:00Z",
+    "attribution": "c OpenStreetMap contributors, c Protomaps",
+    "min_zoom": 0,
+    "max_zoom": 15
+  },
+  "reproduced_with": {
+    "playwright_core_version": "1.62.0",
+    "chromium_version": "151.0.7922.34"
+  },
+  "render_inputs": [
+    {
+      "path": "browser-toolchain.json",
+      "sha256": "e20c01b5a24b2f71e495edd72c931a5914ea7ec2c8d449a753744e6c18ea27b7"
+    },
+    {
+      "path": "scripts/build-map-posters.ts",
+      "sha256": "aa1c632a6ca8d6ab3d6e7aa24e62dc0a3b204f0fd5a7a127a422ad1cd41e1423"
+    },
+    {
+      "path": "src/lib/components/map/basemap.ts",
+      "sha256": "097cf480c31eaa7b355dc5bd47d786a09756c78d1b8048fe04af3673af4aca53"
+    },
+    {
+      "path": "src/lib/components/map/mapGlyphs.ts",
+      "sha256": "a6acb072be99be958e1ff79d19e41b073cdf6ad8eda904c293ebefaf1ab0b598"
+    },
+    {
+      "path": "src/lib/components/map/viewport.ts",
+      "sha256": "5ccee1e270403c8221629836e2c08002e1c69eb32d63ecf28358d3c66c1ffa7d"
+    },
+    {
+      "path": "src/lib/features/map/mapCameraFraming.ts",
+      "sha256": "103d882be5f71406a38510a99eed813947812bb56bb4f83fe66df77c54810da3"
+    },
+    {
+      "path": "../db/config/providers/translink.yaml#posters",
+      "sha256": "c061cff060da876f79946ef8fdab5652e4ceca50ccfa7c21746fbae25925fa81"
+    }
+  ],
+  "posters": [
+    {
+      "filename": "basemap-vancouver-dark-mobile-237b77b93e78.avif",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 23249,
+      "sha256": "84bb3d55244db5eddb9af0893b3f1019ad537d8a97b33360f4246864b262d299"
+    },
+    {
+      "filename": "basemap-vancouver-dark-desktop-237b77b93e78.avif",
+      "theme": "dark",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 58585,
+      "sha256": "d0ef2f172f0a795cd3a5774e9fc7bd37164c820780528c4f2362320e1cc2c309"
+    },
+    {
+      "filename": "basemap-vancouver-light-mobile-237b77b93e78.avif",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "format": "avif",
+      "bytes": 23712,
+      "sha256": "95e6932f739c475999cdcf6d23b50bc9b6341b0dccd461f5265516d0e2581f02"
+    },
+    {
+      "filename": "basemap-vancouver-light-desktop-237b77b93e78.avif",
+      "theme": "light",
+      "width": 1280,
+      "height": 720,
+      "format": "avif",
+      "bytes": 62993,
+      "sha256": "4d6df4d37915c3c8b1356ab95ad7f4a7b2bf445d0cf453023b097b9ce3c73cf9"
+    }
+  ]
+}

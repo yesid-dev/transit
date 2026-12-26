@@ -299,7 +299,7 @@
 						return {
 							id: row.id,
 							label: line.name ?? line.label,
-							plate: { code: line.number ?? row.id },
+							plate: line.number ? { code: line.number } : line.name ? undefined : { code: row.id },
 							href: link('/lines/' + encodeURIComponent(row.id), true),
 							late: recordRatio(row.late, tally(row.total, locale), locale),
 						};

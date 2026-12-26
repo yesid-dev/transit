@@ -60,7 +60,13 @@
 					(stop ? stopDisplayName(stop.name) : stopNameFallback(row.id, locale)),
 				leadingCode:
 					kind === 'stop' ? { text: stop?.code || row.id, outline: outlineStopCode } : undefined,
-				plate: line ? { code: line.number ?? row.id } : undefined,
+				plate: line
+					? line.number
+						? { code: line.number }
+						: line.name
+							? undefined
+							: { code: row.id }
+					: undefined,
 				href: link((kind === 'line' ? '/lines/' : '/stop/') + encodeURIComponent(row.id)),
 				// "778 stop events · early 72.0%, late 6.2%": which way the line or stop misses.
 				detail: [countedUnit(row.sample, 'event', locale), missDirection(row.counts, locale)]

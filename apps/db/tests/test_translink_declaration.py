@@ -1,4 +1,4 @@
-"""TransLink (Metro Vancouver, BC): capturing stage, keyed feeds under a 1,000/day quota."""
+"""TransLink (Metro Vancouver, BC): public stage, keyed feeds under a 1,000/day quota."""
 
 from datetime import UTC, date, datetime, time
 from pathlib import Path
@@ -40,7 +40,7 @@ def test_translink_declaration_stage_licence_and_bounds() -> None:
     assert declaration.default_locale == "en"
     assert declaration.feed_languages == ["en"]
     assert declaration.currency == "CAD"
-    assert declaration.stage == "capturing"
+    assert declaration.stage == "public"
     assert declaration.capture_enabled is True
     assert declaration.clean_days_from == date(2026, 12, 19)
     assert declaration.reading_population == "vehicle_evidence"
@@ -51,21 +51,33 @@ def test_translink_declaration_stage_licence_and_bounds() -> None:
     assert declaration.labels["fr"].city_of == "du Grand Vancouver"
 
     assert declaration.licence.review == "accepted"
-    assert declaration.licence.name == "TransLink Open API Terms of Use"
+    assert declaration.licence.name == "TransLink Open API and GTFS Static Data Terms of Use"
     assert str(declaration.licence.terms_url).endswith("/app-developer-resources/terms-of-use")
     licence = declaration.download_licence
     assert licence is not None
-    assert licence.checked_on == date(2026, 12, 18)
+    assert licence.checked_on == date(2026, 12, 26)
     assert licence.source.en == "TransLink"
     assert "does not sponsor or endorse" in licence.non_endorsement.en
-    # The terms prescribe this disclaimer, word for word, wherever the data is shown.
-    disclaimer = (
+    # Both terms pages prescribe exact English wording wherever the data is shown.
+    live_disclaimer = (
         "Some of the data used in this product or service is provided by permission of "
         "TransLink. TransLink assumes no responsibility for the accuracy or currency of "
         "the Data used in this product or service."
     )
-    assert declaration.attribution["en"] == disclaimer
-    assert licence.attribution.en == disclaimer
+    static_legend = (
+        "Route and arrival data used in this product or service is provided by permission of "
+        "TransLink. TransLink assumes no responsibility for the accuracy or currency of "
+        "the Data used in this product or service."
+    )
+    expected_attribution = f"{live_disclaimer} {static_legend}"
+    assert declaration.attribution["en"] == expected_attribution
+    assert declaration.attribution["fr"] == expected_attribution
+    assert licence.attribution.en == expected_attribution
+    assert licence.attribution.fr == expected_attribution
+    assert "indemnify, defend and hold harmless TransLink" in licence.limits.en
+    assert "who will use the data, where it will be distributed" in licence.limits.en
+    assert "indemniser, défendre et dégager de toute responsabilité TransLink" in licence.limits.fr
+    assert "qui utilisera les données, où elles seront distribuées" in licence.limits.fr
 
     assert declaration.alert_links is not None
     assert str(declaration.alert_links["en"]) == "https://www.translink.ca/alerts"
@@ -117,8 +129,8 @@ def test_translink_keyed_feeds_use_the_query_key_and_one_shared_budget(
     assert "translink" in registry.list_active_provider_ids()
     assert manifest.capture_enabled is True
     assert manifest.is_active is True
-    assert manifest.is_public is False
-    assert {"provider": "translink", "private": True} in plan_entries(registry)
+    assert manifest.is_public is True
+    assert {"provider": "translink", "private": False} in plan_entries(registry)
     assert set(manifest.endpoints) == {
         "static_schedule",
         "trip_updates",
@@ -217,9 +229,45 @@ def test_translink_schedule_download_is_disjoint_from_bc_transit_and_off_peak() 
     assert vp.phase_seconds != tu.phase_seconds % vp.every_seconds
 
 
-def test_translink_basemap_planning_is_private_by_default(registry: ProviderRegistry) -> None:
+def test_translink_basemap_planning_is_public(registry: ProviderRegistry) -> None:
     (job,) = basemap_plan(registry, "translink", plan_only=True)
     assert job["provider"] == "translink"
     assert job["key"] == "v1/translink/static/basemap/vancouver.pmtiles"
     planned_public = {entry["provider"] for entry in basemap_plan(registry)}
-    assert "translink" not in planned_public
+    assert "translink" in planned_public
+
+
+def test_translink_live_decode_drops_null_island_vehicles(registry: ProviderRegistry) -> None:
+    from google.transit import gtfs_realtime_pb2
+
+    from transit_ops.realtime_decode import DecodePolicy, decode_vehicle_positions
+
+    manifest = registry.get_provider("translink")
+    now = datetime(2026, 12, 24, 16, 0, tzinfo=UTC)
+    stamp = int(now.timestamp())
+    feed = gtfs_realtime_pb2.FeedMessage()
+    feed.header.gtfs_realtime_version = "2.0"
+    feed.header.timestamp = stamp
+
+    bad = feed.entity.add()
+    bad.id = "v-null-island"
+    bad.vehicle.trip.trip_id = "14600001"
+    bad.vehicle.trip.route_id = "10232"
+    bad.vehicle.vehicle.id = "9001"
+    bad.vehicle.position.latitude = 0.0
+    bad.vehicle.position.longitude = 0.0
+    bad.vehicle.timestamp = stamp
+
+    good = feed.entity.add()
+    good.id = "v-vancouver"
+    good.vehicle.trip.trip_id = "14600002"
+    good.vehicle.trip.route_id = "10232"
+    good.vehicle.vehicle.id = "9002"
+    good.vehicle.position.latitude = 49.2827
+    good.vehicle.position.longitude = -123.1207
+    good.vehicle.timestamp = stamp
+
+    decoded = decode_vehicle_positions(feed, now, now, DecodePolicy.for_live(manifest))
+    assert [v.vehicle_id for v in decoded] == ["9002"]
+    assert decoded[0].occupancy_status is None
+    assert decoded[0].current_status is None

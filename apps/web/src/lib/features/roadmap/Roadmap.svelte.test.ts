@@ -16,13 +16,13 @@ it.each(['en', 'fr'] as const)(
 		language.value = locale;
 		const { container } = render(Roadmap);
 
-		expect(ROADMAP_NETWORKS.capturingLicensed.length).toBe(4);
+		expect(ROADMAP_NETWORKS.capturingLicensed.length).toBe(2);
 		expect(ROADMAP_NETWORKS.capturingPending.length).toBe(12);
 
 		expect(
 			screen.getByRole('heading', {
 				level: 3,
-				name: locale === 'en' ? '4 more networks, coming next' : '4 autres réseaux, bientôt',
+				name: locale === 'en' ? '2 more networks, coming next' : '2 autres réseaux, bientôt',
 			}),
 		).toBeVisible();
 		expect(
@@ -52,7 +52,7 @@ it.each(['en', 'fr'] as const)(
 
 it('uses singular English and French copy when either capturing group has one network', () => {
 	const entries = roadmapEntries({
-		publicCount: 45,
+		publicCount: 47,
 		capturingLicensed: [
 			{
 				id: 'stl',

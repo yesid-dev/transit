@@ -207,8 +207,11 @@
 					pinned,
 				),
 				label: name ?? number ?? label,
-				// Every row carries its plate, the route ID when the timetable gives no number.
-				plate: { code: number ?? row.id, scheduleOnly: row.noLive },
+				plate: number
+					? { code: number, scheduleOnly: row.noLive }
+					: name
+						? undefined
+						: { code: row.id, scheduleOnly: row.noLive },
 				detail: display.directory.subtitle(row.id),
 			};
 		}),
@@ -254,7 +257,7 @@
 	let query = $state(untrack(() => appliedQuery));
 	let typing = $state(false);
 	const matching = (row: Row) =>
-		lineMatches({ number: row.plate?.code ?? row.number, label: row.label }, appliedQuery);
+		lineMatches({ number: row.plate?.code ?? '', label: row.label }, appliedQuery);
 	const measuredShown = $derived(measured.filter(matching));
 	const scheduleShown = $derived(scheduleOnly.filter(matching));
 	const excludedShown = $derived(excluded.filter(matching));

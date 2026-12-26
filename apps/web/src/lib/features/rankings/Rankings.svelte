@@ -245,7 +245,7 @@
 			return {
 				id,
 				label: line.name ?? line.label,
-				plate: { code: line.number ?? id },
+				plate: line.number ? { code: line.number } : line.name ? undefined : { code: id },
 				href: entityHref(`/lines/${encodeURIComponent(id)}`),
 				detail:
 					[
@@ -293,7 +293,13 @@
 		return {
 			id,
 			label: label || t('Departure time unknown', 'Heure de départ inconnue'),
-			plate: line ? { code: line.number ?? row.line! } : undefined,
+			plate: line
+				? line.number
+					? { code: line.number }
+					: line.name
+						? undefined
+						: { code: row.line! }
+				: undefined,
 			detail: line?.name ?? undefined,
 			href: href ?? (row.line ? entityHref(`/lines/${encodeURIComponent(row.line)}`) : undefined),
 		};

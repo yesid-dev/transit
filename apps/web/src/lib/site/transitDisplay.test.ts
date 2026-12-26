@@ -122,6 +122,7 @@ describe('OC stop display names', () => {
 
 it('does not rewrite an id that is missing from the index', () => {
 	expect(lineLabel('1-373', [{ id: '1-373', short: '1' }])).toBe('1');
+	expect(lineLabel('30053', [{ id: '30053', short: '', long: 'Expo Line' }])).toBe('Expo Line');
 	expect(lineLabel('1-373', [])).toBe('1-373');
 	expect(lineLabel('fictional-city:opaque', [])).toBe('fictional-city:opaque');
 });

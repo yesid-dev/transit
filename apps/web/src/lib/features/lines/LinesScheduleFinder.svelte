@@ -63,8 +63,11 @@
 					...(publishesLiveFeeds(provider) ? { mode: 'live' as const } : {}),
 				}),
 				label: name ?? number ?? label,
-				// Every row carries its plate, the route ID when the timetable gives no number.
-				plate: { code: number ?? row.id, scheduleOnly: row.noLive },
+				plate: number
+					? { code: number, scheduleOnly: row.noLive }
+					: name
+						? undefined
+						: { code: row.id, scheduleOnly: row.noLive },
 				detail:
 					[display.directory.subtitle(row.id), row.noLive && recordState('no_live_data')[locale]]
 						.filter(Boolean)
@@ -76,7 +79,9 @@
 	let query = $state(untrack(() => appliedQuery));
 	let typing = $state(false);
 	const shown = $derived(
-		all.filter((row) => lineMatches({ number: row.plate.code, label: row.label }, appliedQuery)),
+		all.filter((row) =>
+			lineMatches({ number: row.plate?.code ?? '', label: row.label }, appliedQuery),
+		),
 	);
 	const countLabels = $derived(
 		countTemplates(

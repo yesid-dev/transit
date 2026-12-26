@@ -4,9 +4,10 @@ import type { NameSeparators } from '#lib/schemas/providers.ts';
 
 export function lineLabel(
 	id: string,
-	routes: readonly { id: string; short: string }[] = [],
+	routes: readonly { id: string; short: string; long?: string | null }[] = [],
 ): string {
-	return routes.findLast((route) => route.id === id)?.short || id;
+	const route = routes.findLast((route) => route.id === id);
+	return route?.short || route?.long || id;
 }
 
 type NameParts = [string] | [string, string];
