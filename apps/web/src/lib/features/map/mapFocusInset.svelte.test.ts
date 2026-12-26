@@ -631,6 +631,65 @@ describe('map focus inset arithmetic', () => {
 		expect(enlarged.fitPadding.top).toBeGreaterThanOrEqual(196);
 		expect(568 - enlarged.fitPadding.bottom).toBeLessThanOrEqual(512);
 	});
+
+	it('falls back to main framing on 568x320 at 200% text when the header-to-credit band is too short', () => {
+		const { frame, hero, container, map } = mountedMap();
+		hero.dataset.mapWide = 'false';
+		vi.spyOn(container, 'getBoundingClientRect').mockReturnValue(rect(568, 320));
+		const header = document.createElement('div');
+		header.dataset.slot = 'app-frame-chrome';
+		vi.spyOn(header, 'getBoundingClientRect').mockReturnValue(rect(568, 156));
+		frame.append(header);
+		const head = document.createElement('div');
+		head.className = 'map-head';
+		vi.spyOn(head, 'getBoundingClientRect').mockReturnValue({
+			...rect(460, 91),
+			top: 156,
+			left: 24,
+			right: 484,
+			bottom: 247,
+		});
+		const actions = document.createElement('div');
+		actions.className = 'map-camera-actions';
+		actions.style.gridAutoFlow = 'column';
+		vi.spyOn(actions, 'getBoundingClientRect').mockReturnValue({
+			...rect(148, 44),
+			top: 168,
+			left: 408,
+			right: 556,
+			bottom: 212,
+		});
+		const attrib = document.createElement('div');
+		attrib.className = 'maplibregl-ctrl-attrib';
+		vi.spyOn(attrib, 'getBoundingClientRect').mockReturnValue({
+			...rect(38, 28),
+			top: 132,
+			left: 506,
+			right: 544,
+			bottom: 160,
+		});
+		const peek = document.createElement('div');
+		peek.dataset.slot = 'map-mobile-peek';
+		vi.spyOn(peek, 'getBoundingClientRect').mockReturnValue({
+			...rect(289.6, 72.4),
+			top: 167.6,
+			left: 139.2,
+			right: 428.8,
+			bottom: 240,
+		});
+		const credit = document.createElement('div');
+		credit.dataset.slot = 'map-mobile-credit';
+		vi.spyOn(credit, 'getBoundingClientRect').mockReturnValue({
+			...rect(568, 72),
+			top: 248,
+			bottom: 320,
+		});
+		hero.append(head, actions, attrib, peek, credit);
+
+		const inset = measureMapFocusInset(map);
+		expect(inset.fitPadding).toEqual({ top: 96, right: 16, bottom: 16, left: 16 });
+		expect(320 - inset.fitPadding.top - inset.fitPadding.bottom).toBe(208);
+	});
 });
 
 describe('map focus inset deferral', () => {

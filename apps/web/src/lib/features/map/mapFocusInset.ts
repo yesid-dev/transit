@@ -6,6 +6,7 @@ export const MIN_VISIBLE_SPAN_PX = 240;
 const FIT_MARGIN_PX = 16;
 const MIN_FIT_WIDTH_PX = 160;
 const MIN_FIT_HEIGHT_PX = 120;
+const MIN_BAND_HEIGHT_PX = 110;
 
 interface MapChromeInsets {
 	left: number;
@@ -241,7 +242,7 @@ export function measureMapFocusInset(
 		} else if (
 			chrome.headerTop !== undefined &&
 			chrome.creditBottom !== undefined &&
-			headerTop + creditBottom < containerHeight
+			headerTop + creditBottom + MIN_BAND_HEIGHT_PX <= containerHeight
 		) {
 			fitTop = headerTop;
 			fitBottom = creditBottom;
