@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { CityId, VersionedCityCatalog } from '../../../../../contracts/v2.ts';
+import { validCityId } from '#lib/engine/cityId.ts';
 import { resolveProvider } from '#lib/providers/providers.ts';
 import { v1Provider } from '#lib/providers/config.ts';
 import { CityCatalogSchema } from '#lib/schemas/providers.ts';
@@ -254,14 +255,24 @@ export function readTimetable({
 	ensureCatalogRead(visitorIp, waitUntil);
 
 	const lastCatalog = catalog;
+	const requested = url.searchParams.getAll('provider');
+	const askedCity = requested.length === 1 && validCityId(requested[0]) ? requested[0] : undefined;
+	const unknownInStale = (known: Catalog | undefined) =>
+		Boolean(
+			askedCity &&
+			known &&
+			Date.now() >= catalogRetryAt &&
+			!known.providers.some(({ id }) => id === askedCity),
+		);
 	const likelyCity = lastCatalog
 		? resolveProvider(url, lastCatalog, location).provider.id
 		: v1Provider(url);
 
 	// Speculate on the explicit or last-known city while discovery is in flight.
-	const speculative = needsSchedule
-		? readEdition(likelyCity, lastCatalog, visitorIp, waitUntil)
-		: undefined;
+	const speculative =
+		needsSchedule && !unknownInStale(lastCatalog)
+			? readEdition(likelyCity, lastCatalog, visitorIp, waitUntil)
+			: undefined;
 	const editionState = (city: CityId) => {
 		const state = city === likelyCity ? speculative : undefined;
 		// A first read made alongside discovery can be kept as a fallback for this city.
@@ -272,7 +283,7 @@ export function readTimetable({
 	};
 	const loadCatalog = async () => {
 		const read = inFlight(catalogRead);
-		if (read && !catalog) await withinBootBudget(read.work, started);
+		if (read && (!catalog || unknownInStale(catalog))) await withinBootBudget(read.work, started);
 		if (!catalog || discoveryFailed) throw new Error('Provider catalog unavailable');
 		return catalog;
 	};
