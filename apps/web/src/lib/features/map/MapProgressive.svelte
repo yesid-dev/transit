@@ -443,8 +443,7 @@
 		position: absolute;
 		z-index: 1;
 		right: 0.65rem;
-		/* Live and Record posters both sit above the source line, so the map credit stays readable. */
-		bottom: calc(var(--map-source-clearance, 0px) + 0.55rem);
+		bottom: 0.55rem;
 		margin: 0;
 		padding: 0.28rem 0.42rem;
 		border-radius: var(--radius-sm);
@@ -459,7 +458,7 @@
 		text-underline-offset: 0.14em;
 	}
 	.poster-mobile-credit {
-		display: none;
+		display: block;
 	}
 
 	.map-progressive-noscript {
@@ -478,7 +477,7 @@
 
 	@media (--tablet-max) {
 		.map-progressive-copy {
-			bottom: calc(var(--map-source-clearance, 0px) + 5.5rem);
+			bottom: 5.5rem;
 		}
 
 		.map-progressive-attribution {
@@ -489,11 +488,6 @@
 
 		.map-progressive-noscript {
 			bottom: 2.25rem;
-		}
-	}
-	@media (width < 1024px) {
-		.poster-mobile-credit {
-			display: block;
 		}
 	}
 </style>

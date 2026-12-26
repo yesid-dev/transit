@@ -25,13 +25,13 @@ export function mapControlsPill(page: Page) {
 }
 
 export async function expectAboveMapSource(page: Page, panel: Locator) {
-	const source = page.locator('[data-slot="map-source-footer"]');
-	await expect(source).toBeVisible();
+	await expect(page.locator('[data-slot="map-source-footer"]')).toHaveCount(0);
 	await expect(panel).toBeVisible();
 	await expect
 		.poll(async () => {
-			const [box, footer] = await Promise.all([panel.boundingBox(), source.boundingBox()]);
-			return box && footer ? box.y + box.height - footer.y : Number.POSITIVE_INFINITY;
+			const box = await panel.boundingBox();
+			const height = page.viewportSize()!.height;
+			return box ? box.y + box.height - height : Number.POSITIVE_INFINITY;
 		})
 		.toBeLessThanOrEqual(0);
 }

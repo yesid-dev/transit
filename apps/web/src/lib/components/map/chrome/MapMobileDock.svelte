@@ -49,10 +49,6 @@
 		sheetContent?: HTMLElement | null;
 		/** Optional sheet mode marker forwarded to `data-map-sheet-mode`. */
 		sheetMode?: string;
-		/** Full data source credit shown beneath the bottom buttons on compact screens. */
-		sourceCredit?: string | null;
-		/** Accessible label for the data source region when enlarged text makes it scroll. */
-		sourceCreditLabel?: string;
 		/** Content rendered inside the primary tab panel. */
 		primaryPanel: Snippet;
 		/** Content rendered inside the secondary tab panel. */
@@ -83,7 +79,6 @@
 	import { cn } from '@yesid/ui/cn';
 	import { observeSize } from '#lib/utils/observedSize.ts';
 	import { Button } from '@yesid/ui/button';
-	import { Separator } from '@yesid/ui/separator';
 	import { Sheet, SheetContent, SheetTitle } from '@yesid/ui/sheet';
 	import { Tabs, TabsContent, TabsList, TabsTrigger } from '@yesid/ui/tabs';
 
@@ -110,8 +105,6 @@
 		controlsTrigger = $bindable<HTMLButtonElement | null>(null),
 		sheetContent = $bindable<HTMLElement | null>(null),
 		sheetMode,
-		sourceCredit = null,
-		sourceCreditLabel = 'Data source',
 		primaryPanel,
 		secondaryPanel,
 		onPeekHeight,
@@ -126,7 +119,6 @@
 	}: MapMobileDockProps = $props();
 
 	let secondaryScroll = $state<HTMLDivElement | null>(null);
-	let creditOverflowing = $state(false);
 
 	const effectivePanel = $derived<MapMobileDockPanel>(lockPrimary ? 'primary' : activePanel);
 	const isControlsExpanded = $derived(
@@ -179,13 +171,8 @@
 	}
 </script>
 
-<div
-	class={cn('map-mobile-dock', className)}
-	data-slot="map-mobile-dock"
-	data-has-credit={sourceCredit ? '' : undefined}
-	use:measurePeek
->
-	<div class="map-mobile-peek" data-slot="map-mobile-peek">
+<div class={cn('map-mobile-dock', className)} data-slot="map-mobile-dock">
+	<div class="map-mobile-peek" data-slot="map-mobile-peek" use:measurePeek>
 		<Button
 			class="map-mobile-primary-button peek-button min-w-0 flex-1 justify-start gap-1.5 px-3 text-left"
 			variant="outline"
@@ -219,33 +206,6 @@
 			<span class="peek-controls-label">{controlsButtonLabel}</span>
 		</Button>
 	</div>
-	{#if sourceCredit}
-		<div class="map-mobile-credit" data-slot="map-mobile-credit">
-			<Separator decorative class="absolute inset-x-0 top-0" />
-			<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard access when enlarged text makes the source notice scroll.) -->
-			<div
-				class="map-mobile-credit-body"
-				data-slot="map-mobile-credit-body"
-				data-overflowing={creditOverflowing || undefined}
-				role={creditOverflowing ? 'region' : undefined}
-				aria-label={creditOverflowing ? sourceCreditLabel : undefined}
-				tabindex={creditOverflowing ? 0 : undefined}
-				{@attach (node) => {
-					void sourceCredit;
-					const measure = () => {
-						creditOverflowing = node.scrollHeight > node.clientHeight + 1;
-					};
-					measure();
-					if (typeof ResizeObserver === 'undefined') return;
-					const observer = new ResizeObserver(measure);
-					observer.observe(node);
-					return () => observer.disconnect();
-				}}
-			>
-				<p>{sourceCredit}</p>
-			</div>
-		</div>
-	{/if}
 </div>
 
 {#if sheetVisible}
@@ -312,62 +272,8 @@
 		z-index: 2;
 		inset-inline: 0;
 		inset-block-end: var(--map-peek-bottom, 0.75rem);
-		display: grid;
-		grid-template-columns: minmax(0, 1fr);
-		gap: min(0.5rem, 8px);
 		pointer-events: none;
 		container: map-peek / inline-size;
-	}
-
-	.map-mobile-dock[data-has-credit] {
-		inset-block-end: 0;
-	}
-
-	.map-mobile-credit {
-		position: relative;
-		pointer-events: auto;
-		box-sizing: border-box;
-		min-inline-size: 0;
-		inline-size: 100%;
-		background: color-mix(in srgb, var(--card) 92%, transparent);
-		color: var(--muted-foreground);
-		font-size: var(--text-micro);
-		line-height: 1.25;
-		text-align: start;
-		-webkit-backdrop-filter: blur(var(--glass-blur-sm));
-		backdrop-filter: blur(var(--glass-blur-sm));
-	}
-
-	.map-mobile-credit-body {
-		box-sizing: border-box;
-		max-block-size: max(min(3rem, 56px), min(28dvh, calc(100dvh - 22rem)));
-		overflow-y: auto;
-		overscroll-behavior: contain;
-		touch-action: pan-y;
-		padding: min(0.3125rem, 5px) min(0.75rem, 12px)
-			max(min(0.3125rem, 5px), env(safe-area-inset-bottom));
-	}
-
-	@media (orientation: landscape) and (max-height: 32rem) {
-		.map-mobile-credit-body {
-			max-block-size: min(26dvh, 72px);
-		}
-	}
-
-	.map-mobile-credit-body p {
-		margin: 0;
-		text-wrap: pretty;
-	}
-
-	.map-mobile-credit-body:focus-visible {
-		outline: 2px solid var(--ring);
-		outline-offset: -2px;
-	}
-
-	@container map-peek (inline-size >= 36rem) {
-		.map-mobile-credit {
-			text-align: center;
-		}
 	}
 
 	.map-mobile-peek {

@@ -50,7 +50,6 @@
 		navigation: NavigationLifecycle;
 		navigating?: boolean;
 		fullViewport?: boolean;
-		mapCreditHeight?: number;
 		locale?: Locale;
 		url: URL;
 		routeId?: string | null;
@@ -72,7 +71,6 @@
 		navigation,
 		navigating = false,
 		fullViewport = false,
-		mapCreditHeight = 0,
 		locale: localeProp,
 		url,
 		routeId,
@@ -421,7 +419,6 @@
 	data-full-viewport={fullViewport}
 	data-about-rail={showEvidenceRail ? 'true' : undefined}
 	data-day-one-record={dayOne ? 'true' : undefined}
-	style:--map-source-clearance={fullViewport ? `${mapCreditHeight}px` : undefined}
 	data-slot="app-shell"
 	onfocusin={() => (now = clockOnFocus(provider, now))}
 >
@@ -758,9 +755,7 @@
 			calc(1.625rem + env(safe-area-inset-bottom, 0px) + var(--size-tap-min)),
 			calc(var(--floating-pill-clearance) + 0.5rem)
 		);
-		--map-touch-row-bottom: calc(
-			var(--map-source-clearance, 0px) + var(--map-touch-controls-clearance)
-		);
+		--map-touch-row-bottom: var(--map-touch-controls-clearance);
 	}
 	.map-rail {
 		--map-rail-gap: 1rem;
@@ -796,10 +791,7 @@
 		:global(.app-frame-controls-rail[data-slot='surface-rail']:not(.surface-rail--mobile)) {
 		max-block-size: max(
 			0px,
-			calc(
-				100dvh - var(--app-frame-chrome-height, var(--nav-clearance)) -
-					var(--map-source-clearance, 0px) - 2rem
-			)
+			calc(100dvh - var(--app-frame-chrome-height, var(--nav-clearance)) - 2rem)
 		);
 		overscroll-behavior: contain;
 		scrollbar-gutter: stable;
@@ -809,10 +801,7 @@
 			:global(.app-frame-controls-rail[data-slot='surface-rail']:not(.surface-rail--mobile)) {
 			max-block-size: max(
 				0px,
-				calc(
-					100dvh - var(--app-frame-chrome-height, var(--nav-clearance)) -
-						var(--map-source-clearance, 0px) - 1.25rem
-				)
+				calc(100dvh - var(--app-frame-chrome-height, var(--nav-clearance)) - 1.25rem)
 			);
 		}
 	}
@@ -843,9 +832,6 @@
 		border-end-end-radius: calc(var(--radius-lg) - 1px);
 		background: linear-gradient(to bottom, transparent, var(--card) 82%);
 		color: var(--muted-foreground);
-	}
-	.app-shell-root[data-full-viewport='true'] :global([data-slot='surface-rail-mobile']) {
-		--surface-rail-stack-offset: var(--map-source-clearance);
 	}
 	/* Portalled search and map dialogs retain the app's stacking and safe-area tokens. */
 	.app-shell-root:has(:global([data-slot='footer'] :focus-visible))

@@ -561,14 +561,11 @@
 		onthemerepaint={hero.onThemeRepaint}
 		onerror={hero.onMapFailure}
 		onbeforeremove={hero.onBeforeRemove}
-		customAttribution={!wide && sourceCredit
-			? sourceCredit()
-			: v1.provider?.download_licence?.source_date_required
-				? null
-				: providerAttribution(manifest.provider, manifest.attribution, locale)}
+		lang={locale}
+		networkCredit={sourceCredit?.() ??
+			providerAttribution(manifest.provider, manifest.attribution, locale)}
 		locale={{
 			'Map.Title': t.mapCanvasLabel,
-			'AttributionControl.ToggleAttribution': t.attributionToggle,
 		}}
 		label={regionLabel}
 		landmark={false}
@@ -786,9 +783,6 @@
 			onscroll={(event) => (mobileScrollTop = event.currentTarget.scrollTop)}
 		>
 			{@render inViewPanel(recordContent)}
-			{#if sourceCredit}<p class="mt-3 text-xs text-muted-foreground">
-					{sourceCredit()}
-				</p>{/if}
 		</div>
 	{/snippet}
 	{#snippet desktopPanel()}
@@ -877,8 +871,6 @@
 				: hero.nearMeController.origin
 					? 'nearby'
 					: 'in-view'}
-			sourceCredit={sourceCredit?.() ?? null}
-			sourceCreditLabel={tr('Data source', 'Source des données')}
 			primaryPanel={phoneList}
 			secondaryPanel={phoneLegend}
 			onPeekHeight={(value) => (peekHeight = value)}
@@ -936,7 +928,6 @@
 	{@attach observedSize('clientWidth', (value) => (mapWidthPx = value))}
 	data-record-layer={hero.recordLayer}
 	data-has-near-target={hero.nearMeController.origin ? 'true' : undefined}
-	data-has-mobile-credit={!wide && sourceCredit?.() ? 'true' : undefined}
 	data-map-wide={wide}
 	style:--map-peek-height={`${peekHeight}px`}
 >
@@ -1014,22 +1005,18 @@
 	}
 	.map-hero[data-map-wide='false'] {
 		--map-peek-bottom: max(0.75rem, env(safe-area-inset-bottom));
-		--map-attribution-bottom: calc(var(--map-peek-bottom) + var(--map-peek-height) + 0.75rem);
-	}
-	.map-hero[data-map-wide='false'][data-has-mobile-credit='true'] {
-		--map-peek-bottom: 0px;
-		--map-attribution-bottom: calc(var(--map-peek-height) + min(0.5rem, 8px));
+		--map-credit-bottom: calc(var(--map-peek-bottom) + var(--map-peek-height) + min(0.75rem, 12px));
+		--map-credit-right: calc(min(0.75rem, 12px) + (var(--size-tap-min) - 36px) / 2);
 	}
 	.map-surface {
 		position: absolute;
-		/* The frame keeps its panels above the credit. The canvas keeps its original viewport. */
+		/* The frame keeps its panels clear of top chrome while the canvas keeps the full viewport. */
 		inset: calc(0px - var(--map-frame-top)) 0 calc(0px - var(--map-frame-bottom));
 		overflow: hidden;
 	}
 	.map-surface :global(.map-hero-stage) {
 		position: absolute;
 		inset: 0;
-		z-index: var(--z-map-canvas);
 		border-radius: 0;
 	}
 	.map-vignette {
@@ -1088,10 +1075,9 @@
 	}
 	.map-hero[data-map-wide='true'] {
 		--map-frame-top: calc(var(--chrome-offset) - 0.75rem);
-		--map-frame-bottom: var(--map-source-clearance, 0px);
+		--map-frame-bottom: 0px;
 		--map-detail-offset: min(20rem, 31%);
-		--map-attribution-bottom: calc(
-			var(--map-source-clearance, 0px) + var(--size-tap-min) + 1.25rem
-		);
+		--map-credit-bottom: calc(0.75rem + var(--size-tap-min) + 0.75rem);
+		--map-credit-right: calc(var(--map-detail-offset) + 1.5rem);
 	}
 </style>

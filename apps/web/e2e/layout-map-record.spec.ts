@@ -276,7 +276,7 @@ for (const locale of ['en', 'fr'] as const) {
 				contentType: 'text/plain',
 			});
 			if (phone) {
-				await expect(page.locator('[data-slot="map-source-footer"]')).toBeHidden();
+				await expect(page.locator('[data-slot="map-source-footer"]')).toHaveCount(0);
 			} else {
 				await expectAboveMapSource(page, page.locator('[data-slot="map-details"]'));
 				await expectAboveMapSource(

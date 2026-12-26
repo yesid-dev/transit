@@ -20,7 +20,7 @@ async function framing(page: Page, bounds: number[]) {
 		const map = document.querySelector('[data-map-runtime]')!.getBoundingClientRect();
 		const blockers = [
 			...document.querySelectorAll(
-				'header,.map-head,.map-camera-actions,[data-slot="map-mobile-primary-trigger"],[data-frame-controls="desktop"],[data-slot="surface-rail-mobile"],[data-slot="map-legend-fab"],[data-slot="map-camera-compass"],[data-slot="map-details"],.maplibregl-ctrl',
+				'header,.map-head,.map-camera-actions,[data-slot="map-mobile-primary-trigger"],[data-frame-controls="desktop"],[data-slot="surface-rail-mobile"],[data-slot="map-legend-fab"],[data-slot="map-camera-compass"],[data-slot="map-details"],[data-slot="map-credit-toggle"]',
 			),
 		]
 			.filter((el) => el.checkVisibility())

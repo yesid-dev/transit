@@ -6,7 +6,6 @@
 </script>
 
 <script lang="ts">
-	import * as Collapsible from '@yesid/ui/collapsible';
 	import { setPageTitleContext, resolvePageTitle } from '#lib/seo/pageTitle.ts';
 	const clientTitle = setPageTitleContext();
 	import { publishedNetwork } from '#lib/site/providerDisplay.ts';
@@ -87,7 +86,6 @@
 	import BrandCluster from '#lib/components/brand/BrandCluster.svelte';
 	import { footerCopy } from '#lib/components/layout/footer.copy.ts';
 	import { EdgeState } from '@yesid/ui/dashboard';
-	import { Separator } from '@yesid/ui/separator';
 	import { SiteFooter, SiteRoot } from '@yesid/ui/layout';
 	import { desktop } from '@yesid/ui/state';
 	import {
@@ -157,10 +155,6 @@
 		recordMap ? MAP_RECORD.title : mainLandmarkLabel(seoPath, data.providerId),
 	);
 	let mapRecordSourceDate = $state<string | null>(null);
-	let mapCreditHeight = $state(0);
-	let mapCreditOpen = $state(false);
-	const datedMapCredit = $derived(Boolean(data.provider?.download_licence?.source_date_required));
-	const mapCreditExpanded = $derived(datedMapCredit && mapCreditOpen);
 	setContext(mapRecordSourceDateContext, (date: string | null) => {
 		mapRecordSourceDate = date;
 	});
@@ -491,6 +485,63 @@
 	{/if}
 </svelte:head>
 
+{#snippet siteFooter()}
+	{#if activeFooterTop}
+		{@render activeFooterTop()}
+	{/if}
+	{#snippet legalStatus()}
+		<p class="m-0 text-center sm:text-left" data-slot="legal-footer-status">
+			<span>{footerAttribution}</span>{footerSeparator}
+			<span class="footer-disclaimer" data-slot="agency-disclaimer"
+				>{footerWords.disclaimer(agencyName(footerAgency, data.provider))}</span
+			>
+		</p>
+	{/snippet}
+	<!-- The kit draws its tagline after the brand and has no place below it. A visitor reads what
+	     the site is before who wrote its code, so the brand snippet draws both, in that order. -->
+	<SiteFooter
+		edge="hazard"
+		tagline=""
+		groups={footerGroups}
+		statusStart={legalRoute ? legalStatus : undefined}
+	>
+		{#snippet brand()}
+			<BrandCluster productHref={localizeHref('/', locale, data.providerId)} {locale} />
+			{#if !legalRoute}
+				<p class="mt-2 text-xs text-muted-foreground">
+					{#if footerAttribution}
+						<span data-slot="source-credit">
+							{#if data.provider?.download_licence?.source_date_required && data.recordSourceDate}
+								{#await data.recordSourceDate}
+									{footerAttribution}
+								{:then date}
+									{providerSourceAttribution(data.provider, locale, date, fallbackAttribution)}
+								{/await}
+							{:else}
+								{footerAttribution}
+							{/if}
+						</span>{footerSeparator}
+					{/if}
+					<span class="footer-disclaimer" data-slot="agency-disclaimer"
+						>{footerWords.disclaimer(agencyName(footerAgency, data.provider))}</span
+					>
+				</p>
+			{/if}
+			<p
+				class="mt-2 font-(family-name:--site-footer-tagline-font) text-xs text-muted-foreground"
+				data-slot="footer-tagline"
+			>
+				{footerWords.tagline}
+			</p>
+			<p class="mt-2 text-xs text-pretty text-muted-foreground" data-slot="ai-note">
+				{footerWords.aiNote.before}<a class="text-primary underline" href={REPOSITORY_URL}
+					>{footerWords.aiNote.link}</a
+				>{footerWords.aiNote.after}
+			</p>
+		{/snippet}
+	</SiteFooter>
+{/snippet}
+
 <SiteRoot lang={locale} family="app">
 	<SeoHead {...head} />
 
@@ -498,7 +549,6 @@
 		{navigation}
 		navigating={routeLoading}
 		fullViewport={isFullBleed}
-		{mapCreditHeight}
 		{locale}
 		url={currentMirrorUrl(new URL(page.url.href))}
 		routeId={page.route.id}
@@ -511,15 +561,11 @@
 		{searchList}
 		mainLabel={mainLabel?.[locale]}
 		errorPage={isErrorStatus}
+		footer={isFullBleed ? undefined : siteFooter}
 	>
 		{#snippet main()}
 			<div
 				id="main-flow"
-				style:--expanded-map-credit={mapCreditExpanded ? `${mapCreditHeight}px` : undefined}
-				style:--map-source-clearance={mapCreditExpanded ? '0px' : undefined}
-				style:--map-touch-row-bottom={mapCreditExpanded
-					? 'var(--map-touch-controls-clearance)'
-					: undefined}
 				class="flex w-full flex-col {isFullBleed ? 'map-flow overflow-hidden' : 'page-flow'}"
 			>
 				{#if data.loadSnapshots && !v1 && !dataIndependentRoute && !confirmsSubject}
@@ -542,95 +588,6 @@
 				{/if}
 			</div>
 		{/snippet}
-		{#snippet footer()}
-			{#if isFullBleed}
-				<footer
-					class="map-source-footer bg-card px-3 py-2 text-center text-xs text-muted-foreground"
-					class:dated-map-credit={datedMapCredit}
-					data-slot="map-source-footer"
-					bind:clientHeight={mapCreditHeight}
-				>
-					<Separator decorative class="absolute inset-x-0 top-0" />
-					{#snippet fullCredit()}
-						{#if footerAttribution}<span data-slot="source-credit">{footerAttribution}</span
-							>{footerSeparator}{/if}
-						<span class="footer-disclaimer" data-slot="agency-disclaimer"
-							>{footerWords.disclaimer(agencyName(footerAgency, data.provider))}</span
-						>
-					{/snippet}
-					{#if datedMapCredit}
-						<Collapsible.Root bind:open={mapCreditOpen}>
-							<Collapsible.Trigger class="min-h-11 underline">
-								{locale === 'fr' ? 'Source des données' : 'Data source'}
-							</Collapsible.Trigger>
-							<Collapsible.Content>{@render fullCredit()}</Collapsible.Content>
-						</Collapsible.Root>
-					{:else}
-						{@render fullCredit()}
-					{/if}
-				</footer>
-			{:else}
-				{#if activeFooterTop}
-					{@render activeFooterTop()}
-				{/if}
-				{#snippet legalStatus()}
-					<p class="m-0 text-center sm:text-left" data-slot="legal-footer-status">
-						<span>{footerAttribution}</span>{footerSeparator}
-						<span class="footer-disclaimer" data-slot="agency-disclaimer"
-							>{footerWords.disclaimer(agencyName(footerAgency, data.provider))}</span
-						>
-					</p>
-				{/snippet}
-				<!-- The kit draws its tagline after the brand and has no place below it. A visitor reads what
-				     the site is before who wrote its code, so the brand snippet draws both, in that order. -->
-				<SiteFooter
-					edge="hazard"
-					tagline=""
-					groups={footerGroups}
-					statusStart={legalRoute ? legalStatus : undefined}
-				>
-					{#snippet brand()}
-						<BrandCluster productHref={localizeHref('/', locale, data.providerId)} {locale} />
-						{#if !legalRoute}
-							<p class="mt-2 text-xs text-muted-foreground">
-								{#if footerAttribution}
-									<span data-slot="source-credit">
-										{#if data.provider?.download_licence?.source_date_required && data.recordSourceDate}
-											{#await data.recordSourceDate}
-												{footerAttribution}
-											{:then date}
-												{providerSourceAttribution(
-													data.provider,
-													locale,
-													date,
-													fallbackAttribution,
-												)}
-											{/await}
-										{:else}
-											{footerAttribution}
-										{/if}
-									</span>{footerSeparator}
-								{/if}
-								<span class="footer-disclaimer" data-slot="agency-disclaimer"
-									>{footerWords.disclaimer(agencyName(footerAgency, data.provider))}</span
-								>
-							</p>
-						{/if}
-						<p
-							class="mt-2 font-(family-name:--site-footer-tagline-font) text-xs text-muted-foreground"
-							data-slot="footer-tagline"
-						>
-							{footerWords.tagline}
-						</p>
-						<p class="mt-2 text-xs text-pretty text-muted-foreground" data-slot="ai-note">
-							{footerWords.aiNote.before}<a class="text-primary underline" href={REPOSITORY_URL}
-								>{footerWords.aiNote.link}</a
-							>{footerWords.aiNote.after}
-						</p>
-					{/snippet}
-				</SiteFooter>
-			{/if}
-		{/snippet}
 	</AppShell>
 </SiteRoot>
 
@@ -643,32 +600,10 @@
 	.map-flow {
 		position: fixed;
 		inset: 0;
-		inset-block-end: var(--expanded-map-credit, 0px);
 		--chrome-offset: calc(
 			var(--app-frame-chrome-height, var(--nav-clearance)) + var(--app-frame-paired, 0) * 1rem
 		);
 		--app-left-rail-offset: calc(var(--app-frame-paired, 0) * (min(17rem, 36vw) + 1rem));
-	}
-	.map-source-footer {
-		position: fixed;
-		inset-inline: 0;
-		inset-block-end: 0;
-		z-index: var(--z-content);
-		pointer-events: none;
-	}
-	@media (width < 1024px) {
-		.map-source-footer {
-			display: none;
-		}
-	}
-	:global([data-slot='app-frame'][data-rail-layout='compact']) .map-source-footer {
-		display: none;
-	}
-	.dated-map-credit {
-		max-block-size: 35dvh;
-		overflow: auto;
-		overscroll-behavior: contain;
-		pointer-events: auto;
 	}
 	@media (min-width: 1024px) {
 		.page-flow {

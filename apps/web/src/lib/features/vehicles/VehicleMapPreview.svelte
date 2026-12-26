@@ -117,7 +117,8 @@
 		block-size: 16rem;
 		border-radius: var(--radius-lg);
 		background-color: var(--muted);
-		--map-attribution-bottom: 0.75rem;
+		--map-credit-bottom: 0.75rem;
+		--map-credit-right: 0.75rem;
 	}
 
 	.vehicle-map-runtime {

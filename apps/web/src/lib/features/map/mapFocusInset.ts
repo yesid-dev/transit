@@ -15,7 +15,6 @@ interface MapChromeInsets {
 	fitLeft?: number;
 	headerTop?: number;
 	dockBottom?: number;
-	creditBottom?: number;
 	fitBesideNorth?: { right: number; bottom: number };
 	fitBesideHeading?: { top: number; right: number; bottom: number; left: number };
 }
@@ -62,7 +61,7 @@ const DOM_MEASUREMENT: MapFocusMeasurementAdapter = {
 		const wide = hero?.getAttribute('data-map-wide') === 'true';
 		const cameraActions = hero?.querySelector('.map-camera-actions');
 		const actions = rect('.map-camera-actions');
-		const attribution = rect('.maplibregl-ctrl-attrib');
+		const attribution = rect('[data-slot="map-credit-toggle"]');
 		const landscapeDock =
 			!wide && cameraActions && getComputedStyle(cameraActions).gridAutoFlow === 'column';
 		const headingOnRight = heading && heading.left > box.left + box.width / 2;
@@ -70,8 +69,6 @@ const DOM_MEASUREMENT: MapFocusMeasurementAdapter = {
 		const framePill = frame
 			?.querySelector('[data-slot="surface-rail-mobile"]')
 			?.getBoundingClientRect();
-		const credit = frame?.querySelector('[data-slot="map-source-footer"]')?.getBoundingClientRect();
-		const mobileCredit = rect('[data-slot="map-mobile-credit"]');
 		const peekBar = rect('[data-slot="map-mobile-peek"]');
 		const fitTop =
 			wide && header
@@ -80,13 +77,7 @@ const DOM_MEASUREMENT: MapFocusMeasurementAdapter = {
 					? Math.max(heading.bottom, actions.bottom)
 					: undefined;
 		const headerTop = header ? Math.max(0, header.bottom - box.top) : undefined;
-		const creditBottom = Math.max(
-			0,
-			...[credit, mobileCredit].map((r) => (r?.height ? box.bottom - r.top : 0)),
-		);
-		const dockBottom = wide
-			? creditBottom
-			: Math.max(0, ...[peekBar, mobileCredit].map((r) => (r ? box.bottom - r.top : 0)));
+		const dockBottom = wide ? 0 : peekBar ? Math.max(0, box.bottom - peekBar.top) : 0;
 		return {
 			left: panel ? panel.right - box.left : 0,
 			// The narrow controls rail leaves the provider framing viewport-centered.
@@ -96,12 +87,11 @@ const DOM_MEASUREMENT: MapFocusMeasurementAdapter = {
 			headerTop,
 			bottom: Math.max(
 				0,
-				...(wide ? [actions, attribution] : [north, attribution, peekBar, mobileCredit]).map((r) =>
+				...(wide ? [actions, attribution] : [north, attribution, peekBar]).map((r) =>
 					r ? box.bottom - r.top : 0,
 				),
 			),
 			dockBottom,
-			creditBottom,
 			fitBesideNorth:
 				north && !landscapeDock ? { right: box.right - north.left, bottom: 0 } : undefined,
 			fitBesideHeading:
@@ -118,7 +108,7 @@ const DOM_MEASUREMENT: MapFocusMeasurementAdapter = {
 										].map((r) => (r ? box.right - r.left : 0))
 									: []),
 							),
-							bottom: Math.max(creditBottom, framePill?.height ? box.bottom - framePill.top : 0),
+							bottom: framePill?.height ? Math.max(0, box.bottom - framePill.top) : 0,
 							left: Math.max(0, headingOnRight ? 0 : heading.right - box.left),
 						}
 					: undefined,
@@ -208,7 +198,7 @@ export function measureMapFocusInset(
 		}
 	}
 	// Keep actual chrome clearance whenever the fit leaves a useful free area.
-	// Only overfull axes drop partial-width controls, keeping header and credit clear.
+	// Only overfull axes drop partial-width controls, keeping the header clear.
 	let fitTop = chrome.fitTop ?? rawTop;
 	let verticalMargin = FIT_MARGIN_PX;
 	// Short landscape viewports can fit to the left of a right-aligned title card.
@@ -228,27 +218,25 @@ export function measureMapFocusInset(
 		const topWithoutActions = Math.min(fitTop, rawTop);
 		const headerTop = Math.min(topWithoutActions, chrome.headerTop ?? topWithoutActions);
 		const dockBottom = Math.min(fitBottom, Math.max(0, chrome.dockBottom ?? fitBottom));
-		const creditBottom = Math.min(dockBottom, Math.max(0, chrome.creditBottom ?? dockBottom));
 		const chosen = (
 			[
 				[topWithoutActions, fitBottom],
 				[topWithoutActions, dockBottom],
 				[headerTop, dockBottom],
-				[headerTop, creditBottom],
+				[headerTop, 0],
 			] as const
 		).find(([top, bottom]) => fitsHeight(top, bottom));
 		if (chosen) {
 			[fitTop, fitBottom] = chosen;
 		} else if (
 			chrome.headerTop !== undefined &&
-			chrome.creditBottom !== undefined &&
-			headerTop + creditBottom + MIN_BAND_HEIGHT_PX <= containerHeight
+			headerTop + MIN_BAND_HEIGHT_PX <= containerHeight
 		) {
 			fitTop = headerTop;
-			fitBottom = creditBottom;
+			fitBottom = 0;
 			verticalMargin = Math.max(
 				0,
-				Math.floor((containerHeight - headerTop - creditBottom - MIN_FIT_HEIGHT_PX) / 2),
+				Math.floor((containerHeight - headerTop - MIN_FIT_HEIGHT_PX) / 2),
 			);
 		}
 	}

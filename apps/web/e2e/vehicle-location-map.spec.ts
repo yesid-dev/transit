@@ -12,7 +12,7 @@ import { waitForMapReady } from './map-frame-controls';
 
 const path = '/vehicle/40061?provider=stm&frameMode=live';
 const previewSlot = '[data-slot="vehicle-map-preview"]';
-const attributionButton = '.maplibregl-ctrl-attrib-button';
+const attributionButton = '[data-slot="map-credit-toggle"]';
 const scheduleMap = /\/api\/schedule-map\?city=stm&lines=/;
 const positions = { S1: [-73.5985, 45.5005], S2: [-73.6015, 45.4995] } as const;
 const directions = [
@@ -102,10 +102,24 @@ test.beforeEach(({ browserName }, info) => {
 
 async function expectSingleAttributionIcon(button: Locator) {
 	await expect(button).toBeVisible();
-	await expect(button).not.toHaveCSS('background-image', 'none');
-	await expect(button).toHaveCSS('background-repeat', 'no-repeat');
-	await expect(button).toHaveCSS('background-position', '50% 50%');
-	await expect(button).toHaveCSS('background-size', '24px 24px');
+	const box = (await button.boundingBox())!;
+	expect(Math.round(box.width)).toBe(36);
+	expect(Math.round(box.height)).toBe(36);
+	const icon = button.locator('.map-credit-icon-info svg');
+	await expect(icon).toBeVisible();
+	const iconBox = (await icon.boundingBox())!;
+	expect(Math.abs(iconBox.x + iconBox.width / 2 - (box.x + box.width / 2))).toBeLessThanOrEqual(
+		0.5,
+	);
+	expect(Math.abs(iconBox.y + iconBox.height / 2 - (box.y + box.height / 2))).toBeLessThanOrEqual(
+		0.5,
+	);
+	const hitSize = await button.evaluate((element) => {
+		const after = getComputedStyle(element, '::after');
+		return { width: parseFloat(after.width), height: parseFloat(after.height) };
+	});
+	expect(hitSize.width).toBeGreaterThanOrEqual(44);
+	expect(hitSize.height).toBeGreaterThanOrEqual(44);
 }
 
 for (const [width, height, locale, scheme] of [
@@ -136,7 +150,7 @@ for (const [width, height, locale, scheme] of [
 		await preview.scrollIntoViewIfNeeded();
 		if (width === 768) {
 			try {
-				const attribution = preview.locator('.maplibregl-ctrl-attrib-button');
+				const attribution = preview.locator(attributionButton);
 				await expect(attribution).toBeAttached();
 				await expect(attribution).toBeHidden();
 				await expect(preview.locator('.vehicle-map-runtime')).toHaveAttribute('inert', '');
@@ -196,14 +210,12 @@ for (const [width, height, locale, scheme] of [
 		const link = preview.locator('[data-slot="vehicle-map-link"]');
 		const attribution = preview.locator(attributionButton);
 		await expectSingleAttributionIcon(attribution);
-		const target = (await attribution.boundingBox())!;
-		expect(target.width).toBeGreaterThanOrEqual(44);
-		expect(target.height).toBeGreaterThanOrEqual(44);
 		if (width === 768) {
 			await attribution.click();
-			await expect(preview.locator('.maplibregl-ctrl-attrib')).toHaveAttribute('open', '');
+			await expect(attribution).toHaveAttribute('aria-expanded', 'true');
+			await expect(preview.locator('[data-slot="map-credit-panel"]')).toBeVisible();
 			await attribution.click();
-			await expect(preview.locator('.maplibregl-ctrl-attrib')).not.toHaveAttribute('open', '');
+			await expect(attribution).toHaveAttribute('aria-expanded', 'false');
 		}
 		await page.unrouteAll({ behavior: 'wait' });
 		await link.click({ position: { x: 64, y: 64 } });
