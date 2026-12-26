@@ -100,11 +100,12 @@ it.each([
 
 		await fireEvent.click(view.getByRole('button', { name: /Open menu|Ouvrir le menu/ }));
 		const menu = view.getByRole('dialog', { name: navPillCopy[locale].menu });
-		expect(
-			within(menu).getByRole('link', {
-				name: `${YESID_HOUSE_LINK.label[locale]} ${navPillCopy[locale].newTab}`,
-			}),
-		).toHaveAttribute('href', YESID_HOUSE_LINK.href);
+		const about = within(menu).getByRole('link', {
+			name: `${YESID_HOUSE_LINK.label[locale]} ${navPillCopy[locale].newTab}`,
+		});
+		expect(about).toHaveAttribute('href', YESID_HOUSE_LINK.href);
+		// Our own site may see that the visit came from here, so no `noreferrer`.
+		expect(about).toHaveAttribute('rel', 'noopener');
 	},
 );
 

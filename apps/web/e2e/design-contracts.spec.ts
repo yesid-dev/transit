@@ -112,14 +112,14 @@ for (const input of ['desktop', 'touch-only', 'hybrid'] as const) {
 				}));
 				expect(capabilities.pointer).toBe(input !== 'touch-only');
 				expect(capabilities.touch > 0).toBe(input !== 'desktop');
-				// The header shows the product name alone. The one house wordmark is the footer's, and
-				// it is still: the letter effect would split it into `div` letters.
+				// The header shows the product name alone, and the footer names the house in words: the
+				// page has no house wordmark.
 				await expect(page.locator('header [data-slot="product-brand-name"]')).toBeVisible();
-				await expect(page.locator('header [data-slot="wordmark"]')).toHaveCount(0);
-				const wordmark = page.locator('footer [data-slot="wordmark-letters"]');
-				await expect(wordmark).toHaveCount(1);
-				await expect(wordmark).toBeVisible();
-				await expect(wordmark.locator('div')).toHaveCount(0);
+				await expect(page.locator('[data-slot="wordmark"]')).toHaveCount(0);
+				const credit = page.locator('footer [data-slot="made-by"]');
+				await expect(credit).toHaveCount(1);
+				await expect(credit).toBeVisible();
+				await expect(credit).toHaveText('Made by yesid.dev');
 				const segment = page
 					.getByRole('radiogroup', { name: 'View', exact: true })
 					.first()

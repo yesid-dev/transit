@@ -26,7 +26,7 @@ const cases: BrandCase[] = [];
 for (const route of ['/privacy', '/'] as const)
 	for (const provider of ['stm', 'octranspo'] as const)
 		for (const locale of ['en', 'fr'] as const)
-			for (const width of [320, 390] as const)
+			for (const width of [320, 360] as const)
 				for (const scale of [100, 200] as const)
 					cases.push({ route, provider, locale, width, scale });
 // A tablet's narrow column, and the desktop row, at the ordinary text size.
@@ -34,7 +34,7 @@ for (const locale of ['en', 'fr'] as const)
 	cases.push({ route: '/privacy', provider: 'stm', locale, width: 768, scale: 100 });
 for (const provider of ['stm', 'octranspo'] as const)
 	for (const locale of ['en', 'fr'] as const)
-		cases.push({ route: '/', provider, locale, width: 1440, scale: 100 });
+		cases.push({ route: '/', provider, locale, width: 1280, scale: 100 });
 
 const brand = (page: Page) => page.getByTestId('footer-brand');
 const cluster = (page: Page) => brand(page).locator('[data-slot="product-brand"]');
@@ -306,6 +306,7 @@ for (const brandCase of cases)
 			);
 			expect(productFont, 'product font').toBeGreaterThan(24);
 		}
+		expect(measured.product.box.height, 'product link height').toBe(scale === 200 ? 64 : 44);
 		expect([measured.product.clipped, measured.credit.clipped], 'labels clip').toEqual([
 			false,
 			false,
