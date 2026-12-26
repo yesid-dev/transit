@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import boot from '@yesid/ui/boot.json';
@@ -25,14 +26,16 @@ function parseHeadersFileGlobBlock(): Record<string, string> {
 	return out;
 }
 
-// SvelteKit's serialization: keywords are quoted, hosts and schemes are not.
+// SvelteKit's serialization: keywords and hashes are quoted, hosts and schemes are not.
 function serialize(directives: object): string {
 	return Object.entries(directives)
 		.map(([name, sources]) =>
 			[
 				name,
 				...(Array.isArray(sources)
-					? sources.map((source: string) => (/^[a-z-]+$/.test(source) ? `'${source}'` : source))
+					? sources.map((source: string) =>
+							/^([a-z-]+|sha256-.+)$/.test(source) ? `'${source}'` : source,
+						)
 					: []),
 			].join(' '),
 		)
@@ -86,8 +89,14 @@ describe('content security policy', () => {
 describe('drift gate / _headers /* block matches kit.config.js and the document headers', () => {
 	const fileHeaders = parseHeadersFileGlobBlock();
 
-	it('asset CSP is the document policy without inline-script hashes', () => {
-		expect(fileHeaders['content-security-policy']).toBe(serialize(cspDirectives()));
+	it('asset CSP is the document policy, with the script that gives the offline page its language', () => {
+		const page = readFileSync(resolve(process.cwd(), 'static/offline.html'), 'utf-8');
+		const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+		expect(scripts).toHaveLength(1);
+		const hash = createHash('sha256')
+			.update(scripts[0]![1]!.replace(/\r\n/g, '\n'))
+			.digest('base64');
+		expect(fileHeaders['content-security-policy']).toBe(serialize(cspDirectives(`sha256-${hash}`)));
 	});
 
 	it('asset non-CSP headers equal the document headers', () => {

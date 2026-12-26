@@ -58,6 +58,7 @@
 # documents get the same headers from hooks.server.ts and the CSP, plus inline
 # script hashes, from csp in kit.config.js. securityHeaders.test.ts keeps
 # them in lockstep.
+# The one hash in script-src is the script of offline.html, which picks the page's language.
 # NOTE: img-src is narrowed off the old `https:` wildcard to 'self' data: blob:
 # + the basemap host (defense-in-depth). Cross-Origin-
 # Resource-Policy is intentionally omitted (it would block social OG scrapes).
@@ -69,4 +70,4 @@
   Cross-Origin-Opener-Policy: same-origin
   Permissions-Policy: accelerometer=(), bluetooth=(), camera=(), geolocation=(self), gyroscope=(), hid=(), magnetometer=(), microphone=(), payment=(), serial=(), usb=()
   Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
-  Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; img-src 'self' data: blob: https://protomaps.github.io; font-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; connect-src 'self' https://data.yesid.dev https://data1.yesid.dev https://cdn.jsdelivr.net https://extensions.duckdb.org https://cloudflareinsights.com https://protomaps.github.io; worker-src 'self' blob:; manifest-src 'self'; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; img-src 'self' data: blob: https://protomaps.github.io; font-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'sha256-aWEz2X24Ju0pp3+JBvkr+YvANNo1A0xFblkdLnn8PvM=' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; connect-src 'self' https://data.yesid.dev https://data1.yesid.dev https://cdn.jsdelivr.net https://extensions.duckdb.org https://cloudflareinsights.com https://protomaps.github.io; worker-src 'self' blob:; manifest-src 'self'; upgrade-insecure-requests

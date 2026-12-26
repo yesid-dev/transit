@@ -14,8 +14,8 @@ export const reloadNoticeHash = /** @type {`sha256-${string}`} */ (
 );
 
 /**
- * The document CSP in SvelteKit's unquoted form. `_headers` serves it without hashes on static
- * assets; securityHeaders.test.ts keeps the two in sync.
+ * The document CSP in SvelteKit's unquoted form. On static assets `_headers` serves it with only the
+ * hash of the offline page's script; securityHeaders.test.ts keeps the two in sync.
  * @param {`sha256-${string}`[]} scriptHashes
  * @returns {NonNullable<NonNullable<import('@sveltejs/kit/vite').Config['csp']>['directives']>}
  */
