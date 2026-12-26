@@ -1,8 +1,9 @@
 """The backup container's query memory must fit its instance.
 
 Each Engine connection is its own DuckDB database with its own memory limit, so the worst
-case is every lane slot busy at once. Record and heavy lanes take ENGINE_CONCURRENCY slots
-each at ENGINE_QUERY_MEMORY_MIB; the catalogue and quick lanes take one slot each on the
+case is every lane slot busy at once. The Record lane takes ENGINE_CONCURRENCY slots at
+ENGINE_QUERY_MEMORY_MIB and the heavy lane ENGINE_HEAVY_CONCURRENCY slots at
+ENGINE_HEAVY_QUERY_MEMORY_MIB; the catalogue and quick lanes take one slot each on the
 small store; one city catalogue refresh runs outside the lanes at the full limit.
 """
 
@@ -35,6 +36,8 @@ def test_container_query_memory_fits_its_instance(tmp_path: Path) -> None:
     (container,) = config["containers"]
     concurrency = int(variables["ENGINE_CONCURRENCY"])
     query_mib = int(variables["ENGINE_QUERY_MEMORY_MIB"])
+    heavy_concurrency = int(variables.get("ENGINE_HEAVY_CONCURRENCY", concurrency))
+    heavy_mib = int(variables.get("ENGINE_HEAVY_QUERY_MEMORY_MIB", query_mib))
     partials_mib = int(variables.get("ENGINE_PARTIALS_MAX_MIB", DEFAULT_PARTIALS_MAX_MIB))
     assert partials_mib == 32
     engine = Engine(
@@ -42,12 +45,20 @@ def test_container_query_memory_fits_its_instance(tmp_path: Path) -> None:
         concurrency,
         queue_size=0,
         queue_wait_ms=10,
+        heavy_concurrency=heavy_concurrency,
+        heavy_memory_mib=heavy_mib,
     )
     small_mib = engine.small_store.memory_mib
     lanes = (engine.record, engine.heavy, engine.catalogue, engine.quick)
-    assert len({id(lane) for lane in lanes}) == 4
+    assert [lane.concurrency for lane in lanes] == [concurrency, heavy_concurrency, 1, 1]
+    assert engine.heavy_store.memory_mib == heavy_mib
 
     worst_case = (
-        2 * concurrency * query_mib + 2 * small_mib + query_mib + partials_mib + OVERHEAD_MIB
+        concurrency * query_mib
+        + heavy_concurrency * heavy_mib
+        + 2 * small_mib
+        + query_mib
+        + partials_mib
+        + OVERHEAD_MIB
     )
     assert worst_case <= INSTANCE_MIB[container["instance_type"]]

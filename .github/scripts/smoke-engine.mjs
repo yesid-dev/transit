@@ -29,25 +29,47 @@ for (const [target, headers] of [
   await response.body?.cancel();
 }
 
-// A first deployment may return 5xx while Cloudflare provisions the Container.
-const deadline = performance.now() + 300_000;
-const started = performance.now();
-let response;
-do {
-  response = await fetch(url, {
-    ...options,
-    headers: { Authorization: `Bearer ${token}` },
-    signal: AbortSignal.timeout(30_000),
-  });
-  if (response.status < 500 || performance.now() >= deadline) break;
-  await response.body?.cancel();
-  await delay(10_000);
-} while (true);
+const seconds = (since) => ((performance.now() - since) / 1000).toFixed(2);
 
-assert.equal(response.status, 200, "Authenticated data-health request failed");
-const body = await response.json();
-assert.equal(body.city, city);
-assert.equal(body.days?.length, 1, "Expected exactly one day in data health");
-assert.equal(body.days[0].service_date, day);
-assert.equal(body.days[0].status, "present", `Clean day ${city} ${day} must be present`);
-console.log(`Private access verified. ${city} ${day} present in ${((performance.now() - started) / 1000).toFixed(2)} s including any provisioning retries.`);
+/** Ask until the server answers: it may return 5xx while Cloudflare provisions the Container. */
+async function answer(target, headers = {}) {
+  const deadline = performance.now() + 300_000;
+  let response;
+  do {
+    response = await fetch(target, {
+      ...options,
+      headers: { Authorization: `Bearer ${token}`, ...headers },
+      signal: AbortSignal.timeout(60_000),
+    }).catch((error) => {
+      if (error.name !== "TimeoutError") throw error;
+    });
+    if (response && response.status < 500) break;
+    await response?.body?.cancel();
+    if (performance.now() >= deadline) break;
+    await delay(2_000);
+  } while (true);
+  assert.equal(response?.status, 200, `${new URL(target).pathname} must answer`);
+  return response;
+}
+
+async function checkCleanDay(headers) {
+  const body = await (await answer(url, headers)).json();
+  assert.equal(body.city, city);
+  assert.equal(body.days?.length, 1, "Expected exactly one day in data health");
+  assert.equal(body.days[0].service_date, day);
+  assert.equal(body.days[0].status, "present", `Clean day ${city} ${day} must be present`);
+}
+
+let started = performance.now();
+await checkCleanDay();
+console.log(`Private access verified. ${city} ${day} present in ${seconds(started)} s including any provisioning retries.`);
+
+// The backup Container answers visitors only while the VM is down, so ask it by name.
+const backup = { "x-transit-ask-backup": "1" };
+started = performance.now();
+await (await answer(`${ENGINE_URL}/healthz`, backup)).body?.cancel();
+console.log(`The backup answers after ${seconds(started)} s, its start included.`);
+started = performance.now();
+await checkCleanDay(backup);
+await (await answer(`${ENGINE_URL}/measure?${query}&measure=on_time`, backup)).body?.cancel();
+console.log(`The backup read ${city} ${day} from storage and answered a question in ${seconds(started)} s.`);

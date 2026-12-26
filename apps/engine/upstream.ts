@@ -1,5 +1,7 @@
 const gatewayFailures = new Set([502, 504]);
 const immediateFallbackStatuses = new Set([530]);
+/** The deploy check sets it to reach the backup while the VM is up. Only a holder of the token gets here. */
+const ASK_BACKUP_HEADER = "x-transit-ask-backup";
 // Allow five seconds beyond ENGINE_TIMEOUT_MS in apps/web/src/lib/server/engine.ts.
 const originTimeoutMs = 25_000;
 const recordTimeoutMs = 45_000;
@@ -161,7 +163,7 @@ async function fetchOnce(
   deadline: number | undefined,
   health: OriginHealthTracker,
 ): Promise<Response> {
-  if (ctx.origin) {
+  if (ctx.origin && request.headers.get(ASK_BACKUP_HEADER) !== "1") {
     const origin = URL.parse(ctx.origin);
     if (origin?.protocol === "https:" && origin.href === origin.origin + "/") {
       const originKey = origin.origin;
@@ -234,5 +236,6 @@ async function fetchOnce(
   const upstream = new Request(request, { signal: requestSignal, redirect: "manual" });
   upstream.headers.delete("Authorization");
   upstream.headers.delete("x-transit-record-deadline");
+  upstream.headers.delete(ASK_BACKUP_HEADER);
   return ctx.container.getByName("network").fetch(upstream);
 }

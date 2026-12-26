@@ -433,3 +433,26 @@ test("warm marker header is forwarded to both HTTPS origin and Container fallbac
   assert.equal(call.headers.has("x-transit-record-deadline"), false);
   assert.equal(call.headers.has("Authorization"), false);
 });
+
+test("the deploy check reaches the backup by name while the VM is up", async () => {
+  const container = binding();
+  let originCalls = 0;
+  const ctx = {
+    container,
+    origin: "https://origin.invalid",
+    fetch: async () => {
+      originCalls++;
+      return new Response("VM answer");
+    },
+  };
+  const ask = (value: string) => fetchEngine(new Request(request, { headers: { "x-transit-ask-backup": value } }), ctx);
+
+  assert.equal(await (await ask("1")).text(), "Container response");
+  assert.equal(originCalls, 0);
+  assert.equal(container.calls[0]!.headers.get("x-transit-ask-backup"), null);
+
+  // Anything else, and every question of a visitor, goes to the VM as before.
+  assert.equal(await (await ask("0")).text(), "VM answer");
+  assert.equal(await (await fetchEngine(request, ctx)).text(), "VM answer");
+  assert.equal(container.calls.length, 1);
+});
