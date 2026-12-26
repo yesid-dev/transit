@@ -6,6 +6,7 @@ import {
 	captureVehicles,
 } from '#lib/live/captureProjection.ts';
 import {
+	activeFeedPause,
 	captureSnapshotSchema,
 	fetchCaptureSnapshot,
 	fetchCaptureTripScope,
@@ -97,6 +98,9 @@ async function fetchScopedTrips(ctx?: AdapterCtx): Promise<CaptureTripReport> {
 	);
 	if (!vehicle?.trip_id) {
 		const feed = Object.values(snapshot.feeds).find((entry) => entry.family === 'trip_updates');
+		if (feed && activeFeedPause(feed, now()) !== null) {
+			return { version: 2 as const, city, feed, trip_updates: [] };
+		}
 		if (!vehicle || !feed?.captured_at) throw new Error('Vehicle trip unavailable');
 		return { version: 2 as const, city, feed, trip_updates: [] };
 	}

@@ -206,8 +206,11 @@ export class CaptureScopeRefreshing extends Error {
 	}
 }
 
+const PAUSE_RESUME_GRACE_SECONDS = 60;
+
 /**
- * The declared pause window when `now` lies inside [from, until), else null.
+ * The declared pause window while `now` lies inside [from, until), or during the post-pause
+ * resume grace [until, until + poll interval + 60 s) before the first capture at or after `until`.
  * Uses only the absolute instants written by the server, never client timezone rules.
  */
 export function activeFeedPause(
@@ -218,8 +221,12 @@ export function activeFeedPause(
 	if (!pause || !Number.isFinite(now)) return null;
 	const from = Date.parse(pause.from);
 	const until = Date.parse(pause.until);
-	if (!Number.isFinite(from) || !Number.isFinite(until) || from >= until) return null;
-	return from <= now && now < until ? pause : null;
+	if (!Number.isFinite(from) || !Number.isFinite(until) || from >= until || now < from) return null;
+	if (now < until) return pause;
+	const captured = feed.captured_at ? Date.parse(feed.captured_at) : Number.NaN;
+	if (Number.isFinite(captured) && captured >= until) return null;
+	const graceMs = ((feed.expected_every_seconds ?? 0) + PAUSE_RESUME_GRACE_SECONDS) * 1_000;
+	return now < until + graceMs ? pause : null;
 }
 
 export function feedState(

@@ -1,6 +1,7 @@
 import type { Locale } from '#lib/i18n/config.ts';
 import type { PublicProvider } from '#lib/providers/providers.ts';
 import { frenchCityOf } from './format/agency.ts';
+import type { PausePlace } from './format/gaps.ts';
 import { providers as publishedNetworks } from '../../../static/og/manifest.json';
 
 export const publishedNetwork = (id: string) =>
@@ -18,6 +19,31 @@ export function frenchCityForm(
 	const declared = frenchCityOf(provider);
 	if (declared || !provider) return declared;
 	return publishedNetwork(provider.id)?.labels.fr.city_of.trim() || null;
+}
+
+/** The network's place name from its declared labels, used to qualify local pause hours. */
+export function pausePlace(
+	provider:
+		| (Pick<PublicProvider, 'id'> & {
+				labels: {
+					en: { city: string; operator?: string };
+					fr?: { city?: string; city_of?: string | null };
+				};
+		  })
+		| null
+		| undefined,
+): PausePlace | null {
+	if (!provider) return null;
+	const published = publishedNetwork(provider.id)?.labels;
+	const enCity =
+		provider.labels.en.city === provider.id ? published?.en.city : provider.labels.en.city;
+	const frCity =
+		provider.labels.fr?.city === provider.id ? published?.fr.city : provider.labels.fr?.city;
+	const city = (enCity ?? frCity ?? '').trim();
+	const frenchCity = (frCity ?? '').trim() || null;
+	const frenchOf = provider.labels.fr?.city_of?.trim() || published?.fr.city_of.trim() || null;
+	if (!city && !frenchCity && !frenchOf) return null;
+	return { city: city || frenchCity || '', frenchCity, frenchOf };
 }
 
 /** The city with the languages its agency publishes in, from the declarations of this build. */

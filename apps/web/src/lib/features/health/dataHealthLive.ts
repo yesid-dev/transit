@@ -14,6 +14,7 @@ import {
 	captureFacts,
 	healthFeedName,
 	liveDataPausedStatus,
+	type PausePlace,
 } from '#lib/site/presenter.ts';
 import { formatRelativeSeconds } from '#lib/utils/time.ts';
 import { choose } from '../record/recordText.ts';
@@ -37,13 +38,13 @@ export interface DataHealthReading {
 	readonly lastCapture: string | null;
 }
 
-function feedStateLabel(health: FeedHealth, locale: Locale): string {
+function feedStateLabel(health: FeedHealth, locale: Locale, place?: PausePlace | null): string {
 	const t = (en: string, fr: string) => choose(locale, en, fr);
 	switch (health.state) {
 		case 'live':
 			return t('Fresh', 'À jour');
 		case 'paused':
-			return liveDataPausedStatus(health.pause, locale);
+			return liveDataPausedStatus(health.pause, locale, place);
 		case 'stale': {
 			const age = feedAge(health);
 			if (!age) return t('Update time unknown', 'Heure de mise à jour inconnue');
@@ -73,6 +74,7 @@ export function readDataHealthFeeds(
 	snapshot: CaptureSnapshot | null,
 	now: number,
 	locale: Locale,
+	place?: PausePlace | null,
 ): DataHealthReading {
 	const t = (en: string, fr: string) => choose(locale, en, fr);
 	const unknown = t('Unknown', 'Inconnu');
@@ -103,7 +105,7 @@ export function readDataHealthFeeds(
 			label: name,
 			age: age ?? unknown,
 			cadence: cadence ?? notMeasured,
-			state: feedStateLabel(health, locale),
+			state: feedStateLabel(health, locale, place),
 			facts: captureFacts(
 				health.state === 'stale' && feedAge(health) != null ? null : age,
 				cadence,
@@ -113,7 +115,7 @@ export function readDataHealthFeeds(
 		})),
 		freshCount: entries.filter(({ health }) => health.state === 'live').length,
 		pausedCount: entries.filter(({ health }) => health.state === 'paused').length,
-		paused: pauseNotice(healthList, locale),
+		paused: pauseNotice(healthList, locale, place),
 		lateNames: entries
 			.filter(
 				({ health }) => feedRetained(health) && feedIsStale(health) && feedAge(health) != null,

@@ -68,11 +68,10 @@
 	import StateMark from '#lib/features/record/StateMark.svelte';
 	import DeparturePredictions from '#lib/features/trips/DeparturePredictions.svelte';
 	import { isBeforeTodaysDeparture } from '#lib/features/trips/departureLive.ts';
-	import LiveCapture from '#lib/live/LiveCapture.svelte';
-	import { captureFamily, type CaptureSnapshot } from '#lib/live/captureSnapshot.ts';
 	import { captureFeedHealth } from '#lib/live/feedHealth.ts';
-	import { pauseNotice } from '#lib/live/liveNotice.ts';
-	import { liveStamp, stampText } from '#lib/live/stamp.ts';
+	import { pauseNotice, pausedLiveStamp } from '#lib/live/liveNotice.ts';
+	import { getV1Runtime } from '#lib/live/runtime.ts';
+	import { pausePlace } from '#lib/site/providerDisplay.ts';
 	import type { EngineResult, RecordAnswer as Answer, RecordSeries } from '#lib/server/engine.ts';
 	import { addIsoDays } from '#lib/record/selection.ts';
 	import { recoverReadings } from '#lib/features/record/recordRecovery.svelte.ts';
@@ -146,6 +145,9 @@
 		}),
 	);
 	const liveTrips = arrival(() => data.liveTrips);
+	const livePauseFeed = arrival(() => data.livePauseFeed);
+	const { clock: liveClock } = getV1Runtime();
+	const place = $derived(pausePlace(data.provider ?? page.data.provider));
 	/** The door to this departure's line on the live map. */
 	const entry = $derived.by(() => {
 		if (!data.identity) return null;
@@ -719,29 +721,20 @@
 	{@render content()}
 {/if}
 
-{#snippet liveDeparture(snapshot: CaptureSnapshot | null, now: number)}
-	{@const paused = snapshot
+{#snippet liveDeparture()}
+	{@const pauseFeed = livePauseFeed()?.value ?? null}
+	{@const paused = pauseFeed
 		? pauseNotice(
 				[
-					captureFeedHealth(captureFamily(snapshot, 'trip_updates'), now),
-					captureFeedHealth(captureFamily(snapshot, 'vehicle_positions'), now, {
-						publishedAt: snapshot.published_at,
+					captureFeedHealth(pauseFeed.feed, liveClock.serverNow, {
+						publishedAt: pauseFeed.publishedAt,
 					}),
 				],
 				data.lang,
+				place,
 			)
 		: null}
-	{@const pausedStamp = paused
-		? {
-				kind: 'live' as const,
-				label: stampText(
-					liveStamp({ ageSeconds: null, pausedLabel: paused.short }),
-					data.lang,
-					undefined,
-				),
-				late: false,
-			}
-		: undefined}
+	{@const pausedStamp = paused ? pausedLiveStamp(paused, data.lang) : undefined}
 	<RecordGroup class="gap-(--space-card-gap) py-(--space-card-gap)">
 		<div data-screen-intro class="min-[1280px]:-mb-4">{@render heading()}</div>
 		<!-- Drawn once: the report fills it when it arrives, and the map card never leaves it. -->
@@ -846,15 +839,7 @@
 		<RecordScreen>
 			<div data-slot="screen-content">
 				{#if data.mode === 'live'}
-					{#if data.capture}
-						<LiveCapture city={data.city} capture={data.capture}>
-							{#snippet children(snapshot, now)}
-								{@render liveDeparture(snapshot, now)}
-							{/snippet}
-						</LiveCapture>
-					{:else}
-						{@render liveDeparture(null, Date.now())}
-					{/if}
+					{@render liveDeparture()}
 				{:else if observed}
 					{#await missingLine then missing}
 						{#if missing}

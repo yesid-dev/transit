@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
+	import { page } from '$app/state';
 	import type { StampProps } from '@yesid/ui/brand';
 	import RecordBandBar from '../record/charts/RecordBandBar.svelte';
 	import { Skeleton } from '@yesid/ui/skeleton';
@@ -9,18 +10,18 @@
 	import type { Manifest, NetworkFile } from '#lib/schemas/index.ts';
 	import { createLiveStore, type LiveFamilyState } from '#lib/live/store.svelte.ts';
 	import { feedAge, feedGap, feedRetained, feedWarning } from '#lib/live/feedHealth.ts';
-	import { lateNotice, pauseNotice } from '#lib/live/liveNotice.ts';
+	import { lateNotice, pauseNotice, pausedLiveStamp } from '#lib/live/liveNotice.ts';
 	import { liveStamp, stampText } from '#lib/live/stamp.ts';
 	import {
 		alertsNotPublished,
 		countedUnit,
 		liveDataLateShort,
-		liveDataPausedStatus,
 		officialAlertsLabel,
 		recordRatio,
 		singularCount,
 		tickingLiveStamp,
 	} from '#lib/site/presenter.ts';
+	import { pausePlace } from '#lib/site/providerDisplay.ts';
 	import { transitDisplay } from '#lib/site/transitDisplayContext.ts';
 	import { FactList, FactRow } from '@yesid/ui/reporting';
 	import RecordAnswer from '../record/RecordAnswer.svelte';
@@ -87,16 +88,17 @@
 
 	const pulse = $derived(selectLivePulse(live?.network ?? null, locale));
 	const agency = $derived({ name: operator, frenchOf: operatorOf });
+	const place = $derived(pausePlace(page.data.provider));
 	const health = $derived(live?.familyStates.network.health);
 	const alertHealth = $derived(live?.familyStates.alerts.health);
 	const healthAge = $derived(health ? (feedAge(health)?.seconds ?? null) : null);
 	$effect(() => onCaptureAge?.(healthAge));
-	const paused = $derived(health ? pauseNotice([health], locale) : null);
+	const paused = $derived(health ? pauseNotice([health], locale, place) : null);
 	const late = $derived(
 		health && !paused ? lateNotice([health], { agency, locale, countNoData: false }) : null,
 	);
 	$effect(() => onNetwork?.(late || paused ? null : (live?.network ?? null)));
-	const alertPaused = $derived(alertHealth ? pauseNotice([alertHealth], locale) : null);
+	const alertPaused = $derived(alertHealth ? pauseNotice([alertHealth], locale, place) : null);
 	const alertLate = $derived(
 		alertHealth && !alertPaused
 			? lateNotice([alertHealth], { agency, locale, countNoData: false })
@@ -107,15 +109,7 @@
 	const generated = $derived(live?.network?.generated_utc);
 	const stamp: StampProps = $derived(
 		paused
-			? {
-					kind: 'live' as const,
-					label: stampText(
-						liveStamp({ ageSeconds: null, pausedLabel: paused.short }),
-						locale,
-						undefined,
-					),
-					late: false,
-				}
+			? pausedLiveStamp(paused, locale)
 			: tickingLiveStamp(generated ? new Date(generated) : new Date(Number.NaN), locale, {
 					label: late
 						? stampText(
@@ -220,7 +214,7 @@
 						: undefined}
 	>
 		{#if alertPaused}
-			<span>{liveDataPausedStatus(alertPaused.pause, locale)}</span>
+			<span>{alertPaused.status}</span>
 		{:else}
 			{@render readingValue(alerts)}
 		{/if}
@@ -250,6 +244,15 @@
 		{#if modeNotice}
 			<LiveModeNotice notice={modeNotice} />
 			<FactList class="mt-3">{@render alertsFact()}</FactList>
+		{:else if paused}
+			<div class="min-h-16">
+				<RecordAnswer {locale} value={null} sentence={paused.message} />
+			</div>
+			{#if alertsAvailable}
+				<FactList class="mt-3">
+					{@render alertsFact()}
+				</FactList>
+			{/if}
 		{:else if reporting.kind === 'pending'}
 			<RecordPending {locale} live>
 				{#snippet skeleton()}
@@ -267,15 +270,6 @@
 					</div>
 				{/snippet}
 			</RecordPending>
-		{:else if paused}
-			<div class="min-h-16">
-				<RecordAnswer {locale} value={null} sentence={paused.message} />
-			</div>
-			{#if alertsAvailable}
-				<FactList class="mt-3">
-					{@render alertsFact()}
-				</FactList>
-			{/if}
 		{:else}
 			<div class="min-h-16">
 				{#snippet lateMeta()}

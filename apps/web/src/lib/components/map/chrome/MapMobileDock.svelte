@@ -313,6 +313,7 @@
 		inset-inline: 0;
 		inset-block-end: var(--map-peek-bottom, 0.75rem);
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: min(0.5rem, 8px);
 		pointer-events: none;
 		container: map-peek / inline-size;
@@ -326,6 +327,7 @@
 		position: relative;
 		pointer-events: auto;
 		box-sizing: border-box;
+		min-inline-size: 0;
 		inline-size: 100%;
 		background: color-mix(in srgb, var(--card) 92%, transparent);
 		color: var(--muted-foreground);
@@ -338,7 +340,7 @@
 
 	.map-mobile-credit-body {
 		box-sizing: border-box;
-		max-block-size: max(3rem, min(28dvh, calc(100dvh - 22rem)));
+		max-block-size: max(min(3rem, 56px), min(28dvh, calc(100dvh - 22rem)));
 		overflow-y: auto;
 		overscroll-behavior: contain;
 		touch-action: pan-y;
@@ -375,7 +377,7 @@
 		display: flex;
 		align-items: stretch;
 		justify-content: center;
-		gap: 0.5rem;
+		gap: min(0.5rem, 8px);
 		pointer-events: none;
 	}
 

@@ -1,6 +1,7 @@
 import type { CaptureFeedPause } from '#lib/live/captureSnapshot.ts';
 import type { Locale } from '#lib/i18n/copy.ts';
 import { frenchAgency, possessive, type AgencyName } from './agency.ts';
+import { frenchOf as elidedOf } from './french.ts';
 import { PRODUCT_NAME } from '../deployment.ts';
 
 /**
@@ -683,11 +684,35 @@ function pauseResumeClock(pause: CaptureFeedPause, locale: Locale): string | nul
 	return `${parts.text} ${parts.period}`;
 }
 
+/** The network's place name from its labels, used to qualify local pause hours. */
+export interface PausePlace {
+	readonly city: string;
+	readonly frenchCity?: string | null;
+	readonly frenchOf?: string | null;
+}
+
+function pauseTimePlace(place: PausePlace | null | undefined, locale: Locale): string | null {
+	if (!place) return null;
+	if (locale === 'fr') {
+		const declared = place.frenchOf?.trim();
+		if (declared) return `heure ${declared}`;
+		const name = (place.frenchCity ?? place.city).trim();
+		if (!name) return null;
+		return `heure ${elidedOf(name) ?? `de ${name}`}`;
+	}
+	const name = place.city.trim();
+	return name ? `${name} time` : null;
+}
+
 /**
  * Plain notice for a planned nightly pause of a network's live feeds.
  * Reads local wall-clock hours from the server-written ISO timestamps without computing time zones.
  */
-export function liveDataPaused(pause: CaptureFeedPause, locale: Locale): string {
+export function liveDataPaused(
+	pause: CaptureFeedPause,
+	locale: Locale,
+	place?: PausePlace | null,
+): string {
 	const start = isoLocalClock(pause.from);
 	const end = isoLocalClock(pause.until);
 	if (!start || !end) {
@@ -697,10 +722,12 @@ export function liveDataPaused(pause: CaptureFeedPause, locale: Locale): string 
 			'Les données en direct de ce réseau sont en pause.',
 		);
 	}
+	const where = pauseTimePlace(place, locale);
 	if (locale === 'fr') {
 		const fromText = frenchClock(start.hour, start.minute);
 		const untilText = frenchClock(end.hour, end.minute);
-		return `Les données en direct de ce réseau font une pause de ${fromText} à ${untilText}. Elles reprennent à ${untilText}.`;
+		const qualified = where ? `, ${where}` : '';
+		return `Les données en direct de ce réseau font une pause de ${fromText} à ${untilText}${qualified}. Elles reprennent à ${untilText}.`;
 	}
 	const fromParts = englishClockParts(start.hour, start.minute);
 	const untilParts = englishClockParts(end.hour, end.minute);
@@ -708,19 +735,36 @@ export function liveDataPaused(pause: CaptureFeedPause, locale: Locale): string 
 		fromParts.period === untilParts.period
 			? `from ${fromParts.text} to ${untilParts.text} ${untilParts.period}`
 			: `from ${fromParts.text} ${fromParts.period} to ${untilParts.text} ${untilParts.period}`;
-	return `Live data for this network pauses ${range} It resumes at ${untilParts.text} ${untilParts.period}`;
+	const firstSentence = where ? `${range} ${where}.` : range;
+	return `Live data for this network pauses ${firstSentence} It resumes at ${untilParts.text} ${untilParts.period}`;
 }
 
-/** Short stamp label for a planned pause: "paused until 4 a.m." / "en pause jusqu’à 4 h". */
-export function liveDataPausedShort(pause: CaptureFeedPause, locale: Locale): string {
+/** Short stamp label for a planned pause: "paused until 4 a.m. Metro Vancouver time" / "en pause jusqu’à 4 h, heure du Grand Vancouver". */
+export function liveDataPausedShort(
+	pause: CaptureFeedPause,
+	locale: Locale,
+	place?: PausePlace | null,
+): string {
 	const resume = pauseResumeClock(pause, locale);
 	if (!resume) return either(locale, 'paused', 'en pause');
-	return either(locale, `paused until ${resume}`, `en pause jusqu’à ${resume}`);
+	const where = pauseTimePlace(place, locale);
+	if (locale === 'fr') {
+		return where ? `en pause jusqu’à ${resume}, ${where}` : `en pause jusqu’à ${resume}`;
+	}
+	return where ? `paused until ${resume} ${where}` : `paused until ${resume}`;
 }
 
-/** Sentence-case status label for Data health tables: "Paused until 4 a.m." / "En pause jusqu’à 4 h". */
-export function liveDataPausedStatus(pause: CaptureFeedPause, locale: Locale): string {
+/** Sentence-case status label for Data health tables and Overview rows. */
+export function liveDataPausedStatus(
+	pause: CaptureFeedPause,
+	locale: Locale,
+	place?: PausePlace | null,
+): string {
 	const resume = pauseResumeClock(pause, locale);
 	if (!resume) return either(locale, 'Paused', 'En pause');
-	return either(locale, `Paused until ${resume}`, `En pause jusqu’à ${resume}`);
+	const where = pauseTimePlace(place, locale);
+	if (locale === 'fr') {
+		return where ? `En pause jusqu’à ${resume}, ${where}` : `En pause jusqu’à ${resume}`;
+	}
+	return where ? `Paused until ${resume} ${where}` : `Paused until ${resume}`;
 }

@@ -13,8 +13,13 @@
 		StopId,
 	} from '#lib/live/captureSnapshot.ts';
 	import { feedAge } from '#lib/live/feedHealth.ts';
-	import { capturePageHealth, lateNotice, pauseNotice } from '#lib/live/liveNotice.ts';
-	import { liveStamp, stampText } from '#lib/live/stamp.ts';
+	import {
+		capturePageHealth,
+		lateNotice,
+		pauseNotice,
+		pausedLiveStamp,
+	} from '#lib/live/liveNotice.ts';
+	import { pausePlace } from '#lib/site/providerDisplay.ts';
 	import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 	import { frameLink } from '#lib/site/frameRoutes.ts';
 	import {
@@ -147,7 +152,9 @@
 	{@const feed = health[0].state}
 	{@const healthAge = feedAge(health[0])}
 	{@const age = healthAge?.seconds ?? null}
-	{@const paused = tripUpdatesPublished ? pauseNotice(health, locale) : null}
+	{@const paused = tripUpdatesPublished
+		? pauseNotice(health, locale, pausePlace(page.data.provider))
+		: null}
 	{@const late =
 		tripUpdatesPublished && !paused
 			? lateNotice(health, { agency, locale, shown: false, countNoData: false })
@@ -182,15 +189,7 @@
 	{@const stamp = !tripUpdatesPublished
 		? undefined
 		: paused
-			? {
-					kind: 'live' as const,
-					label: stampText(
-						liveStamp({ ageSeconds: null, pausedLabel: paused.short }),
-						locale,
-						undefined,
-					),
-					late: false,
-				}
+			? pausedLiveStamp(paused, locale)
 			: healthAge?.timestamp != null
 				? tickingLiveStamp(new Date(healthAge.timestamp), locale, {
 						now,
@@ -350,7 +349,8 @@
 					captureText={waiting
 						? ''
 						: age === null
-							? t('Trip updates unavailable.', 'Mises à jour des trajets indisponibles.')
+							? (paused?.message ??
+								t('Trip updates unavailable.', 'Mises à jour des trajets indisponibles.'))
 							: t(
 									`Trip updates: ${relativeReportAge(age, locale)}.`,
 									`Mises à jour des trajets\u00a0: ${relativeReportAge(age, locale)}.`,

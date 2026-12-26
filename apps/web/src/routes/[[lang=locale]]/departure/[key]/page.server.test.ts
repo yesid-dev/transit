@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { captureDisplayState, type CaptureFeed } from '#lib/live/captureSnapshot.ts';
+import { liveSummary } from '#lib/features/home/liveSummary.ts';
+import {
+	captureDisplayState,
+	type CaptureFeed,
+	type CaptureSnapshot,
+} from '#lib/live/captureSnapshot.ts';
+import { parseCityId } from '#lib/engine/cityId.ts';
 import { READY_WAIT_MS } from '#lib/server/readyAnswers.ts';
 
 const { getRecordAnswer, query } = vi.hoisted(() => ({ getRecordAnswer: vi.fn(), query: vi.fn() }));
@@ -446,4 +452,60 @@ it('knows whether the live map can show the departure’s line', async () => {
 	expect(await realTime('A', false)).toBe(false);
 	expect(await realTime('M')).toBe(false);
 	expect(await realTime('GONE')).toBe(false);
+});
+
+it('reads live pause metadata from /api/live-summary instead of fetching the full city snapshot', async () => {
+	const pausedFeed: CaptureFeed = {
+		family: 'vehicle_positions',
+		captured_at: null,
+		source_at: null,
+		fresh_for_seconds: 450,
+		source_lag_seconds: 60,
+		read_failed: false,
+		expected_every_seconds: 150,
+		paused: {
+			from: '2026-12-26T02:00:00-07:00',
+			until: '2026-12-26T04:00:00-07:00',
+		},
+	};
+	const summary = liveSummary(
+		{
+			version: 2,
+			city: parseCityId('demo'),
+			published_at: '2026-12-26T09:14:00Z',
+			stable_vehicle_ids: true,
+			feeds: { vehicle_positions: pausedFeed },
+			vehicle_positions: null,
+			alerts: null,
+			scheduled_now: null,
+			non_responding: null,
+			cancelled_now: null,
+			non_responding_by_route: null,
+			silent_trips: null,
+			by_route_type: null,
+			schedule: null,
+		} satisfies CaptureSnapshot,
+		Date.parse('2026-12-26T09:14:00Z'),
+	);
+	const fetched: string[] = [];
+	const fetch = vi.fn(async (input: string | URL | Request) => {
+		const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+		fetched.push(url);
+		return Response.json(summary);
+	});
+	const request = event('frameMode=live');
+	const parent = async () => ({
+		...(await request.parent()),
+		provider: {
+			inputs: { vehicle_positions: true, trip_updates: true },
+			lines_without_live_data: [],
+		},
+	});
+	const result = await load({ ...request, parent, fetch } as unknown as typeof request);
+	expect(fetched).toEqual(['/api/live-summary?city=demo']);
+	expect(fetched.some((url) => url.startsWith('/api/live?'))).toBe(false);
+	await expect(Promise.resolve(result?.livePauseFeed)).resolves.toEqual({
+		feed: pausedFeed,
+		publishedAt: '2026-12-26T09:14:00Z',
+	});
 });

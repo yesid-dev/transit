@@ -197,29 +197,34 @@ describe('Data health capture feed reading', () => {
 			feed('trip_updates', { captured_at: before, source_at: before, paused: pause }),
 			feed('alerts', { captured_at: before, source_at: before, paused: pause }),
 		]);
-		const en = readDataHealthFeeds(answer, during, 'en');
+		const vancouver = {
+			city: 'Metro Vancouver',
+			frenchCity: 'Grand Vancouver',
+			frenchOf: 'du Grand Vancouver',
+		};
+		const en = readDataHealthFeeds(answer, during, 'en', vancouver);
 		expect(en.freshCount).toBe(0);
 		expect(en.pausedCount).toBe(3);
 		expect(en.lateNames).toEqual([]);
 		expect(en.paused?.message).toBe(
-			'Live data for this network pauses from 2 to 4 a.m. It resumes at 4 a.m.',
+			'Live data for this network pauses from 2 to 4 a.m. Metro Vancouver time. It resumes at 4 a.m.',
 		);
 		expect(en.rows.map((row) => row.state)).toEqual([
-			'Paused until 4 a.m.',
-			'Paused until 4 a.m.',
-			'Paused until 4 a.m.',
+			'Paused until 4 a.m. Metro Vancouver time',
+			'Paused until 4 a.m. Metro Vancouver time',
+			'Paused until 4 a.m. Metro Vancouver time',
 		]);
 
-		const fr = readDataHealthFeeds(answer, during, 'fr');
+		const fr = readDataHealthFeeds(answer, during, 'fr', vancouver);
 		expect(fr.pausedCount).toBe(3);
 		expect(fr.lateNames).toEqual([]);
 		expect(fr.paused?.message).toBe(
-			'Les données en direct de ce réseau font une pause de 2\u00a0h à 4\u00a0h. Elles reprennent à 4\u00a0h.',
+			'Les données en direct de ce réseau font une pause de 2\u00a0h à 4\u00a0h, heure du Grand Vancouver. Elles reprennent à 4\u00a0h.',
 		);
 		expect(fr.rows.map((row) => row.state)).toEqual([
-			'En pause jusqu’à 4\u00a0h',
-			'En pause jusqu’à 4\u00a0h',
-			'En pause jusqu’à 4\u00a0h',
+			'En pause jusqu’à 4\u00a0h, heure du Grand Vancouver',
+			'En pause jusqu’à 4\u00a0h, heure du Grand Vancouver',
+			'En pause jusqu’à 4\u00a0h, heure du Grand Vancouver',
 		]);
 	});
 });

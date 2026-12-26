@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import { stopDisplayName } from '#lib/site/transitDisplay.ts';
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
 	import { FactList, FactRow } from '@yesid/ui/reporting';
@@ -44,8 +45,8 @@
 	import { closeSentence } from '#lib/site/format/sentence.ts';
 	import { createLiveStore } from '#lib/live/store.svelte.ts';
 	import { feedAge, feedIsStale } from '#lib/live/feedHealth.ts';
-	import { lateNotice, pauseNotice } from '#lib/live/liveNotice.ts';
-	import { liveStamp, stampText } from '#lib/live/stamp.ts';
+	import { lateNotice, pauseNotice, pausedLiveStamp } from '#lib/live/liveNotice.ts';
+	import { pausePlace } from '#lib/site/providerDisplay.ts';
 	import {
 		getScheduleShapes,
 		withScheduleShapes,
@@ -118,7 +119,7 @@
 	const cutoff = $derived(liveTimingFor(manifest).staleCutoffS);
 	const health = $derived(live.familyStates.vehicles.health);
 	const healthStale = $derived(feedIsStale(health));
-	const paused = $derived(pauseNotice([health], locale));
+	const paused = $derived(pauseNotice([health], locale, pausePlace(page.data.provider)));
 	const late = $derived(
 		paused ? null : lateNotice([health], { agency: resolvedAgency, locale, countNoData: false }),
 	);
@@ -279,15 +280,7 @@
 	// One stamp per screen: the vehicle's report, or the feed's capture when it is not in it.
 	const feedTime = $derived(
 		paused
-			? {
-					kind: 'live' as const,
-					label: stampText(
-						liveStamp({ ageSeconds: null, pausedLabel: paused.short }),
-						locale,
-						undefined,
-					),
-					late: false,
-				}
+			? pausedLiveStamp(paused, locale)
 			: live.vehicles?.generated_utc
 				? tickingLiveStamp(new Date(live.vehicles.generated_utc), locale, { late: healthStale })
 				: undefined,
@@ -633,6 +626,7 @@
 					{operator}
 					healthLink={href('/status')}
 					captureAge={feedAge(health)?.seconds ?? null}
+					captureText={paused && feedAge(health) == null ? paused.message : undefined}
 				/>
 			</RecordGroup>{/if}
 	</div>

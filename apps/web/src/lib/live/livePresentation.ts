@@ -2,6 +2,7 @@ import type { Locale } from '#lib/i18n/index.ts';
 import { formatRelativeSeconds, formatUtc } from '#lib/utils/time.ts';
 import { liveMapStatusCopy as mapCopy } from './livePresentation.copy.ts';
 import type { AgencyName } from '#lib/site/format/agency.ts';
+import type { PausePlace } from '#lib/site/format/gaps.ts';
 import { feedAge, feedIsStale, feedRetained, feedWarning } from './feedHealth.ts';
 import { lateNotice, pauseNotice, type LateNotice, type PauseNotice } from './liveNotice.ts';
 import type { LiveFamily, LiveFamilyState } from './store.svelte';
@@ -54,6 +55,8 @@ export interface LivePresentationInput {
 	readonly networkFeedAgeAtPublication?: number | null;
 	/** The city's agency, named in the notice when late data is its gap; null before it is known. */
 	readonly agency?: AgencyName | null;
+	/** The city's place name from its labels, used to qualify local pause hours. */
+	readonly place?: PausePlace | null;
 }
 
 export interface LivePresentation {
@@ -277,7 +280,7 @@ export function livePresentation(input: LivePresentationInput): LivePresentation
 	};
 	if (input.page === 'map') {
 		const headlineHealth = headline.map(({ health }) => health);
-		const paused = pauseNotice(headlineHealth, input.locale);
+		const paused = pauseNotice(headlineHealth, input.locale, input.place);
 		const late = paused ? null : lateNotice(headlineHealth, context(input));
 		const result = mapNotice(input, shownHealth, isPartialStale, late, paused);
 		return {

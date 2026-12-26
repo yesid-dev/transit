@@ -20,6 +20,7 @@ import { parseMapFocus } from '#lib/search/mapFocus.ts';
 import { nearTargetFromSearchParams } from '#lib/search/mapNear.ts';
 import { resolveCityRouteType } from '#lib/site/frameState.ts';
 import { cityAgency } from '#lib/site/presenter.ts';
+import { pausePlace } from '#lib/site/providerDisplay.ts';
 import { lineIsScheduleOnly, liveModeUnavailableNotice } from '#lib/site/providerCapabilities.ts';
 import { hasOccupancy } from '#lib/site/transitDisplay.ts';
 import { motionMode } from '#lib/stores/index.ts';
@@ -431,6 +432,7 @@ export function createMapHeroSession(options: MapHeroSessionOptions) {
 			selection: selectionSession.selected,
 			vehicleCount: live.vehicles?.vehicles.length ?? null,
 			agency: cityAgency(options.pageProvider()),
+			place: pausePlace(options.pageProvider()),
 		}),
 	);
 

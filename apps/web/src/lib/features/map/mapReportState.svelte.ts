@@ -8,6 +8,7 @@ import { dedupeBy, foldSearchText } from '#lib/search/normalize.ts';
 import type { ScheduleEdition } from '#lib/search/searchIndex.ts';
 import { isReadingsLayer } from '#lib/site/mapFrame.ts';
 import { agencyName, noNextStopNote, searchCount } from '#lib/site/presenter.ts';
+import { pausePlace } from '#lib/site/providerDisplay.ts';
 import { lineLabel } from '#lib/site/transitDisplay.ts';
 import type { AlertsFile, RouteIndexEntry, Vehicle, VehiclesFile } from '#lib/schemas/index.ts';
 import type { SlimStopEntry } from '#lib/providers/repositories/stopsSlim.ts';
@@ -215,7 +216,9 @@ export function createMapReportState(dependencies: MapReportStateDependencies): 
 		return null;
 	});
 
-	const vehiclesPaused = $derived(pauseNotice([live.familyStates.vehicles.health], locale));
+	const vehiclesPaused = $derived(
+		pauseNotice([live.familyStates.vehicles.health], locale, pausePlace(provider)),
+	);
 
 	const mapVehicles = $derived.by<VehiclesFile | null>(() => {
 		const file = live.vehicles;

@@ -19,6 +19,7 @@ export {
 	liveDataPaused,
 	liveDataPausedShort,
 	liveDataPausedStatus,
+	type PausePlace,
 	liveFeedNotPublishedForLine,
 	liveFeedNotPublishedForLines,
 	livePredictionsNotPublished,

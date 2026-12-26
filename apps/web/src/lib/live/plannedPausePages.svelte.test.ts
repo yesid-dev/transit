@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from '$app/state';
 import AlertsScreen from '#lib/features/alerts/AlertsScreen.svelte';
 import DataHealthLive from '#lib/features/health/DataHealthLive.svelte';
+import OverviewLiveCard from '#lib/features/home/OverviewLiveCard.svelte';
+import { liveSummary } from '#lib/features/home/liveSummary.ts';
 import LineLive from '#lib/features/lines/LineLive.svelte';
 import MapInView from '#lib/features/map/MapInView.svelte';
 import type { MapReportModel } from '#lib/features/map/mapReports.ts';
@@ -17,8 +19,12 @@ import { observePhoneSwitch } from '#lib/features/record/__fixtures__/observePho
 import { parseCityId } from '#lib/engine/cityId.ts';
 import { ManifestSchema } from '#lib/schemas/index.ts';
 import { lineIdSchema, stopIdSchema, tripIdSchema, vehicleIdSchema } from '#lib/schemas/types.ts';
+import { pausePlace } from '#lib/site/providerDisplay.ts';
 import { healthFrom } from './__fixtures__/feedHealth.ts';
+import { livePort } from './adapter/liveTransport.live.ts';
+import { storeFeedHealth } from './feedHealth.ts';
 import { pauseNotice } from './liveNotice.ts';
+import { livePresentation } from './livePresentation.ts';
 import { configureV1Runtime } from './runtime.ts';
 import type { CaptureFeed, CaptureSnapshot, CaptureTripReport } from './captureSnapshot.ts';
 
@@ -76,17 +82,19 @@ const BEFORE_PAUSE_CAPTURE = '2026-12-26T08:58:00Z';
 
 const EXPECTED = {
 	en: {
-		message: 'Live data for this network pauses from 2 to 4 a.m. It resumes at 4 a.m.',
-		stamp: 'paused until 4 a.m.',
-		status: 'Paused until 4 a.m.',
+		message:
+			'Live data for this network pauses from 2 to 4 a.m. Metro Vancouver time. It resumes at 4 a.m.',
+		stamp: 'paused until 4 a.m. Metro Vancouver time',
+		status: 'Paused until 4 a.m. Metro Vancouver time',
 	},
 	fr: {
 		message:
-			'Les données en direct de ce réseau font une pause de 2\u00a0h à 4\u00a0h. Elles reprennent à 4\u00a0h.',
-		stamp: 'en pause jusqu’à 4\u00a0h',
-		status: 'En pause jusqu’à 4\u00a0h',
+			'Les données en direct de ce réseau font une pause de 2\u00a0h à 4\u00a0h, heure du Grand Vancouver. Elles reprennent à 4\u00a0h.',
+		stamp: 'en pause jusqu’à 4\u00a0h, heure du Grand Vancouver',
+		status: 'En pause jusqu’à 4\u00a0h, heure du Grand Vancouver',
 	},
 } as const;
+const VANCOUVER_PLACE = pausePlace(page.data.provider);
 
 const manifest = ManifestSchema.parse({
 	provider: 'translink',
@@ -100,16 +108,52 @@ const manifest = ManifestSchema.parse({
 	files: { live: { generated_utc: BEFORE_PAUSE_CAPTURE, ttl_s: 30 } },
 });
 
-function pausedFeed(family: CaptureFeed['family'], withPause = true): CaptureFeed {
+function pausedFeed(
+	family: CaptureFeed['family'],
+	withPause = true,
+	capturedAt: string | null = BEFORE_PAUSE_CAPTURE,
+): CaptureFeed {
 	return {
 		family,
-		captured_at: BEFORE_PAUSE_CAPTURE,
-		source_at: BEFORE_PAUSE_CAPTURE,
+		captured_at: capturedAt,
+		source_at: capturedAt,
 		fresh_for_seconds: 450,
 		source_lag_seconds: 60,
 		read_failed: false,
 		expected_every_seconds: family === 'alerts' ? 1200 : family === 'trip_updates' ? 300 : 150,
 		...(withPause ? { paused: PAUSE } : {}),
+	};
+}
+
+function pausedSnapshotWithoutReadings(): CaptureSnapshot {
+	return {
+		version: 2,
+		city: CITY,
+		published_at: new Date(DURING_PAUSE - 5_000).toISOString(),
+		stable_vehicle_ids: true,
+		feeds: {
+			vehicle_positions: pausedFeed('vehicle_positions', true, null),
+			trip_updates: pausedFeed('trip_updates', true, null),
+			service_alerts: pausedFeed('alerts', true, null),
+		},
+		vehicle_positions: null,
+		alerts: null,
+		scheduled_now: null,
+		non_responding: null,
+		cancelled_now: null,
+		non_responding_by_route: null,
+		silent_trips: null,
+		by_route_type: null,
+		schedule: null,
+	};
+}
+
+function pausedTripReportWithoutReadings(): CaptureTripReport {
+	return {
+		version: 2,
+		city: CITY,
+		feed: pausedFeed('trip_updates', true, null),
+		trip_updates: [],
 	};
 }
 
@@ -289,7 +333,10 @@ describe.each(['en', 'fr'] as const)('Planned nightly pause across live screens 
 					stopNames: {},
 					stopCodes: {},
 					sections: [],
-					capture: snapshot,
+					livePauseFeed: {
+						feed: snapshot.feeds.vehicle_positions!,
+						publishedAt: snapshot.published_at,
+					},
 					liveTrips: { trips: [], selected: null },
 					v1: null,
 					provider: page.data.provider,
@@ -369,7 +416,11 @@ describe.each(['en', 'fr'] as const)('Planned nightly pause across live screens 
 	});
 
 	it('Map in-view panel shows the pause message without counting stale vehicles', () => {
-		const paused = pauseNotice([healthFrom({ state: 'paused', pause: PAUSE })], locale);
+		const paused = pauseNotice(
+			[healthFrom({ state: 'paused', pause: PAUSE })],
+			locale,
+			VANCOUVER_PLACE,
+		);
 		render(MapInView, {
 			props: {
 				view: {
@@ -469,3 +520,334 @@ it('keeps today’s late wording when a feed fails right after the pause ends', 
 	expect(document.body.textContent).toMatch(/Live data is late/i);
 	expect(document.body.textContent).not.toMatch(/pauses from 2 to 4 a\.m\./i);
 });
+
+describe.each(['en', 'fr'] as const)(
+	'Planned nightly pause without any prior readings across every live screen (%s)',
+	(locale) => {
+		const expected = EXPECTED[locale];
+		const emptySnapshot = pausedSnapshotWithoutReadings();
+		const emptyReport = pausedTripReportWithoutReadings();
+
+		it('projects Overview, Map, and Vehicle live stores cleanly and renders pause words on every screen', async () => {
+			observePhoneSwitch(1024);
+			localeState.value = locale;
+			const captureFetch = vi.fn(async () => Response.json(emptySnapshot));
+			const vehiclesPayload = await livePort.vehicles({ manifest, captureFetch });
+			const tripsPayload = await livePort.trips({
+				manifest,
+				captureFetch,
+				tripScope: { kind: 'vehicle', id: VEHICLE },
+			});
+			const alertsPayload = await livePort.alerts({ manifest, captureFetch });
+			const summary = liveSummary(emptySnapshot, DURING_PAUSE);
+
+			expect(vehiclesPayload.vehicles).toEqual([]);
+			expect(tripsPayload.trips).toEqual({});
+			expect(alertsPayload.alerts).toEqual([]);
+			expect(summary.network.vehicles_in_service).toBe(0);
+
+			const familyHealth = (
+				payload: {
+					generated_utc?: string | null;
+					captureFeed?: CaptureFeed;
+					capturePublishedAt?: string | null;
+				} | null,
+			) =>
+				storeFeedHealth({
+					payload,
+					legacyCaptureLimitS: null,
+					phase: 'ready',
+					consecutiveFailures: 0,
+					now: DURING_PAUSE,
+					ttlS: 30,
+					proxyCacheS: 5,
+					staleTtlMultiplier: 3,
+				});
+
+			const vehiclesHealth = familyHealth(vehiclesPayload);
+			const tripsHealth = familyHealth(tripsPayload);
+			const networkHealth = familyHealth(summary.network);
+			const alertsHealth = familyHealth(summary.alerts);
+			expect(vehiclesHealth.state).toBe('paused');
+			expect(tripsHealth.state).toBe('paused');
+			expect(networkHealth.state).toBe('paused');
+			expect(alertsHealth.state).toBe('paused');
+
+			// 1. Overview
+			createLiveStore.mockReturnValue({
+				start: vi.fn(),
+				stop: vi.fn(),
+				familyStates: {
+					network: { phase: 'ready', health: networkHealth },
+					alerts: { phase: 'ready', health: alertsHealth },
+				},
+				network: summary.network,
+				alerts: summary.alerts,
+			});
+			const overview = render(OverviewLiveCard, {
+				props: {
+					locale,
+					manifest,
+					alertsAvailable: true,
+					operator: 'TransLink',
+					link: (path: string) => path,
+				},
+			});
+			await tick();
+			expect(screen.getByText(expected.message, { collapseWhitespace: false })).toBeVisible();
+			expect(screen.getByText(expected.status, { collapseWhitespace: false })).toBeVisible();
+			expect(document.body.textContent).not.toMatch(/unavailable|indisponible|late|retard/iu);
+			overview.unmount();
+
+			// 2. Map presentation + in-view panel
+			const mapPres = livePresentation({
+				page: 'map',
+				locale,
+				place: VANCOUVER_PLACE,
+				families: ['vehicles', 'alerts'],
+				familyStates: {
+					vehicles: { active: true, retainedGeneration: null, health: vehiclesHealth },
+					alerts: { active: true, retainedGeneration: null, health: alertsHealth },
+				},
+			});
+			expect(mapPres.bannerState).toBe('paused');
+			expect(mapPres.notice.message).toBe(expected.message);
+			expect(mapPres.stamp.paused).toBe(true);
+			expect(mapPres.stamp.ageLabel).toBe(expected.stamp);
+			const mapInView = render(MapInView, {
+				props: {
+					view: { kind: 'loading' },
+					locale,
+					line: (id: string) => id,
+					headsign: () => null,
+					onselect: () => {},
+					pauseNotice: pauseNotice([vehiclesHealth], locale, VANCOUVER_PLACE),
+				},
+			});
+			expect(screen.getByText(expected.message, { collapseWhitespace: false })).toBeVisible();
+			mapInView.unmount();
+
+			// 3. Line live
+			const lineView = render(LineLive, {
+				props: {
+					heading,
+					line: LINE,
+					name: '99 B-Line',
+					city: CITY,
+					locale,
+					url: new URL('https://transitstats.ca/lines/99?provider=translink&frameMode=live'),
+					operator: 'TransLink',
+					timeZone: 'America/Vancouver',
+					scheduleOnly: false,
+					tracksVehicles: true,
+					hasAlerts: true,
+					mainStops: [{ id: STOP, name: 'Commercial-Broadway', code: '50001' }],
+					realTime: true,
+					mapPicture: null,
+					capture: emptySnapshot,
+					trips: emptyReport,
+					record: null,
+					stopNames: { [STOP]: 'Commercial-Broadway' },
+					headsigns: {},
+					predictionHeadsigns: {},
+				},
+			});
+			expect(
+				screen.getAllByText(expected.message, { collapseWhitespace: false }).length,
+			).toBeGreaterThan(0);
+			expect(document.body.textContent).not.toMatch(/unavailable|indisponible/iu);
+			lineView.unmount();
+
+			// 4. Stop live (both with empty paused trip report and when trips is null)
+			for (const tripInput of [emptyReport, null] as const) {
+				const stopView = render(StopLive, {
+					props: {
+						heading,
+						id: STOP,
+						code: '50001',
+						lines: [LINE],
+						realTime: true,
+						mapPicture: null,
+						name: 'Commercial-Broadway',
+						operator: 'TransLink',
+						locale,
+						city: CITY,
+						url: new URL('https://transitstats.ca/stop/50001?provider=translink&frameMode=live'),
+						timeZone: 'America/Vancouver',
+						capture: emptySnapshot,
+						trips: tripInput,
+						scheduleOnly: false,
+						tripUpdatesPublished: true,
+						hasAlerts: true,
+					},
+				});
+				expect(
+					screen.getAllByText(expected.message, { collapseWhitespace: false }).length,
+				).toBeGreaterThan(0);
+				expect(document.body.textContent).not.toMatch(/unavailable|indisponible/iu);
+				stopView.unmount();
+			}
+
+			// 5. Departure live
+			Object.assign(page, {
+				url: new URL(
+					'https://transitstats.ca/departure/99-0-0215?provider=translink&frameMode=live',
+				),
+			});
+			const depView = render(DeparturePage, {
+				props: {
+					data: {
+						confirming: undefined,
+						identity: { line: LINE, direction: 0, departure: '02:15:00' },
+						seoTitle: 'Line 99, 02:15 departure',
+						lineMissing: false,
+						realTime: true,
+						lang: locale,
+						city: CITY,
+						period: null,
+						day: '2026-12-26',
+						fallbackDay: '2026-12-26',
+						mode: 'live',
+						mapPicture: null,
+						headsigns: {},
+						stopNames: {},
+						stopCodes: {},
+						sections: [],
+						livePauseFeed: {
+							feed: summary.network.captureFeed!,
+							publishedAt: summary.network.capturePublishedAt ?? null,
+						},
+						liveTrips: { trips: [], selected: null },
+						v1: null,
+						provider: page.data.provider,
+					} as unknown as ComponentProps<typeof DeparturePage>['data'],
+				},
+			});
+			expect(
+				screen.getAllByText(expected.message, { collapseWhitespace: false }).length,
+			).toBeGreaterThan(0);
+			expect(document.body.textContent).not.toMatch(
+				/unavailable|indisponible|no live data|aucune donnée en direct/iu,
+			);
+			depView.unmount();
+
+			// 6. Vehicle detail and fleet live
+			createLiveStore.mockReturnValue({
+				start: vi.fn(),
+				stop: vi.fn(),
+				setTripScope: vi.fn(),
+				familyStates: {
+					vehicles: { phase: 'ready', health: vehiclesHealth },
+					trips: { phase: 'ready', health: tripsHealth },
+				},
+				vehicles: vehiclesPayload,
+				trips: tripsPayload,
+				index: { byVehicleId: new Map(), byTripId: new Map() },
+			});
+			const detail = render(VehicleLive, {
+				props: {
+					manifest,
+					timeZone: 'America/Vancouver',
+					id: VEHICLE,
+					locale,
+					url: new URL('https://transitstats.ca/vehicle/9101?provider=translink&frameMode=live'),
+					city: CITY,
+					operator: 'TransLink',
+				},
+			});
+			await tick();
+			expect(
+				screen.getAllByText(expected.message, { collapseWhitespace: false }).length,
+			).toBeGreaterThan(0);
+			expect(document.body.textContent).not.toMatch(/unavailable|indisponible/iu);
+			detail.unmount();
+
+			Object.assign(page, {
+				url: new URL('https://transitstats.ca/vehicles?provider=translink&frameMode=live'),
+			});
+			const fleet = render(VehicleFleet, {
+				props: {
+					data: {
+						city: CITY,
+						mode: 'live',
+						seoTitle: 'Vehicles',
+						view: fleetView(new URLSearchParams()),
+						v1: { manifest },
+						provider: page.data.provider,
+					} as unknown as ComponentProps<typeof VehicleFleet>['data'],
+				},
+			});
+			await tick();
+			expect(
+				screen.getAllByText(expected.message, { collapseWhitespace: false }).length,
+			).toBeGreaterThan(0);
+			expect(document.body.textContent).not.toMatch(/unavailable|indisponible/iu);
+			fleet.unmount();
+
+			// 7. Network live
+			const netView = render(NetworkLive, {
+				props: {
+					capture: emptySnapshot,
+					subject: 'TransLink, Metro Vancouver',
+					operator: 'TransLink',
+					healthLink: '/status?provider=translink&frameMode=live',
+					locale,
+					city: CITY,
+					schedule: null,
+					url: new URL('https://transitstats.ca/network?provider=translink&frameMode=live'),
+				},
+			});
+			expect(
+				screen.getAllByText(expected.message, { collapseWhitespace: false }).length,
+			).toBeGreaterThan(0);
+			expect(document.body.textContent).not.toMatch(/unavailable|indisponible/iu);
+			netView.unmount();
+
+			// 8. Status live
+			const statusView = render(DataHealthLive, {
+				props: {
+					city: CITY,
+					capture: emptySnapshot,
+					subject: 'TransLink, Metro Vancouver',
+					operator: 'TransLink',
+					locale,
+				},
+			});
+			expect(
+				screen.getAllByText(expected.message, { collapseWhitespace: false }).length,
+			).toBeGreaterThan(0);
+			expect(
+				screen.getAllByText(expected.status, { collapseWhitespace: false }).length,
+			).toBeGreaterThanOrEqual(3);
+			expect(document.body.textContent).not.toMatch(
+				/unavailable|indisponible|no live data|aucune donnée en direct/iu,
+			);
+			statusView.unmount();
+
+			// 9. Alerts live
+			const alertsView = render(AlertsScreen, {
+				props: {
+					locale,
+					data: {
+						mode: 'live',
+						period: null,
+						downloadPeriod: null,
+						tracked: true,
+						city: CITY,
+						timeZone: 'America/Vancouver',
+						cityName: 'Metro Vancouver',
+						operator: 'TransLink',
+						operatorOf: 'de TransLink',
+						capture: emptySnapshot,
+						sections: [],
+					},
+				},
+			});
+			expect(
+				screen.getAllByText(expected.message, { collapseWhitespace: false }).length,
+			).toBeGreaterThan(0);
+			expect(document.body.textContent).not.toMatch(/unavailable|indisponible/iu);
+			alertsView.unmount();
+		});
+	},
+);

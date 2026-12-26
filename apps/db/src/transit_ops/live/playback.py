@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -36,8 +37,16 @@ from transit_ops.clean_day_realtime import (
 from transit_ops.gtfs.rt_identity import RouteIdentity, resolve_trip_ids
 from transit_ops.gtfs.rt_scope import alert_in_scope
 from transit_ops.gtfs.types import normalize_route_type
+from transit_ops.history.manifest import (
+    ManifestInvalid,
+    decode_hour_manifest,
+    hour_keys,
+    hour_layout,
+)
+from transit_ops.history.pack import read_pack
 from transit_ops.ingestion.storage import (
     BronzeStorage,
+    ByteStream,
     LocalBronzeStorage,
     is_remote_location,
     storage_for_location,
@@ -87,9 +96,7 @@ from transit_ops.raw_capture import (
     LIVE_BACKOFF_SECONDS,
     SOURCE_UNREACHABLE,
     SOURCE_UNREADABLE,
-    in_quiet_hours,
-    quiet_hours_end,
-    quiet_hours_start,
+    quiet_hours_window,
 )
 from transit_ops.realtime_decode import (
     DecodedVehicle,
@@ -121,6 +128,9 @@ NO_CAPTURES_EXIT_CODE = 75
 # In quiet hours the capture worker records one paused poll in its spool each UTC hour,
 # so a paused poll this recent still shows that it spools the feed.
 SPOOL_QUIET_POLL_SECONDS = 3600 + 300
+# After quiet hours end, keep the pause active until a feed's first post-pause capture,
+# up to one poll interval plus this margin.
+PAUSE_RESUME_GRACE_SECONDS = 60
 
 
 def _default_capture_state(city: str) -> Path:
@@ -389,6 +399,7 @@ def _latest_from_capture_state(
     *,
     cadence: int,
     fresh_for: int,
+    allow_before_pause: datetime | None = None,
 ) -> LooseCapture | None:
     if state is None:
         return None
@@ -396,7 +407,8 @@ def _latest_from_capture_state(
     if updated_at > now + _CAPTURE_STATE_FUTURE_SKEW:
         return None
     max_age = max(2 * cadence, fresh_for)
-    if (now - updated_at).total_seconds() > max_age:
+    updated_limit = max(max_age, SPOOL_QUIET_POLL_SECONDS) if allow_before_pause else max_age
+    if (now - updated_at).total_seconds() > updated_limit:
         return None
     entry = feeds.get(endpoint)
     if not isinstance(entry, dict):
@@ -411,8 +423,13 @@ def _latest_from_capture_state(
         or _SHA256.fullmatch(raw_sha256) is None
         or captured is None
         or captured > now
-        or (now - captured).total_seconds() > max_age
     ):
+        return None
+    stale_ok = (
+        allow_before_pause is not None
+        and captured >= allow_before_pause - timedelta(hours=1)
+    )
+    if not stale_ok and (now - captured).total_seconds() > max_age:
         return None
     full_key = f"{prefix}{raw_key}"
     partition = f"{prefix}{city}/{endpoint}/captured_at_utc={captured:%Y-%m-%d}/"
@@ -427,6 +444,26 @@ def _latest_from_capture_state(
     return LooseCapture(captured, endpoint, family, full_key, match[2])
 
 
+def _search_hours(now: datetime, pause_start: datetime | None = None) -> tuple[datetime, ...]:
+    """Distinct UTC hour timestamps to search, newest first, including the hour before a pause."""
+    candidates = [now, now - timedelta(hours=1)]
+    if pause_start is not None:
+        candidates.extend((pause_start, pause_start - timedelta(hours=1)))
+    seen: set[tuple[date, int]] = set()
+    ordered: list[datetime] = []
+    for moment in candidates:
+        utc_moment = moment.astimezone(UTC)
+        if utc_moment > now:
+            continue
+        bucket = (utc_moment.date(), utc_moment.hour)
+        if bucket in seen:
+            continue
+        seen.add(bucket)
+        ordered.append(utc_moment)
+    ordered.sort(reverse=True)
+    return tuple(ordered)
+
+
 def _recent(
     raw: BronzeStorage,
     prefix: str,
@@ -435,10 +472,12 @@ def _recent(
     family: str,
     now: datetime,
     limit: int = READ_FALLBACKS,
+    *,
+    hours: Sequence[datetime] | None = None,
 ) -> list[LooseCapture]:
-    """Up to ``limit`` captures from this or the previous UTC hour, newest first."""
+    """Up to ``limit`` captures from the searched UTC hours, newest first."""
     found: list[LooseCapture] = []
-    for hour in (now, now - timedelta(hours=1)):
+    for hour in hours if hours is not None else (now, now - timedelta(hours=1)):
         partition = f"{prefix}{city}/{endpoint}/captured_at_utc={hour:%Y-%m-%d}/"
         for key in raw.list_keys(partition + hour.strftime("%Y%m%dT%H")):
             match = NAME.fullmatch(key.removeprefix(partition))
@@ -450,6 +489,19 @@ def _recent(
         if len(found) >= limit:
             break
     return sorted(found, reverse=True)[:limit]
+
+
+class _HashedStream:
+    def __init__(self, stream: ByteStream) -> None:
+        self.stream = stream
+        self.digest = hashlib.sha256()
+        self.size = 0
+
+    def read(self, size: int = -1) -> bytes:
+        data = self.stream.read(size)
+        self.digest.update(data)
+        self.size += len(data)
+        return data
 
 
 def _last_spool_poll(feed_dir: Path, now: datetime) -> tuple[datetime, str] | None:
@@ -522,6 +574,9 @@ class LivePublisher:
         self.captures: dict[str, Observation] = {}
         self.checked: dict[str, datetime] = {}
         self.failures: set[str] = set()
+        # Endpoints already checked against raw storage during the current quiet-hours pause
+        # so a restart with no prior capture does not re-list storage on every 20 s tick.
+        self._pause_backfill_tried: set[tuple[str, str]] = set()
         # The capture worker's last attempt per feed, refreshed with each check so
         # the answer changes no more often than its captures do.
         self.attempts: dict[str, tuple[str | None, str | None]] = {}
@@ -683,25 +738,127 @@ class LivePublisher:
             raise error
         return None
 
+    def _read_packed_recent(
+        self,
+        city: str,
+        endpoint: str,
+        family: str,
+        now: datetime,
+        hours: Sequence[datetime],
+    ) -> Observation | None:
+        """Newest readable capture from shipped hourly packs in raw storage, newest hour first."""
+        error: Exception | None = None
+        tried = 0
+        for hour in hours:
+            _, manifest_key = hour_keys(city, endpoint, hour.date(), hour.hour)
+            full_manifest = f"{self.prefix}{manifest_key}"
+            if not self.raw.exists(full_manifest):
+                continue
+            try:
+                manifest = decode_hour_manifest(self.raw.read_bytes(full_manifest))
+            except (ManifestInvalid, OSError, ValueError) as exc:
+                error = exc
+                LOGGER.warning(
+                    "Unreadable packed hour manifest skipped at %s (%s)",
+                    self.raw.describe_location(full_manifest),
+                    format_storage_error(exc),
+                )
+                continue
+            if manifest.pack is None or not manifest.captures:
+                continue
+            eligible = [c for c in manifest.captures if c.captured_at_utc <= now]
+            if not eligible:
+                continue
+            streams, packed = hour_layout(manifest)
+            pack_key = f"{self.prefix}{manifest.pack.path}"
+            try:
+                decoded_entries: list[DayCapture] = []
+                with self.raw.open_stream(pack_key) as source:
+                    stream = _HashedStream(source)
+                    for entry, payload in zip(
+                        manifest.captures,
+                        read_pack(stream, streams, packed, codec="zstd"),
+                        strict=True,
+                    ):
+                        if entry.captured_at_utc <= now:
+                            decoded_entries.append(
+                                DayCapture(
+                                    family,
+                                    endpoint,
+                                    entry.captured_at_utc,
+                                    entry.name,
+                                    payload,
+                                )
+                            )
+                    if (
+                        stream.read(1)
+                        or stream.size != manifest.pack.byte_size
+                        or stream.digest.hexdigest() != manifest.pack.sha256
+                    ):
+                        raise ValueError(
+                            f"Capture pack checksum or size differs from manifest: {pack_key}"
+                        )
+            except (OSError, ValueError) as exc:
+                error = exc
+                LOGGER.warning(
+                    "Unreadable packed hour skipped at %s (%s)",
+                    self.raw.describe_location(pack_key),
+                    format_storage_error(exc),
+                )
+                continue
+            for capture in reversed(decoded_entries):
+                if tried >= READ_FALLBACKS:
+                    break
+                tried += 1
+                try:
+                    return self._read(capture)
+                except (OSError, ValueError, OverflowError) as exc:
+                    error = exc
+                    LOGGER.warning(
+                        "Unreadable packed capture skipped at %s (%s)",
+                        self.raw.describe_location(pack_key),
+                        format_storage_error(exc),
+                    )
+            if tried >= READ_FALLBACKS:
+                break
+        if error is not None:
+            raise error
+        return None
+
     def _spool_recent(
-        self, city: str, endpoint: str, family: str, now: datetime, max_age: float
+        self,
+        city: str,
+        endpoint: str,
+        family: str,
+        now: datetime,
+        max_age: float,
+        *,
+        pause_start: datetime | None = None,
+        allow_stale_for_pause: bool = False,
+        allow_storage_backfill: bool = False,
     ) -> tuple[BronzeStorage, list[LooseCapture]] | None:
         """Fresh spool captures, newest first, or None when raw storage must be read.
 
         An empty list means the worker spools this feed and simply holds nothing fresh,
         as in quiet hours or while its source fails. Raw storage then cannot hold a newer
-        capture either, so no listing is made there.
+        capture either, so no listing is made there. On a cold start inside a pause,
+        pre-pause spool captures are returned before falling back once to raw storage.
         """
         if self.raw_spool is None or not (self.raw_spool / city / endpoint).is_dir():
             return None
         spool = LocalBronzeStorage(storage_backend="local", root=self.raw_spool)
+        hours = _search_hours(now, pause_start if allow_stale_for_pause else None)
         try:
-            recent = _recent(spool, "", city, endpoint, family, now)
+            recent = _recent(spool, "", city, endpoint, family, now, hours=hours)
         except OSError:
             return None
         fresh = [item for item in recent if (now - item.captured).total_seconds() <= max_age]
         if fresh:
             return spool, fresh
+        if allow_stale_for_pause and recent:
+            return spool, recent
+        if allow_storage_backfill:
+            return None
         if _spool_records_polls(
             self.raw_spool / city / endpoint,
             now,
@@ -710,19 +867,37 @@ class LivePublisher:
             return spool, []
         return None
 
-    def _active_pause(self, now: datetime) -> FeedPause | None:
+    def _active_pause(
+        self, now: datetime, *, grace_seconds: float = 0
+    ) -> tuple[FeedPause, datetime, datetime] | None:
         quiet = self.manifest.quiet_hours
         if quiet is None or quiet.interval_seconds is not None:
             return None
-        if not in_quiet_hours(quiet, self._zone, now):
+        window = quiet_hours_window(quiet, self._zone, now, grace_seconds=grace_seconds)
+        if window is None:
             return None
-        start = quiet_hours_start(quiet, self._zone, now).astimezone(self._zone)
-        end = quiet_hours_end(quiet, self._zone, now).astimezone(self._zone)
-        return FeedPause(from_at=start.isoformat(), until=end.isoformat())
+        start_utc, end_utc = window
+        start = start_utc.astimezone(self._zone)
+        end = end_utc.astimezone(self._zone)
+        return FeedPause(from_at=start.isoformat(), until=end.isoformat()), start_utc, end_utc
 
     def poll(self, now: datetime) -> LiveSnapshot:
         city = self.manifest.id
-        pause = self._active_pause(now)
+        max_grace = max(
+            (
+                self.manifest.endpoints[ep].interval_seconds + PAUSE_RESUME_GRACE_SECONDS
+                for ep in self.feeds
+            ),
+            default=0,
+        )
+        longest_pause = self._active_pause(now, grace_seconds=max_grace)
+        if longest_pause is None:
+            self._pause_backfill_tried.clear()
+        else:
+            from_at = longest_pause[0].from_at
+            self._pause_backfill_tried = {
+                entry for entry in self._pause_backfill_tried if entry[1] == from_at
+            }
         vehicles: list[LiveVehiclePosition] | None = None
         updates: list[LiveTripUpdate] | None = None
         alerts: list[dict[str, object]] | None = None
@@ -736,13 +911,36 @@ class LivePublisher:
             interval = self.manifest.endpoints[endpoint].interval_seconds
             fresh_for = max(60, 3 * interval)
             observed = self.captures.get(endpoint)
+            active_pause = self._active_pause(
+                now, grace_seconds=interval + PAUSE_RESUME_GRACE_SECONDS
+            )
+            window_pause = active_pause[0] if active_pause is not None else None
+            pause_start = active_pause[1] if active_pause is not None else None
+            pause_end = active_pause[2] if active_pause is not None else None
+            in_quiet_window = pause_end is not None and now < pause_end
             if (
                 endpoint not in self.checked
                 or (now - self.checked[endpoint]).total_seconds() >= cadence
             ):
                 self.checked[endpoint] = now
+                backfill_key = (
+                    (endpoint, window_pause.from_at)
+                    if window_pause is not None and observed is None
+                    else None
+                )
+                pause_backfill = (
+                    backfill_key is not None
+                    and backfill_key not in self._pause_backfill_tried
+                )
                 local = self._spool_recent(
-                    city, endpoint, family, now, max(2 * cadence, fresh_for)
+                    city,
+                    endpoint,
+                    family,
+                    now,
+                    max(2 * cadence, fresh_for),
+                    pause_start=pause_start,
+                    allow_stale_for_pause=pause_backfill,
+                    allow_storage_backfill=pause_backfill,
                 )
                 if local is not None:
                     spool, recent_local = local
@@ -761,10 +959,17 @@ class LivePublisher:
                             format_storage_error(error),
                         )
                         local = None
-                if local is None:
+                if local is None and not (
+                    in_quiet_window
+                    and backfill_key is not None
+                    and backfill_key in self._pause_backfill_tried
+                ):
                     if not capture_state_loaded:
                         capture_state_doc = _read_capture_state(self.capture_state, city)
                         capture_state_loaded = True
+                    search_hours = _search_hours(
+                        now, pause_start if pause_backfill else None
+                    )
                     try:
                         pointed = _latest_from_capture_state(
                             capture_state_doc,
@@ -775,6 +980,7 @@ class LivePublisher:
                             now,
                             cadence=cadence,
                             fresh_for=fresh_for,
+                            allow_before_pause=pause_start if pause_backfill else None,
                         )
                         if (
                             pointed is not None
@@ -787,16 +993,31 @@ class LivePublisher:
                             pointed: LooseCapture | None = pointed,
                             endpoint: str = endpoint,
                             family: str = family,
+                            search_hours: tuple[datetime, ...] = search_hours,
                         ) -> Iterator[LooseCapture]:
                             # The worker's pointer saves a listing until it is unreadable.
                             if pointed is not None:
                                 yield pointed
-                            yield from _recent(self.raw, self.prefix, city, endpoint, family, now)
+                            yield from _recent(
+                                self.raw,
+                                self.prefix,
+                                city,
+                                endpoint,
+                                family,
+                                now,
+                                hours=search_hours,
+                            )
 
                         newer = self._read_recent(self.raw, candidates(), observed)
+                        if newer is None and pause_backfill:
+                            newer = self._read_packed_recent(
+                                city, endpoint, family, now, search_hours
+                            )
                         if newer is not None:
                             observed = newer
                             self.captures[endpoint] = observed
+                        if backfill_key is not None:
+                            self._pause_backfill_tried.add(backfill_key)
                         self.failures.discard(endpoint)
                     except (OSError, ValueError, OverflowError) as error:
                         self.failures.add(endpoint)
@@ -820,6 +1041,13 @@ class LivePublisher:
                     shown=observed.captured if observed else None,
                 )
             attempted_at, attempt_failure = self.attempts.get(endpoint, (None, None))
+            feed_pause = (
+                window_pause
+                if window_pause is not None
+                and pause_end is not None
+                and (now < pause_end or observed is None or observed.captured < pause_end)
+                else None
+            )
             feeds[endpoint] = FeedStatus(
                 family=family,
                 captured_at=_iso(observed.captured) if observed else None,
@@ -831,7 +1059,7 @@ class LivePublisher:
                 bytes=observed.payload_bytes if observed else None,
                 attempted_at=attempted_at,
                 attempt_failure=attempt_failure,
-                paused=pause,
+                paused=feed_pause,
             )
             if observed:
                 if is_alert:

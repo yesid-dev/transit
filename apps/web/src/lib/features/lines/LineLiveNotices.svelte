@@ -3,8 +3,8 @@
 	import type { Locale } from '#lib/i18n/index.ts';
 	import { captureFamily, type CaptureSnapshot } from '#lib/live/captureSnapshot.ts';
 	import { captureFeedHealth } from '#lib/live/feedHealth.ts';
-	import { pauseNotice } from '#lib/live/liveNotice.ts';
-	import { liveStamp, stampText } from '#lib/live/stamp.ts';
+	import { pauseNotice, pausedLiveStamp } from '#lib/live/liveNotice.ts';
+	import { pausePlace } from '#lib/site/providerDisplay.ts';
 	import { sortAgencyMessages } from '#lib/site/agencyMessages.ts';
 	import { page } from '$app/state';
 	import {
@@ -56,19 +56,11 @@
 	const officialAlertsUrl = $derived(city?.alert_links?.[locale]);
 	const feed = $derived(captureFamily(snapshot, 'alerts'));
 	const health = $derived(captureFeedHealth(feed, now));
-	const paused = $derived(tracked ? pauseNotice([health], locale) : null);
+	const paused = $derived(tracked ? pauseNotice([health], locale, pausePlace(city)) : null);
 	const ready = $derived(tracked && health.state === 'live' && snapshot?.alerts != null);
 	const stamp = $derived(
 		paused
-			? {
-					kind: 'live' as const,
-					label: stampText(
-						liveStamp({ subject: 'alerts', ageSeconds: null, pausedLabel: paused.short }),
-						locale,
-						undefined,
-					),
-					late: false,
-				}
+			? pausedLiveStamp(paused, locale, 'alerts')
 			: ready && feed?.captured_at
 				? tickingLiveStamp(new Date(feed.captured_at), locale, { now })
 				: undefined,

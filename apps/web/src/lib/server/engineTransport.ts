@@ -43,8 +43,8 @@ export function engineFetch(
 	const proxyOrigin = questionProxyOrigin();
 	const url = questionUrl(question, proxy ? proxyOrigin : direct);
 	const headers = new Headers();
-	// Revalidate stale proxy city lists synchronously so newly opened networks do not redirect.
-	if (question.path === '/cities') headers.set('cache-control', 'max-stale=0');
+	// Revalidate a stale proxy city list only when confirming a network missing from the kept list.
+	if (question.revalidate) headers.set('cache-control', 'max-stale=0');
 	if (proxy && visitorIp) headers.set('x-transit-visitor-ip', visitorIp);
 	if (proxy && recordDeadline) headers.set('x-transit-record-deadline', String(recordDeadline));
 	// When the Engine is full, a crawler's questions wait so that people's are answered.

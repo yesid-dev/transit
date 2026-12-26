@@ -816,8 +816,23 @@ test('the phone map shows the full network credit without a click at narrow and 
 				}
 			}
 			const body = document.querySelector<HTMLElement>('[data-slot="map-mobile-credit-body"]');
+			const dock = document.querySelector<HTMLElement>('[data-slot="map-mobile-dock"]');
+			const resetView = document.querySelector<HTMLElement>('[data-slot="map-reset-view"]');
+			const peek = document.querySelector<HTMLElement>('[data-slot="map-mobile-peek"]');
+			const resetRect = resetView?.getBoundingClientRect() ?? null;
+			const peekRect = peek?.getBoundingClientRect() ?? null;
+			const resetCoveredByPeek = Boolean(
+				resetRect &&
+				peekRect &&
+				resetRect.left < peekRect.right - 1 &&
+				resetRect.right > peekRect.left + 1 &&
+				resetRect.top < peekRect.bottom - 1 &&
+				resetRect.bottom > peekRect.top + 1,
+			);
 			return {
 				overlaps,
+				resetCoveredByPeek,
+				dockOverflowX: dock ? Math.ceil(dock.getBoundingClientRect().right - window.innerWidth) : 0,
 				horizontalOverflow:
 					document.documentElement.scrollWidth - document.documentElement.clientWidth,
 				creditScrollOverflow: body ? body.scrollHeight - body.clientHeight : -1,
@@ -844,6 +859,7 @@ test('the phone map shows the full network credit without a click at narrow and 
 		);
 
 		for (const [width, height] of [
+			[320, 568],
 			[320, 640],
 			[390, 844],
 			[768, 1024],
@@ -852,6 +868,8 @@ test('the phone map shows the full network credit without a click at narrow and 
 			await page.evaluate(() => (document.documentElement.style.fontSize = '100%'));
 			await expect.poll(measureChrome).toMatchObject({
 				overlaps: [],
+				resetCoveredByPeek: false,
+				dockOverflowX: 0,
 				horizontalOverflow: 0,
 				creditRole: null,
 				creditTabIndex: null,
@@ -870,11 +888,14 @@ test('the phone map shows the full network credit without a click at narrow and 
 		for (const [width, height] of [
 			[390, 844],
 			[320, 640],
+			[320, 568],
 		] as const) {
 			await page.setViewportSize({ width, height });
 			await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
 			await expect.poll(measureChrome).toMatchObject({
 				overlaps: [],
+				resetCoveredByPeek: false,
+				dockOverflowX: 0,
 				horizontalOverflow: 0,
 				creditRole: 'region',
 				creditTabIndex: '0',
@@ -883,17 +904,34 @@ test('the phone map shows the full network credit without a click at narrow and 
 		await page.evaluate(() => (document.documentElement.style.fontSize = '100%'));
 	}
 
-	// Short credits stay compact and unclipped without scrolling.
+	// Short credits stay compact at 100% and clear of Whole network / Tout le réseau at 200%, including 320x568.
 	await page.setExtraHTTPHeaders({});
-	await page.setViewportSize({ width: 390, height: 844 });
-	await open(page, '/map?provider=stm&frameMode=live');
-	await waitForMapReady(page);
-	const stmCredit = page.locator('[data-slot="map-mobile-credit"]');
-	await expect(stmCredit).toBeVisible();
-	await expect(stmCredit).toContainText(cities.stm.en);
-	const stmBox = (await stmCredit.boundingBox())!;
-	expect(stmBox.height).toBeLessThanOrEqual(64);
-	expect((await measureChrome()).creditScrollOverflow).toBeLessThanOrEqual(1);
+	for (const locale of ['en', 'fr'] as const) {
+		await page.setViewportSize({ width: 390, height: 844 });
+		await open(page, localizeHref('/map?frameMode=live', locale, 'stm'));
+		await waitForMapReady(page);
+		const stmCredit = page.locator('[data-slot="map-mobile-credit"]');
+		await expect(stmCredit).toBeVisible();
+		await expect(stmCredit).toContainText(cities.stm[locale]);
+		const stmBox = (await stmCredit.boundingBox())!;
+		expect(stmBox.height).toBeLessThanOrEqual(64);
+		expect((await measureChrome()).creditScrollOverflow).toBeLessThanOrEqual(1);
+
+		for (const [width, height] of [
+			[390, 844],
+			[320, 568],
+		] as const) {
+			await page.setViewportSize({ width, height });
+			await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+			await expect.poll(measureChrome).toMatchObject({
+				overlaps: [],
+				resetCoveredByPeek: false,
+				dockOverflowX: 0,
+				horizontalOverflow: 0,
+			});
+		}
+		await page.evaluate(() => (document.documentElement.style.fontSize = '100%'));
+	}
 });
 
 test('the desktop map rail keeps one gap and one card edge from View to Legend', async ({

@@ -261,12 +261,48 @@ function sourceGap(feed, limit, deliveryGrace, now) {
   return attemptAge >= -deliveryGrace && attemptAge < Math.max(limit, SOURCE_RETRY_MS) + deliveryGrace;
 }
 
+const OFFSET_ISO_STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+const PAUSE_RESUME_GRACE_MS = 60_000;
+
+/**
+ * Whether a feed declares a valid planned pause window that covers `now` (including up to one
+ * poll interval plus 60 s after `until` while waiting for the first post-pause capture).
+ * A read failure or an expired/future window is never excused as a planned pause.
+ */
+function inPlannedPause(feed, now) {
+  if (feed?.read_failed !== false) return false;
+  const paused = feed.paused;
+  if (!paused || typeof paused !== "object" || Array.isArray(paused)) return false;
+  if (
+    typeof paused.from !== "string" || typeof paused.until !== "string" ||
+    !OFFSET_ISO_STAMP.test(paused.from) || !OFFSET_ISO_STAMP.test(paused.until)
+  ) {
+    return false;
+  }
+  const from = Date.parse(paused.from);
+  const until = Date.parse(paused.until);
+  if (!Number.isFinite(from) || !Number.isFinite(until) || from >= until || now < from) {
+    return false;
+  }
+  if (now < until) return true;
+  const captured = typeof feed.captured_at === "string" ? Date.parse(feed.captured_at) : Number.NaN;
+  if (Number.isFinite(captured) && captured >= until) return false;
+  const intervalS =
+    typeof feed.expected_every_seconds === "number" &&
+    Number.isFinite(feed.expected_every_seconds) &&
+    feed.expected_every_seconds > 0
+      ? feed.expected_every_seconds
+      : 0;
+  return now < until + intervalS * 1_000 + PAUSE_RESUME_GRACE_MS;
+}
+
 function checkFeed(feed, family, requireFresh, now) {
   if (feed?.family !== family) return "shape";
   // The live edge cache retains answers for five seconds.
   const deliveryGrace = 5_000;
   const limit = feed?.fresh_for_seconds * 1_000;
   if (feed.captured_at == null && feed.source_at == null) {
+    if (inPlannedPause(feed, now)) return null;
     if (sourceGap(feed, limit, deliveryGrace, now)) return "source";
     return "shape";
   }
@@ -282,6 +318,7 @@ function checkFeed(feed, family, requireFresh, now) {
     sourceAge >= -deliveryGrace &&
     sourceAge < limit + feed.source_lag_seconds * 1_000 + Math.max(0, Math.min(deliveryGrace, capturedAge));
   if (fresh) return null;
+  if (inPlannedPause(feed, now)) return null;
   return sourceGap(feed, limit, deliveryGrace, now) ? "source" : "stale";
 }
 

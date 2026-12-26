@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Awaitable } from '#lib/site/ready.ts';
+	import { page } from '$app/state';
 	import RecordScreen from '#lib/features/record/RecordScreen.svelte';
 	import RecordGroup from '#lib/features/record/RecordGroup.svelte';
 	import type { DataTableColumn } from '@yesid/ui/table';
@@ -7,7 +8,8 @@
 	import type { CityId } from '#lib/schemas/types.ts';
 	import type { CaptureSnapshot } from '#lib/live/captureSnapshot.ts';
 	import LiveCapture from '#lib/live/LiveCapture.svelte';
-	import { liveStamp, stampText } from '#lib/live/stamp.ts';
+	import { pausedLiveStamp } from '#lib/live/liveNotice.ts';
+	import { pausePlace } from '#lib/site/providerDisplay.ts';
 	import {
 		alertsNotPublished,
 		officialAlertsLabel,
@@ -155,6 +157,7 @@
 				<RecordGroup>{@render about(null)}</RecordGroup>
 			{/snippet}
 			{#snippet children(snapshot, now)}
+				{@const place = pausePlace(page.data.provider)}
 				{@const {
 					rows: feedRows,
 					freshCount,
@@ -162,7 +165,7 @@
 					paused,
 					lateNames,
 					lastCapture,
-				} = readDataHealthFeeds(snapshot, now, locale)}
+				} = readDataHealthFeeds(snapshot, now, locale, place)}
 				{@const schedule = snapshot?.schedule}
 				{@const allPaused = Boolean(
 					paused && feedRows.length > 0 && pausedCount === feedRows.length,
@@ -170,15 +173,7 @@
 				{@const late = lateNames.join(', ')}
 				{@const stamp =
 					allPaused && paused
-						? {
-								kind: 'live' as const,
-								label: stampText(
-									liveStamp({ ageSeconds: null, pausedLabel: paused.short }),
-									locale,
-									undefined,
-								),
-								late: false,
-							}
+						? pausedLiveStamp(paused, locale)
 						: snapshot
 							? tickingLiveStamp(new Date(snapshot.published_at), locale, { now })
 							: undefined}
@@ -274,7 +269,10 @@
 					/>
 				</RecordGroup>
 				<RecordGroup>
-					{@render about(captureAge(lastCapture ?? null, now, locale, { short: false }))}
+					{@render about(
+						captureAge(lastCapture ?? null, now, locale, { short: false }) ??
+							(allPaused && paused ? paused.message : null),
+					)}
 				</RecordGroup>
 			{/snippet}
 		</LiveCapture>

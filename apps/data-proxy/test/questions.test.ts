@@ -3383,3 +3383,97 @@ test("/v2/cities with Cache-Control: max-stale=0 returns newly opened networks o
   assert.equal(lastGood.headers.get("x-transit-cache"), "stale");
   assert.equal(lastGood.headers.get("x-transit-answer"), "last-good");
 });
+
+test("/v2/cities bounds stale max-stale=0 wait to ~700 ms, finishes in waitUntil, and gives /cities a timeout", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: new Date("2026-12-26T09:08:30Z") });
+  let pendingCities: PromiseWithResolvers<void> | null = null;
+  let fetchStarted: PromiseWithResolvers<void> | null = null;
+  let lastSignal: AbortSignal | undefined;
+  const f = fixture(t);
+  const originalEngineFetch = f.env.ENGINE!.fetch;
+  f.env.ENGINE!.fetch = async (request) => {
+    if (new URL(request.url).pathname === "/cities") {
+      lastSignal = request.signal;
+      fetchStarted?.resolve();
+      if (pendingCities) await pendingCities.promise;
+    }
+    return originalEngineFetch(request);
+  };
+  const background: Promise<unknown>[] = [];
+  const rawFetch = (path: string, headers: Record<string, string> = {}) =>
+    worker.fetch(
+      new Request(`https://data.yesid.dev${path}`, {
+        headers: { origin: "https://transit1.yesid.dev", ...headers },
+      }),
+      f.context({ waitUntil: (task) => { background.push(task); } }),
+    );
+  const drainBackground = async () => {
+    while (background.length) await Promise.all(background.splice(0));
+  };
+
+  // Warm the proxy before the new network opens.
+  assert.equal((await f.fetch("/v2/cities")).status, 200);
+  assert.ok(lastSignal, "/cities fetch must pass a timeout AbortSignal");
+  assert.equal(f.cityRequests.length, 1);
+
+  // 31 s later the Engine lists translink, then monttremblant, taking 2 s and 8 s to answer.
+  for (const [cityId, serverMs] of [["translink", 2_000], ["monttremblant", 8_000]] as const) {
+    t.mock.timers.tick(31_000);
+    f.cities.providers = parsePublicCityCatalog(JSON.stringify({
+      ...f.cities,
+      providers: [...f.cities.providers, { id: cityId, timezone: "America/Vancouver" }],
+    }))!.providers;
+
+    pendingCities = Promise.withResolvers<void>();
+    fetchStarted = Promise.withResolvers<void>();
+    const pendingStale = rawFetch("/v2/cities", { "cache-control": "max-stale=0" });
+    await fetchStarted.promise;
+    await Promise.resolve();
+    let settled = false;
+    void pendingStale.then(() => { settled = true; });
+    t.mock.timers.tick(699);
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(settled, false);
+
+    // At 700 ms the proxy returns the kept list instead of blocking for 2 s or 8 s.
+    t.mock.timers.tick(1);
+    const kept = await pendingStale;
+    assert.equal(kept.status, 200);
+    assert.equal(kept.headers.get("x-transit-cache"), "stale");
+    assert.equal(kept.headers.get("x-transit-answer"), null);
+
+    // Server answers after 2 s / 8 s: waitUntil updates the cache and the next read sees the new city at once.
+    t.mock.timers.tick(serverMs - 700);
+    pendingCities.resolve();
+    pendingCities = null;
+    fetchStarted = null;
+    await drainBackground();
+
+    const fresh = await f.fetch("/v2/cities");
+    assert.equal(fresh.status, 200);
+    assert.equal(fresh.headers.get("x-transit-cache"), null);
+    const body = await fresh.json() as { providers: { id: string }[] };
+    assert.ok(body.providers.some(({ id }) => id === cityId), `${cityId} present after ${serverMs} ms`);
+  }
+
+  // A hanging Engine /cities request is aborted at the proxy's own 10 s timeout.
+  t.mock.timers.tick(31_000);
+  const hang = Promise.withResolvers<void>();
+  pendingCities = hang;
+  fetchStarted = Promise.withResolvers<void>();
+  const hanging = rawFetch("/v2/cities", { "cache-control": "max-stale=0" });
+  await fetchStarted.promise;
+  await Promise.resolve();
+  t.mock.timers.tick(700);
+  const keptOnHang = await hanging;
+  assert.equal(keptOnHang.status, 200);
+  assert.equal(keptOnHang.headers.get("x-transit-cache"), "stale");
+  assert.equal(lastSignal?.aborted, false);
+  t.mock.timers.tick(9_300);
+  assert.equal(lastSignal?.aborted, true, "/cities fetch must abort at the proxy timeout");
+  hang.resolve();
+  pendingCities = null;
+  fetchStarted = null;
+  await drainBackground();
+});

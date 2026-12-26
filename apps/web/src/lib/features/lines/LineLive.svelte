@@ -18,10 +18,15 @@
 		type LineId,
 	} from '#lib/live/captureSnapshot.ts';
 	import { feedAge } from '#lib/live/feedHealth.ts';
-	import { capturePageHealth, lateNotice, pauseNotice } from '#lib/live/liveNotice.ts';
-	import { liveStamp, stampText } from '#lib/live/stamp.ts';
+	import {
+		capturePageHealth,
+		lateNotice,
+		pauseNotice,
+		pausedLiveStamp,
+	} from '#lib/live/liveNotice.ts';
 	import { frameLink } from '#lib/site/frameRoutes.ts';
 	import { page } from '$app/state';
+	import { pausePlace } from '#lib/site/providerDisplay.ts';
 	import {
 		agencyName,
 		countedUnit,
@@ -213,7 +218,7 @@
 	{@const health = capturePageHealth('line', { snapshot }, now)}
 	{@const healthAge = feedAge(health[0])}
 	{@const age = healthAge?.seconds ?? null}
-	{@const paused = pauseNotice(health, locale)}
+	{@const paused = pauseNotice(health, locale, pausePlace(page.data.provider))}
 	{@const late = paused
 		? null
 		: lateNotice(health, { agency, locale, shown: false, countNoData: false })}
@@ -228,15 +233,7 @@
 		valueLabel: countedUnit(counts[status], 'vehicle', locale),
 	}))}
 	{@const stamp = paused
-		? {
-				kind: 'live' as const,
-				label: stampText(
-					liveStamp({ ageSeconds: null, pausedLabel: paused.short }),
-					locale,
-					undefined,
-				),
-				late: false,
-			}
+		? pausedLiveStamp(paused, locale)
 		: healthAge?.timestamp != null
 			? tickingLiveStamp(new Date(healthAge.timestamp), locale, {
 					now,
@@ -464,6 +461,7 @@
 					{operator}
 					healthLink={link('/status', { mode: 'live' })}
 					captureAge={age}
+					captureText={paused && age === null ? paused.message : undefined}
 				/>
 			{/if}
 		</RecordGroup>

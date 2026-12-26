@@ -380,19 +380,27 @@ describe('the Live notice says whose gap late data is', () => {
 		expect(text).not.toMatch(/\b(?:bus|feed family|capture|poll|endpoint)\b/iu);
 	});
 
-	it('formats planned pause notices from server-written local ISO timestamps in English and French', () => {
+	it('formats planned pause notices with place time from network labels in English and French', () => {
 		const overnight = healthFrom({
 			state: 'paused',
 			pause: { from: '2026-12-26T02:00:00-07:00', until: '2026-12-26T04:00:00-07:00' },
 		});
-		expect(pauseNotice([overnight], 'en')).toMatchObject({
-			message: 'Live data for this network pauses from 2 to 4 a.m. It resumes at 4 a.m.',
-			short: 'paused until 4 a.m.',
-		});
-		expect(pauseNotice([overnight], 'fr')).toMatchObject({
+		const vancouver = {
+			city: 'Metro Vancouver',
+			frenchCity: 'Grand Vancouver',
+			frenchOf: 'du Grand Vancouver',
+		};
+		expect(pauseNotice([overnight], 'en', vancouver)).toMatchObject({
 			message:
-				'Les données en direct de ce réseau font une pause de 2\u00a0h à 4\u00a0h. Elles reprennent à 4\u00a0h.',
-			short: 'en pause jusqu’à 4\u00a0h',
+				'Live data for this network pauses from 2 to 4 a.m. Metro Vancouver time. It resumes at 4 a.m.',
+			short: 'paused until 4 a.m. Metro Vancouver time',
+			status: 'Paused until 4 a.m. Metro Vancouver time',
+		});
+		expect(pauseNotice([overnight], 'fr', vancouver)).toMatchObject({
+			message:
+				'Les données en direct de ce réseau font une pause de 2\u00a0h à 4\u00a0h, heure du Grand Vancouver. Elles reprennent à 4\u00a0h.',
+			short: 'en pause jusqu’à 4\u00a0h, heure du Grand Vancouver',
+			status: 'En pause jusqu’à 4\u00a0h, heure du Grand Vancouver',
 		});
 
 		const wrapping = healthFrom({
@@ -403,11 +411,45 @@ describe('the Live notice says whose gap late data is', () => {
 			message:
 				'Live data for this network pauses from 11:30 p.m. to 4:15 a.m. It resumes at 4:15 a.m.',
 			short: 'paused until 4:15 a.m.',
+			status: 'Paused until 4:15 a.m.',
 		});
 		expect(pauseNotice([wrapping], 'fr')).toMatchObject({
 			message:
 				'Les données en direct de ce réseau font une pause de 23\u00a0h\u00a030 à 4\u00a0h\u00a015. Elles reprennent à 4\u00a0h\u00a015.',
 			short: 'en pause jusqu’à 4\u00a0h\u00a015',
+			status: 'En pause jusqu’à 4\u00a0h\u00a015',
 		});
+	});
+
+	it('uses the snapshot on Stop live only to detect a pause when the trip report fails', () => {
+		const liveSnapshot = snapshot([
+			feed('trip_updates', {
+				captured_at: ago(20),
+				source_at: ago(20),
+				fresh_for_seconds: 90,
+			}),
+		]);
+		// Trip report failed while the snapshot's trip feed is live: must NOT borrow "live" / 20 s ago.
+		expect(capturePageHealth('stop', { snapshot: liveSnapshot, tripFeed: null }, NOW)).toEqual([
+			{ state: 'not-tracked' },
+		]);
+
+		// Trip report failed while the snapshot's trip feed is paused: borrow the declared pause.
+		const pausedSnapshot = snapshot([
+			feed('trip_updates', {
+				captured_at: null,
+				source_at: null,
+				fresh_for_seconds: 900,
+				source_lag_seconds: 60,
+				expected_every_seconds: 300,
+				paused: {
+					from: new Date(NOW - 600_000).toISOString(),
+					until: new Date(NOW + 3_600_000).toISOString(),
+				},
+			}),
+		]);
+		expect(
+			capturePageHealth('stop', { snapshot: pausedSnapshot, tripFeed: null }, NOW)[0],
+		).toMatchObject({ state: 'paused' });
 	});
 });

@@ -193,8 +193,8 @@ export interface ReadSwrOptions {
   edgeKey?: Request | null;
   kvKey?: string | null;
   forceRefresh?: boolean;
-  /** Synchronously revalidate stale cached copies instead of serving stale and refreshing in the background. */
-  revalidateOnStale?: boolean;
+  /** Wait up to this many ms for a fresh copy when a cached copy is stale, then serve stale and finish via waitUntil. */
+  revalidateWaitMs?: number;
   textBody?: boolean;
   fetch: () => Promise<SwrFetchResult>;
 }
@@ -704,7 +704,7 @@ export function createAnswerCache({
     edgeKey = null,
     kvKey = null,
     forceRefresh = false,
-    revalidateOnStale = false,
+    revalidateWaitMs = 0,
     textBody = false,
     fetch: fetchFresh,
   }: ReadSwrOptions): Promise<AnswerResult<BodyInit | null>> {
@@ -762,18 +762,73 @@ export function createAnswerCache({
       });
     };
 
+    const recordRefreshOutcome = (
+      refreshKey: string,
+      generation: string | number,
+      failed: boolean | undefined,
+    ): void => {
+      if (failed === undefined) return;
+      const { failedRefreshes } = refreshState;
+      if (!failed) {
+        failedRefreshes.delete(refreshKey);
+        return;
+      }
+      failedRefreshes.delete(refreshKey);
+      if (failedRefreshes.size >= MAX_FAILED_REFRESHES) {
+        const oldest = failedRefreshes.keys().next().value;
+        if (oldest !== undefined) failedRefreshes.delete(oldest);
+      }
+      failedRefreshes.set(refreshKey, { generation, until: now() + OPEN_TTL * 1000 });
+    };
+
+    const awaitBoundedRevalidate = async (
+      storedTag: string | null | undefined,
+      freshUntil: number,
+    ): Promise<{ done: true; result: AnswerResult<string> | null } | { done: false }> => {
+      const refreshKey = edgeKey?.url ?? kvKey ?? "swr";
+      const generation = tag != null ? `${tag}/${storedTag}/${freshUntil}` : freshUntil;
+      const { refreshing } = refreshState;
+      const ownsRefresh = !refreshing.has(refreshKey);
+      if (ownsRefresh) refreshing.add(refreshKey);
+      const settled = refill()
+        .then(async (result) => {
+          if (!result.ok) await result.response?.body?.cancel?.().catch(() => {});
+          recordRefreshOutcome(refreshKey, generation, result.failed);
+          return result;
+        })
+        .catch(() => {
+          console.warn("Transit cache refresh failed");
+          return null;
+        })
+        .finally(() => {
+          if (ownsRefresh) refreshing.delete(refreshKey);
+        });
+      schedule(settled.then(() => undefined));
+
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        return await Promise.race([
+          settled.then((result) => ({ done: true as const, result })),
+          new Promise<{ done: false }>((resolve) => {
+            timer = setTimeout(() => resolve({ done: false }), revalidateWaitMs);
+          }),
+        ]);
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+      }
+    };
+
     const cached = edgeKey ? await cacheMatch(edgeCache, edgeKey) : undefined;
     if (cached) {
       const freshUntil = Number(cached.headers.get(FRESH_UNTIL_HEADER));
       const storedTag = tag != null ? cached.headers.get(INDEX_REVISION_HEADER) : null;
       const stale = (tag != null && storedTag !== tag) || !(freshUntil > now());
-      if (stale && revalidateOnStale) {
-        const fresh = await refill();
-        if (fresh.ok) {
+      if (stale && revalidateWaitMs > 0) {
+        const outcome = await awaitBoundedRevalidate(storedTag, freshUntil);
+        if (outcome.done && outcome.result?.ok) {
           await cached.body?.cancel?.().catch(() => {});
-          return fresh;
+          return outcome.result;
         }
-        await fresh.response?.body?.cancel?.().catch(() => {});
         const body = textBody ? await cached.text() : cached.body;
         return {
           ok: true,
@@ -781,7 +836,7 @@ export function createAnswerCache({
           contentType: cached.headers.get("content-type") ?? contentType,
           cached: true,
           stale: true,
-          lastGood: Boolean(fresh.failed),
+          lastGood: Boolean(outcome.done && outcome.result && !outcome.result.ok && outcome.result.failed),
           source: "edge",
         };
       }
@@ -803,10 +858,9 @@ export function createAnswerCache({
       const freshUntil = saved.metadata?.freshUntil ?? 0;
       const storedTag = tag != null ? saved.metadata?.tag : null;
       const stale = (tag != null && storedTag !== tag) || !(freshUntil > now());
-      if (stale && revalidateOnStale) {
-        const fresh = await refill();
-        if (fresh.ok) return fresh;
-        await fresh.response?.body?.cancel?.().catch(() => {});
+      if (stale && revalidateWaitMs > 0) {
+        const outcome = await awaitBoundedRevalidate(storedTag, freshUntil);
+        if (outcome.done && outcome.result?.ok) return outcome.result;
         if (policy.backfillEdgeOnStale) {
           writeEdge(edgeKey, policy.edgeTtl, saved.value, contentType, edgeHeaders(freshUntil, storedTag), policy.edgeWriteLabel);
         }
@@ -816,7 +870,7 @@ export function createAnswerCache({
           contentType,
           cached: true,
           stale: true,
-          lastGood: Boolean(fresh.failed),
+          lastGood: Boolean(outcome.done && outcome.result && !outcome.result.ok && outcome.result.failed),
           source: "kv",
         };
       }

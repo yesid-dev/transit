@@ -6,8 +6,8 @@
 	import type { Locale } from '#lib/i18n/index.ts';
 	import type { CaptureTripReport, CityId, LineId } from '#lib/live/captureSnapshot.ts';
 	import { captureFeedHealth } from '#lib/live/feedHealth.ts';
-	import { pauseNotice } from '#lib/live/liveNotice.ts';
-	import { liveStamp, stampText } from '#lib/live/stamp.ts';
+	import { pauseNotice, pausedLiveStamp } from '#lib/live/liveNotice.ts';
+	import { pausePlace } from '#lib/site/providerDisplay.ts';
 	import LiveTripReport from '#lib/live/LiveTripReport.svelte';
 	import {
 		clockTime,
@@ -54,20 +54,11 @@
 	const display = transitDisplay();
 	const t = (en: string, fr: string) => choose(locale, en, fr);
 	const agency = $derived(cityAgency(page.data.provider));
+	const place = $derived(pausePlace(page.data.provider));
 	function stamp(report: CaptureTripReport | null): StampProps | undefined {
 		const health = captureFeedHealth(report?.feed, now);
-		const paused = pauseNotice([health], locale);
-		if (paused) {
-			return {
-				kind: 'live',
-				label: stampText(
-					liveStamp({ ageSeconds: null, pausedLabel: paused.short }),
-					locale,
-					undefined,
-				),
-				late: false,
-			};
-		}
+		const paused = pauseNotice([health], locale, place);
+		if (paused) return pausedLiveStamp(paused, locale);
 		const at = report?.feed.captured_at;
 		return at && health.state === 'live'
 			? tickingLiveStamp(new Date(at), locale, { now })
@@ -76,7 +67,7 @@
 </script>
 
 {#snippet readings(report: CaptureTripReport | null, waiting = false)}
-	{@const paused = pauseNotice([captureFeedHealth(report?.feed, now)], locale)}
+	{@const paused = pauseNotice([captureFeedHealth(report?.feed, now)], locale, place)}
 	{@const predictions = nextStopPredictions(report, now, headsigns)}
 	<RecordCard
 		interactive

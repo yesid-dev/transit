@@ -541,11 +541,20 @@ it('preserves cell.evidence.timepoint across true, false, null and omitted value
 	]);
 });
 
-it('requests /cities with cache-control: max-stale=0 so stale proxy caches revalidate', async () => {
+it('sends cache-control: max-stale=0 on /cities only when revalidation is requested', async () => {
 	fetcher.mockResolvedValueOnce(Response.json({ default_provider: 'stm', providers: [] }));
-	const response = await engineFetch(citiesQuestion, AbortSignal.timeout(5_000));
-	expect(response?.status).toBe(200);
-	const asked = defined(fetcher.mock.calls[0]?.[0], 'the cities request');
-	expect(asked.url).toBe('https://data.yesid.dev/v2/cities');
-	expect(asked.headers.get('cache-control')).toBe('max-stale=0');
+	const normal = await engineFetch(citiesQuestion, AbortSignal.timeout(5_000));
+	expect(normal?.status).toBe(200);
+	const normalAsked = defined(fetcher.mock.calls[0]?.[0], 'the normal cities request');
+	expect(normalAsked.url).toBe('https://data.yesid.dev/v2/cities');
+	expect(normalAsked.headers.get('cache-control')).toBeNull();
+
+	fetcher.mockResolvedValueOnce(Response.json({ default_provider: 'stm', providers: [] }));
+	const revalidated = await engineFetch(
+		{ ...citiesQuestion, revalidate: true },
+		AbortSignal.timeout(5_000),
+	);
+	expect(revalidated?.status).toBe(200);
+	const revalidatedAsked = defined(fetcher.mock.calls[1]?.[0], 'the revalidated cities request');
+	expect(revalidatedAsked.headers.get('cache-control')).toBe('max-stale=0');
 });

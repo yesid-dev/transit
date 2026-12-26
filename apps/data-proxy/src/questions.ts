@@ -63,6 +63,8 @@ const REVISION_HEADER = "x-transit-answer-revision";
 const RECEIPTS_HEADER = "x-transit-record-receipts";
 const PENDING_DAYS_HEADER = "x-transit-days-pending";
 const MAX_RECORD_BUDGET_MS = 45_000;
+const CITIES_REVALIDATE_WAIT_MS = 700;
+const CITIES_ENGINE_TIMEOUT_MS = 10_000;
 const PUBLIC_HEADERS = noStoreHeaders(
   exposedCorsHeaders(
     "Retry-After",
@@ -302,11 +304,13 @@ export async function loadPublicCities(
     edgeKey: key,
     kvKey: CITY_CATALOG_KEY,
     forceRefresh,
-    revalidateOnStale,
+    revalidateWaitMs: revalidateOnStale ? CITIES_REVALIDATE_WAIT_MS : 0,
     textBody: true,
     fetch: async () => {
+      const timeout = new AbortController();
+      const timer = setTimeout(() => timeout.abort(new Error("cities fetch timed out")), CITIES_ENGINE_TIMEOUT_MS);
       try {
-        const { response, timing } = await fetchEngine(ctx.env, "/cities");
+        const { response, timing } = await fetchEngine(ctx.env, "/cities", { signal: timeout.signal });
         if (response.ok && response.headers.get("content-type")?.startsWith("application/json")) {
           const body = await response.text();
           const view = readCatalogueView(body);
@@ -314,7 +318,9 @@ export async function loadPublicCities(
             return { ok: true, body, contentType: "application/json", cacheable: true, source: "engine", timing };
           }
         }
-      } catch {}
+      } catch {} finally {
+        clearTimeout(timer);
+      }
       return { ok: false, response: message(503, "provider catalog unavailable"), failed: true };
     },
   });

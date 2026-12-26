@@ -13,9 +13,14 @@
 	import LiveCapture from '#lib/live/LiveCapture.svelte';
 	import type { CaptureSnapshot } from '#lib/live/captureSnapshot.ts';
 	import { feedAge, type FeedHealth } from '#lib/live/feedHealth.ts';
-	import { capturePageHealth, lateNotice, pauseNotice } from '#lib/live/liveNotice.ts';
-	import { liveStamp, stampText } from '#lib/live/stamp.ts';
+	import {
+		capturePageHealth,
+		lateNotice,
+		pauseNotice,
+		pausedLiveStamp,
+	} from '#lib/live/liveNotice.ts';
 	import { page } from '$app/state';
+	import { pausePlace } from '#lib/site/providerDisplay.ts';
 	import { frameLink } from '#lib/site/frameRoutes.ts';
 	import {
 		agencyName,
@@ -143,7 +148,7 @@
 		const health = capturePageHealth('network', { snapshot }, now);
 		const healthAge = feedAge(health[0]);
 		const captureAge = healthAge?.seconds ?? null;
-		const paused = pauseNotice(health, locale);
+		const paused = pauseNotice(health, locale, pausePlace(page.data.provider));
 		const late = paused
 			? null
 			: lateNotice(health, { agency, locale, shown: false, countNoData: false });
@@ -174,15 +179,7 @@
 				})
 			: [];
 		const stamp = paused
-			? {
-					kind: 'live' as const,
-					label: stampText(
-						liveStamp({ ageSeconds: null, pausedLabel: paused.short }),
-						locale,
-						undefined,
-					),
-					late: false,
-				}
+			? pausedLiveStamp(paused, locale)
 			: live && healthAge?.timestamp
 				? tickingLiveStamp(new Date(healthAge.timestamp), locale, { now })
 				: live
@@ -366,6 +363,7 @@
 			{operator}
 			{healthLink}
 			captureAge={view?.captureAge ?? null}
+			captureText={view?.paused && view.captureAge == null ? view.paused.message : undefined}
 		/></RecordGroup
 	>
 {/snippet}

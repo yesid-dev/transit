@@ -54,8 +54,8 @@
 	import { liveReader } from '#lib/live/adapter/index.ts';
 	import { createLiveStore } from '#lib/live/store.svelte.ts';
 	import { feedAge, feedIsStale } from '#lib/live/feedHealth.ts';
-	import { lateNotice, pauseNotice } from '#lib/live/liveNotice.ts';
-	import { liveStamp, stampText } from '#lib/live/stamp.ts';
+	import { lateNotice, pauseNotice, pausedLiveStamp } from '#lib/live/liveNotice.ts';
+	import { pausePlace } from '#lib/site/providerDisplay.ts';
 	import { getRoute } from '#lib/providers/repositories/static.ts';
 	import { getV1Runtime } from '#lib/live/runtime.ts';
 	import type { RouteFile, Vehicle } from '#lib/schemas/index.ts';
@@ -165,7 +165,9 @@
 	const { clock } = getV1Runtime();
 	const health = $derived(live?.familyStates.vehicles.health);
 	const healthStale = $derived(!!health && feedIsStale(health));
-	const paused = $derived(health ? pauseNotice([health], locale) : null);
+	const paused = $derived(
+		health ? pauseNotice([health], locale, pausePlace(data.provider ?? page.data.provider)) : null,
+	);
 	const late = $derived(
 		health && !paused ? lateNotice([health], { agency, locale, countNoData: false }) : null,
 	);
@@ -185,15 +187,7 @@
 	);
 	const reportStamp = $derived(
 		paused
-			? {
-					kind: 'live' as const,
-					label: stampText(
-						liveStamp({ ageSeconds: null, pausedLabel: paused.short }),
-						locale,
-						undefined,
-					),
-					late: false,
-				}
+			? pausedLiveStamp(paused, locale)
 			: live?.vehicles?.generated_utc
 				? tickingLiveStamp(new Date(live.vehicles.generated_utc), locale, { late: healthStale })
 				: undefined,
@@ -891,6 +885,7 @@
 			{operator}
 			healthLink={href('/status')}
 			captureAge={health ? (feedAge(health)?.seconds ?? null) : undefined}
+			captureText={paused && (!health || feedAge(health) == null) ? paused.message : undefined}
 		/>
 	{:else}
 		<AboutFigures
