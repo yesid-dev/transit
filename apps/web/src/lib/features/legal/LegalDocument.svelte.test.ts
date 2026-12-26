@@ -1,7 +1,13 @@
 import { render, within } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import LegalDocument, { addressParts } from './LegalDocument.svelte';
-import { LEGAL_EFFECTIVE_DATES, legalCopy, legalDocument, RENAMED_ON } from './legal.copy';
+import {
+	LEGAL_EFFECTIVE_DATES,
+	legalCopy,
+	legalDocument,
+	REASONS_COUNTED_ON,
+	RENAMED_ON,
+} from './legal.copy';
 import { longDate } from '#lib/site/presenter.ts';
 
 const cases = [
@@ -149,14 +155,14 @@ describe('LegalDocument', () => {
 
 	it('binds both localized documents to the actual publication date, written as the app writes dates', () => {
 		expect(LEGAL_EFFECTIVE_DATES).toEqual({
-			privacy: RENAMED_ON,
+			privacy: REASONS_COUNTED_ON,
 			terms: RENAMED_ON,
 			accessibility: RENAMED_ON,
 		});
 		expect(RENAMED_ON).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-		expect(legalDocument('en', 'privacy').effectiveDate).toBe(longDate(RENAMED_ON, 'en'));
+		expect(legalDocument('en', 'privacy').effectiveDate).toBe(longDate(REASONS_COUNTED_ON, 'en'));
 		expect(legalDocument('en', 'terms').effectiveDate).toBe(longDate(RENAMED_ON, 'en'));
-		expect(legalDocument('fr', 'privacy').effectiveDate).toBe(longDate(RENAMED_ON, 'fr'));
+		expect(legalDocument('fr', 'privacy').effectiveDate).toBe(longDate(REASONS_COUNTED_ON, 'fr'));
 		expect(legalDocument('fr', 'terms').effectiveDate).toBe(longDate(RENAMED_ON, 'fr'));
 	});
 
@@ -370,11 +376,11 @@ describe('generated source credits', () => {
 it.each([
 	[
 		'en',
-		`Changed on ${longDate(RENAMED_ON, 'en')}: this site is now called transitstats.ca and has moved to that address. Since 24 December, it also receives a short technical report when a page fails or retries in your browser, counts clicks that open the map from a map card, and uses the country, province and city of your connection to pick your first network. Since 25 December, it also counts when a map card is seen. Since 17 December, visitors from outside Canada may go through a Cloudflare robot check, which sets a short-lived cookie. Since 4 December, the SQL Explorer downloads its program from jsDelivr and DuckDB. Nothing else about what it collects, why, or who handles it has changed. Choices saved in your browser at the old address, such as the theme, do not carry over.`,
+		`Changed on ${longDate(REASONS_COUNTED_ON, 'en')}: the count of data requests now also notes why the service could not answer. On 25 December, this site took the name transitstats.ca, moved to that address and began to count when a map card is seen. Since 24 December, it also receives a short technical report when a page fails or retries in your browser, counts clicks that open the map from a map card, and uses the country, province and city of your connection to pick your first network. Since 17 December, visitors from outside Canada may go through a Cloudflare robot check, which sets a short-lived cookie. Since 4 December, the SQL Explorer downloads its program from jsDelivr and DuckDB. Nothing else about what it collects, why, or who handles it has changed. Choices saved in your browser at the old address, such as the theme, do not carry over.`,
 	],
 	[
 		'fr',
-		`Modifié le ${longDate(RENAMED_ON, 'fr')}\u00a0: ce site s’appelle maintenant transitstats.ca et se trouve à cette adresse. Depuis le 24 décembre, il reçoit aussi un court rapport technique lorsqu’une page échoue ou redemande des données dans votre navigateur, compte les clics qui ouvrent la carte depuis une vignette et utilise le pays, la province et la ville de votre connexion pour choisir votre premier réseau. Depuis le 25 décembre, il compte aussi l’affichage de ces vignettes. Depuis le 17 décembre, les personnes qui visitent le site depuis l’extérieur du Canada peuvent passer par une vérification antirobot de Cloudflare, qui dépose un témoin de courte durée. Depuis le 4 décembre, l’explorateur SQL télécharge son programme depuis jsDelivr et DuckDB. Rien d’autre n’a changé dans les renseignements recueillis, leur utilisation ou les fournisseurs. Les choix enregistrés dans votre navigateur à l’ancienne adresse, comme le thème, ne suivent pas.`,
+		`Modifié le ${longDate(REASONS_COUNTED_ON, 'fr')}\u00a0: le décompte des requêtes de données note maintenant aussi pourquoi le service n’a pas pu répondre. Le 25 décembre, ce site a pris le nom transitstats.ca, a déménagé à cette adresse et a commencé à compter l’affichage des vignettes qui mènent à la carte. Depuis le 24 décembre, il reçoit aussi un court rapport technique lorsqu’une page échoue ou redemande des données dans votre navigateur, compte les clics qui ouvrent la carte depuis une vignette et utilise le pays, la province et la ville de votre connexion pour choisir votre premier réseau. Depuis le 17 décembre, les personnes qui visitent le site depuis l’extérieur du Canada peuvent passer par une vérification antirobot de Cloudflare, qui dépose un témoin de courte durée. Depuis le 4 décembre, l’explorateur SQL télécharge son programme depuis jsDelivr et DuckDB. Rien d’autre n’a changé dans les renseignements recueillis, leur utilisation ou les fournisseurs. Les choix enregistrés dans votre navigateur à l’ancienne adresse, comme le thème, ne suivent pas.`,
 	],
 ] as const)('says what the last privacy amendment changed, in %s', (locale, notice) => {
 	const { container, unmount } = render(LegalDocument, { props: { kind: 'privacy', locale } });

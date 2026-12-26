@@ -651,11 +651,20 @@ test("recordProxyUsage records each 503 failure reason and keeps public headers 
     assert.equal(engineMeasureCalls, 1);
     assert.equal(written[0]?.blobs?.[7], "engine_full");
 
-    const pausedRes = await entrypoint.fetch(new Request(questionUrl), env, ctx);
+    // Only a verified crawler waits out the pause.
+    const crawler = Object.assign(new Request(questionUrl), {
+      cf: { verifiedBotCategory: "Search Engine Crawler" },
+    });
+    const pausedRes = await entrypoint.fetch(crawler, env, ctx);
     assert.equal(pausedRes.status, 503);
     assert.equal(engineMeasureCalls, 1, "shed pause answers without calling the Engine");
     assert.equal(pausedRes.headers.get("server-timing"), "src;desc=shed, cache;desc=miss");
     assert.equal(written[1]?.blobs?.[7], "paused");
+
+    const personRes = await entrypoint.fetch(new Request(questionUrl), env, ctx);
+    assert.equal(personRes.status, 503);
+    assert.equal(engineMeasureCalls, 2, "a person still asks the Engine");
+    assert.equal(written[2]?.blobs?.[7], "engine_full");
   } finally {
     resetShedding();
   }
