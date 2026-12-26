@@ -1,4 +1,4 @@
-import networks from './neutralWordingNetworks.json';
+import networks from './neutralWordingNetworks.json' with { type: 'json' };
 
 /**
  * Networks whose data terms forbid presenting their data in a way that discredits them
