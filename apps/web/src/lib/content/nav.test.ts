@@ -236,10 +236,12 @@ describe('mainLandmarkLabel', () => {
 
 describe('YESID_HOUSE_LINK', () => {
 	it('is the one exported parent-brand destination for every chrome consumer', () => {
-		expect(YESID_HOUSE_LINK.href).toBe('https://yesid.dev');
+		expect(YESID_HOUSE_LINK.href).toEqual({
+			en: 'https://yesid.dev',
+			fr: 'https://yesid.dev/fr',
+		});
 		expect(YESID_HOUSE_LINK.label.en).toBeTruthy();
 		expect(YESID_HOUSE_LINK.label.fr).toBeTruthy();
-		expect(YESID_HOUSE_LINK.href).toMatch(/^https:\/\//);
 		expect(navigation).not.toHaveProperty('MENU_EXTRAS');
 	});
 });

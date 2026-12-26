@@ -15,7 +15,7 @@ export interface SurfaceNavItem {
 }
 
 export interface ExternalNavLink {
-	readonly href: string;
+	readonly href: BilingualLabel;
 	readonly label: BilingualLabel;
 }
 
@@ -242,7 +242,7 @@ export const SURFACE_NAV: readonly SurfaceNavItem[] = (
 }));
 
 export const YESID_HOUSE_LINK: ExternalNavLink = {
-	href: 'https://yesid.dev',
+	href: { en: 'https://yesid.dev', fr: 'https://yesid.dev/fr' },
 	label: { en: 'About Yesid', fr: 'À propos de Yesid' },
 };
 

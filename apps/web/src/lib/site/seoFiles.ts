@@ -106,7 +106,7 @@ export function buildLlmsTxt(
 		}
 		if (group.key === 'about') {
 			lines.push(
-				`- [${YESID_HOUSE_LINK.label.en}](${YESID_HOUSE_LINK.href}): Independent portfolio and tools by Yesid.`,
+				`- [${YESID_HOUSE_LINK.label.en}](${YESID_HOUSE_LINK.href.en}): Independent portfolio and tools by Yesid.`,
 			);
 		}
 		lines.push('');

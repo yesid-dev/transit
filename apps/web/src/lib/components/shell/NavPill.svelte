@@ -149,7 +149,7 @@
 				...(group.key === 'about'
 					? [
 							{
-								href: YESID_HOUSE_LINK.href,
+								href: YESID_HOUSE_LINK.href[locale],
 								label: YESID_HOUSE_LINK.label[locale],
 								current: false,
 								external: true,
