@@ -442,16 +442,16 @@ def test_unmatched_declared_prefix_logs_warning_and_reports_zero_matches(
 
 
 def test_prefix_stripping_collision_fails_closed() -> None:
-    # Two overlapping bookings in one archive colliding onto the same route_id must fail closed.
+    # Two different routes normalizing to the same route_id must fail closed.
     buf = io.BytesIO()
     with ZipFile(io.BytesIO(_gtfs_zip("OCTO26"))) as src, ZipFile(buf, "w", ZIP_DEFLATED) as dst:
         for info in src.infolist():
             content = src.read(info).decode("utf-8")
             if info.filename == "routes.txt":
-                content += "JANV2712E,EX,12,Est,3\n"
+                content += "JANV2712E,EX,12,Est Rail,2\n"
             dst.writestr(info.filename, content)
     colliding = buf.getvalue()
-    with pytest.raises(InvalidScheduleEdition, match="id_prefix_collision"):
+    with pytest.raises(InvalidScheduleEdition, match="route_id_prefix_conflict"):
         ArchiveScheduleContext(
             provider_id="fixture_prefix",
             dataset_version_id=1,
@@ -463,8 +463,8 @@ def test_prefix_stripping_collision_fails_closed() -> None:
         )
 
 
-def test_collision_in_shapes_and_calendar_dates_only_services_fails_closed() -> None:
-    # Collision in shapes.txt (two distinct raw shape_ids stripping to the same ID).
+def test_partial_shapes_and_overlapping_calendar_dates_only_services_fail_closed() -> None:
+    # Unprefixed shape_id in shapes.txt alongside prefixed IDs must fail closed.
     buf_shape = io.BytesIO()
     with (
         ZipFile(io.BytesIO(_gtfs_zip("OCTO26"))) as src,
@@ -473,10 +473,10 @@ def test_collision_in_shapes_and_calendar_dates_only_services_fails_closed() -> 
         for info in src.infolist():
             content = src.read(info).decode("utf-8")
             if info.filename == "shapes.txt":
-                content += "JANV2712E1,45.551,-73.701,1\n"
+                content += "12E1,45.551,-73.701,1\n"
             dst.writestr(info.filename, content)
     shape_zip = buf_shape.getvalue()
-    with pytest.raises(InvalidScheduleEdition, match="id_prefix_collision"):
+    with pytest.raises(InvalidScheduleEdition, match="id_prefix_partial_match"):
         ArchiveScheduleContext(
             provider_id="fixture_prefix",
             dataset_version_id=1,
@@ -487,7 +487,7 @@ def test_collision_in_shapes_and_calendar_dates_only_services_fails_closed() -> 
             schedule_id_prefix_pattern="^[A-Z]{3,6}[0-9]{2}",
         )
 
-    # Collision in calendar_dates.txt-only service_id (absent from calendar.txt).
+    # Overlapping calendar_dates-only trips sharing a plain trip_id on one date fail closed.
     buf_cal = io.BytesIO()
     with (
         ZipFile(io.BytesIO(_gtfs_zip("OCTO26"))) as src,
@@ -496,10 +496,20 @@ def test_collision_in_shapes_and_calendar_dates_only_services_fails_closed() -> 
         for info in src.infolist():
             content = src.read(info).decode("utf-8")
             if info.filename == "calendar_dates.txt":
-                content += "OCTO26HOL,20261226,1\nJANV27HOL,20261227,1\n"
+                content += "OCTO26HOL,20261226,1\nJANV27HOL,20261226,1\n"
+            elif info.filename == "trips.txt":
+                content += (
+                    "OCTO2612E,OCTO26HOL,OCTO2612E_HOL,Est,0,OCTO2612E1\n"
+                    "OCTO2612E,JANV27HOL,JANV2712E_HOL,Est,0,OCTO2612E1\n"
+                )
+            elif info.filename == "stop_times.txt":
+                content += (
+                    "OCTO2612E_HOL,09:00:00,09:00:00,OCTO2641001,1\n"
+                    "JANV2712E_HOL,09:00:00,09:00:00,OCTO2641001,1\n"
+                )
             dst.writestr(info.filename, content)
     cal_zip = buf_cal.getvalue()
-    with pytest.raises(InvalidScheduleEdition, match="id_prefix_collision"):
+    with pytest.raises(InvalidScheduleEdition, match="trip_id_prefix_conflict"):
         ArchiveScheduleContext(
             provider_id="fixture_prefix",
             dataset_version_id=1,
@@ -511,7 +521,7 @@ def test_collision_in_shapes_and_calendar_dates_only_services_fails_closed() -> 
         )
 
 
-def test_partial_match_and_multiple_prefixes_fail_closed(tmp_path: Path) -> None:
+def test_partial_match_and_empty_remainder_fail_closed(tmp_path: Path) -> None:
     # Partial match: one extra stop omits the booking prefix while the rest carry OCTO26.
     buf_partial = io.BytesIO()
     with (
@@ -535,24 +545,24 @@ def test_partial_match_and_multiple_prefixes_fail_closed(tmp_path: Path) -> None
             schedule_id_prefix_pattern="^[A-Z]{3,6}[0-9]{2}",
         )
 
-    # Multiple distinct prefixes (even with no colliding stripped IDs) must fail closed.
-    buf_multi = io.BytesIO()
+    # An ID that is entirely prefix leaves nothing behind and must fail closed.
+    buf_empty = io.BytesIO()
     with (
         ZipFile(io.BytesIO(_gtfs_zip("OCTO26"))) as src,
-        ZipFile(buf_multi, "w", ZIP_DEFLATED) as dst,
+        ZipFile(buf_empty, "w", ZIP_DEFLATED) as dst,
     ):
         for info in src.infolist():
             content = src.read(info).decode("utf-8")
             if info.filename == "routes.txt":
-                content += "JANV2799N,EX,99,Nord,3\n"
+                content += "JANV27,EX,99,Empty,3\n"
             dst.writestr(info.filename, content)
-    multi_zip = buf_multi.getvalue()
-    with pytest.raises(InvalidScheduleEdition, match="id_prefix_multiple_prefixes"):
+    empty_zip = buf_empty.getvalue()
+    with pytest.raises(InvalidScheduleEdition, match="id_prefix_empty"):
         ArchiveScheduleContext(
             provider_id="fixture_prefix",
             dataset_version_id=1,
-            edition_sha256=hashlib.sha256(multi_zip).hexdigest(),
-            archive_bytes=multi_zip,
+            edition_sha256=hashlib.sha256(empty_zip).hexdigest(),
+            archive_bytes=empty_zip,
             service_dates=[SERVICE_DAY],
             timezone=ZoneInfo("America/Toronto"),
             schedule_id_prefix_pattern="^[A-Z]{3,6}[0-9]{2}",
@@ -560,10 +570,10 @@ def test_partial_match_and_multiple_prefixes_fail_closed(tmp_path: Path) -> None
 
     # Live schedule reader also fails closed with a handled ValueError (in SCHEDULE_ERRORS).
     manifest = _load_manifest(tmp_path, "^[A-Z]{3,6}[0-9]{2}")
-    multi_path = tmp_path / "multi.zip"
-    multi_path.write_bytes(multi_zip)
-    with pytest.raises(ValueError, match="multiple"):
-        build_days(multi_path, tmp_path / "multi.sqlite", manifest, [SERVICE_DAY])
+    partial_path = tmp_path / "partial.zip"
+    partial_path.write_bytes(partial_zip)
+    with pytest.raises(ValueError, match="matched only"):
+        build_days(partial_path, tmp_path / "partial.sqlite", manifest, [SERVICE_DAY])
 
 
 def test_realtime_schedule_normalizes_reference_tables_and_falls_back_on_csv_or_prefix_errors(
@@ -659,7 +669,7 @@ def test_realtime_schedule_normalizes_reference_tables_and_falls_back_on_csv_or_
     mixed_path.write_bytes(
         _gtfs_zip(
             "OCTO26",
-            extra_files={"routes.txt": "route_id,route_type\nOCTO2612E,3\nJANV2799N,3\n"},
+            extra_files={"routes.txt": "route_id,route_type\nOCTO2612E,3\n99N,3\n"},
         )
     )
     mixed_out = tmp_path / "mixed_out"

@@ -53,6 +53,7 @@ from transit_ops.gtfs.vehicle_instance_rule import (
 from transit_ops.providers.formats import decode_gtfs_rt
 from transit_ops.providers.schedule import ScheduledStop
 from transit_ops.providers.schedule_archive import ArchiveScheduleContext
+from transit_ops.providers.schedule_ids import PrefixSummary
 from transit_ops.realtime_decode import (
     RecordTripUpdate,
     RecordVehicle,
@@ -692,7 +693,7 @@ class CleanDay:
     alerts: dict[tuple[str, str, SourceFormat], AlertVersion] | None = None
     route_types: Mapping[str, int] = field(default_factory=dict)
     scorecard_declaration: dict[str, object] | None = None
-    schedule_id_prefix: dict[str, int | str | None] | None = None
+    schedule_id_prefix: PrefixSummary | None = None
     # Per endpoint serving only some modes, the capture window outside their service.
     endpoint_idle: dict[str, list[tuple[datetime, datetime]]] = field(default_factory=dict)
     source_date: str | None = None
