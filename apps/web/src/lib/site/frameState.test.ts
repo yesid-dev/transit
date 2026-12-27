@@ -147,6 +147,15 @@ describe('app frame URL state', () => {
 		);
 	});
 
+	it('shows no record before a new city’s first complete day, however its link is dated', () => {
+		const city = { timezone: 'America/Toronto', record_through: null, record_from: today };
+		const firstDay = frameClock(city, new Date(`${today}T17:00:00Z`));
+		const read = (from: string, to: string) =>
+			parseFrameState(url(`/?recordFrom=${from}&recordTo=${to}`).searchParams, firstDay).period;
+		expect(read('2026-11-02', today)).toBeNull();
+		expect(read('2026-11-02', '2026-11-20')).toBeNull();
+	});
+
 	it('drops a preset that the shortened dates no longer are', () => {
 		const newer = { ...clock(today), recordStart: '2026-11-10' };
 		const read = (query: string) => parseFrameState(url(query).searchParams, newer).period;

@@ -252,11 +252,13 @@ export function presetPeriod(preset: Preset, clock: FrameClock): FramePeriod | n
 
 /**
  * The first day a link asks for, moved to the city's first day when the link starts before it and
- * ends inside the record: the days both share are shown. A link that ends before the record keeps
- * its dates, so `periodError` still turns it away.
+ * ends inside the record: the days both share are shown. A link that ends before the record, or in
+ * a city without a complete day yet, keeps its dates, so `periodError` still turns it away.
  */
-function firstRecordedDay({ from, to }: DateWindow, start: string = RECORD_START): string {
-	return isDay(from) && isDay(to) && from < start && start <= to ? start : from;
+function firstRecordedDay({ from, to }: DateWindow, clock: FrameClock): string {
+	const { recordStart: start = RECORD_START, noPublishedRecord } = clock;
+	const shared = !noPublishedRecord && isDay(from) && isDay(to) && from < start && start <= to;
+	return shared ? start : from;
 }
 
 export function parseFrameState(params: URLSearchParams, clock: FrameClock): FrameState {
@@ -265,7 +267,7 @@ export function parseFrameState(params: URLSearchParams, clock: FrameClock): Fra
 	const requested = chosenPreset(params);
 	const to = params.get('recordTo') ?? '';
 	const asked = params.get('recordFrom') ?? '';
-	const from = firstRecordedDay({ from: asked, to }, clock.recordStart);
+	const from = firstRecordedDay({ from: asked, to }, clock);
 	const covers = (option: Preset) => {
 		const choice = presetPeriod(option, clock);
 		return choice?.from === from && choice.to === to;
