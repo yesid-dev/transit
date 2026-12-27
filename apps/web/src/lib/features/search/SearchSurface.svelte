@@ -16,6 +16,7 @@
 	import SearchResultsList from '#lib/components/shell/SearchResultsList.svelte';
 	import { headerSearchCopy } from '#lib/components/shell/headerSearch.copy.ts';
 	import { mirrorSearchParams } from '#lib/site/urlMirror.ts';
+	import { networkOperatorNames } from '#lib/site/providerDisplay.ts';
 	import { searchCount } from '#lib/site/presenter.ts';
 	import { createAddressLookup } from '#lib/search/addressLookup.svelte.ts';
 	import { sitePages } from '#lib/search/sitePages.ts';
@@ -86,6 +87,7 @@
 		searchIndexList({ query, rows: scope === 'all' ? PAGE_SIZE : rows }, index, {
 			locale,
 			nameSeparators: provider?.name_separators,
+			networkOperators: networkOperatorNames(provider),
 			pages,
 		}),
 	);

@@ -17,6 +17,7 @@ import {
 	recordPercent,
 	citeDates,
 	citePrefix,
+	dateAndClock,
 	type AgencyName,
 	dateRange,
 	scheduleHours,
@@ -271,6 +272,37 @@ export function lineCitation(
 		answer.form === 'measure' && section === choose(locale, ...lineSectionTitles.punctuality)
 			? lineAnswer(answer, evidence, locale, false)
 			: '',
+		href,
+	]
+		.filter(Boolean)
+		.join(' ');
+}
+
+export function lineLiveCitation({
+	name,
+	lineOperator,
+	operator,
+	capturedAt,
+	locale,
+	timeZone,
+	href,
+}: {
+	name: string;
+	lineOperator?: string | null;
+	operator: string;
+	capturedAt?: string | null;
+	locale: Locale;
+	timeZone: string;
+	href: string;
+}): string {
+	const subject = lineOperator ? `${name} (${lineOperator})` : name;
+	const kind = choose(locale, 'Vehicle positions', 'Positions des véhicules');
+	const source = lineOperator
+		? choose(locale, `Source: ${operator}`, `Source\u00a0: ${operator}`)
+		: operator;
+	return [
+		`${subject} · ${kind} · ${source}`,
+		capturedAt ? dateAndClock(capturedAt, locale, timeZone) : '',
 		href,
 	]
 		.filter(Boolean)

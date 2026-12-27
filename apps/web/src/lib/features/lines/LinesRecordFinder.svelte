@@ -200,6 +200,7 @@
 	const all = $derived(
 		lineRecordRows(routes, provider, punctuality, delivery, locale).map((row) => {
 			const { number, name, label } = display.lineName(row.id);
+			const agency = display.directory.operator(row.id);
 			return {
 				...row,
 				href: carryFrameState(
@@ -212,7 +213,8 @@
 					: name
 						? undefined
 						: { code: row.id, scheduleOnly: row.noLive },
-				detail: display.directory.subtitle(row.id),
+				agency,
+				detail: display.directory.detail(row.id),
 			};
 		}),
 	);
@@ -250,14 +252,17 @@
 	const excluded = $derived(
 		all
 			.filter((row) => !row.noLive && row.onTime === null)
-			.map((row) => ({ ...row, detail: undefined })),
+			.map((row) => ({ ...row, detail: row.agency ?? undefined })),
 	);
 	// The field narrows the three lists. The answer, evidence and downloads keep every line.
 	const appliedQuery = $derived(readLineQuery(url.searchParams));
 	let query = $state(untrack(() => appliedQuery));
 	let typing = $state(false);
 	const matching = (row: Row) =>
-		lineMatches({ number: row.plate?.code ?? '', label: row.label }, appliedQuery);
+		lineMatches(
+			{ number: row.plate?.code ?? '', label: row.label, agency: row.agency },
+			appliedQuery,
+		);
 	const measuredShown = $derived(measured.filter(matching));
 	const scheduleShown = $derived(scheduleOnly.filter(matching));
 	const excludedShown = $derived(excluded.filter(matching));
@@ -837,7 +842,7 @@
 					{locale}
 					title={noLiveTitle}
 					rowHeader={lineHeader}
-					rows={scheduleShown.map((row) => ({ ...row, detail: undefined }))}
+					rows={scheduleShown.map((row) => ({ ...row, detail: row.agency ?? undefined }))}
 				/>
 			{:else if appliedQuery && scheduleOnly.length}
 				<p>{noMatch}</p>

@@ -30,7 +30,6 @@
 	import {
 		agencyName,
 		countedUnit,
-		dateAndClock,
 		liveFeedNotPublishedForLine,
 		liveDelayLabels,
 		liveStampAge,
@@ -66,7 +65,7 @@
 		vehicleCounts,
 		type LineMainStop,
 	} from './lineLiveReadings.ts';
-	import { lineTimetableOnly } from './lineRecordText.ts';
+	import { lineLiveCitation, lineTimetableOnly } from './lineRecordText.ts';
 	import { timetableOnlyReading } from './lineTimetable.svelte.ts';
 	import type { RecordMeasure } from '#lib/server/engine.ts';
 
@@ -261,13 +260,15 @@
 				{#snippet citation()}
 					<CiteBlock
 						{locale}
-						text={[
-							`${name} · ${t('Vehicle positions', 'Positions des véhicules')} · ${operator}`,
-							feed?.captured_at ? dateAndClock(feed.captured_at, locale, timeZone) : '',
-							share,
-						]
-							.filter(Boolean)
-							.join(' ')}
+						text={lineLiveCitation({
+							name,
+							lineOperator: display.directory.operator(line),
+							operator,
+							capturedAt: feed?.captured_at,
+							locale,
+							timeZone,
+							href: share,
+						})}
 					/>
 				{/snippet}
 				{#snippet actions()}<RecordActionGroup

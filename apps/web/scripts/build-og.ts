@@ -59,6 +59,8 @@ const providers = readdirSync(providerDir)
 	.filter((config) => config.active && config.publicEnabled)
 	.map((config) => ({
 		...PublicProviderSchema.pick({ id: true, labels: true }).parse(config),
+		// The full declared name, so multi-agency timetables can match the network's operator.
+		...(config.name ? { name: config.name } : {}),
 		// The languages the agency publishes its names and notices in.
 		feed_languages: config.feed_languages,
 	}));

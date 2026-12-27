@@ -28,6 +28,7 @@ OPTIONAL_SERVICE_MEMBERS = {
     "calendar_dates.txt",
 }
 REQUIRED_COLUMNS_BY_MEMBER: dict[str, set[str]] = {
+    "agency.txt": set(),
     "routes.txt": {"route_id", "route_type"},
     "trips.txt": {"route_id", "service_id", "trip_id"},
     # Validate conditional stop_name requirements per row, not at the header gate.
@@ -181,6 +182,22 @@ def _normalize_optional_id(
     if value is None or id_normalizer is None:
         return value
     return id_normalizer(value)
+
+
+def _build_agency_record(
+    row: Mapping[str, str],
+    *,
+    provider_id: str,
+    dataset_version_id: int | None,
+    id_normalizer: Callable[[str], str] | None = None,
+) -> dict[str, object]:
+    del id_normalizer
+    return {
+        "dataset_version_id": dataset_version_id,
+        "provider_id": provider_id,
+        "agency_id": _blank_to_none(row.get("agency_id")),
+        "agency_name": _blank_to_none(row.get("agency_name")),
+    }
 
 
 def _build_route_record(
@@ -411,6 +428,7 @@ def _build_frequency_record(
 
 _BUILDERS: dict[str, Callable[..., dict[str, object]]] = {
     FREQUENCIES_MEMBER: _build_frequency_record,
+    "agency.txt": _build_agency_record,
     "routes.txt": _build_route_record,
     "trips.txt": _build_trip_record,
     "stops.txt": _build_stop_record,

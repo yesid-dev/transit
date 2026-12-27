@@ -83,3 +83,27 @@ export function frenchAgency({ name, frenchOf }: AgencyName) {
 		start: subject.charAt(0).toLocaleUpperCase('fr') + subject.slice(1),
 	};
 }
+
+function operatorKey(name: string | null | undefined) {
+	return (name ?? '')
+		.normalize('NFKD')
+		.replace(/\p{Diacritic}/gu, '')
+		.trim()
+		.replace(/\s+/gu, ' ')
+		.toLowerCase();
+}
+
+/**
+ * The line's own operating company when the timetable names one that differs from every name of
+ * the network's operator (short label and declared full name), otherwise null.
+ */
+export function lineOperatorName(
+	agency: string | null | undefined,
+	networkOperators: readonly (string | null | undefined)[],
+): string | null {
+	const name = agency?.trim().replace(/\s+/gu, ' ');
+	if (!name) return null;
+	const key = operatorKey(name);
+	if (networkOperators.some((operator) => operatorKey(operator) === key)) return null;
+	return name;
+}

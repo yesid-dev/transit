@@ -8,7 +8,7 @@
 <script lang="ts">
 	import { setPageTitleContext, resolvePageTitle } from '#lib/seo/pageTitle.ts';
 	const clientTitle = setPageTitleContext();
-	import { publishedNetwork } from '#lib/site/providerDisplay.ts';
+	import { networkOperatorNames, publishedNetwork } from '#lib/site/providerDisplay.ts';
 	import { agencyName } from '#lib/site/presenter.ts';
 	import { providerSourceAttribution } from '#lib/i18n/providerAttribution.ts';
 	import { setContext, type Snippet } from 'svelte';
@@ -110,12 +110,14 @@
 	let { data, children }: { data: LayoutData; children: import('svelte').Snippet } = $props();
 
 	const locale = $derived<Locale>(data.lang ?? DEFAULT_LOCALE);
+	const networkOperators = $derived(networkOperatorNames(data.provider));
 	const lineDirectory = $derived(
 		createLineDirectory(data.schedule?.routes ?? null, {
 			line: (id) => routeNameFallback(id, locale),
 			locale,
 			nameSeparators: data.provider?.name_separators,
 			patterns: data.patterns,
+			networkOperators,
 		}),
 	);
 	setLineDirectory(() => lineDirectory);
@@ -336,6 +338,7 @@
 		searchIndexList({ query: topSearch }, searchIndex, {
 			locale,
 			nameSeparators: data.provider?.name_separators,
+			networkOperators,
 			pages: searchPages,
 		}),
 	);

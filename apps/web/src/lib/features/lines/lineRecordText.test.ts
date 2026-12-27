@@ -7,9 +7,11 @@ import {
 	deliveryFinding,
 	lineAnswer,
 	lineCitation,
+	lineLiveCitation,
 	offeredFinding,
 	waitingFinding,
 } from './lineRecordText.ts';
+import { agencyName } from '#lib/site/format/agency.ts';
 
 it.each([
 	[
@@ -151,4 +153,52 @@ it('agrees the French delivery finding with one trip of each kind', () => {
 	expect(several).toContain('5 des 40 trajets prévus n’ont pas été effectués');
 	expect(several).toContain('2 annulés ');
 	expect(several).toContain('3 manquants,');
+
+	// Partner company without a declared French form keeps no guessed article.
+	const partner = agencyName('St. Albert Transit');
+	expect(deliveryFinding(cell(2, 3), 'en', partner)).toContain('2 cancelled by St. Albert Transit');
+	expect(deliveryFinding(cell(2, 3), 'fr', partner)).toContain('2 annulés par St. Albert Transit');
+	expect(deliveryFinding(cell(1, 0), 'fr', partner)).toContain('1 annulé par St. Albert Transit');
+});
+
+it('names a line’s own company in the live citation while keeping the data source', () => {
+	const href = 'https://transitstats.ca/lines/201?provider=edmonton&frameMode=live';
+	const capturedAt = '2026-12-27T18:00:00Z';
+	expect(
+		lineLiveCitation({
+			name: '201 · Downtown Edmonton Loop',
+			lineOperator: 'St. Albert Transit',
+			operator: 'ETS',
+			capturedAt,
+			locale: 'en',
+			timeZone: 'America/Edmonton',
+			href,
+		}),
+	).toContain(
+		'201 · Downtown Edmonton Loop (St. Albert Transit) · Vehicle positions · Source: ETS ',
+	);
+	expect(
+		lineLiveCitation({
+			name: '201 · Downtown Edmonton Loop',
+			lineOperator: 'St. Albert Transit',
+			operator: 'ETS',
+			capturedAt,
+			locale: 'fr',
+			timeZone: 'America/Edmonton',
+			href,
+		}),
+	).toContain(
+		'201 · Downtown Edmonton Loop (St. Albert Transit) · Positions des véhicules · Source\u00a0: ETS ',
+	);
+	expect(
+		lineLiveCitation({
+			name: '24 · Sherbrooke',
+			lineOperator: null,
+			operator: 'STM',
+			capturedAt,
+			locale: 'en',
+			timeZone: 'America/Toronto',
+			href,
+		}),
+	).toContain('24 · Sherbrooke · Vehicle positions · STM ');
 });

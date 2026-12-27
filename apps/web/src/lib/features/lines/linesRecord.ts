@@ -28,10 +28,24 @@ export function lineSort(params: URLSearchParams): LineSort {
 		: firstLineSort(key ?? 'line');
 }
 
-/** Whether a line matches the Lines field by its public number or its name. */
-export function lineMatches(row: { number: string; label: string }, query: string) {
+/** Whether a line matches the Lines field by its public number, name or operating company. */
+export function lineMatches(
+	row: { number: string; label: string; agency?: string | null },
+	query: string,
+) {
 	if (!foldSearchText(query)) return true;
-	return tokenMatchScore([row.number, row.label, `${row.number} ${row.label}`], query) !== null;
+	return (
+		tokenMatchScore(
+			[
+				row.number,
+				row.label,
+				row.agency,
+				`${row.number} ${row.label}`,
+				row.agency ? `${row.number} ${row.agency} ${row.label}` : null,
+			],
+			query,
+		) !== null
+	);
 }
 
 type Coverage = Pick<FinderCell['evidence'], 'share_observed' | 'counts'>;

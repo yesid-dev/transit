@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { createLineDirectory } from './lineDirectory';
+import { networkOperatorNames } from './providerDisplay';
 
 it('labels a line by its number, then its name', () => {
 	const routes = [
@@ -44,4 +45,64 @@ it('labels a line by its number, then its name', () => {
 			spoken: `${word} 8A · RVH/Yonge`,
 		});
 	}
+});
+
+it('names a line’s own company only when it differs from the network operator', () => {
+	const edmontonOperators = networkOperatorNames({
+		id: 'edmonton',
+		labels: {
+			en: { operator: 'ETS' },
+			fr: { operator: 'ETS' },
+		},
+	});
+	expect(edmontonOperators).toContain('ETS');
+	expect(edmontonOperators).toContain('Edmonton Transit Service');
+
+	const routes = [
+		{
+			id: '610',
+			short: '610',
+			long: 'O’Leary - Lago Lindo',
+			type: 3,
+			agency: 'Edmonton Transit Service',
+		},
+		{ id: 'F610', short: '610', long: 'Westpark', type: 3, agency: 'Fort Saskatchewan Transit' },
+		{
+			id: '201',
+			short: '201',
+			long: 'Downtown Edmonton Loop',
+			type: 3,
+			agency: 'St. Albert Transit',
+		},
+		{ id: '7', short: '7', long: 'Plain', type: 3 },
+	];
+	const patterns = {
+		'610': { ends: ['Angrignon', 'Honoré-Beaugrand'] as [string, string], termini: {} },
+		'201': { ends: ['Angrignon', 'Honoré-Beaugrand'] as [string, string], termini: {} },
+	};
+
+	const en = createLineDirectory(routes, {
+		line: (id) => `Line ${id}`,
+		locale: 'en',
+		patterns,
+		networkOperators: edmontonOperators,
+	});
+	expect(en.operator('610')).toBeNull();
+	expect(en.operator('F610')).toBe('Fort Saskatchewan Transit');
+	expect(en.operator('201')).toBe('St. Albert Transit');
+	expect(en.operator('7')).toBeNull();
+	expect(en.detail('610')).toBe('Angrignon to Honoré-Beaugrand');
+	expect(en.detail('201')).toBe('St. Albert Transit · Angrignon to Honoré-Beaugrand');
+	expect(en.detail('F610')).toBe('Fort Saskatchewan Transit');
+	expect(en.subtitle('201')).toBe('Angrignon to Honoré-Beaugrand');
+
+	const fr = createLineDirectory(routes, {
+		line: (id) => `Ligne ${id}`,
+		locale: 'fr',
+		patterns,
+		networkOperators: edmontonOperators,
+	});
+	expect(fr.detail('610')).toBe('D’Angrignon à Honoré-Beaugrand');
+	expect(fr.detail('201')).toBe('St. Albert Transit · d’Angrignon à Honoré-Beaugrand');
+	expect(fr.detail('F610')).toBe('Fort Saskatchewan Transit');
 });

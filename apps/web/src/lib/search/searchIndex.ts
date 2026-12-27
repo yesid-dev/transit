@@ -16,7 +16,14 @@ import {
 export const scheduleSchema = z.object({
 	date: z.iso.date(),
 	routes: z.array(
-		RouteIndexEntrySchema.pick({ id: true, short: true, long: true, type: true, color: true }),
+		RouteIndexEntrySchema.pick({
+			id: true,
+			short: true,
+			long: true,
+			type: true,
+			color: true,
+			agency: true,
+		}),
 	),
 	stops: z.array(
 		StopIndexEntrySchema.extend({
@@ -68,7 +75,7 @@ export type SearchIndex = z.infer<typeof searchIndexSchema>;
 export function searchIndexList(
 	request: ListSearchRequest,
 	index: Pick<Resource<SearchIndex>, 'data' | 'error' | 'settled' | 'loading'>,
-	sources: Pick<SearchSources, 'locale' | 'nameSeparators' | 'pages'>,
+	sources: Pick<SearchSources, 'locale' | 'nameSeparators' | 'networkOperators' | 'pages'>,
 ): SearchList {
 	const data = index.error ? null : index.data;
 	const vehiclesNotTracked = data?.vehicle_state === 'not_tracked';

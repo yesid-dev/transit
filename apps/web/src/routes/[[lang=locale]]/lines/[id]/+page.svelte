@@ -26,7 +26,7 @@
 		locale === 'fr'
 			? 'Cette ligne ne figure pas à l’horaire actuel.'
 			: 'This line is not in the current timetable.';
-	const subtitle = $derived(display.directory.subtitle(data.seed.id));
+	const subtitle = $derived(display.directory.detail(data.seed.id));
 	const readings = recoverReadings(
 		() => data.record,
 		({ city, line, direction, period: { from, to } }) => {

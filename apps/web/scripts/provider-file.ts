@@ -7,12 +7,14 @@ const labels = PublicProviderSchema.shape.labels;
 const declaration = z.object({
 	declaration: z.literal(2),
 	id: PublicProviderSchema.shape.id,
+	name: z.string().min(1).optional(),
 	stage: z.enum(['candidate', 'capturing', 'public']),
 	labels: labels.optional(),
 	feed_languages: z.array(z.string()).optional(),
 });
 const projection = z.object({
 	id: PublicProviderSchema.shape.id,
+	name: z.string().min(1).optional(),
 	active: z.boolean(),
 	publicEnabled: z.boolean(),
 	labels: labels.optional(),
@@ -26,6 +28,7 @@ export function readProviderFile(path: string): z.infer<typeof projection> {
 		if (config.id !== basename(path, extname(path))) throw new Error('filename mismatch');
 		const result = projection.parse({
 			id: config.id,
+			...(config.name ? { name: config.name } : {}),
 			active: config.stage !== 'candidate',
 			publicEnabled: config.stage === 'public',
 			labels: config.labels,

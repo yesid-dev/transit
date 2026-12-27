@@ -2,6 +2,18 @@
   "$defs": {
     "RouteIndexEntry": {
       "properties": {
+        "agency": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Agency"
+        },
         "color": {
           "anyOf": [
             {

@@ -3,6 +3,7 @@ export {
 	cityAgency,
 	frenchAgency,
 	frenchCityOf,
+	lineOperatorName,
 	possessive,
 	type AgencyName,
 } from './format/agency.ts';

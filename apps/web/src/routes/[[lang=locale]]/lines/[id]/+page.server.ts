@@ -14,6 +14,7 @@ import { detailNotFoundCopy } from '#lib/site/errorPage.ts';
 import { frameClock, parseAnswerFrameState, setFrameMode } from '#lib/site/frameState.ts';
 import { lineFrameView } from '#lib/site/lineFrame.ts';
 import { createLineDirectory } from '#lib/site/lineDirectory.ts';
+import { networkOperatorNames } from '#lib/site/providerDisplay.ts';
 import {
 	lineIsScheduleOnly,
 	linesHaveRealTime,
@@ -100,6 +101,7 @@ export const load: PageServerLoad = async (event) => {
 		locale: lang,
 		nameSeparators: provider?.name_separators,
 		patterns,
+		networkOperators: networkOperatorNames(provider),
 	});
 	const name = directory.name(id);
 	const directions =

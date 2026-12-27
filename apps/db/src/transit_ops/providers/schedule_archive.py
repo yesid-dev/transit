@@ -262,6 +262,7 @@ class ArchiveScheduleContext:
                 trip_plain_ids,
                 routes_by_prefix,
                 stops_by_prefix_rows,
+                route_agencies,
             ) = _read_members(
                 archive,
                 names,
@@ -309,7 +310,7 @@ class ArchiveScheduleContext:
                 for prefix, period_routes in routes_by_prefix.items():
                     search_routes_by_prefix[prefix] = MappingProxyType(
                         {
-                            row["route_id"]: _search_route_dict(row)
+                            row["route_id"]: _search_route_dict(row, route_agencies)
                             for row in period_routes
                         }
                     )
@@ -488,7 +489,7 @@ class ArchiveScheduleContext:
             self,
             "search_routes",
             tuple(
-                _search_route_dict(row)
+                _search_route_dict(row, route_agencies)
                 for row in sorted(rows["routes"], key=lambda row: row["route_id"])
             ),
         )
@@ -827,14 +828,45 @@ def _declared_value(raw: int | None, *, present: bool) -> int | None:
     return raw if raw in (1, 2) else 0
 
 
-def _search_route_dict(row: Mapping[str, Any]) -> dict[str, Any]:
-    return {
+def _search_route_dict(
+    row: Mapping[str, Any], agencies: Mapping[str, str] | None = None
+) -> dict[str, Any]:
+    entry: dict[str, Any] = {
         "id": row["route_id"],
         "short": row["route_short_name"] or "",
         "long": row["route_long_name"],
         "type": row["route_type"],
         "color": row["route_color"],
     }
+    agency_id = row.get("agency_id")
+    if agencies and isinstance(agency_id, str) and (name := agencies.get(agency_id)):
+        entry["agency"] = name
+    return entry
+
+
+def _read_agency_names(archive: ZipFile, provider: str, edition: int) -> dict[str, str]:
+    """Map agency_id to agency_name when agency.txt names more than one agency."""
+    by_id: dict[str, str] = {}
+    distinct_names: set[str] = set()
+    try:
+        for row in iter_member_rows(
+            archive,
+            "agency.txt",
+            provider_id=provider,
+            dataset_version_id=edition,
+        ):
+            if isinstance(row, RowRejection):
+                continue
+            name = row.get("agency_name")
+            if not isinstance(name, str) or not name:
+                continue
+            distinct_names.add(name)
+            agency_id = row.get("agency_id")
+            if isinstance(agency_id, str) and agency_id:
+                by_id.setdefault(agency_id, name)
+    except (ValueError, csv.Error):
+        return {}
+    return by_id if len(distinct_names) > 1 else {}
 
 
 def _build_stops(
@@ -1333,6 +1365,7 @@ def _read_members(
     dict[str, tuple[str, str, str | None]] | None,
     dict[str, list[dict[str, Any]]],
     dict[str, list[dict[str, Any]]],
+    dict[str, str],
 ]:
     # Refuse spellings that shared discovery could interpret differently by host.
     for info in archive.infolist():
@@ -1352,8 +1385,10 @@ def _read_members(
     trip_plain_ids: dict[str, tuple[str, str, str | None]] | None = None
     routes_by_prefix: dict[str, list[dict[str, Any]]] = {}
     stops_by_prefix: dict[str, list[dict[str, Any]]] = {}
+    route_agencies: dict[str, str] = {}
     try:
         required_members(archive)
+        route_agencies = _read_agency_names(archive, provider, edition)
         for table, member in _SCHEDULE_MEMBERS.items():
             if table == "stop_times":
                 if tracker is not None:
@@ -1446,6 +1481,7 @@ def _read_members(
         trip_plain_ids,
         routes_by_prefix,
         stops_by_prefix,
+        route_agencies,
     )
 
 

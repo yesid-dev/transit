@@ -325,3 +325,61 @@ it('ranks exact vehicle id match before display label match and supports label l
 	const unlabelled = hits(searchTransit({ query: '40001' }, { vehicles }), 'vehicle');
 	expect(unlabelled).toMatchObject([{ kind: 'vehicle', id: '40001', label: '40001' }]);
 });
+
+it('finds partner lines by company name, puts the company first in detail, and hides the network operator', () => {
+	const routes = [
+		{ id: '610', short: '610', long: 'O’Leary', type: 3, agency: 'Edmonton Transit Service' },
+		{ id: 'F610', short: '610', long: 'Westpark', type: 3, agency: 'Fort Saskatchewan Transit' },
+		{
+			id: '201',
+			short: '201',
+			long: 'Downtown Edmonton Loop',
+			type: 3,
+			agency: 'St. Albert Transit',
+		},
+	];
+	const patterns = {
+		'201': { ends: ['St. Albert Centre', 'Downtown'] as [string, string], termini: {} },
+	};
+	const networkOperators = ['ETS', 'Edmonton Transit Service'];
+
+	const stAlbert = searchTransit(
+		{ query: 'St. Albert' },
+		{ routes, patterns, networkOperators, locale: 'en' },
+	);
+	expect(stAlbert.exact).toBe(false);
+	expect(hits(stAlbert, 'route')).toMatchObject([
+		{ id: '201', detail: 'St. Albert Transit · St. Albert Centre to Downtown' },
+	]);
+
+	const stAlbertFr = searchTransit(
+		{ query: 'St. Albert' },
+		{ routes, patterns, networkOperators, locale: 'fr' },
+	);
+	expect(hits(stAlbertFr, 'route')).toMatchObject([
+		{ id: '201', detail: 'St. Albert Transit · de St. Albert Centre à Downtown' },
+	]);
+
+	// Searching the network operator does not flood results with ETS lines.
+	expect(
+		hits(
+			searchTransit({ query: 'Edmonton Transit Service' }, { routes, networkOperators }),
+			'route',
+		),
+	).toEqual([]);
+
+	// Colliding short name 610: ETS line has no company detail; Fort Saskatchewan does.
+	const both610 = hits(searchTransit({ query: '610' }, { routes, networkOperators }), 'route');
+	expect(both610).toMatchObject([
+		{ id: '610', detail: undefined },
+		{ id: 'F610', detail: 'Fort Saskatchewan Transit' },
+	]);
+	expect(
+		resultIds(
+			hits(
+				searchTransit({ query: '610 Fort Saskatchewan' }, { routes, networkOperators }),
+				'route',
+			),
+		),
+	).toEqual(['F610']);
+});
