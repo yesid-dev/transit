@@ -52,7 +52,7 @@ max_gap_seconds: 150
 feeds:
   - family: schedule
     format: gtfs
-    url: https://www.rtl-longueuil.qc.ca/transit/latestfeed/RTL.zip
+    url: https://gtfs.rtl-longueuil.qc.ca/latestfeed/RTL.zip
     url_env: RTL_STATIC_GTFS_URL
     every_seconds: 86400
     # Download daily at 05:35 UTC (00:35 or 01:35 Toronto), staggered after STO.
