@@ -189,7 +189,11 @@ export function cleanStorage(ctx: Pick<ProxyContext, "env" | "fetch">): CleanSto
       await response.body?.cancel();
       return null;
     }
-    if (response.status === 412 && ifMatch) {
+    // A range is asked within the size the caller knew, so an object that ends before it is another one.
+    const size = range ? parseContentRange(response.headers.get("content-range"))?.size : undefined;
+    const ended = range !== undefined &&
+      (response.status === 416 || (size !== undefined && size < range.offset + range.length));
+    if ((response.status === 412 && ifMatch) || ended) {
       await response.body?.cancel();
       throw new CleanObjectChanged("Clean storage object changed");
     }

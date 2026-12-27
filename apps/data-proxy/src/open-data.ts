@@ -1,12 +1,12 @@
 import { cacheMatch, CLOSED_TTL, scheduleCachePut } from "./answer-cache.ts";
-import { cleanStorage, type CleanStorage } from "./clean-download-store.ts";
+import { CleanObjectChanged, cleanStorage, type CleanObject, type CleanStorage } from "./clean-download-store.ts";
 import type { ProxyContext } from "./context.ts";
 import { exposedCorsHeaders, jsonMessage, noStoreHeaders, preflightResponse, type HeaderRecord } from "./cors.ts";
 import { isTimeoutError, tagFailureReason } from "./failure-reason.ts";
 import { formatContentRange, formatUnsatisfiableRange, parseByteRange, type ByteRange } from "./http-range.ts";
 import { CITY_ID_SEGMENT } from "./question-catalogue.ts";
 import { serviceDate } from "./question-params.ts";
-import { admit } from "./questions.ts";
+import { admitOnce } from "./questions.ts";
 import type { EdgeCache, WaitUntil } from "./types.ts";
 import { isRecord } from "./validate.ts";
 
@@ -28,7 +28,7 @@ const HEADERS = noStoreHeaders(exposedCorsHeaders("Retry-After", "X-Transit-Cach
 const ALLOW = "GET, HEAD, OPTIONS";
 const PREFLIGHT_HEADERS: HeaderRecord = {
   "access-control-allow-methods": ALLOW,
-  "access-control-allow-headers": "If-None-Match, If-Range, Range",
+  "access-control-allow-headers": "If-Match, If-None-Match, If-Range, Range",
 };
 
 const SNAPSHOT_RE = /^\/v2\/open-data\/snapshots\/(transit-[a-f0-9]{16}\.ducklake)$/;
@@ -41,6 +41,7 @@ interface OpenDataRoute {
   key: string;
   contentType: string;
   ttl: number;
+  /** Whether the name can only ever mean these bytes. */
   immutable: boolean;
   allowRange: boolean;
 }
@@ -106,7 +107,8 @@ function parseOpenDataRoute(pathname: string, openDataCities: ReadonlySet<string
       key: `${city}/${day}/v${version}/${table}`,
       contentType: "application/vnd.apache.parquet",
       ttl: CLOSED_TTL,
-      immutable: true,
+      // A closed day can be rebuilt under the same name.
+      immutable: false,
       allowRange: true,
     };
   }
@@ -120,7 +122,7 @@ function normalizeEtag(etag: string | null | undefined): string | null {
   return `"${trimmed.replaceAll('"', "")}"`;
 }
 
-function matchesIfNoneMatch(header: string | null, etag: string | null): boolean {
+function namesTag(header: string | null, etag: string | null): boolean {
   if (!header || !etag) return false;
   return header.split(",").some((tag) => {
     const candidate = tag.trim().replace(/^W\//, "");
@@ -129,7 +131,7 @@ function matchesIfNoneMatch(header: string | null, etag: string | null): boolean
 }
 
 function headCacheRequest(origin: string, key: string): Request {
-  return new Request(`${origin}/__transit_open_data_cache/v1/head/${key}`);
+  return new Request(`${origin}/__transit_open_data_cache/v2/head/${key}`);
 }
 
 function bodyCacheRequest(origin: string, key: string, rangeSpec: ByteRange | null): Request {
@@ -137,14 +139,7 @@ function bodyCacheRequest(origin: string, key: string, rangeSpec: ByteRange | nu
   return new Request(`${origin}/__transit_open_data_cache/v1/body/${key}${suffix}`);
 }
 
-async function readHeadMetadata(
-  store: CleanStorage,
-  cache: EdgeCache | null,
-  waitUntil: WaitUntil,
-  origin: string,
-  route: OpenDataRoute,
-): Promise<HeadMetadata | null> {
-  const cacheKey = headCacheRequest(origin, route.key);
+async function keptHeadMetadata(cache: EdgeCache | null, cacheKey: Request): Promise<HeadMetadata | null> {
   const cached = await cacheMatch(cache, cacheKey);
   if (cached) {
     try {
@@ -155,12 +150,22 @@ async function readHeadMetadata(
       }
     } catch {}
   }
+  return null;
+}
+
+async function readHeadMetadata(
+  store: CleanStorage,
+  cache: EdgeCache | null,
+  waitUntil: WaitUntil,
+  cacheKey: Request,
+  route: OpenDataRoute,
+): Promise<HeadMetadata | null> {
   const head = await store.head(route.key);
   if (!head || !Number.isSafeInteger(head.size)) return null;
   const meta = { size: head.size, etag: normalizeEtag(head.etag) };
   if (cache) {
     scheduleCachePut(cache, cacheKey, JSON.stringify(meta), {
-      ttl: route.ttl,
+      ttl: route.immutable ? route.ttl : CATALOG_TTL,
       contentType: "application/json",
       waitUntil,
       label: "Transit open-data head cache write failed",
@@ -169,10 +174,17 @@ async function readHeadMetadata(
   return { ...meta, fromCache: false };
 }
 
+/**
+ * The first look at a file's size and tag is free, for tools that check many files. A second look and every read of
+ * a body need the request's one admission. `reread` is that second look: it passes over a kept size and tag that no
+ * longer describe the object.
+ */
 export async function serveOpenData(
   request: Request,
   ctx: ProxyContext,
   visitorIp?: string | null,
+  authorize = admitOnce(ctx.env, visitorIp ?? request.headers.get("cf-connecting-ip")),
+  reread = false,
 ): Promise<Response> {
   if (request.method === "OPTIONS") {
     return preflightResponse(PREFLIGHT_HEADERS);
@@ -189,8 +201,6 @@ export async function serveOpenData(
   const store = cleanStorage(ctx);
   if (!store) return tagFailureReason(message(503, "open-data storage unavailable"), "storage");
 
-  const ip = visitorIp ?? request.headers.get("cf-connecting-ip");
-
   try {
     // Non-range JSON catalog path: check Edge cache first.
     if (!route.allowRange) {
@@ -204,7 +214,7 @@ export async function serveOpenData(
           "x-transit-cache": "hit",
           ...(etag && { etag }),
         };
-        if (matchesIfNoneMatch(request.headers.get("if-none-match"), etag)) {
+        if (namesTag(request.headers.get("if-none-match"), etag)) {
           await cached.body?.cancel?.().catch(() => {});
           return new Response(null, { status: 304, headers: baseHeaders });
         }
@@ -219,7 +229,7 @@ export async function serveOpenData(
         return new Response(cached.body, { status: 200, headers: baseHeaders });
       }
 
-      const denied = await admit(ctx.env, ip);
+      const denied = await authorize();
       if (denied) return denied;
       const object = await store.get(route.key);
       if (!object) return message(404, "open-data catalog not published yet");
@@ -244,7 +254,7 @@ export async function serveOpenData(
           label: "Transit open-data catalog cache write failed",
         });
       }
-      if (matchesIfNoneMatch(request.headers.get("if-none-match"), etag)) {
+      if (namesTag(request.headers.get("if-none-match"), etag)) {
         return new Response(null, { status: 304, headers: baseHeaders });
       }
       return new Response(request.method === "HEAD" ? null : bodyBytes, {
@@ -253,9 +263,20 @@ export async function serveOpenData(
       });
     }
 
-    // Range-capable binary objects (.ducklake, immutable snapshots, immutable Parquet files).
-    const meta = await readHeadMetadata(store, ctx.cache, ctx.waitUntil, url.origin, route);
-    if (!meta) return message(404, "not found");
+    // Range-capable binary objects (.ducklake, immutable snapshots, Parquet files).
+    const beingReplaced = (): Response => tagFailureReason(
+      message(503, "this file is being replaced, try again later", { "retry-after": "60" }),
+      "storage",
+    );
+    const lookAgain = (): Promise<Response> => serveOpenData(request, ctx, visitorIp, authorize, true);
+    const headKey = headCacheRequest(url.origin, route.key);
+    const kept = reread ? null : await keptHeadMetadata(ctx.cache, headKey);
+    if (reread) {
+      const denied = await authorize();
+      if (denied) return denied;
+    }
+    const meta = kept ?? await readHeadMetadata(store, ctx.cache, ctx.waitUntil, headKey, route);
+    if (!meta) return reread ? beingReplaced() : message(404, "not found");
 
     const baseHeaders: HeaderRecord = {
       ...HEADERS,
@@ -264,7 +285,14 @@ export async function serveOpenData(
       ...(meta.etag && { etag: meta.etag }),
     };
 
-    if (matchesIfNoneMatch(request.headers.get("if-none-match"), meta.etag)) {
+    const ifMatch = request.headers.get("if-match");
+    if (ifMatch && !namesTag(ifMatch, meta.etag)) {
+      // The reader may know a newer file than the kept tag describes.
+      if (kept && !route.immutable) return await lookAgain();
+      return message(412, "this file has changed", { ...(meta.etag && { etag: meta.etag }) });
+    }
+
+    if (namesTag(request.headers.get("if-none-match"), meta.etag)) {
       return new Response(null, {
         status: 304,
         headers: { ...baseHeaders, "x-transit-cache": meta.fromCache ? "hit" : "miss" },
@@ -286,6 +314,8 @@ export async function serveOpenData(
     const useRange = !ifRange || Boolean(meta.etag && normalizeEtag(ifRange) === meta.etag);
     const range = useRange ? parseByteRange(request.headers.get("range"), meta.size) : undefined;
     if (range === null) {
+      // The range may lie in a longer file than the kept size describes.
+      if (kept && !route.immutable) return await lookAgain();
       return new Response(null, {
         status: 416,
         headers: { ...baseHeaders, "content-range": formatUnsatisfiableRange(meta.size) },
@@ -299,7 +329,7 @@ export async function serveOpenData(
       const cached = await cacheMatch(ctx.cache, bodyKey);
       if (cached) {
         const cachedEtag = cached.headers.get("etag");
-        if (route.immutable || !meta.etag || !cachedEtag || cachedEtag === meta.etag) {
+        if (meta.etag && cachedEtag === meta.etag) {
           return new Response(cached.body, {
             status: range ? 206 : 200,
             headers: {
@@ -314,11 +344,17 @@ export async function serveOpenData(
       }
     }
 
-    const denied = await admit(ctx.env, ip);
+    const denied = await authorize();
     if (denied) return denied;
 
-    const object = await store.get(route.key, range ? { range } : undefined);
-    if (!object) return message(404, "not found");
+    let object: CleanObject | null = null;
+    try {
+      // Never join parts of two versions: storage answers only while it holds the one described.
+      object = await store.get(route.key, { ...(range && { range }), ...(meta.etag && { ifMatch: meta.etag }) });
+    } catch (error) {
+      if (!(error instanceof CleanObjectChanged)) throw error;
+    }
+    if (!object) return reread ? beingReplaced() : await lookAgain();
 
     const responseHeaders: HeaderRecord = {
       ...baseHeaders,

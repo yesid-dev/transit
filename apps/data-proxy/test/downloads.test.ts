@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { downloadLicence, renderDownloadLicence, type DownloadLicence } from "../src/download-licences.ts";
+import { serveDownload } from "../src/downloads.ts";
 import type { FetchFn, LocalizedText, ProxyBindings, PublicCityProvider } from "../src/types.ts";
 import { parsePublicCityCatalog } from "../src/validate.ts";
 import worker from "../src/worker.ts";
@@ -93,7 +94,16 @@ function provider(id: string, operator: string, alerts = true, licensed = true):
   }))!.providers[0]!;
 }
 
+/** What storage and the Engine hold for DATE. A test changes it to rebuild the day. */
+interface FixtureDay {
+  body: string;
+  sha256: string;
+  present?: boolean;
+  receipt?: string;
+}
+
 interface FixtureOptions {
+  day?: FixtureDay;
   city?: string;
   status?: string;
   missing?: boolean;
@@ -110,6 +120,7 @@ interface FixtureOptions {
 }
 
 function fixture({
+  day = { body: "PAR1!", sha256: SHA },
   city = "stm",
   status,
   missing = false,
@@ -125,7 +136,7 @@ function fixture({
   cache = null,
 }: FixtureOptions = {}) {
   const tables = ["12", "13"].includes(version) ? [...TABLES, "segment_runs"] : TABLES;
-  const manifest = {
+  const manifest = () => ({
     provider: city,
     service_date: DATE,
     cleaning_version: version,
@@ -133,10 +144,10 @@ function fixture({
     ...(status ? { status } : {
       ...(alerts ? {} : { alerts: "not_tracked" }),
       files: Object.fromEntries(tables.filter((name) => alerts || name !== "alerts").map(
-        (name) => [`${name}.parquet`, { sha256: SHA, byte_size: 5 }],
+        (name) => [`${name}.parquet`, { sha256: day.sha256, byte_size: day.body.length }],
       )),
     }),
-  };
+  });
   const keys: string[] = [];
   const methods: string[] = [];
   const requests: Request[] = [];
@@ -172,7 +183,7 @@ function fixture({
             ...(catalogVersion !== undefined ? { cleaning_version: catalogVersion } : {}),
             default_provider: "stm",
             providers: [
-              provider("stm", "STM"),
+              { ...provider("stm", "STM"), ...(day.receipt && { record_receipts: { [DATE]: day.receipt } }) },
               provider("octranspo", "OC Transpo", false),
               candidate,
               provider("unlicensed", "Example Agency", true, false),
@@ -206,20 +217,23 @@ function fixture({
     });
     if (key.endsWith("/manifest.json")) {
       assert.equal(request.method, "GET");
-      if (missing || key !== `${city}/${DATE}/v${version}/manifest.json`) {
+      if (missing || day.present === false || key !== `${city}/${DATE}/v${version}/manifest.json`) {
         return new Response(null, { status: 404 });
       }
-      const body = JSON.stringify(manifest);
+      const body = JSON.stringify(manifest());
       return new Response(body, { headers: { "content-length": String(Buffer.byteLength(body)) } });
     }
     assert.ok(tables.some((table) => key === `${city}/${DATE}/v${version}/${table}.parquet`));
-    const body = "PAR1!";
+    if (day.present === false) return new Response(null, { status: 404 });
+    const { body } = day;
     const range = request.headers.get("range");
     if (!range) return new Response(request.method === "HEAD" ? null : body, {
       headers: { "content-length": String(body.length) },
     });
-    const [start, end] = range.slice("bytes=".length).split("-").map(Number);
-    assert.ok(start !== undefined && end !== undefined);
+    const [start, last] = range.slice("bytes=".length).split("-").map(Number);
+    assert.ok(start !== undefined && last !== undefined);
+    if (start >= body.length) return new Response(null, { status: 416 });
+    const end = Math.min(last, body.length - 1);
     return new Response(body.slice(start, end + 1), {
       status: 206,
       headers: {
@@ -238,7 +252,7 @@ function fixture({
     await testCtx.flush();
     return response;
   };
-  return { fetch, admissions, keys, methods, requests, upstream };
+  return { ctx: testCtx.ctx, fetch, admissions, keys, methods, requests, upstream };
 }
 
 const attributionCases: Array<[string, boolean, string | undefined, string, string]> = [
@@ -404,7 +418,8 @@ test("listing admission applies before catalog and bucket work", async () => {
 
 test("closed-day metadata uses the versioned cache while every listing is admitted", async () => {
   const cache = createMemoryCache();
-  const { fetch, keys, upstream, admissions } = fixture({ cache });
+  const day = { body: "PAR1!", sha256: SHA, receipt: "receipt-1" };
+  const { fetch, keys, upstream, admissions } = fixture({ cache, day });
   for (let index = 0; index < 2; index++) {
     assert.equal((await fetch(STM + "?date=" + DATE)).status, 200);
   }
@@ -412,10 +427,11 @@ test("closed-day metadata uses the versioned cache while every listing is admitt
   assert.equal(upstream.length, 2);
   assert.equal(admissions.length, 2);
   const version = "https://data.test/__transit_download_cache/v2/version";
-  const day = `https://data.test/__transit_download_cache/v2/stm/${DATE}/v11`;
+  const list = `https://data.test/__transit_download_cache/v3/stm/${DATE}/v11/receipt-1`;
   assert.equal(cache.entries.get(version)?.headers.get("cache-control"), "public, max-age=30");
-  assert.equal(cache.entries.get(day)?.headers.get("cache-control"), "public, max-age=604800");
+  assert.equal(cache.entries.get(list)?.headers.get("cache-control"), "public, max-age=604800");
   await cache.put(version, new Response("12", { headers: { "cache-control": "public, max-age=30" } }));
+  // The receipt can belong to an older cleaning version, so the day is missing in this one, not being rebuilt.
   const nextDay = await (await fetch(STM + "?date=" + DATE)).json() as DownloadListingJson;
   assert.equal(nextDay.status, "missing");
   assert.deepEqual(keys, [`stm/${DATE}/v11/manifest.json`, `stm/${DATE}/v12/manifest.json`]);
@@ -463,7 +479,7 @@ test("a ranged R2 read matches the fixed SigV4 signature", async (t) => {
     "Signature=b114114ecf208c15a970e29ddeb1197699d794f64496da64ce6a05823c65ee12");
 });
 
-test("downloads use catalog.cleaning_version without /data-health, cache missing days, and skip R2 on 304 and 416", async (t) => {
+test("downloads use catalog.cleaning_version without /data-health, cache missing days, and read no file on 304 and 416", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-25T12:00:00Z") });
   const cache = createMemoryCache();
   const { fetch, keys, upstream, admissions } = fixture({ version: "12", catalogVersion: 12, cache });
@@ -480,10 +496,12 @@ test("downloads use catalog.cleaning_version without /data-health, cache missing
   const keysBefore = keys.length;
   const notModified = await fetch(filePath, { headers: { "if-none-match": `"${SHA}"` } });
   assert.equal(notModified.status, 304);
+  assert.equal(keys.length, keysBefore);
+  // A range past the end reads the list once more, in case the file has grown, and still no file.
   const badRange = await fetch(filePath, { headers: { range: "bytes=99-" } });
   assert.equal(badRange.status, 416);
   assert.equal(badRange.headers.get("content-range"), "bytes */5");
-  assert.equal(keys.length, keysBefore);
+  assert.deepEqual(keys.slice(keysBefore), [`stm/${DATE}/v12/manifest.json`]);
   assert.equal(admissions.length, 3);
 
   // Missing day is cached in Edge Cache for OPEN_TTL so repeated probes do not hit R2.
@@ -494,13 +512,142 @@ test("downloads use catalog.cleaning_version without /data-health, cache missing
   const secondMissing = await (await fetch(`${STM}?date=${missingDate}`)).json() as DownloadListingJson;
   assert.equal(secondMissing.status, "missing");
   assert.equal(keys.length, keysAfterFirstMissing);
-  assert.equal(cache.entries.get(`https://data.test/__transit_download_cache/v2/stm/${missingDate}/v12`)?.ttl, 30);
+  assert.equal(cache.entries.get(`https://data.test/__transit_download_cache/v3/stm/${missingDate}/v12/no-receipt`)?.ttl, 30);
 
   // After OPEN_TTL expires, the missing day re-checks R2 (and still never calls /data-health).
   t.mock.timers.tick(31_000);
   assert.equal((await (await fetch(`${STM}?date=${missingDate}`)).json() as DownloadListingJson).status, "missing");
   assert.equal(keys.length, keysAfterFirstMissing + 1);
   assert.ok(upstream.every((url) => url.pathname === "/cities"));
+});
+
+const OLD_DAY = { body: "PAR1-old", sha256: "a".repeat(64), receipt: "receipt-1" };
+const NEW_DAY = { body: "PAR1-rebuilt", sha256: "b".repeat(64), receipt: "receipt-2" };
+const STOPS = `${STM}/${DATE}/stop_events.parquet`;
+
+function rebuildFixture(t: TestContext, before: FixtureDay = OLD_DAY) {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-25T12:00:00Z") });
+  const day: FixtureDay = { ...before };
+  const cache = createMemoryCache();
+  const f = fixture({ version: "13", catalogVersion: 13, cache, day });
+  const list = async () => {
+    const response = await f.fetch(`${STM}?date=${DATE}`);
+    const body = await response.json() as DownloadListingJson;
+    return { status: response.status, body, file: body.files?.[0] };
+  };
+  return { ...f, cache, day, list };
+}
+
+test("a rebuilt day is listed and served anew once its receipt changes", async (t) => {
+  const { fetch, keys, day, list } = rebuildFixture(t);
+  assert.equal((await list()).file?.byte_size, OLD_DAY.body.length);
+  // A closed day stays cheap: its list is read once for as long as the receipt stands.
+  t.mock.timers.tick(6 * 86_400_000);
+  assert.equal((await list()).file?.sha256, OLD_DAY.sha256);
+  assert.equal(keys.length, 1);
+
+  Object.assign(day, NEW_DAY);
+  t.mock.timers.tick(31_000);
+  // The first request refreshes the kept city list behind it, and with that the receipt.
+  await list();
+  const rebuilt = await list();
+  assert.deepEqual([rebuilt.file?.byte_size, rebuilt.file?.sha256], [NEW_DAY.body.length, NEW_DAY.sha256]);
+  const file = await fetch(STOPS);
+  assert.deepEqual([file.status, await file.text()], [200, NEW_DAY.body]);
+  assert.equal(file.headers.get("etag"), `"${NEW_DAY.sha256}"`);
+});
+
+for (const [label, body] of [["longer", "PAR1-rebuilt-and-longer"], ["shorter", "PAR1"]] as const) {
+  test(`a range of a rebuilt file that is ${label} never joins two versions`, async (t) => {
+    // The Engine has not copied the rebuilt day yet, so the receipt still names the old list.
+    const { fetch, admissions, day, list } = rebuildFixture(t);
+    const first = await fetch(STOPS, { headers: { range: "bytes=0-3" } });
+    assert.equal(first.headers.get("etag"), `"${OLD_DAY.sha256}"`);
+    Object.assign(day, { body, sha256: NEW_DAY.sha256 });
+
+    const asked = admissions.length;
+    const next = await fetch(STOPS, { headers: { range: "bytes=2-7" } });
+    assert.equal(admissions.length, asked + 1);
+    const last = Math.min(7, body.length - 1);
+    assert.deepEqual([next.status, await next.text()], [206, body.slice(2, last + 1)]);
+    assert.equal(next.headers.get("content-range"), `bytes 2-${last}/${body.length}`);
+    assert.equal(next.headers.get("etag"), `"${NEW_DAY.sha256}"`);
+    // A client that asks to go on with the old file gets the whole new one.
+    const resumed = await fetch(STOPS, {
+      headers: { range: "bytes=2-3", "if-range": first.headers.get("etag") ?? "" },
+    });
+    assert.deepEqual([resumed.status, await resumed.text()], [200, body]);
+    // The list was read anew with the file.
+    assert.equal((await list()).file?.sha256, NEW_DAY.sha256);
+  });
+}
+
+test("a range past the end of a file that has grown is served, not refused", async (t) => {
+  const { fetch, day } = rebuildFixture(t);
+  await fetch(STOPS);
+  Object.assign(day, { ...NEW_DAY, receipt: OLD_DAY.receipt });
+  const tail = await fetch(STOPS, { headers: { range: "bytes=9-11" } });
+  assert.deepEqual([tail.status, await tail.text()], [206, NEW_DAY.body.slice(9)]);
+  assert.equal(tail.headers.get("content-range"), "bytes 9-11/12");
+  const past = await fetch(STOPS, { headers: { range: "bytes=40-" } });
+  assert.deepEqual([past.status, past.headers.get("content-range")], [416, "bytes */12"]);
+});
+
+test("a listed file of a day being rebuilt answers 503 until the day is back, and that is not kept", async (t) => {
+  const { fetch, day, list } = rebuildFixture(t);
+  assert.equal((await list()).status, 200);
+  day.present = false;
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const file = await fetch(STOPS);
+    assert.equal(file.status, 503);
+    assert.equal(file.headers.get("retry-after"), "60");
+    assert.equal(file.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await file.json(), { message: "this day is being rebuilt, try again later" });
+  }
+
+  // Back at once, before the Engine reports the new receipt, and the list follows the file.
+  Object.assign(day, { ...NEW_DAY, receipt: OLD_DAY.receipt, present: true });
+  const file = await fetch(STOPS);
+  assert.deepEqual([file.status, await file.text()], [200, NEW_DAY.body]);
+  assert.equal((await list()).file?.sha256, NEW_DAY.sha256);
+});
+
+test("a location without the list calls a day being rebuilt missing for 30 seconds at most", async (t) => {
+  const { cache, day, list } = rebuildFixture(t);
+  day.present = false;
+  assert.equal((await list()).body.status, "missing");
+  assert.deepEqual([...cache.entries].filter(([key]) => key.includes(DATE)).map(([, { ttl }]) => ttl), [30]);
+  Object.assign(day, { ...NEW_DAY, receipt: OLD_DAY.receipt, present: true });
+  t.mock.timers.tick(31_000);
+  assert.equal((await list()).file?.sha256, NEW_DAY.sha256);
+});
+
+test("a list without a receipt is kept for seconds, not days", async (t) => {
+  // The fallback Engine sends no receipts, so nothing would tell that a day was rebuilt.
+  const { cache, day, list } = rebuildFixture(t, { body: OLD_DAY.body, sha256: OLD_DAY.sha256 });
+  await list();
+  const kept = [...cache.entries].filter(([key]) => key.includes(DATE)).map(([, entry]) => entry.ttl);
+  assert.deepEqual(kept, [30]);
+  Object.assign(day, { body: NEW_DAY.body, sha256: NEW_DAY.sha256 });
+  t.mock.timers.tick(31_000);
+  assert.equal((await list()).file?.sha256, NEW_DAY.sha256);
+});
+
+test("the website's own requests read a rebuilt day with the same key", async (t) => {
+  // The website asks through a service binding, which calls serveDownload with the visitor's address.
+  const { ctx, day } = rebuildFixture(t);
+  const ask = async () => {
+    const request = new Request(`https://data.test${STM}?date=${DATE}`);
+    const body = await (await serveDownload(request, ctx, "192.0.2.9")).json() as DownloadListingJson;
+    await new Promise((resolve) => setImmediate(resolve));
+    return body.files[0]?.sha256;
+  };
+  assert.equal(await ask(), OLD_DAY.sha256);
+  Object.assign(day, NEW_DAY);
+  t.mock.timers.tick(31_000);
+  await ask();
+  assert.equal(await ask(), NEW_DAY.sha256);
 });
 
 test("file downloads enforce visitor admission before opening clean storage", async () => {
