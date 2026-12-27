@@ -47,4 +47,8 @@ for (const payload of [
 }
 test('returns only the build projection', () => {
 	expect(read({ ...declaration, feeds: [{ auth: 'private-payload' }] })).toEqual(expected);
+	expect(read({ ...declaration, name: 'Exampleville Transit Service' })).toEqual({
+		...expected,
+		name: 'Exampleville Transit Service',
+	});
 });

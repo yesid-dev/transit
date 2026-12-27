@@ -607,3 +607,181 @@ def test_parsed_schedule_edition_retained_memory_stays_compact():
     assert len(sample) == stops_per_trip
     assert sample[0] == ScheduledStopTime(1, "S1", 18120, 18120, 1, 0.0)
     assert sample[-1] == ScheduledStopTime(30, "S30", 21600, 21600, 1, 13.05)
+
+
+def test_search_index_carries_agency_only_for_multi_agency_timetables():
+    import json
+
+    from transit_ops.providers.schedule_merge import merged_schedule_archive
+
+    routes_csv = (
+        "route_id,agency_id,route_short_name,route_long_name,route_type,route_color\n"
+        "610,1,610,North Loop,3,0055AA\n"
+        "F610,2,610,Westpark,3,AA5500\n"
+        "no_id,,10,Unassigned,3,\n"
+        "unknown_id,99,11,Unknown Agency,3,\n"
+        "unnamed_id,3,12,Unnamed Agency,3,\n"
+    )
+    trips_csv = (
+        "610,s,t1,0,,,\n"
+        "F610,s,t2,0,,,\n"
+        "no_id,s,t3,0,,,\n"
+        "unknown_id,s,t4,0,,,\n"
+        "unnamed_id,s,t5,0,,,\n"
+    )
+    stop_times_csv = "".join(
+        f"{tid},1,a,08:00:00,08:00:00,,\n{tid},2,b,08:10:00,08:10:00,,\n"
+        for tid in ("t1", "t2", "t3", "t4", "t5")
+    )
+
+    two_agencies = archive(
+        routes=None,
+        trips=trips_csv,
+        stop_times=stop_times_csv,
+        extra=(
+            ("routes.txt", routes_csv),
+            (
+                "agency.txt",
+                "agency_id,agency_name,agency_url,agency_timezone\n"
+                "1,Main Transit,https://main.example,America/Toronto\n"
+                "2,Partner Transit,https://partner.example,America/Toronto\n"
+                "3,,https://unnamed.example,America/Toronto\n",
+            ),
+        ),
+    )
+    by_id = {row["id"]: row for row in context(two_agencies).search_index(DAY)["routes"]}
+    # Colliding short names ("610" vs "F610" both short "610") stay separated by route_id.
+    assert by_id["610"]["agency"] == "Main Transit"
+    assert by_id["F610"]["agency"] == "Partner Transit"
+    assert by_id["610"]["short"] == by_id["F610"]["short"] == "610"
+    for omitted in ("no_id", "unknown_id", "unnamed_id"):
+        assert "agency" not in by_id[omitted]
+
+    # Single-agency, duplicate-name, missing-column, empty, and absent agency.txt all stay
+    # byte-for-byte identical in search_index output.
+    baseline_payload = archive(
+        routes=None,
+        trips=trips_csv,
+        stop_times=stop_times_csv,
+        extra=(("routes.txt", routes_csv),),
+    )
+    baseline_bytes = json.dumps(
+        context(baseline_payload).search_index(DAY), ensure_ascii=False, separators=(",", ":")
+    )
+    for agency_body in (
+        "agency_id,agency_name\n1,Main Transit\n",
+        "agency_id,agency_name\n1,Main Transit\n2,Main Transit\n",
+        "agency_id,agency_name\n,Main Transit\n",
+        "agency_id,agency_url\n1,https://main.example\n2,https://partner.example\n",
+        "",
+    ):
+        single = archive(
+            routes=None,
+            trips=trips_csv,
+            stop_times=stop_times_csv,
+            extra=(("routes.txt", routes_csv), ("agency.txt", agency_body)),
+        )
+        encoded = json.dumps(
+            context(single).search_index(DAY), ensure_ascii=False, separators=(",", ":")
+        )
+        assert encoded == baseline_bytes
+        assert all("agency" not in row for row in context(single).search_index(DAY)["routes"])
+
+    # Merged timetables (like Waterloo's bus + LRT archives) omit agency when one company runs
+    # both, and carry each company when two companies are merged.
+    part_a = archive(
+        routes=None,
+        trips="bus1,s,tb1,0,,,\n",
+        stop_times="tb1,1,a,08:00:00,08:00:00,,\ntb1,2,b,08:10:00,08:10:00,,\n",
+        extra=(
+            ("routes.txt", "route_id,agency_id,route_short_name,route_type\nbus1,1,7,3\n"),
+            ("agency.txt", "agency_id,agency_name\n1,Grand River Transit\n"),
+        ),
+    )
+    part_b_same = archive(
+        routes=None,
+        trips="ion1,s,ti1,0,,,\n",
+        stop_times="ti1,1,a,09:00:00,09:00:00,,\nti1,2,b,09:10:00,09:10:00,,\n",
+        extra=(
+            ("routes.txt", "route_id,agency_id,route_short_name,route_type\nion1,1,301,0\n"),
+            ("agency.txt", "agency_id,agency_name\n1,Grand River Transit\n"),
+        ),
+    )
+    merged_same = context(merged_schedule_archive([part_a, part_b_same])).search_index(DAY)
+    assert all("agency" not in row for row in merged_same["routes"])
+
+    part_b_other = archive(
+        routes=None,
+        trips="partner1,s,tp1,0,,,\n",
+        stop_times="tp1,1,a,09:00:00,09:00:00,,\ntp1,2,b,09:10:00,09:10:00,,\n",
+        extra=(
+            ("routes.txt", "route_id,agency_id,route_short_name,route_type\npartner1,2,201,3\n"),
+            ("agency.txt", "agency_id,agency_name\n2,Regional Partner\n"),
+        ),
+    )
+    merged_two = {
+        row["id"]: row
+        for row in context(merged_schedule_archive([part_a, part_b_other])).search_index(DAY)[
+            "routes"
+        ]
+    }
+    assert merged_two["bus1"]["agency"] == "Grand River Transit"
+    assert merged_two["partner1"]["agency"] == "Regional Partner"
+
+
+def test_prefixed_multi_agency_schedules_preserve_agency_in_search_index():
+    # schedule_id_prefix_pattern across two booking periods
+    booking_archive = archive(
+        routes=None,
+        trips="OCT26_1,OCT26_S,OCT26_T1,0,,,\nJAN27_1,JAN27_S,JAN27_T1,0,,,\n",
+        stops="OCT26_A,A,45.5,-73.6,,\nOCT26_B,B,45.6,-73.5,,\n"
+        "JAN27_A,A,45.5,-73.6,,\nJAN27_B,B,45.6,-73.5,,\n",
+        stop_times=(
+            "OCT26_T1,1,OCT26_A,08:00:00,08:00:00,,\nOCT26_T1,2,OCT26_B,08:10:00,08:10:00,,\n"
+            "JAN27_T1,1,JAN27_A,08:00:00,08:00:00,,\nJAN27_T1,2,JAN27_B,08:10:00,08:10:00,,\n"
+        ),
+        calendar=(
+            "OCT26_S,1,1,1,1,1,1,1,20260301,20260310\n"
+            "JAN27_S,1,1,1,1,1,1,1,20260311,20260320\n"
+        ),
+        calendar_dates="",
+        extra=(
+            (
+                "routes.txt",
+                "route_id,agency_id,route_short_name,route_long_name,route_type\n"
+                "OCT26_1,A,1,Old Main,3\n"
+                "JAN27_1,B,1,Partner Main,3\n",
+            ),
+            ("agency.txt", "agency_id,agency_name\nA,Main Transit\nB,Partner Transit\n"),
+        ),
+    )
+    booking_ctx = context(
+        booking_archive,
+        dates=(date(2026, 3, 8), date(2026, 3, 15)),
+        schedule_id_prefix_pattern="^[A-Z]{3}[0-9]{2}_",
+    )
+    assert booking_ctx.search_index(date(2026, 3, 8))["routes"][0]["agency"] == "Main Transit"
+    assert booking_ctx.search_index(date(2026, 3, 15))["routes"][0]["agency"] == "Partner Transit"
+
+    # route_id_prefix_pattern
+    route_prefixed = archive(
+        routes=None,
+        trips="0126-201,s,t1,0,,,\n0126-610,s,t2,0,,,\n",
+        stop_times=(
+            "t1,1,a,08:00:00,08:00:00,,\nt1,2,b,08:10:00,08:10:00,,\n"
+            "t2,1,a,09:00:00,09:00:00,,\nt2,2,b,09:10:00,09:10:00,,\n"
+        ),
+        extra=(
+            (
+                "routes.txt",
+                "route_id,agency_id,route_short_name,route_type\n"
+                "0126-201,2,201,3\n"
+                "0126-610,1,610,3\n",
+            ),
+            ("agency.txt", "agency_id,agency_name\n1,Main Transit\n2,St. Albert Transit\n"),
+        ),
+    )
+    prefixed_ctx = context(route_prefixed, route_id_prefix_pattern="^[0-9]{4}-")
+    prefixed_by_id = {row["id"]: row for row in prefixed_ctx.search_index(DAY)["routes"]}
+    assert prefixed_by_id["201"]["agency"] == "St. Albert Transit"
+    assert prefixed_by_id["610"]["agency"] == "Main Transit"

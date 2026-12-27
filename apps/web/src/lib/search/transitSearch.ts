@@ -2,6 +2,7 @@ import { stopDisplayName, lineLabel, transitNameAliases } from '#lib/site/transi
 import type { Locale } from '#lib/i18n/copy.ts';
 import type { NameSeparators } from '#lib/schemas/providers.ts';
 import { createLineDirectory } from '#lib/site/lineDirectory.ts';
+import { lineOperatorName } from '#lib/site/format/agency.ts';
 import type { RouteIndexEntry, StopIndexEntry, Vehicle } from '#lib/schemas/index.ts';
 import { FILTER_SEARCH_PARAM_KEYS, fromSearchParams, toSearchString } from '#lib/filters/index.ts';
 import type { GeocodePrecision, GeocodeSuggestion } from '#lib/geocode/types.ts';
@@ -52,6 +53,7 @@ type SearchVehicle = Pick<Vehicle, 'id' | 'route' | 'label'>;
 export interface SearchSources {
 	readonly locale?: Locale;
 	readonly nameSeparators?: NameSeparators;
+	readonly networkOperators?: readonly (string | null | undefined)[];
 	readonly routes?: readonly RouteIndexEntry[] | null;
 	readonly patterns?: Record<string, LinePattern>;
 	readonly stops?: readonly StopIndexEntry[] | null;
@@ -133,16 +135,36 @@ function byScore(a: { score: number }, b: { score: number }): number {
 }
 
 function candidates(sources: SearchSources, query: string): Candidates {
-	const routes = scoredCandidates(
-		sources.routes ?? [],
-		query,
-		(route) => [
-			route.short || route.id,
-			route.long,
-			...transitNameAliases(route.long, sources.nameSeparators),
-		],
-		(route) => route.id,
-	).sort(byScore);
+	const networkOperators = sources.networkOperators ?? [];
+	const routes = (sources.routes ?? [])
+		.map((route) => {
+			const nameScore = tokenMatchScore(
+				[
+					route.short || route.id,
+					route.long,
+					...transitNameAliases(route.long, sources.nameSeparators),
+				],
+				query,
+			);
+			const company = lineOperatorName(route.agency, networkOperators);
+			const companyScore = company
+				? tokenMatchScore(
+						[company, `${route.short || route.id} ${company} ${route.long ?? ''}`],
+						query,
+					)
+				: null;
+			// A company name can match many lines, so it never claims exact-match rank 0.
+			const adjustedCompany = companyScore == null ? null : Math.max(1, companyScore);
+			const score =
+				nameScore != null && adjustedCompany != null
+					? Math.min(nameScore, adjustedCompany)
+					: (nameScore ??
+						adjustedCompany ??
+						(foldSearchText(route.id) === query ? INTERNAL_ID_SCORE : null));
+			return { value: route, score };
+		})
+		.filter((match): match is Candidate<RouteIndexEntry> => match.score != null)
+		.sort(byScore);
 	const stopMatches = scoredCandidates(
 		sources.stops ?? [],
 		query,
@@ -188,6 +210,7 @@ export function searchTransit(request: ListSearchRequest, sources: SearchSources
 		locale: sources.locale,
 		nameSeparators: sources.nameSeparators,
 		patterns: sources.patterns,
+		networkOperators: sources.networkOperators,
 	});
 	const lines: SearchGroup = {
 		kind: 'route',
@@ -201,7 +224,7 @@ export function searchTransit(request: ListSearchRequest, sources: SearchSources
 				code: line.number,
 				name: line.name,
 				mode: value.type === 3 ? null : routeModeKey(value.type),
-				detail: directory.subtitle(value.id),
+				detail: directory.detail(value.id),
 			};
 		}),
 	};

@@ -354,7 +354,12 @@
 			>
 		</div>
 	{:else if section === 'delivery'}
-		{@const finding = deliveryFinding(answer, locale, agencyName(operator, provider))}
+		{@const lineCompany = display.directory.operator(line)}
+		{@const finding = deliveryFinding(
+			answer,
+			locale,
+			lineCompany ? agencyName(lineCompany) : agencyName(operator, provider),
+		)}
 		{@const measuredRows = answer.cells.some((cell) => cell.state === 'measured')}
 		{@const thin =
 			answer.cells.some((cell) => cell.state === 'too_few_to_judge') &&

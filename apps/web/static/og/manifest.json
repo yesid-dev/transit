@@ -13,6 +13,7 @@
           "city_of": "de Barrie"
         }
       },
+      "name": "Barrie Transit",
       "feed_languages": [
         "en"
       ]
@@ -30,6 +31,7 @@
           "city_of": "de Brampton"
         }
       },
+      "name": "Brampton Transit",
       "feed_languages": [
         "en"
       ]
@@ -47,6 +49,7 @@
           "city_of": "de Burlington"
         }
       },
+      "name": "Burlington Transit",
       "feed_languages": [
         "en"
       ]
@@ -64,6 +67,7 @@
           "city_of": "de Calgary"
         }
       },
+      "name": "Calgary Transit",
       "feed_languages": [
         "en"
       ]
@@ -81,6 +85,7 @@
           "city_of": "de la vallée de Comox"
         }
       },
+      "name": "BC Transit (Comox Valley)",
       "feed_languages": [
         "en"
       ]
@@ -98,6 +103,7 @@
           "city_of": "de Cornwall"
         }
       },
+      "name": "Cornwall Transit",
       "feed_languages": [
         "en"
       ]
@@ -115,6 +121,7 @@
           "city_of": "de la Région de Durham"
         }
       },
+      "name": "Durham Region Transit",
       "feed_languages": [
         "en"
       ]
@@ -132,6 +139,7 @@
           "city_of": "d’Edmonton"
         }
       },
+      "name": "Edmonton Transit Service",
       "feed_languages": [
         "en"
       ]
@@ -149,6 +157,7 @@
           "city_of": "du Grand Montréal"
         }
       },
+      "name": "exo (Réseau de transport métropolitain)",
       "feed_languages": [
         "fr"
       ]
@@ -166,6 +175,7 @@
           "city_of": "de Chambly-Richelieu-Carignan"
         }
       },
+      "name": "exo - Chambly-Richelieu-Carignan",
       "feed_languages": [
         "fr"
       ]
@@ -183,6 +193,7 @@
           "city_of": "des Laurentides"
         }
       },
+      "name": "exo - Laurentides",
       "feed_languages": [
         "fr"
       ]
@@ -200,6 +211,7 @@
           "city_of": "de La Presqu’île"
         }
       },
+      "name": "exo - La Presqu'île",
       "feed_languages": [
         "fr"
       ]
@@ -217,6 +229,7 @@
           "city_of": "du Sud-Ouest"
         }
       },
+      "name": "exo - Sud-Ouest",
       "feed_languages": [
         "fr"
       ]
@@ -234,6 +247,7 @@
           "city_of": "de Sorel-Varennes"
         }
       },
+      "name": "exo - Sorel-Varennes",
       "feed_languages": [
         "fr"
       ]
@@ -251,6 +265,7 @@
           "city_of": "de la Vallée-du-Richelieu"
         }
       },
+      "name": "exo - Vallée-du-Richelieu",
       "feed_languages": [
         "fr"
       ]
@@ -268,6 +283,7 @@
           "city_of": "du Richelain et de Roussillon"
         }
       },
+      "name": "exo - Le Richelain et Roussillon",
       "feed_languages": [
         "fr"
       ]
@@ -285,6 +301,7 @@
           "city_of": "de L’Assomption"
         }
       },
+      "name": "exo - L'Assomption",
       "feed_languages": [
         "fr"
       ]
@@ -302,6 +319,7 @@
           "city_of": "de Terrebonne-Mascouche"
         }
       },
+      "name": "exo - Terrebonne-Mascouche",
       "feed_languages": [
         "fr"
       ]
@@ -319,6 +337,7 @@
           "city_of": "de Sainte-Julie"
         }
       },
+      "name": "exo - Sainte-Julie",
       "feed_languages": [
         "fr"
       ]
@@ -336,6 +355,7 @@
           "city_of": "de la vallée du Fraser centrale"
         }
       },
+      "name": "BC Transit (Central Fraser Valley)",
       "feed_languages": [
         "en"
       ]
@@ -353,6 +373,7 @@
           "city_of": "du Grand Toronto"
         }
       },
+      "name": "GO Transit",
       "feed_languages": [
         "en"
       ]
@@ -370,6 +391,7 @@
           "city_of": "de la Région de Waterloo"
         }
       },
+      "name": "Grand River Transit",
       "feed_languages": [
         "en"
       ]
@@ -387,6 +409,7 @@
           "city_of": "de Guelph"
         }
       },
+      "name": "Guelph Transit",
       "feed_languages": [
         "en"
       ]
@@ -404,6 +427,7 @@
           "city_of": "d’Halifax"
         }
       },
+      "name": "Halifax Transit",
       "feed_languages": [
         "en"
       ]
@@ -421,6 +445,7 @@
           "city_of": "de Hamilton"
         }
       },
+      "name": "Hamilton Street Railway (HSR)",
       "feed_languages": [
         "en"
       ]
@@ -438,6 +463,7 @@
           "city_of": "de Kamloops"
         }
       },
+      "name": "BC Transit (Kamloops)",
       "feed_languages": [
         "en"
       ]
@@ -455,6 +481,7 @@
           "city_of": "de Kelowna"
         }
       },
+      "name": "BC Transit (Kelowna Regional)",
       "feed_languages": [
         "en"
       ]
@@ -472,6 +499,7 @@
           "city_of": "de Kingston"
         }
       },
+      "name": "Kingston Transit",
       "feed_languages": [
         "en"
       ]
@@ -489,6 +517,7 @@
           "city_of": "de London"
         }
       },
+      "name": "London Transit Commission",
       "feed_languages": [
         "en"
       ]
@@ -506,6 +535,7 @@
           "city_of": "de Mississauga"
         }
       },
+      "name": "MiWay (City of Mississauga)",
       "feed_languages": [
         "en"
       ]
@@ -523,6 +553,7 @@
           "city_of": "de Mont-Tremblant"
         }
       },
+      "name": "Transport en commun de Mont-Tremblant",
       "feed_languages": [
         "fr"
       ]
@@ -540,6 +571,7 @@
           "city_of": "de Nanaimo"
         }
       },
+      "name": "BC Transit (Regional District of Nanaimo)",
       "feed_languages": [
         "en"
       ]
@@ -557,6 +589,7 @@
           "city_of": "d’Ottawa"
         }
       },
+      "name": "OC Transpo",
       "feed_languages": [
         "en",
         "fr"
@@ -575,6 +608,7 @@
           "city_of": "de Prince George"
         }
       },
+      "name": "BC Transit (Prince George)",
       "feed_languages": [
         "en"
       ]
@@ -592,6 +626,7 @@
           "city_of": "de la vallée de la Bow"
         }
       },
+      "name": "Roam Transit (Bow Valley)",
       "feed_languages": [
         "en"
       ]
@@ -609,6 +644,7 @@
           "city_of": "de Longueuil"
         }
       },
+      "name": "Réseau de transport de Longueuil",
       "feed_languages": [
         "fr"
       ]
@@ -626,6 +662,7 @@
           "city_of": "de Saskatoon"
         }
       },
+      "name": "Saskatoon Transit",
       "feed_languages": [
         "en"
       ]
@@ -643,6 +680,7 @@
           "city_of": "de Squamish"
         }
       },
+      "name": "BC Transit (Squamish)",
       "feed_languages": [
         "en"
       ]
@@ -660,6 +698,7 @@
           "city_of": "de Laval"
         }
       },
+      "name": "Société de transport de Laval",
       "feed_languages": [
         "fr",
         "en"
@@ -678,6 +717,7 @@
           "city_of": "de Montréal"
         }
       },
+      "name": "Société de transport de Montréal",
       "feed_languages": [
         "fr",
         "en"
@@ -696,6 +736,7 @@
           "city_of": "de Gatineau"
         }
       },
+      "name": "Société de transport de l'Outaouais",
       "feed_languages": [
         "fr",
         "en"
@@ -714,6 +755,7 @@
           "city_of": "de Sherbrooke"
         }
       },
+      "name": "Société de transport de Sherbrooke",
       "feed_languages": [
         "fr"
       ]
@@ -731,6 +773,7 @@
           "city_of": "de Thunder Bay"
         }
       },
+      "name": "Thunder Bay Transit",
       "feed_languages": [
         "en"
       ]
@@ -748,6 +791,7 @@
           "city_of": "du Grand Vancouver"
         }
       },
+      "name": "TransLink",
       "feed_languages": [
         "en"
       ]
@@ -765,6 +809,7 @@
           "city_of": "de Toronto"
         }
       },
+      "name": "Toronto Transit Commission",
       "feed_languages": [
         "en"
       ]
@@ -782,6 +827,7 @@
           "city_of": "de Toronto"
         }
       },
+      "name": "UP Express",
       "feed_languages": [
         "en"
       ]
@@ -799,6 +845,7 @@
           "city_of": "de Victoria"
         }
       },
+      "name": "BC Transit (Victoria Regional)",
       "feed_languages": [
         "en"
       ]
@@ -816,6 +863,7 @@
           "city_of": "de Whistler"
         }
       },
+      "name": "BC Transit (Whistler)",
       "feed_languages": [
         "en"
       ]

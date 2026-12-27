@@ -69,10 +69,11 @@
 	);
 	const lineAnswer = $derived(data.sections.find(({ section }) => section === 'lines')?.answer);
 	const recordHref = $derived(frameHref(pinned, { mode: 'record', period: data.period }));
+	const lineOperator = (line: string) => display.directory.operator(line) ?? operator;
 	function mostlyOnLine(line: string) {
 		const { number, name } = display.lineName(line);
 		const label = [number ?? line, name && name !== number ? name : null].filter(Boolean).join(' ');
-		return [operator, t(`mostly on line ${label}`, `surtout sur la ligne ${label}`)]
+		return [lineOperator(line), t(`mostly on line ${label}`, `surtout sur la ligne ${label}`)]
 			.filter(Boolean)
 			.join(', ');
 	}
@@ -119,7 +120,7 @@
 	{@render heading(
 		line
 			? [
-					operator,
+					lineOperator(line),
 					t(`on line ${display.line(line)} now`, `sur la ligne ${display.line(line)} en ce moment`),
 				]
 					.filter(Boolean)

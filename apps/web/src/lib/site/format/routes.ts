@@ -181,6 +181,7 @@ export function lineSubtitle(
 	ends: readonly string[] | undefined,
 	locale: Locale,
 	rule?: NameSeparators,
+	company?: string | null,
 ) {
 	const modes: Record<number, [string, string]> = {
 		0: ['Light rail', 'Train léger'],
@@ -190,7 +191,11 @@ export function lineSubtitle(
 	};
 	const mode = type == null ? undefined : modes[type]?.[locale === 'fr' ? 1 : 0];
 	const stops = [...new Set((ends ?? []).map((name) => terminusPlace(name, locale, rule)))];
-	return [mode, routeBetween(stops, locale, mode != null)].filter(Boolean).join(' · ') || undefined;
+	const lead = company?.trim() || undefined;
+	return (
+		[lead, mode, routeBetween(stops, locale, Boolean(lead || mode))].filter(Boolean).join(' · ') ||
+		undefined
+	);
 }
 
 /**

@@ -54,6 +54,7 @@
 	const all = $derived(
 		lineRecordRows(routes, provider, null, null, locale).map((row) => {
 			const { number, name, label } = display.lineName(row.id);
+			const agency = display.directory.operator(row.id);
 			return {
 				id: row.id,
 				href: frameLink(routeFor({ kind: 'line', id: row.id }), {
@@ -68,8 +69,9 @@
 					: name
 						? undefined
 						: { code: row.id, scheduleOnly: row.noLive },
+				agency,
 				detail:
-					[display.directory.subtitle(row.id), row.noLive && recordState('no_live_data')[locale]]
+					[display.directory.detail(row.id), row.noLive && recordState('no_live_data')[locale]]
 						.filter(Boolean)
 						.join(' · ') || undefined,
 			};
@@ -80,7 +82,10 @@
 	let typing = $state(false);
 	const shown = $derived(
 		all.filter((row) =>
-			lineMatches({ number: row.plate?.code ?? '', label: row.label }, appliedQuery),
+			lineMatches(
+				{ number: row.plate?.code ?? '', label: row.label, agency: row.agency },
+				appliedQuery,
+			),
 		),
 	);
 	const countLabels = $derived(
