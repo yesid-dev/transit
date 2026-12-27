@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -145,43 +146,67 @@ def test_stop_call_index_fails_closed_on_seq_fallback_when_timetable_has_gaps():
     )
 
 
+def _numbered_index(timetable):
+    calls = [(int(seq), stop) for seq, stop in (call.split(":") for call in timetable.split())]
+    return StopCallIndex.from_calls(calls, lambda c: c[0], lambda c: c[1])
+
+
 @pytest.mark.parametrize(
     ("timetable", "pairs", "expected"),
     [
         # ION light rail: the timetable counts from 0, its trip updates from 1.
-        ("0:a 1:b 2:c", [(1, "a"), (2, "b"), (3, "c")], True),
-        ("0:a 1:b 2:c", [(3, "c")], True),
-        # Both count from 0, as at Rouyn-Noranda: one exact pair settles it.
-        ("0:a 1:b 2:c", [(0, "a"), (1, "b")], False),
-        ("0:a 1:b 2:c", [(2, "b"), (2, "c")], False),
-        # A loop serves "a" twice: its last stop is exact, not the first one shifted.
-        ("0:a 1:b 2:c 3:a", [(3, "a")], False),
-        ("0:a 1:b 2:c 3:a", [(1, "a"), (4, "a")], True),
-        # The same stop twice in a row can be read both ways, so nothing moves.
-        ("0:a 1:a 2:b", [(1, "a"), (2, "a")], False),
+        ("0:a 1:b 2:c", [(1, "a"), (2, "b"), (3, "c")], "from_one"),
+        ("0:a 1:b 2:c", [(3, "c")], "from_one"),
+        ("0:a 1:b 2:c 3:a", [(1, "a"), (4, "a")], "from_one"),
+        # Both count from 0, as at Rouyn-Noranda.
+        ("0:a 1:b 2:c", [(0, "a"), (1, "b")], "timetable"),
+        ("0:a 1:b 2:c 3:a", [(3, "a")], "timetable"),
+        # A stop added before the first one: stop 0 is a detour stop, has no name, or its
+        # sequence is left out as the field's default. A count from 1 never says 0.
+        ("0:a 1:b 2:c", [(0, "detour"), (1, "a"), (2, "b")], "timetable"),
+        ("0:a 1:b 2:c", [(0, None), (1, "a"), (2, "b")], "timetable"),
+        ("0:a 1:b 2:c", [(None, "detour"), (1, "a"), (2, "b")], "timetable"),
+        # A detour stop at sequence 1, with stop 0 dropped.
+        ("0:a 1:b 2:c", [(1, "detour"), (2, "c")], "timetable"),
+        ("0:a 1:b 2:c", [(1, "a"), (2, "c")], "unclear"),
+        ("0:a 1:b 2:c", [(1, "detour"), (2, "b"), (3, "c")], "unclear"),
+        # Odd sequences with one accidental hit.
+        ("0:a 1:b 2:c", [(7, "c"), (1, "a"), (9, "b")], "unclear"),
+        # The same stop twice in a row can be read both ways.
+        ("0:a 1:a 2:b", [(1, "a"), (2, "a")], "unclear"),
         # A stop added during the trip, as at Halifax and Guelph, is not a numbering.
-        ("1:a 2:b 3:c", [(3, "b"), (4, "c")], False),
+        ("1:a 2:b 3:c", [(3, "b"), (4, "c")], "timetable"),
         # Gapped timetables, as at exo and Longueuil.
-        ("10:a 20:b 30:c", [(11, "a"), (21, "b")], False),
-        ("0:a 5:b 6:c", [(1, "a"), (6, "b")], False),
+        ("10:a 20:b 30:c", [(11, "a"), (21, "b")], "timetable"),
+        ("0:a 5:b 6:c", [(1, "a"), (6, "b")], "timetable"),
         # No pair tells.
-        ("0:a 1:b 2:c", [(1, None), (None, "b"), (1, "elsewhere"), (9, "b")], None),
+        ("0:a 1:b 2:c", [(1, None), (1, "elsewhere"), (9, "b")], None),
         ("0:a 1:b 2:c", [], None),
     ],
 )
-def test_feed_counting_from_one_is_told_from_its_own_pairs(timetable, pairs, expected):
-    calls = [(int(seq), stop) for seq, stop in (call.split(":") for call in timetable.split())]
-    index = StopCallIndex.from_calls(calls, lambda c: c[0], lambda c: c[1])
-    assert index.feed_counts_from_one(pairs) is expected
+def test_feed_numbering_is_told_from_the_pairs_of_one_update(timetable, pairs, expected):
+    assert _numbered_index(timetable).numbering(pairs) == expected
 
 
-def test_sequence_from_one_leaves_exact_pairs_alone():
-    index = StopCallIndex.from_calls([(0, "a"), (1, "b")], lambda c: c[0], lambda c: c[1])
-    assert index.sequence_from_one(1, None) == 0
-    assert index.sequence_from_one(1, "a") == 0
-    assert index.sequence_from_one(1, "b") == 1
-    assert index.sequence_from_one(0, None) == 0
-    assert index.sequence_from_one(None, "a") is None
+@pytest.mark.parametrize(
+    ("numbering", "sequence", "stop_id", "expected"),
+    [
+        ("from_one", 1, None, (0, "a")),
+        ("from_one", 1, "a", (0, "a")),
+        ("from_one", 3, None, (2, "c")),
+        ("from_one", 0, None, None),
+        ("from_one", 4, None, None),
+        # A pair that names a call exactly stands.
+        ("from_one", 1, "b", (1, "b")),
+        ("unclear", 1, "b", (1, "b")),
+        ("unclear", 1, None, None),
+        ("unclear", 1, "detour", None),
+        ("unclear", None, "b", (1, "b")),
+    ],
+)
+def test_calls_are_resolved_in_the_numbering_of_the_feed(numbering, sequence, stop_id, expected):
+    index = replace(_numbered_index("0:a 1:b 2:c"), feed_numbering=numbering)
+    assert index.resolve(sequence, stop_id)[0] == expected
 
 
 def test_decode_vehicle_positions_applies_live_and_record_policies():

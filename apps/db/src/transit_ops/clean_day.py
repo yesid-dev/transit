@@ -3,7 +3,7 @@
 from bisect import bisect_left, bisect_right
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from functools import cache
 from math import cos, inf, radians
@@ -59,6 +59,7 @@ from transit_ops.realtime_decode import (
     RecordVehicle,
     StopCallIndex,
     StopMatchKind,
+    StopNumbering,
     decode_stop_forecast,
     decode_stop_sample,
     decode_trip_direction,
@@ -159,9 +160,9 @@ class Trip:
     end: int | None = None
     added: bool = False
     stop_index: StopCallIndex[tuple[int, Stop]] | None = None
-    # Whether the feed counts from 1 the stops this timetable counts from 0. None until a
-    # trip update tells; one exact pair settles it as False.
-    feed_counts_from_one: bool | None = None
+    # How the feed numbers the stops. None on a timetable numbered 0, 1, 2, ... until a
+    # trip update tells.
+    numbering: StopNumbering | None = "timetable"
     first_capture: datetime | None = None
     last_capture: datetime | None = None
     # Source publication time and relationship from the latest trip update.
@@ -193,9 +194,11 @@ class Trip:
             if stop is not None and (sid is None or stop.stop_id == sid):
                 return (sequence, stop), ("exact" if sid is not None else "single_field")
             return None, "no_schedule"
-        if self.feed_counts_from_one:
-            sequence = self._index().sequence_from_one(sequence, sid)
-        if sequence is not None and (stop := self.stops.get(sequence)) is not None:
+        if (
+            self.numbering != "from_one"
+            and sequence is not None
+            and (stop := self.stops.get(sequence)) is not None
+        ):
             if sid is None:
                 return (sequence, stop), "single_field"
             if sid == stop.stop_id:
@@ -212,16 +215,27 @@ class Trip:
         return self.stop_index
 
     def learn_numbering(self, items: Iterable[TripUpdate.StopTimeUpdate]) -> None:
-        """Learn from one trip update whether the feed numbers this trip's stops from 1."""
-        # Most timetables have no stop 0, so most trips never build an index here.
-        if self.added or self.feed_counts_from_one is False or 0 not in self.stops:
+        """Learn from one trip update how the feed numbers this trip's stops.
+
+        The timetable's numbers and an unclear numbering are final. An update that
+        contradicts a count from 1 makes it unclear: the trip loses its later stops rather
+        than read them wrong.
+        """
+        if self.numbering in ("timetable", "unclear"):
             return
-        learned = self._index().feed_counts_from_one(
+        index = self._index()
+        learned = index.numbering(
             (item.stop_sequence if item.HasField("stop_sequence") else None, item.stop_id)
             for item in items
         )
-        if learned is not None:
-            self.feed_counts_from_one = learned
+        if learned is None or learned == self.numbering:
+            return
+        counted_from_one = "from_one" in (self.numbering, learned)
+        self.numbering = learned if self.numbering is None else "unclear"
+        # A trip unclear from its first update may count like the timetable, so the stops
+        # its feed names are matched as on any trip.
+        if counted_from_one:
+            self.stop_index = replace(index, feed_numbering=self.numbering)
 
     def locate(self, sequence: int | None, stop_id: str | None) -> tuple[int, Stop] | None:
         return self.locate_detailed(sequence, stop_id)[0]
@@ -398,11 +412,13 @@ def _scheduled(schedule: ArchiveScheduleContext, day: date, trip_id: str, anchor
                 scheduled_stop.wheelchair_boarding if scheduled_stop is not None else None
             ),
         )
+    counts_from_zero = bool(stops) and (min(stops), max(stops)) == (0, len(stops) - 1)
     return Trip(
         trip.route_id,
         valid_direction_id(trip.direction_id),
         anchor + trip.first_departure_s,
         stops,
+        numbering=None if counts_from_zero else "timetable",
         end=anchor + trip.last_arrival_s,
         wheelchair_accessible=trip.wheelchair_accessible,
         block_id=trip.block_id,
@@ -555,6 +571,10 @@ def _vehicle(
                 )
         else:
             stop.observe(Reading(stamp, vehicle, "vehicle_stopped", "arrival"))
+    # Until the feed's numbering is clear, a sequence without a stop counts only where the
+    # vehicle stands at the stop it names.
+    if not near and not gps_only and not position.stop_id and trip.numbering in (None, "unclear"):
+        return
     # Retain only the first passage of a sequence per vehicle and ignore regressions.
     if seq <= old_seq or stamp < old_stamp or (gps_only and stamp == old_stamp):
         return
@@ -614,7 +634,7 @@ def _update(trip: Trip, update: RecordTripUpdate, stamp: int, captured: datetime
         passed = max((seq for seq, _ in trip.progress.values()), default=-1)
     trip.learn_numbering(raw.stop_time_update)
     trip_stops = trip.stops
-    timetable_numbers = not trip.added and not trip.feed_counts_from_one
+    timetable_numbers = not trip.added and trip.numbering != "from_one"
     for item in raw.stop_time_update:
         seq = item.stop_sequence
         sid = item.stop_id
@@ -1428,7 +1448,7 @@ def _sample_predictions(
             ):
                 continue
             trip_stops = trip.stops
-            timetable_numbers = not trip.added and not trip.feed_counts_from_one
+            timetable_numbers = not trip.added and trip.numbering != "from_one"
             for item in update.raw.stop_time_update:
                 seq = item.stop_sequence
                 sid = item.stop_id

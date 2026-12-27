@@ -304,8 +304,6 @@ def reconcile_delays(
         for day, day_calls in calls.items()
     }
     matched: dict[Identity, _MatchedReport] = {}
-    # Trips whose feed counts from 1 the stops that the timetable counts from 0.
-    from_one: dict[Identity, StopCallIndex[Stop]] = {}
     projected: list[LiveTripUpdate] = []
     for row, key in zip(updates or (), identities, strict=True):
         usable: tuple[LiveStopUpdate, ...] = ()
@@ -329,16 +327,11 @@ def reconcile_delays(
             first_call = min(calls[day][trip], default=None)
             origin = None if first_call is None else first_call[1]
             call_index = call_indices[day][trip]
-            if call_index.feed_counts_from_one(
-                (stop.sequence, stop.stop_id) for stop in raw_stops
-            ):
-                from_one[key] = call_index
-                raw_stops = tuple(
-                    replace(
-                        stop, sequence=call_index.sequence_from_one(stop.sequence, stop.stop_id)
-                    )
-                    for stop in raw_stops
-                )
+            numbering = call_index.numbering((stop.sequence, stop.stop_id) for stop in raw_stops)
+            if numbering in ("from_one", "unclear"):
+                # The trip's vehicle is read with the same numbers below.
+                call_index = replace(call_index, feed_numbering=numbering)
+                call_indices[day][trip] = call_index
             delay_is_eligible = bool(update_window) and row.relationship == 0
             stops, usable = _with_scheduled_calls(
                 raw_stops,
@@ -378,11 +371,6 @@ def reconcile_delays(
     positions: list[LiveVehiclePosition] = []
     for vehicle, (key, ambiguous) in zip(vehicles or (), vehicle_keys, strict=True):
         if key is not None:
-            if (index := from_one.get(key)) is not None:
-                vehicle = replace(
-                    vehicle,
-                    stop_sequence=index.sequence_from_one(vehicle.stop_sequence, vehicle.stop_id),
-                )
             vehicle = _with_trip_schedule(
                 vehicle, days[key[0]].trips[key[1]], call_indices.get(key[0], {}).get(key[1])
             )

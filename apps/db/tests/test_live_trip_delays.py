@@ -586,6 +586,59 @@ def test_vehicle_giving_only_a_sequence_names_the_stop_its_feed_means(
         ]
 
 
+def test_only_scheduled_calls_take_the_timetable_numbers(tmp_path):
+    # The feed counts from 1. What names no scheduled call keeps the feed's own number.
+    days = _numbered_from(0, tmp_path)
+    update = report(
+        call(sequence=2, stop="stop", arrival=EXPECTED + 25),
+        call(sequence=9, stop=None, arrival=EXPECTED + 400),
+    )
+    vehicles, trips = reconcile_delays(
+        [position(sequence=2, stop=None), position(sequence=9, stop=None)],
+        [update],
+        days,
+        ZONE,
+        NOW,
+        update_window=90,
+    )
+    assert [(v.stop_sequence, v.stop_id, v.delay) for v in vehicles] == [
+        (1, "stop", 25),
+        (9, None, None),
+    ]
+    assert [(s.sequence, s.stop_id, s.scheduled_arrival) for s in trips[0].stops] == [
+        (1, "stop", EXPECTED),
+        (9, None, None),
+    ]
+
+
+def test_unclear_numbering_names_no_stop_for_a_vehicle_that_gives_only_a_sequence(tmp_path):
+    # A detour stop on a trip counted from 1: its sequence is the next stop's in the
+    # timetable, so neither the vehicle nor the detour is matched by number.
+    coverage = Counter()
+    vehicles, trips = reconcile_delays(
+        [position(sequence=2, stop=None)],
+        [
+            report(
+                call(sequence=1, stop="previous", arrival=EXPECTED - 40),
+                call(sequence=2, stop="detour", arrival=EXPECTED + 25),
+                call(sequence=3, stop="next", arrival=EXPECTED + 145),
+            )
+        ],
+        _numbered_from(0, tmp_path),
+        ZONE,
+        NOW,
+        update_window=90,
+        coverage=coverage,
+    )
+    assert (vehicles[0].stop_sequence, vehicles[0].stop_id, vehicles[0].delay) == (2, None, None)
+    assert coverage == {"ambiguous": 1}
+    assert [(s.sequence, s.stop_id, s.scheduled_arrival) for s in trips[0].stops] == [
+        (1, "previous", None),
+        (2, "detour", None),
+        (3, "next", None),
+    ]
+
+
 def test_stop_fields_naming_different_calls_fail_closed(tmp_path):
     coverage = Counter()
     [vehicle], _ = reconcile_delays(

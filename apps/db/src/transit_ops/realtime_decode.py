@@ -28,6 +28,7 @@ type StopMatchKind = Literal[
     "exact", "single_field", "fallback_seq", "fallback_stop_id", "ambiguous", "no_schedule"
 ]
 type StopEventKind = Literal["arrival", "departure"]
+type StopNumbering = Literal["timetable", "from_one", "unclear"]
 
 
 def plausible_source_second(stamp: int, captured_second: int) -> bool:
@@ -89,11 +90,15 @@ class StopCallIndex[T]:
     that names one scheduled call by one field and zero calls by the other resolves to that
     call. When both fields name different calls of the same trip, resolution fails closed
     as ``ambiguous``.
+
+    ``feed_numbering`` says how the feed numbers these calls. Counted "from_one", a sequence
+    is read one lower. When it is "unclear", a sequence counts only beside its own stop.
     """
 
     _by_sequence: Mapping[int, tuple[str, T]]
     _by_stop_id: Mapping[str, T | None]
     has_sequence_gaps: bool = False
+    feed_numbering: StopNumbering = "timetable"
 
     @classmethod
     def from_calls(
@@ -114,37 +119,35 @@ class StopCallIndex[T]:
         )
         return cls(by_sequence, by_stop_id, has_gaps)
 
-    def feed_counts_from_one(
+    def numbering(
         self, references: Iterable[tuple[int | None, str | None]]
-    ) -> bool | None:
-        """Whether a feed counts from 1 the calls that this timetable counts from 0.
+    ) -> StopNumbering | None:
+        """How one trip update's ``(stop_sequence, stop_id)`` pairs number these calls.
 
-        ``references`` are one trip update's ``(stop_sequence, stop_id)`` pairs. True when
-        a stop comes with the sequence after its own and no pair names a call exactly,
-        False on an exact pair, None when no pair tells. Only a timetable numbered
-        0, 1, 2, ... qualifies: elsewhere the same offset means a stop added or removed
-        during the trip, and the sequences before that stop are right.
+        On a timetable numbered 0, 1, 2, ... a feed counts "from_one" when every stop comes
+        with the sequence after its own. A sequence that is 0, or left out as the field's
+        default, or a stop at its own sequence, means the "timetable" numbers. Stops one
+        ahead beside any other stop leave it "unclear", and None means no pair tells. On
+        any other timetable the same offset means a stop added or removed during the trip,
+        so its numbers always stand.
         """
         if self.has_sequence_gaps or 0 not in self._by_sequence:
-            return False
-        ahead = None
+            return "timetable"
+        ahead = own = other = False
         for sequence, stop_id in references:
-            if sequence is None or not stop_id:
+            if not sequence:
+                return "timetable"
+            if not stop_id:
                 continue
             if self._stop_at(sequence) == stop_id:
-                return False
-            if self._stop_at(sequence - 1) == stop_id:
+                own = True
+            elif self._stop_at(sequence - 1) == stop_id:
                 ahead = True
-        return ahead
-
-    def sequence_from_one(self, sequence: int | None, stop_id: str | None) -> int | None:
-        """A sequence of a feed that counts from 1, in this timetable's numbering.
-
-        A pair that already names a call exactly stands.
-        """
-        if not sequence or (stop_id and self._stop_at(sequence) == stop_id):
-            return sequence
-        return sequence - 1
+            else:
+                other = True
+        if ahead:
+            return "unclear" if own or other else "from_one"
+        return "timetable" if own else None
 
     def _stop_at(self, sequence: int) -> str | None:
         entry = self._by_sequence.get(sequence)
@@ -159,6 +162,15 @@ class StopCallIndex[T]:
     ) -> tuple[T | None, StopMatchKind]:
         """Resolve one realtime stop reference and classify how it matched."""
         sid = stop_id or None
+        if (
+            sequence is not None
+            and self.feed_numbering != "timetable"
+            and (sid is None or self._stop_at(sequence) != sid)
+        ):
+            if self.feed_numbering == "from_one":
+                sequence -= 1
+            elif sid not in self._by_stop_id:
+                return None, "ambiguous"
         if sequence is not None and sid is not None:
             seq_entry = self._by_sequence.get(sequence)
             if seq_entry is not None and seq_entry[0] == sid:
