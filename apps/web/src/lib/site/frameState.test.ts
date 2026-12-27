@@ -132,6 +132,35 @@ describe('app frame URL state', () => {
 		expect(periodError({ from, to }, today)).toBe(error);
 	});
 
+	it.each([
+		// The link starts before the city's record: the days both share.
+		['2026-11-02', '2026-11-20', { from: '2026-11-10', to: '2026-11-20', preset: null }],
+		['2025-01-01', '2026-11-10', { from: '2026-11-10', to: '2026-11-10', preset: null }],
+		// Nothing shared, a reversed link and an impossible date keep the usual period.
+		['2026-11-01', '2026-11-09', { from: '2026-11-15', to: '2026-11-21', preset: '7-days' }],
+		['2026-11-20', '2026-11-02', { from: '2026-11-15', to: '2026-11-21', preset: '7-days' }],
+		['2026-11-02', '2026-11-31', { from: '2026-11-15', to: '2026-11-21', preset: '7-days' }],
+	])('reads a link from %s to %s in a city whose record starts 10 November', (from, to, period) => {
+		const params = url(`/lines/24?recordFrom=${from}&recordTo=${to}`).searchParams;
+		expect(parseFrameState(params, { ...clock(today), recordStart: '2026-11-10' }).period).toEqual(
+			period,
+		);
+	});
+
+	it('drops a preset that the shortened dates no longer are', () => {
+		const newer = { ...clock(today), recordStart: '2026-11-10' };
+		const read = (query: string) => parseFrameState(url(query).searchParams, newer).period;
+		expect(read('/?period=28-days&recordFrom=2026-10-25&recordTo=2026-11-21')).toEqual({
+			from: '2026-11-10',
+			to: '2026-11-21',
+			preset: '12-months',
+		});
+		expect(read('/?period=12-months&recordFrom=2026-10-13&recordTo=2026-11-21')?.preset).toBe(
+			'12-months',
+		);
+		expect(read('/?period=28-days&recordFrom=2026-10-24&recordTo=2026-11-20')?.preset).toBeNull();
+	});
+
 	it('ignores malformed state and preserves independently valid mode', () => {
 		const params = url('/?frameMode=live&period=garbage&recordFrom=2026-10-01').searchParams;
 		expect(parseFrameState(params, clock(today))).toEqual({

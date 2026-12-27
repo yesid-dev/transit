@@ -89,6 +89,19 @@ describe('frame control state', () => {
 		expect(recordStartNotice(before.beforeRecord, locale)).toBe(text);
 	});
 
+	it.each([
+		['en', 'The record starts 10 November 2026. Showing 10 to 20 Nov 2026.'],
+		['fr', 'Le bilan commence le 10 novembre 2026. Dates affichées\u00a0: du 10 au 20 nov. 2026.'],
+	] as const)('names in %s the days it shows when a link starts too early', (locale, text) => {
+		const url = new URL(
+			'/lines/24?recordFrom=2026-11-02&recordTo=2026-11-20',
+			'https://transit.test',
+		);
+		const early = frameControlsState(url, { ...clock(), recordStart: '2026-11-10' });
+		expect(early.period).toEqual({ from: '2026-11-10', to: '2026-11-20', preset: null });
+		expect(recordStartNotice(early.beforeRecord, locale)).toBe(text);
+	});
+
 	it('names the city’s own first day and stays quiet otherwise', () => {
 		const url = new URL('/stops?recordFrom=2026-10-20&recordTo=2026-10-26', 'https://transit.test');
 		const city = frameControlsState(url, { ...clock(), recordStart: '2026-11-01' });
