@@ -270,7 +270,42 @@ test("an open-data file that is away is never kept as gone", async (t) => {
   assert.deepEqual(await read("0-3"), [206, "new-", '"new"', "bytes 0-3/16", "miss"]);
 });
 
-test("an open-data request is admitted once, before its first read from storage", async (t) => {
+test("hundreds of plain open-data lookups in a row are all answered and spend no admission", async (t) => {
+  const { f, objects, r2Gets, r2Heads, request } = rebuildFixture(t);
+  f.refuse();
+  const files = Array.from({ length: 500 }, (_, index) => {
+    const day = new Date(Date.UTC(2025, 0, 1 + index)).toISOString().slice(0, 10);
+    return `stm/${day}/v13/trip_days.parquet`;
+  });
+  for (const key of files) objects.set(key, { body: "PAR1", etag: `"${key}"` });
+  for (const key of files) {
+    const looked = await request(`/v2/open-data/files/${key}`, { method: "HEAD" });
+    assert.deepEqual([looked.status, looked.headers.get("content-length")], [200, "4"]);
+  }
+  assert.equal((await request(DAY_URL.replace("stop_events", "alerts"), { method: "HEAD" })).status, 404);
+  assert.equal(f.admissions, 0);
+  assert.deepEqual([r2Heads.length, r2Gets.length], [500, 0]);
+  // The body still needs one.
+  assert.equal((await request(`/v2/open-data/files/${files[0]}`)).status, 503);
+  assert.deepEqual([f.admissions, r2Gets.length], [1, 0]);
+});
+
+test("a repeated open-data range past the end costs an admission before storage is asked again", async (t) => {
+  const { f, read, r2Gets, r2Heads } = rebuildFixture(t);
+  await read("0-3");
+  const reads = () => r2Gets.length + r2Heads.length;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const [admissions, before] = [f.admissions, reads()];
+    assert.equal((await read("40-43"))[0], 416);
+    assert.deepEqual([f.admissions, reads()], [admissions + 1, before + 1]);
+  }
+  f.refuse();
+  const before = reads();
+  for (let attempt = 0; attempt < 3; attempt++) assert.equal((await read("40-43"))[0], 503);
+  assert.equal(reads(), before);
+});
+
+test("an open-data request is admitted once, also when it looks at storage twice", async (t) => {
   const { f, store, read, r2Gets, r2Heads, request } = rebuildFixture(t);
   await read("0-3");
   assert.equal(f.admissions, 1);
@@ -279,18 +314,11 @@ test("an open-data request is admitted once, before its first read from storage"
   store("new-new-new-new-", '"new"');
   await read("4-7");
   assert.equal(f.admissions, 2, "a second look belongs to the same request");
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    assert.equal((await read("40-43"))[0], 416);
-    assert.equal(f.admissions, 2 + attempt);
-  }
 
   f.refuse();
-  const reads = () => r2Gets.length + r2Heads.length;
-  const before = reads();
-  assert.equal((await read("40-43"))[0], 503);
+  const before = r2Gets.length + r2Heads.length;
   assert.equal((await request(DAY_URL, { headers: { "if-match": '"other"' } })).status, 503);
-  assert.equal((await request(DAY_URL.replace("stop_events", "trip_days"), { method: "HEAD" })).status, 503);
-  assert.equal(reads(), before);
+  assert.equal(r2Gets.length + r2Heads.length, before);
 });
 
 test("a reader that names its version with If-Match gets that version or 412", async (t) => {

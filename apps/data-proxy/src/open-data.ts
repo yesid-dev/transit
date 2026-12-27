@@ -175,7 +175,8 @@ async function readHeadMetadata(
 }
 
 /**
- * A request is admitted once, before its first read from storage. `reread` passes over a kept size and tag that no
+ * The first look at a file's size and tag is free, for tools that check many files. A second look and every read of
+ * a body need the request's one admission. `reread` is that second look: it passes over a kept size and tag that no
  * longer describe the object.
  */
 export async function serveOpenData(
@@ -270,7 +271,7 @@ export async function serveOpenData(
     const lookAgain = (): Promise<Response> => serveOpenData(request, ctx, visitorIp, authorize, true);
     const headKey = headCacheRequest(url.origin, route.key);
     const kept = reread ? null : await keptHeadMetadata(ctx.cache, headKey);
-    if (!kept) {
+    if (reread) {
       const denied = await authorize();
       if (denied) return denied;
     }
