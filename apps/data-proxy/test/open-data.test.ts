@@ -63,6 +63,7 @@ function makeFixture(
   };
 
   let admissions = 0;
+  let admitted = true;
   const env: ProxyBindings = {
     TRANSIT1_R2_ENDPOINT: "https://test.r2.cloudflarestorage.com",
     TRANSIT1_R2_READ_ACCESS_KEY_ID: "key-id",
@@ -71,7 +72,7 @@ function makeFixture(
     QUESTION_LIMIT: {
       async limit() {
         admissions += 1;
-        return { success: true };
+        return { success: admitted };
       },
     },
   };
@@ -91,6 +92,9 @@ function makeFixture(
     r2Heads,
     get admissions() {
       return admissions;
+    },
+    refuse() {
+      admitted = false;
     },
     flush: testCtx.flush,
     async request(path: string, { method = "GET", headers = {} }: { method?: string; headers?: Record<string, string> } = {}) {
@@ -208,7 +212,7 @@ function rebuildFixture(t: TestContext) {
       response.headers.get("content-range"), response.headers.get("x-transit-cache"),
     ];
   };
-  return { ...f, objects, store, read };
+  return { f, r2Gets: f.r2Gets, r2Heads: f.r2Heads, cache: f.cache, request: f.request, objects, store, read };
 }
 
 test("parts of a rebuilt open-data file always come with their own tag and size", async (t) => {
@@ -250,8 +254,8 @@ test("a closed day's open-data file costs one storage look every five minutes an
   assert.ok(r2Heads.length <= 13, `${r2Heads.length} looks`);
 });
 
-test("an open-data file that is away is not kept as present or as gone", async (t) => {
-  const { cache, objects, store, read, request } = rebuildFixture(t);
+test("an open-data file that is away is never kept as gone", async (t) => {
+  const { objects, store, read, request } = rebuildFixture(t);
   await read("0-3");
   objects.clear();
   const away = await request(DAY_URL, { headers: { range: "bytes=4-7" } });
@@ -259,11 +263,65 @@ test("an open-data file that is away is not kept as present or as gone", async (
   assert.equal(away.headers.get("retry-after"), "60");
   assert.equal(away.headers.get("cache-control"), "no-store");
   assert.deepEqual(await away.json(), { message: "this file is being replaced, try again later" });
+  t.mock.timers.tick(301_000);
   assert.equal((await request(DAY_URL, { method: "HEAD" })).status, 404);
-  assert.ok([...cache.entries.keys()].every((key) => !key.includes("/head/")));
 
   store("new-new-new-new-", '"new"');
   assert.deepEqual(await read("0-3"), [206, "new-", '"new"', "bytes 0-3/16", "miss"]);
+});
+
+test("an open-data request is admitted once, before its first read from storage", async (t) => {
+  const { f, store, read, r2Gets, r2Heads, request } = rebuildFixture(t);
+  await read("0-3");
+  assert.equal(f.admissions, 1);
+  await read("0-3");
+  assert.equal(f.admissions, 1, "kept entries are free");
+  store("new-new-new-new-", '"new"');
+  await read("4-7");
+  assert.equal(f.admissions, 2, "a second look belongs to the same request");
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    assert.equal((await read("40-43"))[0], 416);
+    assert.equal(f.admissions, 2 + attempt);
+  }
+
+  f.refuse();
+  const reads = () => r2Gets.length + r2Heads.length;
+  const before = reads();
+  assert.equal((await read("40-43"))[0], 503);
+  assert.equal((await request(DAY_URL, { headers: { "if-match": '"other"' } })).status, 503);
+  assert.equal((await request(DAY_URL.replace("stop_events", "trip_days"), { method: "HEAD" })).status, 503);
+  assert.equal(reads(), before);
+});
+
+test("a reader that names its version with If-Match gets that version or 412", async (t) => {
+  // DuckDB 2.0.1 sends If-Match with every range.
+  const { store, request } = rebuildFixture(t);
+  const ask = async (range: string, tag: string) => {
+    const response = await request(DAY_URL, { headers: { range: `bytes=${range}`, "if-match": tag } });
+    return [response.status, response.status === 206 ? await response.text() : null, response.headers.get("etag")];
+  };
+  assert.deepEqual(await ask("0-3", '"old"'), [206, "old-", '"old"']);
+  store("new-new-new-new-", '"new"');
+  // The old file is gone, so its reader is told rather than given a part of the new one.
+  assert.deepEqual(await ask("4-7", '"old"'), [412, null, '"new"']);
+  assert.deepEqual(await ask("0-3", '"old"'), [412, null, '"new"']);
+  assert.deepEqual(await ask("4-7", '"new"'), [206, "new-", '"new"']);
+  assert.deepEqual(await ask("4-7", "*"), [206, "new-", '"new"']);
+
+  // A reader that knows a newer version than the kept tag is not refused for it.
+  store("newest-newest", '"newest"');
+  assert.deepEqual(await ask("0-3", '"newest"'), [206, "newe", '"newest"']);
+
+  const preflight = await request(DAY_URL, { method: "OPTIONS" });
+  assert.match(preflight.headers.get("access-control-allow-headers") ?? "", /\bIf-Match\b/);
+});
+
+test("a kept part without a tag is not used", async (t) => {
+  const { cache, read } = rebuildFixture(t);
+  await read("4-7");
+  const untagged = new Response("????", { headers: { "cache-control": "public, max-age=604800" } });
+  await cache.put(`https://data.yesid.dev/__transit_open_data_cache/v1/body/${DAY_FILE}?range=0-3`, untagged);
+  assert.deepEqual(await read("0-3"), [206, "old-", '"old"', "bytes 0-3/12", "miss"]);
 });
 
 test("a size and tag kept by the release before this one are not used", async (t) => {

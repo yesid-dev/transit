@@ -431,8 +431,9 @@ test("closed-day metadata uses the versioned cache while every listing is admitt
   assert.equal(cache.entries.get(version)?.headers.get("cache-control"), "public, max-age=30");
   assert.equal(cache.entries.get(list)?.headers.get("cache-control"), "public, max-age=604800");
   await cache.put(version, new Response("12", { headers: { "cache-control": "public, max-age=30" } }));
-  // The receipt says the day was published: its files of the new version are still to come.
-  assert.equal((await fetch(STM + "?date=" + DATE)).status, 503);
+  // The receipt can belong to an older cleaning version, so the day is missing in this one, not being rebuilt.
+  const nextDay = await (await fetch(STM + "?date=" + DATE)).json() as DownloadListingJson;
+  assert.equal(nextDay.status, "missing");
   assert.deepEqual(keys, [`stm/${DATE}/v11/manifest.json`, `stm/${DATE}/v12/manifest.json`]);
 });
 
@@ -478,7 +479,7 @@ test("a ranged R2 read matches the fixed SigV4 signature", async (t) => {
     "Signature=b114114ecf208c15a970e29ddeb1197699d794f64496da64ce6a05823c65ee12");
 });
 
-test("downloads use catalog.cleaning_version without /data-health, cache missing days, and skip R2 on 304 and 416", async (t) => {
+test("downloads use catalog.cleaning_version without /data-health, cache missing days, and read no file on 304 and 416", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-25T12:00:00Z") });
   const cache = createMemoryCache();
   const { fetch, keys, upstream, admissions } = fixture({ version: "12", catalogVersion: 12, cache });
@@ -495,10 +496,12 @@ test("downloads use catalog.cleaning_version without /data-health, cache missing
   const keysBefore = keys.length;
   const notModified = await fetch(filePath, { headers: { "if-none-match": `"${SHA}"` } });
   assert.equal(notModified.status, 304);
+  assert.equal(keys.length, keysBefore);
+  // A range past the end reads the list once more, in case the file has grown, and still no file.
   const badRange = await fetch(filePath, { headers: { range: "bytes=99-" } });
   assert.equal(badRange.status, 416);
   assert.equal(badRange.headers.get("content-range"), "bytes */5");
-  assert.equal(keys.length, keysBefore);
+  assert.deepEqual(keys.slice(keysBefore), [`stm/${DATE}/v12/manifest.json`]);
   assert.equal(admissions.length, 3);
 
   // Missing day is cached in Edge Cache for OPEN_TTL so repeated probes do not hit R2.
@@ -545,6 +548,8 @@ test("a rebuilt day is listed and served anew once its receipt changes", async (
 
   Object.assign(day, NEW_DAY);
   t.mock.timers.tick(31_000);
+  // The first request refreshes the kept city list behind it, and with that the receipt.
+  await list();
   const rebuilt = await list();
   assert.deepEqual([rebuilt.file?.byte_size, rebuilt.file?.sha256], [NEW_DAY.body.length, NEW_DAY.sha256]);
   const file = await fetch(STOPS);
@@ -555,12 +560,14 @@ test("a rebuilt day is listed and served anew once its receipt changes", async (
 for (const [label, body] of [["longer", "PAR1-rebuilt-and-longer"], ["shorter", "PAR1"]] as const) {
   test(`a range of a rebuilt file that is ${label} never joins two versions`, async (t) => {
     // The Engine has not copied the rebuilt day yet, so the receipt still names the old list.
-    const { fetch, day, list } = rebuildFixture(t);
+    const { fetch, admissions, day, list } = rebuildFixture(t);
     const first = await fetch(STOPS, { headers: { range: "bytes=0-3" } });
     assert.equal(first.headers.get("etag"), `"${OLD_DAY.sha256}"`);
     Object.assign(day, { body, sha256: NEW_DAY.sha256 });
 
+    const asked = admissions.length;
     const next = await fetch(STOPS, { headers: { range: "bytes=2-7" } });
+    assert.equal(admissions.length, asked + 1);
     const last = Math.min(7, body.length - 1);
     assert.deepEqual([next.status, await next.text()], [206, body.slice(2, last + 1)]);
     assert.equal(next.headers.get("content-range"), `bytes 2-${last}/${body.length}`);
@@ -575,28 +582,45 @@ for (const [label, body] of [["longer", "PAR1-rebuilt-and-longer"], ["shorter", 
   });
 }
 
-test("a day being rebuilt is unavailable, never missing, and nothing of that is kept", async (t) => {
-  const { fetch, cache, day, list } = rebuildFixture(t);
+test("a range past the end of a file that has grown is served, not refused", async (t) => {
+  const { fetch, day } = rebuildFixture(t);
+  await fetch(STOPS);
+  Object.assign(day, { ...NEW_DAY, receipt: OLD_DAY.receipt });
+  const tail = await fetch(STOPS, { headers: { range: "bytes=9-11" } });
+  assert.deepEqual([tail.status, await tail.text()], [206, NEW_DAY.body.slice(9)]);
+  assert.equal(tail.headers.get("content-range"), "bytes 9-11/12");
+  const past = await fetch(STOPS, { headers: { range: "bytes=40-" } });
+  assert.deepEqual([past.status, past.headers.get("content-range")], [416, "bytes */12"]);
+});
+
+test("a listed file of a day being rebuilt answers 503 until the day is back, and that is not kept", async (t) => {
+  const { fetch, day, list } = rebuildFixture(t);
   assert.equal((await list()).status, 200);
   day.present = false;
 
-  const file = await fetch(STOPS);
-  assert.equal(file.status, 503);
-  assert.equal(file.headers.get("retry-after"), "60");
-  assert.equal(file.headers.get("cache-control"), "no-store");
-  assert.deepEqual(await file.json(), { message: "this day is being rebuilt, try again later" });
-  // The kept list went with the files, so the day is not offered as complete either.
-  assert.equal((await list()).status, 503);
-  assert.ok([...cache.entries.keys()].every((key) => !key.includes(DATE)));
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const file = await fetch(STOPS);
+    assert.equal(file.status, 503);
+    assert.equal(file.headers.get("retry-after"), "60");
+    assert.equal(file.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await file.json(), { message: "this day is being rebuilt, try again later" });
+  }
 
-  const range = await (await fetch(`${STM}?from=2026-11-19&to=2026-11-20`)).json() as DownloadRangeJson;
-  assert.equal(range.unavailable, true);
-  assert.deepEqual(range.days.map((entry) => [entry.service_date, entry.status]), [["2026-11-19", "missing"]]);
-
-  // Back at once, before the Engine reports the new receipt.
+  // Back at once, before the Engine reports the new receipt, and the list follows the file.
   Object.assign(day, { ...NEW_DAY, receipt: OLD_DAY.receipt, present: true });
+  const file = await fetch(STOPS);
+  assert.deepEqual([file.status, await file.text()], [200, NEW_DAY.body]);
   assert.equal((await list()).file?.sha256, NEW_DAY.sha256);
-  assert.deepEqual([(await fetch(STOPS)).status], [200]);
+});
+
+test("a location without the list calls a day being rebuilt missing for 30 seconds at most", async (t) => {
+  const { cache, day, list } = rebuildFixture(t);
+  day.present = false;
+  assert.equal((await list()).body.status, "missing");
+  assert.deepEqual([...cache.entries].filter(([key]) => key.includes(DATE)).map(([, { ttl }]) => ttl), [30]);
+  Object.assign(day, { ...NEW_DAY, receipt: OLD_DAY.receipt, present: true });
+  t.mock.timers.tick(31_000);
+  assert.equal((await list()).file?.sha256, NEW_DAY.sha256);
 });
 
 test("a list without a receipt is kept for seconds, not days", async (t) => {
@@ -622,6 +646,7 @@ test("the website's own requests read a rebuilt day with the same key", async (t
   assert.equal(await ask(), OLD_DAY.sha256);
   Object.assign(day, NEW_DAY);
   t.mock.timers.tick(31_000);
+  await ask();
   assert.equal(await ask(), NEW_DAY.sha256);
 });
 

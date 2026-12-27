@@ -72,8 +72,8 @@ bun run test
   range (`?from=YYYY-MM-DD&to=YYYY-MM-DD`, up to 400 days under one admission
   token). `GET` and `HEAD /v2/{city}/download/{date}/{file}` serve Parquet
   tables and README files as attachments from `transit-clean`. A closed day's list
-  is kept until the day's receipt in the Engine's city list changes. While a day is
-  being rebuilt it is unavailable (HTTP 503), not missing.
+  is kept until the day's receipt in the Engine's city list changes. A listed file
+  that is away because its day is being rebuilt answers HTTP 503.
 - **Basemap API:** `GET` and `HEAD /v2/{city}/basemap/{file}.pmtiles` support
   byte ranges and conditional requests. The route serves PMTiles from clean
   storage and exposes `X-Transit-Source: clean` to browser clients. A missing

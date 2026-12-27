@@ -11,7 +11,7 @@ import {
   type DownloadRangeListing,
   type PublicCityProvider,
 } from "../../../contracts/v2.ts";
-import { cacheDelete, cacheMatch, CLOSED_TTL, OPEN_TTL, scheduleCachePut } from "./answer-cache.ts";
+import { cacheMatch, CLOSED_TTL, OPEN_TTL, scheduleCachePut } from "./answer-cache.ts";
 import { readCatalogueView } from "./catalogue-view.ts";
 import { CleanObjectChanged, cleanStorage, type CleanObject, type CleanStorage } from "./clean-download-store.ts";
 import type { ProxyContext } from "./context.ts";
@@ -127,7 +127,7 @@ async function activeVersion(
   return version;
 }
 
-/** A published day whose manifest is away. A rebuild removes it first and puts it back last. */
+/** A listed file and its day's manifest are both away. A rebuild removes the manifest first and puts it back last. */
 class DayBeingRebuilt extends Error {}
 
 /**
@@ -146,7 +146,6 @@ async function readDay(
 ): Promise<RawDownloadDay> {
   const directory = `${city}/${date}/v${version}`;
   const key = new Request(`${origin}/__transit_download_cache/v3/${directory}/${receipt ?? "no-receipt"}`);
-  if (reread) await cacheDelete(ctx.cache, key);
   const cached = reread ? undefined : await cacheMatch(ctx.cache, key);
   if (cached) {
     try {
@@ -157,7 +156,7 @@ async function readDay(
 
   const object = await bucket.get(`${directory}/manifest.json`);
   if (!object) {
-    if (receipt || reread) throw new DayBeingRebuilt();
+    if (reread) throw new DayBeingRebuilt();
     const missing: RawDownloadDay = { status: "missing", reason: "no_manifest", files: [] };
     remember(ctx, key, JSON.stringify(missing), OPEN_TTL);
     return missing;
@@ -202,13 +201,17 @@ async function readDay(
   return day;
 }
 
-/** The file, or null when storage no longer holds the one that the list describes. */
+/**
+ * The file, or null when storage no longer holds the one that the list describes. A range past its end is refused
+ * only from a list that was `justRead`: the file may have grown since an older one.
+ */
 async function downloadFile(
   request: Request,
   bucket: CleanStorage,
   key: string,
   filename: string,
   file: DownloadFileEntry,
+  justRead: boolean,
 ): Promise<Response | null> {
   const etag = `"${file.sha256}"`;
   const headers: HeaderRecord = {
@@ -228,6 +231,7 @@ async function downloadFile(
     ? parseByteRange(request.headers.get("range"), file.byte_size)
     : undefined;
   if (range === null) {
+    if (!justRead) return null;
     return new Response(null, {
       status: 416, headers: { ...headers, "content-range": formatUnsatisfiableRange(file.byte_size) },
     });
@@ -367,8 +371,7 @@ export async function serveDownload(
 
   let failurePhase: "engine_error" | "storage" = "engine_error";
   try {
-    // The receipts come with the city list. A quiet location may have kept an old one, so it waits briefly for a new one.
-    const cities = await loadPublicCities(ctx, url.origin, authorize, { revalidateOnStale: true });
+    const cities = await loadPublicCities(ctx, url.origin, authorize);
     if (cities.error) return cities.error;
     const catalogue = readCatalogueView(cities.body);
     if (!catalogue) return tagFailureReason(message(503, "downloads unavailable", { "retry-after": "30" }), "catalogue");
@@ -445,13 +448,13 @@ export async function serveDownload(
     const file = rawDay.files.find((entry) => entry.name === name);
     if (!file) return message(404, "file not found");
     const fileKey = `${city}/${date}/v${version}/${name}`;
-    const response = await downloadFile(request, bucket, fileKey, filename, file);
+    const response = await downloadFile(request, bucket, fileKey, filename, file, false);
     if (response) return response;
     // The day was rebuilt after its list was kept: read the list once more and try again.
     const rebuilt = await readDay(bucket, ctx, url.origin, provider.id, date, version, receipts?.[date], true);
     const current = rebuilt.files.find((entry) => entry.name === name);
     if (!current) return message(404, "file not found");
-    return await downloadFile(request, bucket, fileKey, filename, current) ??
+    return await downloadFile(request, bucket, fileKey, filename, current, true) ??
       tagFailureReason(message(503, "file differs from its manifest", { "retry-after": "30" }), "storage");
   } catch (error) {
     if (error instanceof DayBeingRebuilt) {
