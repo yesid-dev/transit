@@ -52,7 +52,11 @@ max_gap_seconds: 150
 feeds:
   - family: schedule
     format: gtfs
-    url: https://gtfs.rtl-longueuil.qc.ca/latestfeed/RTL.zip
+    # Out of order since December 2026: it forwards to a server that is gone. The RTL offers a file at
+    # https://gtfs.rtl-longueuil.qc.ca/latestfeed/RTL.zip too, but on 27 December that was version
+    # 202611021138, older than the 202612111231 already kept. Change the address only when the file
+    # there is newer than the kept one: an older download would replace it.
+    url: https://www.rtl-longueuil.qc.ca/transit/latestfeed/RTL.zip
     url_env: RTL_STATIC_GTFS_URL
     every_seconds: 86400
     # Download daily at 05:35 UTC (00:35 or 01:35 Toronto), staggered after STO.
