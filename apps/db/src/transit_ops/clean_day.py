@@ -159,6 +159,9 @@ class Trip:
     end: int | None = None
     added: bool = False
     stop_index: StopCallIndex[tuple[int, Stop]] | None = None
+    # Whether the feed counts from 1 the stops this timetable counts from 0. None until a
+    # trip update tells; one exact pair settles it as False.
+    feed_counts_from_one: bool | None = None
     first_capture: datetime | None = None
     last_capture: datetime | None = None
     # Source publication time and relationship from the latest trip update.
@@ -190,18 +193,35 @@ class Trip:
             if stop is not None and (sid is None or stop.stop_id == sid):
                 return (sequence, stop), ("exact" if sid is not None else "single_field")
             return None, "no_schedule"
+        if self.feed_counts_from_one:
+            sequence = self._index().sequence_from_one(sequence, sid)
         if sequence is not None and (stop := self.stops.get(sequence)) is not None:
             if sid is None:
                 return (sequence, stop), "single_field"
             if sid == stop.stop_id:
                 return (sequence, stop), "exact"
+        return self._index().resolve_detailed(
+            sequence, sid, allow_gapped_seq_fallback=allow_gapped_seq_fallback
+        )
+
+    def _index(self) -> StopCallIndex[tuple[int, Stop]]:
         if self.stop_index is None:
             self.stop_index = StopCallIndex.from_calls(
                 self.stops.items(), lambda item: item[0], lambda item: item[1].stop_id
             )
-        return self.stop_index.resolve_detailed(
-            sequence, sid, allow_gapped_seq_fallback=allow_gapped_seq_fallback
+        return self.stop_index
+
+    def learn_numbering(self, items: Iterable[TripUpdate.StopTimeUpdate]) -> None:
+        """Learn from one trip update whether the feed numbers this trip's stops from 1."""
+        # Most timetables have no stop 0, so most trips never build an index here.
+        if self.added or self.feed_counts_from_one is False or 0 not in self.stops:
+            return
+        learned = self._index().feed_counts_from_one(
+            (item.stop_sequence if item.HasField("stop_sequence") else None, item.stop_id)
+            for item in items
         )
+        if learned is not None:
+            self.feed_counts_from_one = learned
 
     def locate(self, sequence: int | None, stop_id: str | None) -> tuple[int, Stop] | None:
         return self.locate_detailed(sequence, stop_id)[0]
@@ -592,12 +612,13 @@ def _update(trip: Trip, update: RecordTripUpdate, stamp: int, captured: datetime
         passed = max(trip.progress.get(vehicle, (-1, -1))[0], trip.progress.get("", (-1, -1))[0])
     else:
         passed = max((seq for seq, _ in trip.progress.values()), default=-1)
+    trip.learn_numbering(raw.stop_time_update)
     trip_stops = trip.stops
-    not_added = not trip.added
+    timetable_numbers = not trip.added and not trip.feed_counts_from_one
     for item in raw.stop_time_update:
         seq = item.stop_sequence
         sid = item.stop_id
-        stop = trip_stops.get(seq) if not_added and seq else None
+        stop = trip_stops.get(seq) if timetable_numbers and seq else None
         if stop is None or (sid and sid != stop.stop_id):
             located = trip.locate(
                 seq if seq or item.HasField("stop_sequence") else None, sid or None
@@ -1407,11 +1428,11 @@ def _sample_predictions(
             ):
                 continue
             trip_stops = trip.stops
-            not_added = not trip.added
+            timetable_numbers = not trip.added and not trip.feed_counts_from_one
             for item in update.raw.stop_time_update:
                 seq = item.stop_sequence
                 sid = item.stop_id
-                stop = trip_stops.get(seq) if not_added and seq else None
+                stop = trip_stops.get(seq) if timetable_numbers and seq else None
                 if stop is None or (sid and sid != stop.stop_id):
                     located = trip.locate(
                         seq if seq or item.HasField("stop_sequence") else None, sid or None

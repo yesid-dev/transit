@@ -2903,6 +2903,101 @@ def test_stop_field_naming_a_later_timepoint_waits_for_the_vehicle_position(
     }
 
 
+def _numbered_trip_rows(
+    tmp_path: Path, sequences: tuple[int, ...], ahead: int, *, named: bool = True
+) -> dict[int, tuple[object, object, object]]:
+    """t1 stops at stop1, passes stop2 and ends at stop3, all 20 seconds late.
+
+    The feed numbers each stop ``ahead`` of the timetable. Its trip updates name the stop
+    unless ``named`` is false; its positions give the sequence only.
+    """
+    schedules = _demo_schedule(tmp_path, sequences=sequences)
+    noon = datetime.combine(DAY, time(12, 0), ZoneInfo("America/Toronto")).astimezone(UTC)
+
+    def capture(family: str, offset: int, feed: FeedMessage) -> DayCapture:
+        captured = noon + timedelta(seconds=offset)
+        return DayCapture(family, family, captured, f"{offset}", feed.SerializeToString())
+
+    updates = _feed(noon - timedelta(seconds=60))
+    update = updates.entity.add(id="u1").trip_update
+    update.trip.trip_id, update.trip.start_date = "t1", DAY.strftime("%Y%m%d")
+    update.vehicle.id = "v1"
+    for index, seq in enumerate(sequences):
+        item = update.stop_time_update.add(stop_sequence=seq + ahead)
+        if named:
+            item.stop_id = f"stop{index + 1}"
+        item.arrival.time = int(noon.timestamp()) + 600 * index + 20
+        item.departure.time = item.arrival.time
+    captures = [capture("trip_updates", -60, updates)]
+    for offset, index, lat, status in (
+        (20, 0, 45.5000, VehiclePosition.STOPPED_AT),
+        (120, 1, 45.5060, VehiclePosition.IN_TRANSIT_TO),
+        (700, 2, 45.5110, VehiclePosition.IN_TRANSIT_TO),
+        (1220, 2, 45.5200, VehiclePosition.STOPPED_AT),
+    ):
+        feed = _feed(noon + timedelta(seconds=offset))
+        vehicle = feed.entity.add(id="v1").vehicle
+        vehicle.trip.trip_id, vehicle.trip.start_date = "t1", DAY.strftime("%Y%m%d")
+        vehicle.vehicle.id = "v1"
+        vehicle.current_stop_sequence = sequences[index] + ahead
+        vehicle.current_status = status
+        vehicle.position.latitude, vehicle.position.longitude = lat, -73.6
+        captures.append(capture("vehicle_positions", offset, feed))
+    cleaned = build_clean_day("demo", DAY, schedules, captures)
+    # The recorded positions keep the sequence the feed gave.
+    assert {row[12] for row in cleaned.vehicle_rows()} == {seq + ahead for seq in sequences}
+    return {cast(int, row[7]): (row[12], row[13], row[11]) for row in cleaned.stop_rows()}
+
+
+_ALL_THREE_STOPS = (
+    ("vehicle_stopped", "departure", 20),
+    ("trip_update_passed", "arrival", 20),
+    ("vehicle_stopped", "arrival", 20),
+)
+
+
+@pytest.mark.parametrize(
+    ("sequences", "ahead"),
+    [
+        ((0, 1, 2), 1),  # ION light rail.
+        ((0, 1, 2), 0),  # Both count from 0.
+        ((1, 2, 3), 0),
+        ((10, 20, 30), 0),
+        ((0, 5, 6), 0),
+    ],
+)
+def test_clean_day_matches_positions_that_give_only_a_sequence(
+    tmp_path: Path, sequences: tuple[int, ...], ahead: int
+) -> None:
+    rows = _numbered_trip_rows(tmp_path, sequences, ahead)
+    assert rows == dict(zip(sequences, _ALL_THREE_STOPS, strict=True))
+
+
+def test_clean_day_moves_no_position_without_evidence_from_a_zero_based_timetable(
+    tmp_path: Path,
+) -> None:
+    # The pairs name each stop one sequence late, but this timetable counts from 1: a stop
+    # was added before these, so a sequence alone still says what it always said.
+    drifted = _numbered_trip_rows(tmp_path, (1, 2, 3), 1)
+    assert drifted[1] == ("not_observed", None, None)
+    # Updates that name no stop tell nothing about the numbering.
+    unnamed = _numbered_trip_rows(tmp_path, (0, 1, 2), 1, named=False)
+    assert unnamed[0] == ("not_observed", None, None)
+
+
+def test_clean_day_keeps_an_added_trip_in_its_own_numbering() -> None:
+    trip = Trip("r1", 0, None, {}, added=True)
+    updates = _feed(MIDNIGHT)
+    update = updates.entity.add(id="u1").trip_update
+    for seq, stop_id in ((1, "stop1"), (2, "stop2")):
+        update.stop_time_update.add(stop_sequence=seq, stop_id=stop_id)
+        assert trip.locate(seq, stop_id) is not None
+    trip.learn_numbering(update.stop_time_update)
+    assert trip.feed_counts_from_one is None
+    located = trip.locate(1, None)
+    assert located is not None and located[1].stop_id == "stop1"
+
+
 def test_clean_day_trip_update_seq_fallback_fails_closed_on_gapped_timetable(
     tmp_path: Path,
 ) -> None:

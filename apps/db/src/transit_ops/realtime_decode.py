@@ -114,6 +114,42 @@ class StopCallIndex[T]:
         )
         return cls(by_sequence, by_stop_id, has_gaps)
 
+    def feed_counts_from_one(
+        self, references: Iterable[tuple[int | None, str | None]]
+    ) -> bool | None:
+        """Whether a feed counts from 1 the calls that this timetable counts from 0.
+
+        ``references`` are one trip update's ``(stop_sequence, stop_id)`` pairs. True when
+        a stop comes with the sequence after its own and no pair names a call exactly,
+        False on an exact pair, None when no pair tells. Only a timetable numbered
+        0, 1, 2, ... qualifies: elsewhere the same offset means a stop added or removed
+        during the trip, and the sequences before that stop are right.
+        """
+        if self.has_sequence_gaps or 0 not in self._by_sequence:
+            return False
+        ahead = None
+        for sequence, stop_id in references:
+            if sequence is None or not stop_id:
+                continue
+            if self._stop_at(sequence) == stop_id:
+                return False
+            if self._stop_at(sequence - 1) == stop_id:
+                ahead = True
+        return ahead
+
+    def sequence_from_one(self, sequence: int | None, stop_id: str | None) -> int | None:
+        """A sequence of a feed that counts from 1, in this timetable's numbering.
+
+        A pair that already names a call exactly stands.
+        """
+        if not sequence or (stop_id and self._stop_at(sequence) == stop_id):
+            return sequence
+        return sequence - 1
+
+    def _stop_at(self, sequence: int) -> str | None:
+        entry = self._by_sequence.get(sequence)
+        return None if entry is None else entry[0]
+
     def resolve_detailed(
         self,
         sequence: int | None,

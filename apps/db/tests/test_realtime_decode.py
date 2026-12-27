@@ -145,6 +145,45 @@ def test_stop_call_index_fails_closed_on_seq_fallback_when_timetable_has_gaps():
     )
 
 
+@pytest.mark.parametrize(
+    ("timetable", "pairs", "expected"),
+    [
+        # ION light rail: the timetable counts from 0, its trip updates from 1.
+        ("0:a 1:b 2:c", [(1, "a"), (2, "b"), (3, "c")], True),
+        ("0:a 1:b 2:c", [(3, "c")], True),
+        # Both count from 0, as at Rouyn-Noranda: one exact pair settles it.
+        ("0:a 1:b 2:c", [(0, "a"), (1, "b")], False),
+        ("0:a 1:b 2:c", [(2, "b"), (2, "c")], False),
+        # A loop serves "a" twice: its last stop is exact, not the first one shifted.
+        ("0:a 1:b 2:c 3:a", [(3, "a")], False),
+        ("0:a 1:b 2:c 3:a", [(1, "a"), (4, "a")], True),
+        # The same stop twice in a row can be read both ways, so nothing moves.
+        ("0:a 1:a 2:b", [(1, "a"), (2, "a")], False),
+        # A stop added during the trip, as at Halifax and Guelph, is not a numbering.
+        ("1:a 2:b 3:c", [(3, "b"), (4, "c")], False),
+        # Gapped timetables, as at exo and Longueuil.
+        ("10:a 20:b 30:c", [(11, "a"), (21, "b")], False),
+        ("0:a 5:b 6:c", [(1, "a"), (6, "b")], False),
+        # No pair tells.
+        ("0:a 1:b 2:c", [(1, None), (None, "b"), (1, "elsewhere"), (9, "b")], None),
+        ("0:a 1:b 2:c", [], None),
+    ],
+)
+def test_feed_counting_from_one_is_told_from_its_own_pairs(timetable, pairs, expected):
+    calls = [(int(seq), stop) for seq, stop in (call.split(":") for call in timetable.split())]
+    index = StopCallIndex.from_calls(calls, lambda c: c[0], lambda c: c[1])
+    assert index.feed_counts_from_one(pairs) is expected
+
+
+def test_sequence_from_one_leaves_exact_pairs_alone():
+    index = StopCallIndex.from_calls([(0, "a"), (1, "b")], lambda c: c[0], lambda c: c[1])
+    assert index.sequence_from_one(1, None) == 0
+    assert index.sequence_from_one(1, "a") == 0
+    assert index.sequence_from_one(1, "b") == 1
+    assert index.sequence_from_one(0, None) == 0
+    assert index.sequence_from_one(None, "a") is None
+
+
 def test_decode_vehicle_positions_applies_live_and_record_policies():
     feed = FeedMessage()
     feed.header.gtfs_realtime_version = "2.0"

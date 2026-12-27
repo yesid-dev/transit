@@ -548,6 +548,44 @@ def test_mismatched_stop_numberings_resolve_to_the_one_named_call(
     assert coverage == {"delay": 1}
 
 
+def _numbered_from(first, tmp_path):
+    """The timetable of ``schedule`` with its first four calls numbered from ``first``."""
+    days = schedule(tmp_path)
+    with closing(sqlite3.connect(tmp_path / f"{DAY}.sqlite")) as conn, conn:
+        conn.execute("DELETE FROM stops WHERE seq > 5")
+        conn.execute("UPDATE stops SET seq = seq - ?", (2 - first,))
+    return days
+
+
+@pytest.mark.parametrize(
+    ("first", "ahead", "numbered", "stop", "delay"),
+    [
+        (0, 1, 1, "stop", 25),  # ION light rail: the timetable from 0, the feed from 1.
+        (0, 0, 1, "stop", 25),
+        (1, 0, 2, "stop", 25),
+        # A stop added during the trip leaves the vehicle's sequence as it is.
+        (1, 1, 3, "next", None),
+    ],
+)
+def test_vehicle_giving_only_a_sequence_names_the_stop_its_feed_means(
+    tmp_path, first, ahead, numbered, stop, delay
+):
+    days = _numbered_from(first, tmp_path)
+    vehicle = position(sequence=first + 1 + ahead, stop=None)
+    update = report(
+        call(sequence=first + 1 + ahead, stop="stop", arrival=EXPECTED + 25),
+        call(sequence=first + 2 + ahead, stop="next", arrival=EXPECTED + 145),
+    )
+    vehicles, trips = reconcile_delays([vehicle], [update], days, ZONE, NOW, update_window=90)
+    assert (vehicles[0].stop_sequence, vehicles[0].stop_id) == (numbered, stop)
+    assert vehicles[0].delay == delay
+    if delay is not None:
+        assert [(s.sequence, s.stop_id, s.arrival_delay) for s in trips[0].stops] == [
+            (first + 1, "stop", 25),
+            (first + 2, "next", 25),
+        ]
+
+
 def test_stop_fields_naming_different_calls_fail_closed(tmp_path):
     coverage = Counter()
     [vehicle], _ = reconcile_delays(
