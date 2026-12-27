@@ -326,10 +326,16 @@ def reconcile_delays(
             start = anchors[day] + span.first
             first_call = min(calls[day][trip], default=None)
             origin = None if first_call is None else first_call[1]
+            call_index = call_indices[day][trip]
+            numbering = call_index.numbering((stop.sequence, stop.stop_id) for stop in raw_stops)
+            if numbering in ("from_one", "unclear"):
+                # The trip's vehicle is read with the same numbers below.
+                call_index = replace(call_index, feed_numbering=numbering)
+                call_indices[day][trip] = call_index
             delay_is_eligible = bool(update_window) and row.relationship == 0
             stops, usable = _with_scheduled_calls(
                 raw_stops,
-                call_indices[day][trip],
+                call_index,
                 anchors[day],
                 row.delay,
                 expiry if delay_is_eligible else None,

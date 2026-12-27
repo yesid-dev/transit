@@ -2729,7 +2729,9 @@ def test_clean_day_one_field_fallback_requires_proximity_before_advancing_progre
     assert stops[6][11] == 10
 
 
-def _line_trip(tmp_path: Path, count: int) -> tuple[dict[date, ArchiveScheduleContext], datetime]:
+def _line_trip(
+    tmp_path: Path, count: int, *, first: int = 1
+) -> tuple[dict[date, ArchiveScheduleContext], datetime]:
     """Trip t1 from 12:00 with stops every 0.002 degrees north (222 m) and 2 minutes."""
     zip_path = tmp_path / "line.zip"
     with ZipFile(zip_path, "w") as archive:
@@ -2747,7 +2749,7 @@ def _line_trip(tmp_path: Path, count: int) -> tuple[dict[date, ArchiveScheduleCo
             "stop_times.txt",
             "trip_id,stop_sequence,stop_id,arrival_time,departure_time\n"
             + "".join(
-                f"t1,{i},stop{i},12:{2 * (i - 1):02}:00,12:{2 * (i - 1):02}:00\n"
+                f"t1,{i - 1 + first},stop{i},12:{2 * (i - 1):02}:00,12:{2 * (i - 1):02}:00\n"
                 for i in range(1, count + 1)
             ),
         )
@@ -2779,6 +2781,7 @@ def _line_position(
     status: int | None = None,
     idle: int = 0,
     idle_status: int | None = None,
+    named: bool = True,
 ) -> DayCapture:
     """A vehicle position for v1 on t1, beside ``idle`` vehicles without a trip."""
     captured = noon + timedelta(seconds=offset)
@@ -2787,7 +2790,9 @@ def _line_position(
     vehicle.trip.trip_id, vehicle.trip.start_date = "t1", DAY.strftime("%Y%m%d")
     vehicle.vehicle.id = "v1"
     if seq is not None:
-        vehicle.current_stop_sequence, vehicle.stop_id = seq, f"stop{seq}"
+        vehicle.current_stop_sequence = seq
+        if named:
+            vehicle.stop_id = f"stop{seq}"
     if status is not None:
         vehicle.current_status = status
     vehicle.position.latitude, vehicle.position.longitude = lat, -73.6
@@ -2901,6 +2906,218 @@ def test_stop_field_naming_a_later_timepoint_waits_for_the_vehicle_position(
         5: ("trip_update_passed", "arrival", 5),
         6: ("vehicle_stopped", "arrival", 0),
     }
+
+
+type _Names = tuple[tuple[int | None, str | None, int], ...]
+
+
+def _bare_feed(
+    noon: datetime,
+    updates: dict[int, _Names],
+    positions: tuple[tuple[int, int, float, int], ...],
+) -> list[DayCapture]:
+    """Trip updates of t1 beside positions that give a sequence and no stop.
+
+    ``updates`` maps a second after noon to ``(sequence, stop, predicted second)`` entries;
+    a position is ``(second, sequence, latitude, status)``.
+    """
+    captures = []
+    for offset, entries in updates.items():
+        captured = noon + timedelta(seconds=offset)
+        feed = _feed(captured)
+        update = feed.entity.add(id="u1").trip_update
+        update.trip.trip_id, update.trip.start_date = "t1", DAY.strftime("%Y%m%d")
+        update.vehicle.id = "v1"
+        for sequence, stop_id, predicted in entries:
+            item = update.stop_time_update.add()
+            if sequence is not None:
+                item.stop_sequence = sequence
+            if stop_id is not None:
+                item.stop_id = stop_id
+            item.arrival.time = item.departure.time = int(noon.timestamp()) + predicted
+        captures.append(
+            DayCapture(
+                "trip_updates", "trip_updates", captured, f"tu{offset}", feed.SerializeToString()
+            )
+        )
+    for offset, sequence, latitude, status in positions:
+        captures.append(
+            _line_position(noon, offset, latitude, seq=sequence, status=status, named=False)
+        )
+    return sorted(captures, key=lambda capture: capture.captured_at_utc)
+
+
+def _readings(cleaned: CleanDay) -> dict[object, tuple[object, object]]:
+    return {row[7]: (row[12], row[11]) for row in cleaned.stop_rows()}
+
+
+_AT = VehiclePosition.STOPPED_AT
+_TO = VehiclePosition.IN_TRANSIT_TO
+_MISSED = ("not_observed", None)
+_UNSEEN = dict.fromkeys(range(3), _MISSED)
+_SEEN = {0: ("vehicle_stopped", 20), 1: ("trip_update_passed", 20), 2: ("vehicle_stopped", 20)}
+
+
+def _three_stops(
+    tmp_path: Path,
+    sequences: tuple[int, ...],
+    ahead: int,
+    updates: dict[int, _Names],
+    early: tuple[tuple[int, int, float, int], ...] = (),
+) -> dict[object, tuple[object, object]]:
+    """t1 stops at stop1, passes stop2 and ends at stop3, all 20 seconds late."""
+    schedules = _demo_schedule(tmp_path, sequences=sequences)
+    noon = datetime.combine(DAY, time(12, 0), ZoneInfo("America/Toronto")).astimezone(UTC)
+    first, second, last = (sequence + ahead for sequence in sequences)
+    positions = (
+        *early,
+        (20, first, 45.5000, _AT),
+        (120, second, 45.5060, _TO),
+        (700, last, 45.5110, _TO),
+        (1220, last, 45.5200, _AT),
+    )
+    cleaned = build_clean_day("demo", DAY, schedules, _bare_feed(noon, updates, positions))
+    # The recorded positions keep the sequence the feed gave.
+    assert {row[12] for row in cleaned.vehicle_rows()} == {first, second, last}
+    return _readings(cleaned)
+
+
+@pytest.mark.parametrize(
+    ("sequences", "ahead"),
+    [
+        ((0, 1, 2), 1),  # ION light rail.
+        ((0, 1, 2), 0),  # Both count from 0.
+        ((1, 2, 3), 0),
+        ((10, 20, 30), 0),
+        ((0, 5, 6), 0),
+    ],
+)
+def test_clean_day_matches_positions_that_give_only_a_sequence(
+    tmp_path: Path, sequences: tuple[int, ...], ahead: int
+) -> None:
+    updates = {
+        -60: tuple(
+            (sequence + ahead, f"stop{index + 1}", 600 * index + 20)
+            for index, sequence in enumerate(sequences)
+        )
+    }
+    rows = _three_stops(tmp_path, sequences, ahead, updates)
+    assert rows == dict(zip(sequences, _SEEN.values(), strict=True))
+
+
+@pytest.mark.parametrize("status", [_AT, _TO])
+def test_position_before_the_first_update_costs_no_stop(tmp_path: Path, status: int) -> None:
+    # Positions come every 20 seconds and updates every 30. Read with the feed's number,
+    # the early position would already be past the first stop.
+    updates: dict[int, _Names] = {-60: ((1, "stop1", 20), (2, "stop2", 620), (3, "stop3", 1220))}
+    assert _three_stops(tmp_path, (0, 1, 2), 1, updates, ((-80, 1, 45.5000, status),)) == _SEEN
+
+
+@pytest.mark.parametrize(
+    ("entries", "passed"),
+    [
+        # A stop added before the first one: a detour stop at 0, one without a name, or one
+        # whose sequence is left out as the field's default.
+        (((0, "detour", 0), (1, "stop1", 20), (2, "stop2", 620)), False),
+        (((0, None, 20), (1, "stop1", 20), (2, "stop2", 620)), False),
+        (((None, "detour", 0), (1, "stop1", 20), (2, "stop2", 620)), False),
+        # A detour stop at sequence 1, with stop 0 dropped.
+        (((1, "detour", 620), (2, "stop3", 1220)), True),
+        (((1, "stop1", 620), (2, "stop3", 1220)), False),
+        # Odd sequences with one accidental hit.
+        (((1, "stop1", 20), (7, "stop9", 620)), False),
+        (((7, "stop2", 620), (1, "stop1", 20)), True),
+    ],
+)
+def test_odd_updates_leave_a_feed_that_counts_from_zero_as_it_was(
+    tmp_path: Path, entries: _Names, passed: bool
+) -> None:
+    rows = _three_stops(tmp_path, (0, 1, 2), 0, {-60: entries})
+    assert rows == (_SEEN if passed else {**_SEEN, 1: _MISSED})
+
+
+def test_clean_day_moves_no_position_without_evidence_from_a_zero_based_timetable(
+    tmp_path: Path,
+) -> None:
+    # The pairs name each stop one sequence late, but this timetable counts from 1: a stop
+    # was added before these, so a sequence alone still says what it always said.
+    drifted: dict[int, _Names] = {-60: ((2, "stop1", 20), (3, "stop2", 620), (4, "stop3", 1220))}
+    assert _three_stops(tmp_path, (1, 2, 3), 1, drifted)[1] == _MISSED
+    # Updates that name no stop tell nothing about the numbering.
+    unnamed: dict[int, _Names] = {-60: ((1, None, 20), (2, None, 620), (3, None, 1220))}
+    assert _three_stops(tmp_path, (0, 1, 2), 1, unnamed) == _UNSEEN
+
+
+def _six_stop_run(ahead: int) -> tuple[tuple[int, int, float, int], ...]:
+    """A vehicle that leaves on time and reaches a stop every 2 minutes, 5 seconds late."""
+    run: list[tuple[int, int, float, int]] = []
+    for stop in range(6):
+        latitude, due = 45.5 + 0.002 * stop, 120 * stop + 5
+        if stop:
+            run.append((due - 60, stop + ahead, latitude - 0.001, _TO))
+        run.append((due, stop + ahead, latitude, _AT))
+    return tuple(run)
+
+
+def _six_forecasts(first: int = 0, detour: int | None = None) -> _Names:
+    """What a feed that counts from 1 forecasts from stop ``first`` on."""
+    return tuple(
+        (stop + 1, "detour" if stop == detour else f"stop{stop + 1}", 120 * stop + 5)
+        for stop in range(first, 6)
+    )
+
+
+def test_detour_on_a_trip_counted_from_one_loses_it_rather_than_misreads_it(
+    tmp_path: Path,
+) -> None:
+    # The first update already names the detour, so its pairs agree with neither numbering.
+    # The trip is lost, as before, and no stop gets the time of another.
+    schedules, noon = _line_trip(tmp_path, 6, first=0)
+    captures = _bare_feed(noon, {-60: _six_forecasts(detour=2)}, _six_stop_run(ahead=1))
+    cleaned = build_clean_day("demo", DAY, schedules, captures)
+    assert _readings(cleaned) == dict.fromkeys(range(6), _MISSED)
+
+
+def test_detour_announced_during_a_trip_keeps_its_right_stops_and_samples(
+    tmp_path: Path,
+) -> None:
+    # The first two stops are read before the detour is announced. Its forecast then stands
+    # beside the sequence of stop 4, which the vehicle reaches later.
+    schedules, noon = _line_trip(tmp_path, 6, first=0)
+    updates = {-60: _six_forecasts(), 150: _six_forecasts(2, detour=2)}
+    cleaned = build_clean_day(
+        "demo", DAY, schedules, _bare_feed(noon, updates, _six_stop_run(ahead=1))
+    )
+    right = ("vehicle_stopped", 5)
+    assert _readings(cleaned) == {0: right, 1: right} | dict.fromkeys(range(2, 6), _MISSED)
+    # The replay may lose samples of such a trip; it never gives a stop another one's.
+    assert all(row[13] == 0 for row in cleaned.prediction_rows())
+    trip = cleaned.trips["t1"]
+    assert trip.numbering == "unclear"
+    assert trip.locate(3, "detour") is None
+
+
+def test_updates_are_sampled_in_the_numbering_they_were_read_in(tmp_path: Path) -> None:
+    schedules, noon = _line_trip(tmp_path, 6, first=0)
+    # Polls close enough together to cover the time between a forecast and its stop.
+    updates = {offset: _six_forecasts(max(0, offset // 120)) for offset in range(-60, 640, 30)}
+    cleaned = build_clean_day(
+        "demo", DAY, schedules, _bare_feed(noon, updates, _six_stop_run(ahead=1))
+    )
+    samples = list(cleaned.prediction_rows())
+    assert {row[7] for row in samples} >= {1, 2, 3, 4, 5}
+    assert all(row[13] == 0 for row in samples)
+
+
+def test_clean_day_keeps_an_added_trip_in_its_own_numbering() -> None:
+    trip = Trip("r1", 0, None, {}, added=True)
+    update = _feed(MIDNIGHT).entity.add(id="u1").trip_update
+    for seq, stop_id in ((1, "stop1"), (2, "stop2")):
+        update.stop_time_update.add(stop_sequence=seq, stop_id=stop_id)
+        assert trip.locate(seq, stop_id) is not None
+    trip.learn_numbering(update.stop_time_update)
+    located = trip.locate(1, None)
+    assert located is not None and located[1].stop_id == "stop1"
 
 
 def test_clean_day_trip_update_seq_fallback_fails_closed_on_gapped_timetable(

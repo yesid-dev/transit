@@ -548,6 +548,97 @@ def test_mismatched_stop_numberings_resolve_to_the_one_named_call(
     assert coverage == {"delay": 1}
 
 
+def _numbered_from(first, tmp_path):
+    """The timetable of ``schedule`` with its first four calls numbered from ``first``."""
+    days = schedule(tmp_path)
+    with closing(sqlite3.connect(tmp_path / f"{DAY}.sqlite")) as conn, conn:
+        conn.execute("DELETE FROM stops WHERE seq > 5")
+        conn.execute("UPDATE stops SET seq = seq - ?", (2 - first,))
+    return days
+
+
+@pytest.mark.parametrize(
+    ("first", "ahead", "numbered", "stop", "delay"),
+    [
+        (0, 1, 1, "stop", 25),  # ION light rail: the timetable from 0, the feed from 1.
+        (0, 0, 1, "stop", 25),
+        (1, 0, 2, "stop", 25),
+        # A stop added during the trip leaves the vehicle's sequence as it is.
+        (1, 1, 3, "next", None),
+    ],
+)
+def test_vehicle_giving_only_a_sequence_names_the_stop_its_feed_means(
+    tmp_path, first, ahead, numbered, stop, delay
+):
+    days = _numbered_from(first, tmp_path)
+    vehicle = position(sequence=first + 1 + ahead, stop=None)
+    update = report(
+        call(sequence=first + 1 + ahead, stop="stop", arrival=EXPECTED + 25),
+        call(sequence=first + 2 + ahead, stop="next", arrival=EXPECTED + 145),
+    )
+    vehicles, trips = reconcile_delays([vehicle], [update], days, ZONE, NOW, update_window=90)
+    assert (vehicles[0].stop_sequence, vehicles[0].stop_id) == (numbered, stop)
+    assert vehicles[0].delay == delay
+    if delay is not None:
+        assert [(s.sequence, s.stop_id, s.arrival_delay) for s in trips[0].stops] == [
+            (first + 1, "stop", 25),
+            (first + 2, "next", 25),
+        ]
+
+
+def test_only_scheduled_calls_take_the_timetable_numbers(tmp_path):
+    # The feed counts from 1. What names no scheduled call keeps the feed's own number.
+    days = _numbered_from(0, tmp_path)
+    update = report(
+        call(sequence=2, stop="stop", arrival=EXPECTED + 25),
+        call(sequence=9, stop=None, arrival=EXPECTED + 400),
+    )
+    vehicles, trips = reconcile_delays(
+        [position(sequence=2, stop=None), position(sequence=9, stop=None)],
+        [update],
+        days,
+        ZONE,
+        NOW,
+        update_window=90,
+    )
+    assert [(v.stop_sequence, v.stop_id, v.delay) for v in vehicles] == [
+        (1, "stop", 25),
+        (9, None, None),
+    ]
+    assert [(s.sequence, s.stop_id, s.scheduled_arrival) for s in trips[0].stops] == [
+        (1, "stop", EXPECTED),
+        (9, None, None),
+    ]
+
+
+def test_unclear_numbering_names_no_stop_for_a_vehicle_that_gives_only_a_sequence(tmp_path):
+    # A detour stop on a trip counted from 1: its sequence is the next stop's in the
+    # timetable, so neither the vehicle nor the detour is matched by number.
+    coverage = Counter()
+    vehicles, trips = reconcile_delays(
+        [position(sequence=2, stop=None)],
+        [
+            report(
+                call(sequence=1, stop="previous", arrival=EXPECTED - 40),
+                call(sequence=2, stop="detour", arrival=EXPECTED + 25),
+                call(sequence=3, stop="next", arrival=EXPECTED + 145),
+            )
+        ],
+        _numbered_from(0, tmp_path),
+        ZONE,
+        NOW,
+        update_window=90,
+        coverage=coverage,
+    )
+    assert (vehicles[0].stop_sequence, vehicles[0].stop_id, vehicles[0].delay) == (2, None, None)
+    assert coverage == {"ambiguous": 1}
+    assert [(s.sequence, s.stop_id, s.scheduled_arrival) for s in trips[0].stops] == [
+        (1, "previous", None),
+        (2, "detour", None),
+        (3, "next", None),
+    ]
+
+
 def test_stop_fields_naming_different_calls_fail_closed(tmp_path):
     coverage = Counter()
     [vehicle], _ = reconcile_delays(
