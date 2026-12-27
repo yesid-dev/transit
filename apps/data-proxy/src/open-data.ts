@@ -1,5 +1,5 @@
-import { cacheMatch, CLOSED_TTL, scheduleCachePut } from "./answer-cache.ts";
-import { cleanStorage, type CleanStorage } from "./clean-download-store.ts";
+import { cacheDelete, cacheMatch, CLOSED_TTL, scheduleCachePut } from "./answer-cache.ts";
+import { CleanObjectChanged, cleanStorage, type CleanObject, type CleanStorage } from "./clean-download-store.ts";
 import type { ProxyContext } from "./context.ts";
 import { exposedCorsHeaders, jsonMessage, noStoreHeaders, preflightResponse, type HeaderRecord } from "./cors.ts";
 import { isTimeoutError, tagFailureReason } from "./failure-reason.ts";
@@ -41,6 +41,7 @@ interface OpenDataRoute {
   key: string;
   contentType: string;
   ttl: number;
+  /** Whether the name can only ever mean these bytes. */
   immutable: boolean;
   allowRange: boolean;
 }
@@ -106,7 +107,8 @@ function parseOpenDataRoute(pathname: string, openDataCities: ReadonlySet<string
       key: `${city}/${day}/v${version}/${table}`,
       contentType: "application/vnd.apache.parquet",
       ttl: CLOSED_TTL,
-      immutable: true,
+      // A closed day can be rebuilt under the same name.
+      immutable: false,
       allowRange: true,
     };
   }
@@ -129,7 +131,7 @@ function matchesIfNoneMatch(header: string | null, etag: string | null): boolean
 }
 
 function headCacheRequest(origin: string, key: string): Request {
-  return new Request(`${origin}/__transit_open_data_cache/v1/head/${key}`);
+  return new Request(`${origin}/__transit_open_data_cache/v2/head/${key}`);
 }
 
 function bodyCacheRequest(origin: string, key: string, rangeSpec: ByteRange | null): Request {
@@ -143,9 +145,11 @@ async function readHeadMetadata(
   waitUntil: WaitUntil,
   origin: string,
   route: OpenDataRoute,
+  reread: boolean,
 ): Promise<HeadMetadata | null> {
   const cacheKey = headCacheRequest(origin, route.key);
-  const cached = await cacheMatch(cache, cacheKey);
+  if (reread) await cacheDelete(cache, cacheKey);
+  const cached = reread ? undefined : await cacheMatch(cache, cacheKey);
   if (cached) {
     try {
       const meta: unknown = await cached.json();
@@ -160,7 +164,7 @@ async function readHeadMetadata(
   const meta = { size: head.size, etag: normalizeEtag(head.etag) };
   if (cache) {
     scheduleCachePut(cache, cacheKey, JSON.stringify(meta), {
-      ttl: route.ttl,
+      ttl: route.immutable ? route.ttl : CATALOG_TTL,
       contentType: "application/json",
       waitUntil,
       label: "Transit open-data head cache write failed",
@@ -169,10 +173,12 @@ async function readHeadMetadata(
   return { ...meta, fromCache: false };
 }
 
+/** `reread` passes over a kept size and tag that no longer describe the object. */
 export async function serveOpenData(
   request: Request,
   ctx: ProxyContext,
   visitorIp?: string | null,
+  reread = false,
 ): Promise<Response> {
   if (request.method === "OPTIONS") {
     return preflightResponse(PREFLIGHT_HEADERS);
@@ -253,9 +259,13 @@ export async function serveOpenData(
       });
     }
 
-    // Range-capable binary objects (.ducklake, immutable snapshots, immutable Parquet files).
-    const meta = await readHeadMetadata(store, ctx.cache, ctx.waitUntil, url.origin, route);
-    if (!meta) return message(404, "not found");
+    // Range-capable binary objects (.ducklake, immutable snapshots, Parquet files).
+    const beingReplaced = (): Response => tagFailureReason(
+      message(503, "this file is being replaced, try again later", { "retry-after": "60" }),
+      "storage",
+    );
+    const meta = await readHeadMetadata(store, ctx.cache, ctx.waitUntil, url.origin, route, reread);
+    if (!meta) return reread ? beingReplaced() : message(404, "not found");
 
     const baseHeaders: HeaderRecord = {
       ...HEADERS,
@@ -286,6 +296,8 @@ export async function serveOpenData(
     const useRange = !ifRange || Boolean(meta.etag && normalizeEtag(ifRange) === meta.etag);
     const range = useRange ? parseByteRange(request.headers.get("range"), meta.size) : undefined;
     if (range === null) {
+      // The range may lie in a longer file than the kept size describes.
+      if (meta.fromCache && !route.immutable) return await serveOpenData(request, ctx, visitorIp, true);
       return new Response(null, {
         status: 416,
         headers: { ...baseHeaders, "content-range": formatUnsatisfiableRange(meta.size) },
@@ -317,8 +329,14 @@ export async function serveOpenData(
     const denied = await admit(ctx.env, ip);
     if (denied) return denied;
 
-    const object = await store.get(route.key, range ? { range } : undefined);
-    if (!object) return message(404, "not found");
+    let object: CleanObject | null = null;
+    try {
+      // Never join parts of two versions: storage answers only while it holds the one described.
+      object = await store.get(route.key, { ...(range && { range }), ...(meta.etag && { ifMatch: meta.etag }) });
+    } catch (error) {
+      if (!(error instanceof CleanObjectChanged)) throw error;
+    }
+    if (!object) return reread ? beingReplaced() : await serveOpenData(request, ctx, visitorIp, true);
 
     const responseHeaders: HeaderRecord = {
       ...baseHeaders,

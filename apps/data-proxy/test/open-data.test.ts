@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { readLiveArrivals, type LiveArrivalsBoard } from "../src/live-arrivals.ts";
 import { parseQuestion } from "../src/question-params.ts";
 import { parsePublicCityCatalog } from "../src/validate.ts";
@@ -32,6 +32,8 @@ function makeFixture(
     if (!item) return new Response("not found", { status: 404 });
     const bytes = item.body instanceof Uint8Array ? item.body : new TextEncoder().encode(item.body);
     const etag = item.etag ?? `"etag-${key}"`;
+    const expected = req.headers.get("if-match");
+    if (expected && expected !== etag) return new Response(null, { status: 412 });
     if (req.method === "HEAD") {
       r2Heads.push(key);
       return new Response(null, {
@@ -188,6 +190,90 @@ test("serves /v2/open-data catalog, Frozen DuckLake, and Range-cached Parquet wi
     404,
   );
   assert.equal(f.r2Heads.length, headsBefore);
+});
+
+const DAY_FILE = "stm/2026-11-25/v13/stop_events.parquet";
+const DAY_URL = `/v2/open-data/files/${DAY_FILE}`;
+
+function rebuildFixture(t: TestContext) {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-30T12:00:00Z") });
+  const objects = new Map<string, MockObject>();
+  const store = (body: string, etag: string) => objects.set(DAY_FILE, { body, etag });
+  store("old-old-old-", '"old"');
+  const f = makeFixture(objects);
+  const read = async (range: string) => {
+    const response = await f.request(DAY_URL, { headers: { range: `bytes=${range}` } });
+    return [
+      response.status, await response.text(), response.headers.get("etag"),
+      response.headers.get("content-range"), response.headers.get("x-transit-cache"),
+    ];
+  };
+  return { ...f, objects, store, read };
+}
+
+test("parts of a rebuilt open-data file always come with their own tag and size", async (t) => {
+  const { store, read, request } = rebuildFixture(t);
+  assert.deepEqual(await read("0-3"), [206, "old-", '"old"', "bytes 0-3/12", "miss"]);
+  store("new-new-new-new-", '"new"');
+
+  // Within five minutes a kept part is still the whole truth about the old file.
+  assert.deepEqual(await read("0-3"), [206, "old-", '"old"', "bytes 0-3/12", "hit"]);
+  // A part that was not kept shows that the file changed, and from then on only the new one is served.
+  assert.deepEqual(await read("4-7"), [206, "new-", '"new"', "bytes 4-7/16", "miss"]);
+  assert.deepEqual(await read("0-3"), [206, "new-", '"new"', "bytes 0-3/16", "miss"]);
+  assert.deepEqual(await read("0-3"), [206, "new-", '"new"', "bytes 0-3/16", "hit"]);
+  const head = await request(DAY_URL, { method: "HEAD" });
+  assert.deepEqual([head.headers.get("content-length"), head.headers.get("etag")], ["16", '"new"']);
+});
+
+test("a rebuilt open-data file is new everywhere after five minutes, and its end is found at once", async (t) => {
+  const { store, read } = rebuildFixture(t);
+  await read("0-3");
+  store("new-new-new-new-", '"new"');
+  // The new catalog names an end that lies past the old file.
+  assert.deepEqual(await read("12-15"), [206, "new-", '"new"', "bytes 12-15/16", "miss"]);
+
+  store("newest", '"newest"');
+  t.mock.timers.tick(301_000);
+  assert.deepEqual(await read("0-3"), [206, "newe", '"newest"', "bytes 0-3/6", "miss"]);
+  assert.deepEqual((await read("40-43")).slice(0, 2), [416, ""]);
+});
+
+test("a closed day's open-data file costs one storage look every five minutes and no new read", async (t) => {
+  const { read, r2Gets, r2Heads } = rebuildFixture(t);
+  await read("0-3");
+  for (let minutes = 0; minutes < 60; minutes++) {
+    t.mock.timers.tick(60_000);
+    assert.equal((await read("0-3"))[4], "hit");
+  }
+  assert.equal(r2Gets.length, 1);
+  assert.ok(r2Heads.length <= 13, `${r2Heads.length} looks`);
+});
+
+test("an open-data file that is away is not kept as present or as gone", async (t) => {
+  const { cache, objects, store, read, request } = rebuildFixture(t);
+  await read("0-3");
+  objects.clear();
+  const away = await request(DAY_URL, { headers: { range: "bytes=4-7" } });
+  assert.equal(away.status, 503);
+  assert.equal(away.headers.get("retry-after"), "60");
+  assert.equal(away.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await away.json(), { message: "this file is being replaced, try again later" });
+  assert.equal((await request(DAY_URL, { method: "HEAD" })).status, 404);
+  assert.ok([...cache.entries.keys()].every((key) => !key.includes("/head/")));
+
+  store("new-new-new-new-", '"new"');
+  assert.deepEqual(await read("0-3"), [206, "new-", '"new"', "bytes 0-3/16", "miss"]);
+});
+
+test("a size and tag kept by the release before this one are not used", async (t) => {
+  const { cache, store, read } = rebuildFixture(t);
+  const kept = new Response(JSON.stringify({ size: 12, etag: '"old"' }), {
+    headers: { "cache-control": "public, max-age=604800" },
+  });
+  await cache.put(`https://data.yesid.dev/__transit_open_data_cache/v1/head/${DAY_FILE}`, kept);
+  store("new-new-new-new-", '"new"');
+  assert.deepEqual(await read("0-3"), [206, "new-", '"new"', "bytes 0-3/16", "miss"]);
 });
 
 test("refuses /v2/open-data/files for a public city without open-data redistribution", async () => {

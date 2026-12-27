@@ -65,11 +65,15 @@ bun run test
   `/v2/open-data/files/{city}/{YYYY-MM-DD}/v{ver}/{table}.parquet` support HTTP
   byte-range requests (`206`/`416`), `CORS *`, and Cloudflare Edge caching for
   DuckDB 2.0 / DuckLake 1.1 clients and the in-browser DuckDB-WASM SQL Explorer.
+  A closed day can be rebuilt under the same file names: a file's size and tag are
+  kept for 5 minutes, and a kept part is used only while its tag still matches.
 - **Downloads:** `GET /v2/{city}/download` lists daily clean Parquet tables and
   licence attribution for one service date (`?date=YYYY-MM-DD`) or a full date
   range (`?from=YYYY-MM-DD&to=YYYY-MM-DD`, up to 400 days under one admission
   token). `GET` and `HEAD /v2/{city}/download/{date}/{file}` serve Parquet
-  tables and README files as attachments from `transit-clean`.
+  tables and README files as attachments from `transit-clean`. A closed day's list
+  is kept until the day's receipt in the Engine's city list changes. While a day is
+  being rebuilt it is unavailable (HTTP 503), not missing.
 - **Basemap API:** `GET` and `HEAD /v2/{city}/basemap/{file}.pmtiles` support
   byte ranges and conditional requests. The route serves PMTiles from clean
   storage and exposes `X-Transit-Source: clean` to browser clients. A missing

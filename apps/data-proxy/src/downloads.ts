@@ -11,9 +11,9 @@ import {
   type DownloadRangeListing,
   type PublicCityProvider,
 } from "../../../contracts/v2.ts";
-import { cacheMatch, CLOSED_TTL, OPEN_TTL, scheduleCachePut } from "./answer-cache.ts";
+import { cacheDelete, cacheMatch, CLOSED_TTL, OPEN_TTL, scheduleCachePut } from "./answer-cache.ts";
 import { readCatalogueView } from "./catalogue-view.ts";
-import { cleanStorage, type CleanStorage } from "./clean-download-store.ts";
+import { CleanObjectChanged, cleanStorage, type CleanObject, type CleanStorage } from "./clean-download-store.ts";
 import type { ProxyContext } from "./context.ts";
 import { exposedCorsHeaders, jsonMessage, noStoreHeaders, noStoreJson, preflightResponse, type HeaderRecord } from "./cors.ts";
 import {
@@ -127,6 +127,13 @@ async function activeVersion(
   return version;
 }
 
+/** A published day whose manifest is away. A rebuild removes it first and puts it back last. */
+class DayBeingRebuilt extends Error {}
+
+/**
+ * One day's file list. The day's receipt is part of its key, so a rebuilt day is read anew. `reread` passes
+ * over a kept list that no longer describes the files.
+ */
 async function readDay(
   bucket: CleanStorage,
   ctx: ProxyContext,
@@ -134,11 +141,13 @@ async function readDay(
   city: string,
   date: string,
   version: string,
-  today: string,
+  receipt: string | undefined,
+  reread = false,
 ): Promise<RawDownloadDay> {
   const directory = `${city}/${date}/v${version}`;
-  const key = new Request(`${origin}/__transit_download_cache/v2/${directory}`);
-  const cached = await cacheMatch(ctx.cache, key);
+  const key = new Request(`${origin}/__transit_download_cache/v3/${directory}/${receipt ?? "no-receipt"}`);
+  if (reread) await cacheDelete(ctx.cache, key);
+  const cached = reread ? undefined : await cacheMatch(ctx.cache, key);
   if (cached) {
     try {
       const parsed = parseRawDownloadDay(await cached.json());
@@ -148,6 +157,7 @@ async function readDay(
 
   const object = await bucket.get(`${directory}/manifest.json`);
   if (!object) {
+    if (receipt || reread) throw new DayBeingRebuilt();
     const missing: RawDownloadDay = { status: "missing", reason: "no_manifest", files: [] };
     remember(ctx, key, JSON.stringify(missing), OPEN_TTL);
     return missing;
@@ -187,17 +197,19 @@ async function readDay(
     day = { status: "complete", alerts_not_tracked: alertsNotTracked, files };
     if (typeof manifest.source_date === "string") day.source_date = manifest.source_date;
   }
-  remember(ctx, key, JSON.stringify(day), date < today ? CLOSED_TTL : OPEN_TTL);
+  // Without a receipt nothing would tell that the day was built again.
+  remember(ctx, key, JSON.stringify(day), receipt ? CLOSED_TTL : OPEN_TTL);
   return day;
 }
 
+/** The file, or null when storage no longer holds the one that the list describes. */
 async function downloadFile(
   request: Request,
   bucket: CleanStorage,
   key: string,
   filename: string,
   file: DownloadFileEntry,
-): Promise<Response> {
+): Promise<Response | null> {
   const etag = `"${file.sha256}"`;
   const headers: HeaderRecord = {
     ...HEADERS,
@@ -220,13 +232,18 @@ async function downloadFile(
       status: 416, headers: { ...headers, "content-range": formatUnsatisfiableRange(file.byte_size) },
     });
   }
-  const object = head
-    ? await bucket.head(key)
-    : await bucket.get(key, range ? { range } : undefined);
-  if (!object) return message(404, "file not found");
-  if (object.size !== file.byte_size) {
-    await object.body?.cancel();
-    return tagFailureReason(message(503, "file differs from its manifest"), "storage");
+  let object: CleanObject | null;
+  try {
+    object = head
+      ? await bucket.head(key)
+      : await bucket.get(key, range ? { range } : undefined);
+  } catch (error) {
+    if (error instanceof CleanObjectChanged) return null;
+    throw error;
+  }
+  if (object?.size !== file.byte_size) {
+    await object?.body?.cancel();
+    return null;
   }
   if (range) headers["content-range"] = formatContentRange(range.offset, range.length, file.byte_size);
   headers["content-length"] = String(range?.length ?? file.byte_size);
@@ -350,12 +367,14 @@ export async function serveDownload(
 
   let failurePhase: "engine_error" | "storage" = "engine_error";
   try {
-    const cities = await loadPublicCities(ctx, url.origin, authorize);
+    // The receipts come with the city list. A quiet location may have kept an old one, so it waits briefly for a new one.
+    const cities = await loadPublicCities(ctx, url.origin, authorize, { revalidateOnStale: true });
     if (cities.error) return cities.error;
     const catalogue = readCatalogueView(cities.body);
     if (!catalogue) return tagFailureReason(message(503, "downloads unavailable", { "retry-after": "30" }), "catalogue");
     const provider = catalogue.provider(city);
     if (!provider) return message(404, "unknown city");
+    const receipts = catalogue.receipts(provider.id);
 
     const today = serviceToday(provider.timezone);
     if (!today) return tagFailureReason(message(503, "service timezone unavailable"), "catalogue");
@@ -382,7 +401,7 @@ export async function serveDownload(
           return null;
         }
         try {
-          const rawDay = await readDay(bucket, ctx, url.origin, provider.id, date, version, today);
+          const rawDay = await readDay(bucket, ctx, url.origin, provider.id, date, version, receipts?.[date]);
           return buildDayListing(provider.id, date, version, terms, provider, rawDay);
         } catch {
           unavailable = true;
@@ -407,7 +426,7 @@ export async function serveDownload(
     const date = referenceDate;
     const terms = downloadLicence(provider, date);
     if (!terms) return message(404, "download licence unavailable");
-    const rawDay = await readDay(bucket, ctx, url.origin, provider.id, date, version, today);
+    const rawDay = await readDay(bucket, ctx, url.origin, provider.id, date, version, receipts?.[date]);
     const listing = buildDayListing(provider.id, date, version, terms, provider, rawDay);
     if (!name) {
       return noStoreJson(listing, { headers: HEADERS });
@@ -425,8 +444,22 @@ export async function serveDownload(
     }
     const file = rawDay.files.find((entry) => entry.name === name);
     if (!file) return message(404, "file not found");
-    return await downloadFile(request, bucket, `${city}/${date}/v${version}/${name}`, filename, file);
+    const fileKey = `${city}/${date}/v${version}/${name}`;
+    const response = await downloadFile(request, bucket, fileKey, filename, file);
+    if (response) return response;
+    // The day was rebuilt after its list was kept: read the list once more and try again.
+    const rebuilt = await readDay(bucket, ctx, url.origin, provider.id, date, version, receipts?.[date], true);
+    const current = rebuilt.files.find((entry) => entry.name === name);
+    if (!current) return message(404, "file not found");
+    return await downloadFile(request, bucket, fileKey, filename, current) ??
+      tagFailureReason(message(503, "file differs from its manifest", { "retry-after": "30" }), "storage");
   } catch (error) {
+    if (error instanceof DayBeingRebuilt) {
+      return tagFailureReason(
+        message(503, "this day is being rebuilt, try again later", { "retry-after": "60" }),
+        "storage",
+      );
+    }
     return tagFailureReason(
       message(503, "downloads unavailable", { "retry-after": "30" }),
       isTimeoutError(error) ? "timeout" : failurePhase,
