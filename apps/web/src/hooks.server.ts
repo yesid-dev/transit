@@ -318,7 +318,6 @@ export const handle: Handle = async ({ event, resolve }) => {
 
 	event.locals.approximateLocation = readRequestLocation(event.request);
 	const streamedRecord = routeStreamsRecord(event.route.id, event.url);
-	const isLiveView = resolveScreenMode(frameRouteForId(event.route.id), event.url) === 'live';
 	const crawler = isCrawlerRequest(event.request);
 	const automaticSelection =
 		event.locals.approximateLocation != null &&
@@ -395,6 +394,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 			responseCanEnterHtmlCache(response)
 		) {
 			const stored = response.clone();
+			const isLiveView = resolveScreenMode(frameRouteForId(event.route.id), event.url) === 'live';
 			stored.headers.set(
 				'cache-control',
 				isLiveView ? LIVE_HTML_EDGE_CACHE_CONTROL : HTML_EDGE_CACHE_CONTROL,
