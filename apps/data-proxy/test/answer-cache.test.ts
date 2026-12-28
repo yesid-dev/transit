@@ -877,10 +877,60 @@ function readOpen(
   });
 }
 
-test("KV last-good lives a week while settled R2 answers keep their own 30-day life", () => {
+test("KV last-good and settled R2 answers each live 7 days", () => {
   assert.equal(LAST_GOOD_TTL, 7 * 24 * 60 * 60);
-  assert.equal(SHARED_ANSWER_TTL, 30 * 24 * 60 * 60);
-  assert.ok(LAST_GOOD_TTL < SHARED_ANSWER_TTL);
+  assert.equal(SHARED_ANSWER_TTL, 7 * 24 * 60 * 60);
+});
+
+test("persist none keeps slow settled answers in free Edge Cache only with zero R2 or KV writes", async () => {
+  const a = createAdapters();
+  const kv = countKv(a);
+  const res = await a.cache.readVersioned({
+    edgeKey: new Request("https://data.yesid.dev/__cache/v2/crawler-only"),
+    kvKey: "crawler-only-kv",
+    r2Key: "settled/v1/crawler-only",
+    freshness: "settled",
+    persist: "none",
+    fallbackResponse: () => new Response("down", { status: 503 }),
+    fetch: async () => ({
+      ok: true,
+      body: '{"v":1}',
+      contentType: "application/json",
+      cacheable: true,
+      settled: true,
+      timing: "engine;dur=900",
+    }),
+  });
+  await a.flush();
+  assert.equal(res.ok, true);
+  assert.equal(a.edgeEntries.size, 1);
+  assert.equal(a.r2Entries.size, 0);
+  assert.equal(kv.writes, 0);
+});
+
+test("admitBeforeShared rejects denied callers before touching R2", async () => {
+  let r2Gets = 0;
+  const a = createAdapters();
+  a.setAdmitResult(new Response("busy", { status: 503, headers: { "retry-after": "60" } }));
+  const baseGet = a.r2Store.get.bind(a.r2Store);
+  a.r2Store.get = async (key) => {
+    r2Gets += 1;
+    return baseGet(key);
+  };
+  const denied = await a.cache.readVersioned({
+    edgeKey: new Request("https://data.yesid.dev/__cache/v2/denied-crawler"),
+    kvKey: "denied-crawler-kv",
+    r2Key: "settled/v1/denied-crawler",
+    freshness: "settled",
+    admitBeforeShared: true,
+    fallbackResponse: () => new Response("down", { status: 503 }),
+    fetch: async () => {
+      throw new Error("should not reach engine");
+    },
+  });
+  assert.equal(denied.ok, false);
+  assert.equal(denied.response.status, 503);
+  assert.equal(r2Gets, 0);
 });
 
 test("an unchanged open answer is written to KV once per isolate and then costs no KV read or write", async () => {
@@ -1062,7 +1112,7 @@ test("last-good fallback still marks a deduplicated answer stale byte for byte",
   assert.equal(fallback.body, '{"stale":true,"value":9007199254740993,"nested":{"count":42}}');
 });
 
-test("settled R2 answers outlive KV last-good: the week-long KV life does not expire them", async () => {
+test("settled R2 answers serve within their 7-day life and expire afterward", async () => {
   const a = createAdapters();
   const r2Key = "settled/v1/ttl-split";
   const spec = (body: string): ReadVersionedOptions => ({
@@ -1089,8 +1139,8 @@ test("settled R2 answers outlive KV last-good: the week-long KV life does not ex
   assert.equal(a.r2Entries.has(r2Key), true);
   assert.equal(kv.writes, 0);
 
-  // Past the 7-day KV life, still inside R2's 30 days: served from R2.
-  a.tick((LAST_GOOD_TTL + 60) * 1000);
+  // Inside R2's 7-day life: served from R2 on a cold edge.
+  a.tick((SHARED_ANSWER_TTL - 60) * 1000);
   const hit = await a.cache.readVersioned(spec('{"v":12}'));
   assert.ok(hit.ok);
   assert.equal(hit.source, "r2");
@@ -1098,7 +1148,7 @@ test("settled R2 answers outlive KV last-good: the week-long KV life does not ex
   await a.flush();
 
   // Past the R2 life it is a miss and the Engine answers again.
-  a.tick((SHARED_ANSWER_TTL - LAST_GOOD_TTL) * 1000);
+  a.tick(120 * 1000);
   const expired = await a.cache.readVersioned(spec('{"v":123}'));
   assert.ok(expired.ok);
   assert.equal(expired.source, "engine");

@@ -1,4 +1,4 @@
-import { cacheMatch, cachePut, OPEN_TTL, scheduleCachePut } from "./answer-cache.ts";
+import { cacheMatch, cachePut, scheduleCachePut } from "./answer-cache.ts";
 import type { ProxyContext } from "./context.ts";
 import { jsonMessage, noStoreJson, type HeaderRecord } from "./cors.ts";
 import { hasEngineBearer } from "./engine-auth.ts";
@@ -7,7 +7,9 @@ import { serviceDate } from "./question-params.ts";
 import type { EdgeCache, R2Store, StretchReceipts, WaitUntil } from "./types.ts";
 
 const DAY = 86_400_000;
-const PURGE_CACHE_TTL = OPEN_TTL;
+// Record purges are rare manual operations and write through to the edge immediately.
+// Caching purge state for 5 minutes avoids hammering R2 GetObject every 30s per colo per city.
+const PURGE_CACHE_TTL = 300;
 const purgeKey = (city: string): string => `purges/v1/${city}.json`;
 const purgeCacheKey = (origin: string, city: string): Request =>
   new Request(`${origin}/__transit_purge_cache/v1/${city}`);

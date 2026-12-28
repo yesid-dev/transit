@@ -23,17 +23,25 @@ export function servedRequest() {
 }
 
 /**
- * Whether the page being served goes to a crawler that Cloudflare itself verified. Its user agent
- * alone proves nothing, so an unverified one counts as a person.
+ * Whether `request` comes from a crawler that Cloudflare itself verified. Its user agent alone
+ * proves nothing, so an unverified one counts as a person.
  */
-export function servedToCrawler() {
-	const { cf } = (servedRequest() ?? {}) as {
+export function isCrawlerRequest(request: Request | null | undefined): boolean {
+	const { cf } = (request ?? {}) as {
 		cf?: { verifiedBotCategory?: unknown; botManagement?: { verifiedBot?: unknown } };
 	};
 	return (
 		cf?.botManagement?.verifiedBot === true ||
 		(typeof cf?.verifiedBotCategory === 'string' && cf.verifiedBotCategory.trim() !== '')
 	);
+}
+
+/**
+ * Whether the page being served goes to a crawler that Cloudflare itself verified. Its user agent
+ * alone proves nothing, so an unverified one counts as a person.
+ */
+export function servedToCrawler() {
+	return isCrawlerRequest(servedRequest());
 }
 
 /**

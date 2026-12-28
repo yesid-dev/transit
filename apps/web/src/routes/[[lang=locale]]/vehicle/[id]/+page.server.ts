@@ -15,6 +15,7 @@ import { detailNotFoundCopy } from '#lib/site/errorPage.ts';
 import { shownVehicleName, vehicleLabelText } from '#lib/site/format/vehicles.ts';
 import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
+import { servedToCrawler } from '#lib/server/questionTiming.ts';
 import { readyAnswers, streamed } from '#lib/server/readyAnswers.ts';
 
 export const load: PageServerLoad = async ({
@@ -75,9 +76,10 @@ export const load: PageServerLoad = async ({
 	const vehicleLabel = resolved.label;
 	// A feed code is titled as an ID, never as the vehicle's number.
 	const shown = shownVehicleName(vehicleLabel, id);
+	const crawler = servedToCrawler();
 	return readyAnswers(
 		{
-			...(confirming ? waiting : loadVehiclePage(url, request, providerId, clock, id)),
+			...(confirming || crawler ? waiting : loadVehiclePage(url, request, providerId, clock, id)),
 			confirming,
 			...(vehicleLabel ? { vehicleLabel } : {}),
 			seoTitle: shown

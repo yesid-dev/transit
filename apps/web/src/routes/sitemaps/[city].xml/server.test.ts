@@ -42,42 +42,40 @@ describe('sitemaps/[city].xml', () => {
 		expect(engine.getScheduleEdition).not.toHaveBeenCalled();
 	});
 
-	it('emits the exact current urlset without ?provider= for the default city', async () => {
+	it('emits the exact current urlset without ?provider= for the default city and omits stop URLs', async () => {
 		const response = await GET(event('stm'));
 		expect(response.status).toBe(200);
 		expect(response.headers.get('content-type')).toContain('application/xml');
 		expect(response.headers.get('cache-control')).toContain('s-maxage=14400');
 		const xml = await response.text();
-		const expected = buildSitemapXml(
-			{ siteOrigin: origin, indexing: true },
-			{ routeIds: ['11'], stopIds: ['10001'] },
-		);
+		const expected = buildSitemapXml({ siteOrigin: origin, indexing: true }, { routeIds: ['11'] });
 		expect(xml).toBe(expected);
 		expect(xml).toContain(`<loc>${origin}/</loc>`);
 		expect(xml).toContain(`<loc>${origin}/fr</loc>`);
 		expect(xml).toContain(`<loc>${origin}/lines/11</loc>`);
-		expect(xml).toContain(`<loc>${origin}/fr/stop/10001</loc>`);
+		expect(xml).not.toContain('/stop/');
 		expect(xml).toContain(`hreflang="x-default" href="${origin}/lines/11"`);
 		expect(xml).not.toContain('provider=');
 		expect(engine.getScheduleEdition).toHaveBeenCalledTimes(1);
 		expect(engine.getScheduleEdition).toHaveBeenCalledWith('stm', null);
 	});
 
-	it('emits the exact current urlset with ?provider=<id> for another public city', async () => {
+	it('emits the exact current urlset with ?provider=<id> for another public city and omits stop URLs', async () => {
 		const response = await GET(event('octranspo'));
 		expect(response.status).toBe(200);
 		expect(response.headers.get('cache-control')).toContain('s-maxage=14400');
 		const xml = await response.text();
 		const expected = buildSitemapXml(
 			{ siteOrigin: origin, indexing: true },
-			{ routeIds: ['5'], stopIds: ['OC1'], providerId: 'octranspo' },
+			{ routeIds: ['5'], providerId: 'octranspo' },
 		);
 		expect(xml).toBe(expected);
 		expect(xml).toContain(`<loc>${origin}/?provider=octranspo</loc>`);
 		expect(xml).toContain(`<loc>${origin}/fr?provider=octranspo</loc>`);
 		expect(xml).toContain(`<loc>${origin}/lines/5?provider=octranspo</loc>`);
-		expect(xml).toContain(`hreflang="fr" href="${origin}/fr/stop/OC1?provider=octranspo"`);
-		expect(xml).toContain(`hreflang="x-default" href="${origin}/stop/OC1?provider=octranspo"`);
+		expect(xml).not.toContain('/stop/');
+		expect(xml).toContain(`hreflang="fr" href="${origin}/fr/lines/5?provider=octranspo"`);
+		expect(xml).toContain(`hreflang="x-default" href="${origin}/lines/5?provider=octranspo"`);
 		expect(engine.getScheduleEdition).toHaveBeenCalledTimes(1);
 		expect(engine.getScheduleEdition).toHaveBeenCalledWith('octranspo', null);
 	});
@@ -131,7 +129,7 @@ describe('sitemaps/[city].xml', () => {
 		expect(engine.getScheduleEdition).not.toHaveBeenCalled();
 	});
 
-	it('keeps a single huge city within the 50,000 URL cap while keeping static pages and lines', async () => {
+	it('keeps a huge city within the 50,000 URL cap by omitting stop URLs while keeping static pages and lines', async () => {
 		const overByStops = SITEMAP_URL_CAP / 2 + 100;
 		engine.getScheduleEdition.mockResolvedValue({
 			routes: [{ id: '11' }, { id: '747' }],
@@ -146,8 +144,7 @@ describe('sitemaps/[city].xml', () => {
 		expect(xml).toContain(`<loc>${origin}/</loc>`);
 		expect(xml).toContain(`<loc>${origin}/lines/11</loc>`);
 		expect(xml).toContain(`<loc>${origin}/lines/747</loc>`);
-		expect(xml).toContain(`<loc>${origin}/stop/s0</loc>`);
-		expect(xml).not.toContain(`<loc>${origin}/stop/s${overByStops - 1}</loc>`);
+		expect(xml).not.toContain('/stop/');
 	});
 
 	it('stays within CITY_SITEMAP_ADMISSION_COST proxy calls', async () => {

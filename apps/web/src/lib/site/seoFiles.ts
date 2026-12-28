@@ -65,7 +65,18 @@ export interface SitemapEntities {
 }
 
 const PRIVATE_PATHS = ['/_kit', '/fr/_kit', '/api/'];
-// They draw the card of a link that someone shares, and such a link may carry dates.
+// Query-parameterized date and filter copies duplicate the canonical plain page without end.
+// Plain canonical entity pages stay crawlable for search engines (omitted from sitemaps to avoid
+// inviting full-network stop crawls).
+const CRAWLER_DISALLOW_PATHS = [
+	'/*recordFrom=',
+	'/*recordTo=',
+	'/*dayType=',
+	'/*timeBand=',
+	'/*period=',
+	'/*frameMode=',
+];
+// They draw the card of a link that someone shares, and such a link may carry dates or entity IDs.
 const LINK_PREVIEW_AGENTS = [
 	'facebookexternalhit',
 	'Twitterbot',
@@ -83,9 +94,8 @@ export function buildRobotsTxt(config: PublicSiteConfig): string {
 		// Crawlers must be able to read the noindex response header.
 		indexing: true,
 		sitemap: config.indexing ? `${config.siteOrigin}/sitemap.xml` : undefined,
-		// A page with other dates is a copy of the plain page: its canonical link names the plain one,
-		// and so does the sitemap. The dates move daily, so crawlers would find new copies without end.
-		disallow: [...PRIVATE_PATHS, '/*recordFrom='],
+		// High-cardinality entity pages and dated/filtered copies multiply crawler work without end.
+		disallow: [...PRIVATE_PATHS, ...CRAWLER_DISALLOW_PATHS],
 	});
 	const linkPreviews = [
 		...LINK_PREVIEW_AGENTS.map((agent) => `User-agent: ${agent}`),

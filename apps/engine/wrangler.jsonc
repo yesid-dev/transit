@@ -47,11 +47,10 @@
     "bindings": [{ "name": "ENGINE", "class_name": "TransitEngine" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TransitEngine"] }],
-  // Logging and tracing every request filled the account's log allowance in a
-  // traffic surge. Keep explicit logs and one trace in a hundred.
+  // Keep explicit error logs only; disable invocation logs and traces to avoid telemetry overages.
   "observability": {
     "enabled": true,
     "logs": { "enabled": true, "invocation_logs": false },
-    "traces": { "enabled": true, "head_sampling_rate": 0.01 }
+    "traces": { "enabled": false }
   }
 }

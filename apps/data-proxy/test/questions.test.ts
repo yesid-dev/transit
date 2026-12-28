@@ -2867,6 +2867,48 @@ test("fast un-warmed answers stay in Edge Cache only while warm and slow answers
   assert.equal(objects.size, 3);
 });
 
+test("verified crawlers keep answers in Edge Cache only and rate-limited crawlers skip R2 reads", async (t) => {
+  const f = fixture(t, () => Response.json(ANSWER, {
+    headers: { "x-transit-days-pending": "0", "server-timing": "engine;dur=900" },
+  }));
+  let answerGets = 0;
+  const objects = new Map<string, StoredR2Entry>();
+  f.env.QUESTION_ANSWERS = {
+    async get(key) {
+      if (key.startsWith("settled/v1/")) answerGets += 1;
+      const saved = objects.get(key);
+      return saved ? r2ObjectFrom(saved) : null;
+    },
+    async put(key, body, options) {
+      objects.set(key, { body, httpMetadata: options?.httpMetadata, uploaded: new Date() });
+    },
+  };
+  let allowCrawler = true;
+  f.env.CRAWLER_QUESTION_LIMIT = {
+    async limit() {
+      return { success: allowCrawler };
+    },
+  };
+
+  // Slow settled answer for a verified crawler caches at the Edge only: 0 R2 puts, 0 KV writes.
+  const crawlerPath = `${MEASURE}&line=crawler-1`;
+  const res = await f.fetch(crawlerPath, { "x-transit-visitor-ip": "192.0.2.5", "x-transit-crawler": "1" }, "GET", true);
+  assert.equal(res.status, 200);
+  assert.doesNotMatch(res.headers.get("server-timing") ?? "", /store;desc=r2/);
+  assert.equal(objects.size, 0);
+  assert.deepEqual([...f.saved.keys()], ["transit-city-catalog"]);
+  // Subsequent crawler hit is served from free Edge Cache.
+  const hit = await f.fetch(crawlerPath, { "x-transit-visitor-ip": "192.0.2.5", "x-transit-crawler": "1" }, "GET", true);
+  assert.equal(hit.headers.get("cache-status"), "Transit; hit");
+
+  // Rate-limited crawler is rejected before touching settled/v1/ in R2.
+  allowCrawler = false;
+  const getsBefore = answerGets;
+  const denied = await f.fetch(`${MEASURE}&line=crawler-2`, { "x-transit-visitor-ip": "192.0.2.5", "x-transit-crawler": "1" }, "GET", true);
+  assert.equal(denied.status, 503);
+  assert.equal(answerGets, getsBefore);
+});
+
 test("concurrent identical cold misses each ask the Engine and the kept answer serves the next visitor", async (t) => {
   const gate = Promise.withResolvers<void>();
   const f = fixture(t, async () => {

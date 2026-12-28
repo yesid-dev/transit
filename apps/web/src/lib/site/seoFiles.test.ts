@@ -61,11 +61,22 @@ describe('SEO static files', () => {
 		expect(robots).toContain('Disallow: /api/');
 	});
 
-	it('spares crawlers the dated copies of a page, and lets link previews read them', () => {
+	it('spares crawlers dated/filtered query copies while keeping plain canonical pages and link previews open', () => {
 		const robots = buildRobotsTxt({ siteOrigin: DEFAULT_SITE_ORIGIN, indexing: true });
 		const [everyone = '', previews = ''] = robots.split(/\n\n(?=User-agent: facebookexternalhit)/);
 
-		expect(everyone).toContain('Disallow: /*recordFrom=');
+		for (const rule of [
+			'Disallow: /*recordFrom=',
+			'Disallow: /*recordTo=',
+			'Disallow: /*dayType=',
+			'Disallow: /*timeBand=',
+			'Disallow: /*period=',
+			'Disallow: /*frameMode=',
+		]) {
+			expect(everyone).toContain(rule);
+		}
+		expect(everyone).not.toContain('Disallow: /stop/');
+		expect(everyone).not.toContain('Disallow: /vehicle/');
 		expect(previews).toContain('User-agent: Twitterbot');
 		expect(previews).toContain('Allow: /');
 		expect(previews).toContain('Disallow: /api/');

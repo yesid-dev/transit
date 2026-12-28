@@ -472,7 +472,7 @@ describe('server HTML edge cache', () => {
 		expect(await response.json()).toEqual(payload);
 	});
 
-	it('stores a safe anonymous HTML miss for 30 seconds and lets browsers keep it only to revalidate', async () => {
+	it('stores a safe anonymous HTML miss for 120 seconds and lets browsers keep it only to revalidate', async () => {
 		const cache = cacheHarness();
 		const request = event(`${DEFAULT_SITE_ORIGIN}/lines/24?tab=detail`, { cache });
 		const resolve = vi.fn(async () =>
@@ -491,8 +491,45 @@ describe('server HTML edge cache', () => {
 		expect(key.url).toBe(`${DEFAULT_SITE_ORIGIN}/lines/24?tab=detail`);
 		expect(key.method).toBe('GET');
 		expect(stored.headers.get('content-security-policy')).toBe(KIT_CSP);
-		expect(stored.headers.get('cache-control')).toBe('public, max-age=0, s-maxage=30');
+		expect(stored.headers.get('cache-control')).toBe('public, max-age=0, s-maxage=120');
 		expect(stored.headers.get('x-transit-edge-cache')).toBeNull();
+	});
+
+	it('keeps a 30 second edge TTL for Live pages while non-Live pages use 120 seconds', async () => {
+		const cache = cacheHarness();
+		const request = event(`${DEFAULT_SITE_ORIGIN}/vehicles?frameMode=live`, {
+			cache,
+			routeId: '/[[lang=locale]]/vehicles',
+		});
+		const resolve = vi.fn(async () =>
+			html('live-fresh', { headers: { 'content-security-policy': KIT_CSP } }),
+		);
+
+		const response = await handle({ event: request, resolve });
+		await Promise.all(cache.writes);
+
+		expect(response.headers.get('x-transit-edge-cache')).toBe('MISS');
+		const [, stored] = cache.put.mock.calls[0] as [Request, Response];
+		expect(stored.headers.get('cache-control')).toBe('public, max-age=0, s-maxage=30');
+	});
+
+	it('never stores a verified crawler response in the shared HTML edge cache', async () => {
+		const cache = cacheHarness();
+		const request = event(`${DEFAULT_SITE_ORIGIN}/vehicle/42?frameMode=live`, {
+			cache,
+			routeId: '/[[lang=locale]]/vehicle/[id]',
+			cf: { verifiedBotCategory: 'Search Engine Crawler' },
+		});
+		const resolve = vi.fn(async () =>
+			html('crawler-shell', { headers: { 'content-security-policy': KIT_CSP } }),
+		);
+
+		const response = await handle({ event: request, resolve });
+		await Promise.all(cache.writes);
+
+		expect(await response.text()).toBe('crawler-shell');
+		expect(response.headers.get('x-transit-edge-cache')).toBe('BYPASS');
+		expect(cache.put).not.toHaveBeenCalled();
 	});
 
 	it('says how the page asked its questions, but not in the copy kept for later requests', async () => {

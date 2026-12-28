@@ -7,14 +7,14 @@ import { pathLocale } from '#lib/i18n/index.ts';
 import { readRequestLocation } from '#lib/providers/requestLocation.ts';
 import { canIndexSite, readPublicSiteConfig, RETIRED_SITE_HOSTS } from '#lib/site/config.ts';
 import { DEPLOYMENT_IDENTITY } from '#lib/site/deployment.ts';
-import { routeStreamsRecord } from '#lib/site/frameRoutes.ts';
+import { frameRouteForId, resolveScreenMode, routeStreamsRecord } from '#lib/site/frameRoutes.ts';
 import { DOCUMENT_SECURITY_HEADERS } from '#lib/site/securityHeaders.ts';
 import { configureTransitUi } from '#lib/ui/configure.ts';
 import { preloadFont } from '@yesid/tokens/fonts';
 import { injectAnnouncementBannerBoot, injectThemeBoot } from '@yesid/ui/head';
 import { siteBanner } from '#lib/site/announcement.ts';
 import * as publicEnv from '$app/env/public';
-import { documentServerTiming } from '#lib/server/questionTiming.ts';
+import { documentServerTiming, isCrawlerRequest } from '#lib/server/questionTiming.ts';
 import { errorName } from '#lib/site/errorName.ts';
 import { version } from '$app/env';
 import reloadNotice from '#lib/pwa/reloadNotice.js?raw';
@@ -38,11 +38,13 @@ export const handleError: HandleServerError = ({ kind, error, event }) => {
 	console.error({ event: 'server_error', route: event.route.id, kind, status: error.status });
 };
 
-const HTML_EDGE_TTL_S = 30;
+const HTML_EDGE_TTL_S = 120;
+const LIVE_HTML_EDGE_TTL_S = 30;
 // One cache per build: a page names its build's scripts, address and indexing, so no other build
 // may serve it after a deploy or a rollback.
 const HTML_EDGE_CACHE_NAME = `transit-html-v1-${version}`;
 const HTML_EDGE_CACHE_CONTROL = `public, max-age=0, s-maxage=${HTML_EDGE_TTL_S}`;
+const LIVE_HTML_EDGE_CACHE_CONTROL = `public, max-age=0, s-maxage=${LIVE_HTML_EDGE_TTL_S}`;
 // Browsers revalidate every use (hooks.server.ts answers a matching ETag with 304) and may keep
 // the page in the back/forward cache, which `no-store` would forbid.
 const HTML_PUBLIC_CACHE_CONTROL = 'public, max-age=0, must-revalidate';
@@ -316,6 +318,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 
 	event.locals.approximateLocation = readRequestLocation(event.request);
 	const streamedRecord = routeStreamsRecord(event.route.id, event.url);
+	const crawler = isCrawlerRequest(event.request);
 	const automaticSelection =
 		event.locals.approximateLocation != null &&
 		event.route.id?.startsWith('/[[lang=locale]]') === true &&
@@ -385,12 +388,17 @@ export const handle: Handle = async ({ event, resolve }) => {
 	if (cache != null) {
 		if (
 			key != null &&
+			!crawler &&
 			!hasTrackingQueryParams(event.url) &&
 			event.request.method === 'GET' &&
 			responseCanEnterHtmlCache(response)
 		) {
 			const stored = response.clone();
-			stored.headers.set('cache-control', HTML_EDGE_CACHE_CONTROL);
+			const isLiveView = resolveScreenMode(frameRouteForId(event.route.id), event.url) === 'live';
+			stored.headers.set(
+				'cache-control',
+				isLiveView ? LIVE_HTML_EDGE_CACHE_CONTROL : HTML_EDGE_CACHE_CONTROL,
+			);
 			stored.headers.delete(EDGE_CACHE_STATUS);
 			// A cached copy answers later requests without asking: its timing is not theirs.
 			stored.headers.delete('server-timing');

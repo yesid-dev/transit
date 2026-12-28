@@ -8,8 +8,8 @@ export const OPEN_TTL = 30;
 // a week outlasts any Engine outage we answer from it.
 export const LAST_GOOD_TTL = 7 * 24 * 60 * 60;
 // How long a settled answer in R2, and a cached index or catalogue at the edge, stays usable. It must match the
-// 30-day expiration rule on the settled/v1/ prefix and must not follow LAST_GOOD_TTL.
-export const SHARED_ANSWER_TTL = 30 * 24 * 60 * 60;
+// 7-day expiration rule on the settled/v1/ prefix.
+export const SHARED_ANSWER_TTL = 7 * 24 * 60 * 60;
 // Scope shared R2 objects to a cache-only prefix with a matching bucket lifecycle rule.
 export const SHARED_ANSWER_PREFIX = "settled/v1/";
 export const FRESH_UNTIL_HEADER = "x-transit-cache-fresh-until";
@@ -43,11 +43,12 @@ export type FreshnessClass = VersionedFreshness | SwrFreshness["class"];
 
 /**
  * Who pays for keeping an answer beyond the edge.
+ * - `none`: free Edge Cache only; never writes to R2 or KV (used for verified crawlers).
  * - `budgeted`: slow answers only, within the per-isolate write budget.
  * - `always`: every cacheable answer, outside the budget.
  * - `awaited`: like `always`, and the R2 write finishes before the answer returns (the warm-up).
  */
-export type PersistMode = "budgeted" | "always" | "awaited";
+export type PersistMode = "none" | "budgeted" | "always" | "awaited";
 
 export interface VersionedPolicy {
   /** Looks in, and writes settled answers to, the shared R2 tier. */
@@ -245,6 +246,8 @@ export type VersionedFetchResult =
 export interface ReadVersionedOptions {
   freshness: VersionedFreshness;
   persist?: PersistMode;
+  /** Check admission before reading shared R2/KV tiers so rate-limited crawlers never burn R2 reads. */
+  admitBeforeShared?: boolean;
   edgeKey?: Request | null;
   kvKey?: string | null;
   r2Key?: string | null;
@@ -436,6 +439,7 @@ export function createAnswerCache({
   }
 
   function shouldPersistShared(timing: string | undefined, persist: PersistMode): boolean {
+    if (persist === "none") return false;
     if (persist !== "budgeted") return true;
     if (minSharedWriteEngineMs > 0) {
       const durationMs = parseEngineDurationMs(timing);
@@ -1011,6 +1015,7 @@ export function createAnswerCache({
   async function readVersioned({
     freshness,
     persist = "budgeted",
+    admitBeforeShared = false,
     edgeKey = null,
     kvKey = null,
     r2Key = null,
@@ -1030,6 +1035,11 @@ export function createAnswerCache({
         lastGood: false,
         source: "edge",
       };
+    }
+
+    if (admitBeforeShared) {
+      const denied = admit ? await admit() : null;
+      if (denied) return { ok: false, response: denied };
     }
 
     if (policy.shared) {
@@ -1053,8 +1063,10 @@ export function createAnswerCache({
       }
     }
 
-    const denied = admit ? await admit() : null;
-    if (denied) return { ok: false, response: denied };
+    if (!admitBeforeShared) {
+      const denied = admit ? await admit() : null;
+      if (denied) return { ok: false, response: denied };
+    }
 
     // Every request asks for itself. Concurrent misses are not joined through isolate memory: a promise made by
     // one request is tied to its I/O, and the Workers runtime fails any other request still awaiting it once that
