@@ -42,12 +42,17 @@ async function captureBeacon(page: Page): Promise<URL[]> {
 }
 
 async function openMenu(page: Page) {
+	await expect(page.locator('html')).toHaveAttribute('data-hydrated', '');
 	const menu = page.getByRole('navigation', { name: navPillCopy.en.menu });
 	await expect(async () => {
 		if (!(await menu.isVisible()))
 			await page.getByRole('button', { name: navPillCopy.en.openMenu }).click();
 		await expect(menu).toBeVisible({ timeout: 1000 });
 	}).toPass();
+	const collapsed = menu.locator('button[aria-expanded="false"]');
+	while ((await collapsed.count()) > 0) {
+		await collapsed.first().click();
+	}
 	return menu;
 }
 

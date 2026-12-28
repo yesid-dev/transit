@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { navPillCopy } from '../src/lib/i18n/messages';
 import {
@@ -37,6 +37,13 @@ async function openMenu(page: Page, locale: Locale) {
 	const menu = page.getByRole('navigation', { name: navPillCopy[locale].menu });
 	await expect(menu).toBeVisible();
 	return menu;
+}
+
+async function expandCollapsedGroups(menu: Locator) {
+	const collapsed = menu.locator('button[aria-expanded="false"]');
+	while ((await collapsed.count()) > 0) {
+		await collapsed.first().click();
+	}
 }
 
 // No request leaves the machine: the app and its data fixture are both local.
@@ -84,10 +91,26 @@ for (const locale of PUBLISHED_LOCALES) {
 	test(`${locale}: the menu lists its destinations in four groups`, async ({ page }) => {
 		await page.goto(start(locale));
 		const menu = await openMenu(page, locale);
+		const isMobile = page.viewportSize()!.width < 768;
 		for (const group of NAV_GROUPS) {
 			await expect(
 				menu.getByRole('heading', { name: group.label[locale], exact: true }),
 			).toBeVisible();
+		}
+		if (isMobile) {
+			for (const group of NAV_GROUPS) {
+				const toggle = menu.getByRole('button', { name: group.label[locale], exact: true });
+				await expect(toggle).toHaveAttribute(
+					'aria-expanded',
+					group.key === 'now' || group.key === 'explore' ? 'true' : 'false',
+				);
+				expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+			}
+			await expandCollapsedGroups(menu);
+		} else {
+			await expect(menu.locator('.menu-group-toggle')).toHaveCount(0);
+		}
+		for (const group of NAV_GROUPS) {
 			await expect(
 				menu.getByRole('list', { name: group.label[locale], exact: true }),
 			).toBeVisible();
@@ -118,6 +141,7 @@ for (const locale of PUBLISHED_LOCALES) {
 			localizeHref(defined(AUDIT_NAV[0], 'the first audit page').href, locale, 'octranspo'),
 		);
 		const menu = await openMenu(page, locale);
+		await expandCollapsedGroups(menu);
 		const name = destinations.find((item) => item.key === 'alerts')!.label[locale];
 		await expect(menu.getByRole('link', { name, exact: true })).toHaveCount(1);
 		await expect(page.getByTestId('footer').getByRole('link', { name, exact: true })).toHaveCount(
@@ -141,6 +165,7 @@ for (const locale of PUBLISHED_LOCALES) {
 	}) => {
 		await page.goto(start(locale));
 		const menu = await openMenu(page, locale);
+		await expandCollapsedGroups(menu);
 		for (const item of destinations) {
 			const icon = menu.getByRole('link', { name: item.label[locale], exact: true }).locator('svg');
 			await expect(icon).toBeVisible();
@@ -154,11 +179,12 @@ for (const locale of PUBLISHED_LOCALES) {
 	}) => {
 		await page.goto(start(locale));
 		const menu = await openMenu(page, locale);
+		await expect(page.getByRole('button', { name: copy.closeMenu })).toBeFocused();
 
+		await expandCollapsedGroups(menu);
 		for (const item of destinations) {
 			await expect(menu.getByRole('link', { name: item.label[locale], exact: true })).toBeVisible();
 		}
-		await expect(page.getByRole('button', { name: copy.closeMenu })).toBeFocused();
 		await page.keyboard.press('Tab');
 		await expect(page.getByRole('dialog', { name: copy.menu }).locator(':focus')).toHaveCount(1);
 
@@ -171,6 +197,7 @@ for (const locale of PUBLISHED_LOCALES) {
 		const target = destinations.at(-1)!;
 		await page.goto(start(locale));
 		const menu = await openMenu(page, locale);
+		await expandCollapsedGroups(menu);
 		await menu.getByRole('link', { name: target.label[locale], exact: true }).click();
 
 		await expect(page).toHaveURL(samePath(localized(target.href, locale)));

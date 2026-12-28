@@ -54,6 +54,10 @@ async function open(page: Page, path: string) {
 async function chooseFromMenu(page: Page, name: string) {
 	await page.getByRole('button', { name: navPillCopy.en.openMenu }).click();
 	const menu = page.getByRole('navigation', { name: navPillCopy.en.menu });
+	const collapsed = menu.locator('button[aria-expanded="false"]');
+	while ((await collapsed.count()) > 0) {
+		await collapsed.first().click();
+	}
 	await menu.getByRole('link', { name, exact: true }).click();
 }
 
