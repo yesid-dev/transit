@@ -61,19 +61,11 @@ describe('SEO static files', () => {
 		expect(robots).toContain('Disallow: /api/');
 	});
 
-	it('spares crawlers high-cardinality entity pages and dated/filtered copies, and lets link previews read them', () => {
+	it('spares crawlers dated/filtered query copies while keeping plain canonical pages and link previews open', () => {
 		const robots = buildRobotsTxt({ siteOrigin: DEFAULT_SITE_ORIGIN, indexing: true });
 		const [everyone = '', previews = ''] = robots.split(/\n\n(?=User-agent: facebookexternalhit)/);
 
 		for (const rule of [
-			'Disallow: /stop/',
-			'Disallow: /fr/stop/',
-			'Disallow: /vehicle/',
-			'Disallow: /fr/vehicle/',
-			'Disallow: /departure/',
-			'Disallow: /fr/departure/',
-			'Disallow: /trip/',
-			'Disallow: /fr/trip/',
 			'Disallow: /*recordFrom=',
 			'Disallow: /*recordTo=',
 			'Disallow: /*dayType=',
@@ -83,11 +75,12 @@ describe('SEO static files', () => {
 		]) {
 			expect(everyone).toContain(rule);
 		}
+		expect(everyone).not.toContain('Disallow: /stop/');
+		expect(everyone).not.toContain('Disallow: /vehicle/');
 		expect(previews).toContain('User-agent: Twitterbot');
 		expect(previews).toContain('Allow: /');
 		expect(previews).toContain('Disallow: /api/');
 		expect(previews).not.toContain('recordFrom');
-		expect(previews).not.toContain('/stop/');
 	});
 
 	it('keeps search and SEO crawlers welcome under the wildcard allow group', () => {

@@ -65,17 +65,10 @@ export interface SitemapEntities {
 }
 
 const PRIVATE_PATHS = ['/_kit', '/fr/_kit', '/api/'];
-// High-cardinality entity pages and query-parameterized date/filter copies multiply crawler hits
-// across tens of thousands of stops, vehicles and departures without adding useful search coverage.
+// Query-parameterized date and filter copies duplicate the canonical plain page without end.
+// Plain canonical entity pages stay crawlable for search engines (omitted from sitemaps to avoid
+// inviting full-network stop crawls).
 const CRAWLER_DISALLOW_PATHS = [
-	'/stop/',
-	'/fr/stop/',
-	'/vehicle/',
-	'/fr/vehicle/',
-	'/departure/',
-	'/fr/departure/',
-	'/trip/',
-	'/fr/trip/',
 	'/*recordFrom=',
 	'/*recordTo=',
 	'/*dayType=',
