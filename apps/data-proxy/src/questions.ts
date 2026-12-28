@@ -630,10 +630,19 @@ async function answerQuestion(
 
   // A kept answer outlives the visitor who asked: its Engine call ignores the visitor leaving.
   const keepsAnswer = Boolean(cacheKey || r2Key || storageKey);
-  const persist: PersistMode = warm ? "awaited" : registry || (question.stretch && reusable) ? "always" : "budgeted";
+  // Verified crawlers never pay to persist answers into R2 or KV (Edge Cache only), and check
+  // admission before touching R2 so a rate-limited bot burst cannot rack up Class B R2 reads.
+  const persist: PersistMode = warm
+    ? "awaited"
+    : crawler
+      ? "none"
+      : registry || (question.stretch && reusable)
+        ? "always"
+        : "budgeted";
   const result = await answerCache.readVersioned({
     freshness: reusable ? "settled" : "open",
     persist,
+    admitBeforeShared: crawler && !warm,
     edgeKey: cacheKey,
     kvKey: storageKey,
     r2Key,

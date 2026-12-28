@@ -38,7 +38,7 @@ export const handleError: HandleServerError = ({ kind, error, event }) => {
 	console.error({ event: 'server_error', route: event.route.id, kind, status: error.status });
 };
 
-const HTML_EDGE_TTL_S = 30;
+const HTML_EDGE_TTL_S = 120;
 // One cache per build: a page names its build's scripts, address and indexing, so no other build
 // may serve it after a deploy or a rollback.
 const HTML_EDGE_CACHE_NAME = `transit-html-v1-${version}`;

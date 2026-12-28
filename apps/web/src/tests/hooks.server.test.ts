@@ -472,7 +472,7 @@ describe('server HTML edge cache', () => {
 		expect(await response.json()).toEqual(payload);
 	});
 
-	it('stores a safe anonymous HTML miss for 30 seconds and lets browsers keep it only to revalidate', async () => {
+	it('stores a safe anonymous HTML miss for 120 seconds and lets browsers keep it only to revalidate', async () => {
 		const cache = cacheHarness();
 		const request = event(`${DEFAULT_SITE_ORIGIN}/lines/24?tab=detail`, { cache });
 		const resolve = vi.fn(async () =>
@@ -491,7 +491,7 @@ describe('server HTML edge cache', () => {
 		expect(key.url).toBe(`${DEFAULT_SITE_ORIGIN}/lines/24?tab=detail`);
 		expect(key.method).toBe('GET');
 		expect(stored.headers.get('content-security-policy')).toBe(KIT_CSP);
-		expect(stored.headers.get('cache-control')).toBe('public, max-age=0, s-maxage=30');
+		expect(stored.headers.get('cache-control')).toBe('public, max-age=0, s-maxage=120');
 		expect(stored.headers.get('x-transit-edge-cache')).toBeNull();
 	});
 

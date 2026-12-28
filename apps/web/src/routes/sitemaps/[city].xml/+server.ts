@@ -25,7 +25,6 @@ export const GET: RequestHandler = async ({ params: { city }, url, request }) =>
 	return sitemapXml(
 		buildSitemapXml(config, {
 			routeIds: edition.routes.map((route) => route.id),
-			stopIds: edition.stops.map((stop) => stop.id),
 			providerId: city === catalog.default_provider ? undefined : city,
 		}),
 		true,

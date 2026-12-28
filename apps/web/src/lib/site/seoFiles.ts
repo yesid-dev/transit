@@ -65,7 +65,25 @@ export interface SitemapEntities {
 }
 
 const PRIVATE_PATHS = ['/_kit', '/fr/_kit', '/api/'];
-// They draw the card of a link that someone shares, and such a link may carry dates.
+// High-cardinality entity pages and query-parameterized date/filter copies multiply crawler hits
+// across tens of thousands of stops, vehicles and departures without adding useful search coverage.
+const CRAWLER_DISALLOW_PATHS = [
+	'/stop/',
+	'/fr/stop/',
+	'/vehicle/',
+	'/fr/vehicle/',
+	'/departure/',
+	'/fr/departure/',
+	'/trip/',
+	'/fr/trip/',
+	'/*recordFrom=',
+	'/*recordTo=',
+	'/*dayType=',
+	'/*timeBand=',
+	'/*period=',
+	'/*frameMode=',
+];
+// They draw the card of a link that someone shares, and such a link may carry dates or entity IDs.
 const LINK_PREVIEW_AGENTS = [
 	'facebookexternalhit',
 	'Twitterbot',
@@ -83,9 +101,8 @@ export function buildRobotsTxt(config: PublicSiteConfig): string {
 		// Crawlers must be able to read the noindex response header.
 		indexing: true,
 		sitemap: config.indexing ? `${config.siteOrigin}/sitemap.xml` : undefined,
-		// A page with other dates is a copy of the plain page: its canonical link names the plain one,
-		// and so does the sitemap. The dates move daily, so crawlers would find new copies without end.
-		disallow: [...PRIVATE_PATHS, '/*recordFrom='],
+		// High-cardinality entity pages and dated/filtered copies multiply crawler work without end.
+		disallow: [...PRIVATE_PATHS, ...CRAWLER_DISALLOW_PATHS],
 	});
 	const linkPreviews = [
 		...LINK_PREVIEW_AGENTS.map((agent) => `User-agent: ${agent}`),

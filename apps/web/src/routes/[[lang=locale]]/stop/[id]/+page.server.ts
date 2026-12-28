@@ -22,6 +22,7 @@ import {
 	providerHasAlerts,
 } from '#lib/site/providerCapabilities.ts';
 import { fetchCaptureSnapshot, fetchCaptureTripScope } from '#lib/live/captureSnapshot.ts';
+import { servedToCrawler } from '#lib/server/questionTiming.ts';
 import { readyAnswers, streamed } from '#lib/server/readyAnswers.ts';
 
 export const load: PageServerLoad = async (event) => {
@@ -52,7 +53,8 @@ export const load: PageServerLoad = async (event) => {
 		servedBy.every(({ id: line, type }) => lineIsScheduleOnly(provider, line, type));
 	const hasAlerts = providerHasAlerts(provider);
 	const tripUpdatesPublished = provider?.inputs.trip_updates !== false;
-	const live = frameLive && !outsideCurrentTimetable && provider;
+	const crawler = servedToCrawler();
+	const live = frameLive && !outsideCurrentTimetable && !crawler && provider;
 	const signal = event.request.signal;
 	const clock = frameClock(provider);
 	const answerFrame = !frameLive ? parseAnswerFrameState(url.searchParams, clock) : null;
@@ -116,19 +118,22 @@ export const load: PageServerLoad = async (event) => {
 					? `Arrêt ${id}`
 					: `Stop ${id}`,
 			confirming,
-			record: period
-				? loadStopRecord(
-						{
-							...scope,
-							...period,
-							day_type: answerFrame?.day_type,
-							time_band: answerFrame?.time_band,
-						},
-						id,
-						undefined,
-						confirmed,
-					)
-				: null,
+			// Verified crawlers and link previews only need the page metadata and schedule shell;
+			// skip the stop's multi-question Record fan-out so bot traffic cannot hammer the Engine.
+			record:
+				period && !crawler
+					? loadStopRecord(
+							{
+								...scope,
+								...period,
+								day_type: answerFrame?.day_type,
+								time_band: answerFrame?.time_band,
+							},
+							id,
+							undefined,
+							confirmed,
+						)
+					: null,
 			capture:
 				live && (hasAlerts || (tripUpdatesPublished && !scheduleOnly))
 					? whenShown(() => fetchCaptureSnapshot(providerId, signal, event.fetch))
