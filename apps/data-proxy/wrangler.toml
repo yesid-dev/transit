@@ -69,9 +69,9 @@ simple = { limit = 300, period = 60 }
 [[ratelimits]]
 name = "CRAWLER_QUESTION_LIMIT"
 namespace_id = "25261226"
-# Verified crawlers only, counted apart from people. Kept low so automated crawls cannot fan out
-# into millions of paid Worker invocations, Engine queries or R2 reads across every city.
-simple = { limit = 20, period = 60 }
+# Verified crawlers only, counted apart from people. High enough for Google/Bing bursts (~8 pages/min)
+# without partial 200 renders, while aggressive non-search and named scrapers are blocked at the edge.
+simple = { limit = 120, period = 60 }
 
 [observability]
 redact_query_string = true
@@ -142,4 +142,4 @@ simple = { limit = 300, period = 60 }
 [[env.staging.ratelimits]]
 name = "CRAWLER_QUESTION_LIMIT"
 namespace_id = "25261227"
-simple = { limit = 20, period = 60 }
+simple = { limit = 120, period = 60 }
