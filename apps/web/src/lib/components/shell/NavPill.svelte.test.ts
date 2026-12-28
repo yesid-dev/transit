@@ -94,6 +94,105 @@ it.each(['en', 'fr'] as const)(
 );
 
 it.each(['en', 'fr'] as const)(
+	'expands Now by default on phones, folds inactive groups, and auto-opens the active route group in %s',
+	async (locale) => {
+		const originalMatchMedia = window.matchMedia;
+		vi.stubGlobal('matchMedia', (query: string) => ({
+			matches: query === '(max-width: 767px)',
+			media: query,
+			onchange: null,
+			addEventListener() {},
+			removeEventListener() {},
+			addListener() {},
+			removeListener() {},
+			dispatchEvent: () => false,
+		}));
+		try {
+			const [now, explore, reports, about] = MENU[locale].groups.map(([label]) => label);
+			const homeUrl = new URL(
+				locale === 'fr'
+					? 'https://transit.test/fr?provider=stm'
+					: 'https://transit.test/?provider=stm',
+			);
+			const homeView = render(NavPill, { props: { locale, url: homeUrl, providerId: 'stm' } });
+			await fireEvent.click(homeView.getByRole('button', { name: navPillCopy[locale].openMenu }));
+			const homeMenu = within(homeView.getByRole('navigation', { name: navPillCopy[locale].menu }));
+			expect(homeMenu.getByRole('button', { name: now })).toHaveAttribute('aria-expanded', 'true');
+			for (const collapsed of [explore, reports, about]) {
+				expect(homeMenu.getByRole('button', { name: collapsed })).toHaveAttribute(
+					'aria-expanded',
+					'false',
+				);
+			}
+			homeView.unmount();
+
+			const alertsUrl = new URL(
+				locale === 'fr'
+					? 'https://transit.test/fr/alerts?provider=stm'
+					: 'https://transit.test/alerts?provider=stm',
+			);
+			const alertsView = render(NavPill, {
+				props: { locale, url: alertsUrl, providerId: 'stm' },
+			});
+			await fireEvent.click(alertsView.getByRole('button', { name: navPillCopy[locale].openMenu }));
+			const menu = within(alertsView.getByRole('navigation', { name: navPillCopy[locale].menu }));
+			expect(menu.getByRole('button', { name: now })).toHaveAttribute('aria-expanded', 'true');
+			expect(menu.getByRole('button', { name: reports })).toHaveAttribute('aria-expanded', 'true');
+			for (const collapsed of [explore, about]) {
+				expect(menu.getByRole('button', { name: collapsed })).toHaveAttribute(
+					'aria-expanded',
+					'false',
+				);
+			}
+			const exploreToggle = menu.getByRole('button', { name: explore });
+			await fireEvent.click(exploreToggle);
+			expect(exploreToggle).toHaveAttribute('aria-expanded', 'true');
+			await fireEvent.click(menu.getByRole('button', { name: now }));
+			expect(menu.getByRole('button', { name: now })).toHaveAttribute('aria-expanded', 'false');
+			alertsView.unmount();
+
+			// Stable group ids preserve the user's expanded/collapsed categories across locale reloads.
+			const otherLocale = locale === 'en' ? 'fr' : 'en';
+			const [otherNow, otherExplore, otherReports, otherAbout] = MENU[otherLocale].groups.map(
+				([label]) => label,
+			);
+			const nextUrl = new URL(
+				otherLocale === 'fr'
+					? 'https://transit.test/fr/alerts?provider=stm'
+					: 'https://transit.test/alerts?provider=stm',
+			);
+			const nextView = render(NavPill, {
+				props: { locale: otherLocale, url: nextUrl, providerId: 'stm' },
+			});
+			await fireEvent.click(
+				nextView.getByRole('button', { name: navPillCopy[otherLocale].openMenu }),
+			);
+			const nextMenu = within(
+				nextView.getByRole('navigation', { name: navPillCopy[otherLocale].menu }),
+			);
+			expect(nextMenu.getByRole('button', { name: otherNow })).toHaveAttribute(
+				'aria-expanded',
+				'false',
+			);
+			expect(nextMenu.getByRole('button', { name: otherExplore })).toHaveAttribute(
+				'aria-expanded',
+				'true',
+			);
+			expect(nextMenu.getByRole('button', { name: otherReports })).toHaveAttribute(
+				'aria-expanded',
+				'true',
+			);
+			expect(nextMenu.getByRole('button', { name: otherAbout })).toHaveAttribute(
+				'aria-expanded',
+				'false',
+			);
+		} finally {
+			vi.stubGlobal('matchMedia', originalMatchMedia);
+		}
+	},
+);
+
+it.each(['en', 'fr'] as const)(
 	'links to the alert page even without a feed in %s',
 	async (locale) => {
 		const base = defined(
@@ -157,7 +256,10 @@ vi.mock('$app/navigation', () => ({
 	afterNavigate: vi.fn(),
 }));
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+	vi.restoreAllMocks();
+	window.localStorage?.removeItem('yesid:site-header-menu-groups');
+});
 
 for (const locale of ['en', 'fr'] as const)
 	for (const provider of PublicProviderCatalogSchema.parse(catalog).providers)

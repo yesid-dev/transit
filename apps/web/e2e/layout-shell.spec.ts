@@ -162,12 +162,16 @@ async function menuLayout(page: Page) {
 			return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
 		});
 		const row = [...rows.values()];
+		const pill = document.querySelector('[data-testid="nav-pill"]')?.getBoundingClientRect();
+		const overlay = document.querySelector('.menu-overlay')?.getBoundingClientRect();
 		return {
 			counts: row.map((boxes) => boxes.length),
 			outer: row.map((boxes) => [boxes[0]!.left, viewport - boxes.at(-1)!.right]),
+			lefts: row.map((boxes) => boxes.map((box) => box.left)),
 			gaps: row.flatMap((boxes) =>
 				boxes.slice(1).map((box, index) => box.left - boxes[index]!.right),
 			),
+			overlayGap: pill && overlay ? Math.round(overlay.top - pill.bottom) : null,
 			lines,
 		};
 	});
@@ -407,17 +411,22 @@ for (const locale of ['en', 'fr'] as const)
 			await menu.focus();
 			await page.keyboard.press('Enter');
 			await expect(page.getByRole('dialog', { name: copy.menu })).toBeVisible();
-			// One column below 768px. From 768px the kit centres the groups as content-sized columns with
-			// one gap and keeps every destination label on one line while its row has room, so a group
-			// moves to the next row instead: French needs 1280px for all four in one row.
-			const wrappedRows: Record<number, number[]> =
-				locale === 'fr'
-					? { 768: [2, 1, 1], 1024: [3, 1], 1206: [3, 1] }
-					: { 768: [2, 2], 1024: [3, 1] };
+			// One collapsible column below 768px. From 768px to 1279px the four groups align on a
+			// 2x2 CSS Grid; from 1280px they sit on one centered row with equal gaps.
+			const wrappedRows: Record<number, number[]> = { 768: [2, 2], 1024: [2, 2], 1206: [2, 2] };
 			const layout = await menuLayout(page);
 			expect(layout.counts, `${width}px menu rows`).toEqual(
 				width < 768 ? [1, 1, 1, 1] : (wrappedRows[width] ?? [4]),
 			);
+			if (width < 1024) {
+				expect(
+					layout.overlayGap,
+					`${width}px compact overlay gap below pill`,
+				).toBeGreaterThanOrEqual(15);
+				expect(layout.overlayGap, `${width}px compact overlay gap below pill`).toBeLessThanOrEqual(
+					20,
+				);
+			}
 			if (width >= 768) {
 				expect(layout.lines, `${width}px menu labels on one line`).toEqual(
 					layout.lines.map(() => 1),
@@ -426,6 +435,16 @@ for (const locale of ['en', 'fr'] as const)
 					expect(Math.abs(left! - right!), `${width}px menu row centred`).toBeLessThanOrEqual(1);
 				for (const gap of layout.gaps)
 					expect(Math.abs(gap - layout.gaps[0]!), `${width}px menu gaps`).toBeLessThanOrEqual(1);
+				if (layout.lefts.length === 2) {
+					expect(
+						Math.abs(layout.lefts[0]![0]! - layout.lefts[1]![0]!),
+						`${width}px column 1 aligned`,
+					).toBeLessThanOrEqual(1);
+					expect(
+						Math.abs(layout.lefts[0]![1]! - layout.lefts[1]![1]!),
+						`${width}px column 2 aligned`,
+					).toBeLessThanOrEqual(1);
+				}
 			}
 			expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
 				width,

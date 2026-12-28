@@ -140,7 +140,9 @@
 	);
 	const menuGroups = $derived(
 		NAV_GROUPS.map((group) => ({
+			id: group.key,
 			label: group.label[locale],
+			mobileCollapse: group.key === 'now' ? ('expanded' as const) : ('collapsed' as const),
 			items: [
 				...FRAME_MENU.filter((item) => item.group === group.key).map((item) => ({
 					...toItem(item),
