@@ -27,6 +27,7 @@ import {
 	periodQuestion,
 	questionUrl,
 	scheduleQuestion,
+	searchIndexQuestion,
 	type EngineQuestion,
 } from './engineQuestion.ts';
 import {
@@ -117,6 +118,8 @@ export function defaultCityQuestions(
 		mapRecordQuestion(scope),
 		mapRecordQuestion(scope, undefined, undefined, 'corridors'),
 		scheduleQuestion(city.id),
+		// Vehicle pages only read the saved copy of this list, so the warm-up has to keep one.
+		searchIndexQuestion(city.id),
 	];
 	return [...new Set(questions.map(canonicalUrl))];
 }

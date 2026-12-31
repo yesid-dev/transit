@@ -123,7 +123,11 @@ it.each(
 	expect(asked.filter((url) => url === audit)).toHaveLength(2);
 	const visitor = asked.filter((url) => url !== audit);
 	const dailyPeriod = preset === 'default' ? undefined : period;
-	const warm = [...defaultCityQuestions(provider, period, dailyPeriod), sharedDefaultQuestion];
+	const planned = defaultCityQuestions(provider, period, dailyPeriod);
+	// Search and vehicle pages read this list, so no default view asks for it.
+	const vehicleList = `https://data.yesid.dev/v2/${provider.id}/search-index`;
+	expect(planned).toContain(vehicleList);
+	const warm = [...planned.filter((url) => url !== vehicleList), sharedDefaultQuestion];
 	expect(captureFetch).toHaveBeenCalledExactlyOnceWith(
 		`/api/live?city=${provider.id}`,
 		expect.anything(),

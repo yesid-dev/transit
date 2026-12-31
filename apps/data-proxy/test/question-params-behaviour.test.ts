@@ -233,7 +233,7 @@ test("the generated catalogue keeps the proxy's route, warm and refresh policy",
     [...QUESTIONS.values()].filter(keep).map((row) => row.name).sort();
   assert.deepEqual(names((row) => row.warm), [
     "cities", "data-health", "gps-integrity", "how-we-measure", "measure", "missing-data", "ranking",
-    "schedule-index",
+    "schedule-index", "search-index",
   ]);
   assert.deepEqual(
     Object.fromEntries([...QUESTIONS.values()].filter((row) => row.cache.kind === "index")

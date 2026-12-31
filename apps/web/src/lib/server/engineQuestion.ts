@@ -227,6 +227,10 @@ export function scheduleQuestion(city: CityId) {
 	return cityQuestion(city, '/schedule-index');
 }
 
+export function searchIndexQuestion(city: CityId) {
+	return cityQuestion(city, '/search-index');
+}
+
 export function mapRecordQuestion(
 	period: EnginePeriod,
 	line?: LineId,

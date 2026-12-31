@@ -836,7 +836,7 @@
         "kind": "index",
         "refresh_s": 3600
       },
-      "warm": false
+      "warm": true
     },
     {
       "name": "schedule-index",
