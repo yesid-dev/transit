@@ -249,6 +249,17 @@ test("classifyProxyUsage maps routes, cities, callers, statuses, cache tiers and
   });
 });
 
+test("a saved-copy question with nothing saved is not counted as a server failure", () => {
+  const status = (path: string, code: number) =>
+    classifyProxyUsage(
+      new Request(`https://data.yesid.dev/v2/city_a/${path}`), new Response("{}", { status: code }), PUBLIC_CITIES,
+    ).status;
+  assert.equal(status("search-index?cache=only", 504), "not-saved");
+  assert.equal(status("search-index?cache=only", 200), "200");
+  assert.equal(status("search-index?cache=only", 502), "5xx");
+  assert.equal(status("search-index", 504), "5xx");
+});
+
 test("counts a crawler that the website marked, and ignores the mark from anyone else", () => {
   const marked = new Request("https://data.yesid.dev/v2/city_a/measure", { headers: { "x-transit-crawler": "1" } });
   const bot = (caller?: "website") =>

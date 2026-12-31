@@ -104,7 +104,7 @@ def test_public_rows_keep_the_proxy_policy() -> None:
     rows = {row.name: row for row in QUESTIONS}
     assert {name for name, row in rows.items() if row.warm} == {
         "cities", "how-we-measure", "schedule-index", "measure", "ranking", "data-health",
-        "missing-data", "gps-integrity",
+        "missing-data", "gps-integrity", "search-index",
     }  # fmt: skip
     assert {name: row.refresh_s for name, row in rows.items() if row.cache == "index"} == {
         "search-index": 3600,

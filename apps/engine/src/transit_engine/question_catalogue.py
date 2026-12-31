@@ -850,7 +850,7 @@ def _questions() -> tuple[QuestionRow, ...]:
             _diff_answer,
             "schedule diff",
         ),
-        _index("search-index", _search, Param("cache", one_of("only"), forwarded=False)),
+        _index("search-index", _search, Param("cache", one_of("only"), forwarded=False), warm=True),
         _index("schedule-index", _schedule("search"), warm=True),
         _index("schedule-map", _schedule("maps"), Param("lines", LINE_IDS)),
         _index("corridor-map", _schedule("corridors")),

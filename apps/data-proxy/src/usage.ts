@@ -37,6 +37,8 @@ export type UsageStatusClass =
   | "4xx"
   | "503"
   | "5xx"
+  // A question for the saved copy only, when none is saved: an expected answer, not a failure.
+  | "not-saved"
   | "other";
 
 export type { UsageFailureReason };
@@ -232,6 +234,10 @@ function classifyRouteAndCity(
   return { route: "other", city: "none" };
 }
 
+function isSavedCopyMiss(searchParams: URLSearchParams, response: Response): boolean {
+  return response.status === 504 && searchParams.get("cache") === "only";
+}
+
 function classifyStatus(status: number): UsageStatusClass {
   switch (status) {
     case 200:
@@ -297,14 +303,14 @@ export function classifyProxyUsage(
   now: Date = new Date(),
   caller?: UsageCaller,
 ): ClassifiedProxyUsage {
-  const { pathname } = new URL(request.url);
+  const { pathname, searchParams } = new URL(request.url);
   const { route, city } = classifyRouteAndCity(pathname, publicCities);
   return {
     day: torontoDay(now),
     caller: caller ?? classifyCaller(request, pathname),
     route,
     city,
-    status: classifyStatus(response.status),
+    status: isSavedCopyMiss(searchParams, response) ? "not-saved" : classifyStatus(response.status),
     cache: classifyCacheTier(response),
     bot: classifyBot(request, caller),
     failureReason: failureReasonOf(response),

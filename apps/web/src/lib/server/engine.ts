@@ -23,6 +23,7 @@ import {
 	type EnginePeriod,
 	type FinderQuestionParameters,
 	type RecordQuery,
+	searchIndexQuestion,
 } from './engineQuestion.ts';
 import {
 	blockShifts,
@@ -323,7 +324,7 @@ export async function getScheduleDiffCsv(
 }
 
 export function getSearchIndex(city: CityId, visitorIp?: string | null, signal?: AbortSignal) {
-	return query(cityQuestion(city, '/search-index'), searchIndexSchema, visitorIp, false, signal);
+	return query(searchIndexQuestion(city), searchIndexSchema, visitorIp, false, signal);
 }
 
 export function getCachedVehicleIndex(
@@ -331,7 +332,7 @@ export function getCachedVehicleIndex(
 	visitorIp?: string | null,
 	signal?: AbortSignal,
 ) {
-	const question = cityQuestion(city, '/search-index');
+	const question = searchIndexQuestion(city);
 	question.parameters.cache = 'only';
 	return query(question, vehicleIndexSchema, visitorIp, false, signal);
 }
