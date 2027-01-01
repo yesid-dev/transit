@@ -11,7 +11,7 @@ dependencies = [
     "duckdb==2.0.1",
     "pyyaml>=6.0,<7.0",
     "tzdata>=2026.1",
-    "uvicorn>=0.52.0,<0.56",
+    "uvicorn>=0.52.0,<0.59",
 ]
 
 [project.optional-dependencies]
